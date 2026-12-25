@@ -3,7 +3,7 @@ module plugins.library.flights;
 import contract.material : Material;
 import plugins.turtle.turtle : Offset, Rows, STAIR_HEADROOM, TURN_TREADS, Turtle, floorMod, onWedge, treadSpan, wedgeRows;
 
-enum int STORY = 6;
+enum int LIBRARY_STORY = 6;
 enum double STAIR_IN = 4.5;
 enum double STAIR_OUT = 8.5;
 enum double ROUTE_RADIUS = 7;
@@ -15,7 +15,7 @@ struct FlightStop {
 }
 
 void eachFlightStop(alias visit)(int highest, int lowest) {
-    foreach_reverse (tread; lowest * STORY .. highest * STORY + 1) {
+    foreach_reverse (tread; lowest * LIBRARY_STORY .. highest * LIBRARY_STORY + 1) {
         Offset at = onWedge(tread, ROUTE_RADIUS);
         visit(FlightStop(at.x, at.y, tread + 1));
     }

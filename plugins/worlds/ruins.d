@@ -4,15 +4,14 @@ import core.stdc.math : cos, cosh, fabs, sin, sqrt;
 import contract.binding : List, bound;
 import contract.content : Content;
 import contract.material : Material;
-import contract.site : SitePart, Span, Spot;
+import contract.site : Box, SitePart, Spot;
 import plugins.lattice.boulders : canonOf;
 import plugins.lattice.decks : Foot, Grid, spaceOf;
-import plugins.lattice.room : QUARTERS;
 import plugins.turtle.lorentz : pointAt;
-import plugins.turtle.turtle : Found, PI, Turtle, backOf, between, boxOf, clamped, hashed, isPainter, lowerOf, signedKleinOf, unitOf;
+import plugins.turtle.turtle : Found, PI, Pass, Turtle, WAYS, WAY_COUNT, along, between, bothEnds, clamped, eachPaintedQuarter, eachPartRun, hashed, lowerOf, signedKleinOf, unitOf;
 import plugins.turtle.vectors : Vec, dot, noiseAt, normalized, rejected;
-import plugins.worlds.temples : WAYS, Way, anchorAt, wayOf;
-import plugins.worlds.tuning : Pass, Worlds;
+import plugins.worlds.templesites : anchorAt;
+import plugins.worlds.tuning : Worlds;
 
 enum ulong RUIN_SALT = 0x5255_494E;
 enum ulong FORM_SALT = 0x5255_464D;
@@ -146,8 +145,8 @@ double overRock(Turtle vertex) {
 bool isByTemple(Turtle vertex, ref const Worlds worlds) {
     bool taken = anchorAt(vertex, worlds).found == Found.some;
     uint index = 0;
-    while (!taken && index < WAYS) {
-        taken = anchorAt(wayOf(vertex, cast(Way) index).forward(1), worlds).found == Found.some;
+    while (!taken && index < WAY_COUNT) {
+        taken = anchorAt(along(vertex, WAYS[index]).forward(1), worlds).found == Found.some;
         index += 1;
     }
     return taken;
@@ -387,7 +386,7 @@ Material materialOf(ref const Ruin ruin, Part part, ref const RuinMaterials mate
     }
 }
 
-void layRun(Turtle chunk, ref const Ruin ruin, Part part, Span x, int y, int z, Pass pass, ref const RuinMaterials materials) {
+void layRun(Turtle chunk, ref const Ruin ruin, Part part, Box box, Pass pass, ref const RuinMaterials materials) {
     Material material = materialOf(ruin, part, materials);
     final switch (pass) {
         case Pass.paint:
@@ -396,18 +395,18 @@ void layRun(Turtle chunk, ref const Ruin ruin, Part part, Span x, int y, int z, 
                     break;
                 case Part.stone:
                 case Part.worn:
-                    chunk.fill(material, boxOf(x, Span(y, y), Span(z, z)));
+                    chunk.fill(material, box);
                     break;
                 case Part.footing:
                 case Part.plinth:
                 case Part.crystal:
-                    chunk.paint(material, boxOf(x, Span(y, y), Span(z, z)));
+                    chunk.paint(material, box);
                     break;
             }
             break;
         case Pass.lamps:
             if (part == Part.crystal) {
-                chunk.emit(material, boxOf(x, Span(y, y), Span(z, z)));
+                chunk.emit(material, box);
             }
             break;
     }
@@ -416,39 +415,24 @@ void layRun(Turtle chunk, ref const Ruin ruin, Part part, Span x, int y, int z, 
 void layOctant(Turtle chunk, ref const Ruin ruin, Pass pass, ref const RuinMaterials materials) {
     Grid grid = Grid.of(chunk);
     Stand stand = standOf(chunk, grid.room.cell, grid.room.edge);
-    int across = grid.room.across;
-    foreach (z; 0 .. across) {
-        foreach (y; 0 .. across) {
-            Part open = Part.outside;
-            int first = 0;
-            foreach (x; 0 .. across + 1) {
-                Part part = Part.outside;
-                if (x < across) {
-                    part = laidIn(partAt(ruin, stand.inRuin(grid.centreOf(x, y, z))), pass);
-                }
-                if (part != open) {
-                    layRun(chunk, ruin, open, Span(first, x - 1), y, z, pass, materials);
-                    open = part;
-                    first = x;
-                }
-            }
-        }
+    Part laidAt(int x, int y, int z) {
+        return laidIn(partAt(ruin, stand.inRuin(grid.centerOf(x, y, z))), pass);
     }
+    void layPart(Part part, Box box) {
+        layRun(chunk, ruin, part, box, pass, materials);
+    }
+    eachPartRun!(laidAt, layPart)(grid.room.across, Part.outside);
 }
 
 void ruins(Turtle start, Pass pass, ref const Worlds worlds) {
     ulong edge = start.probeHash(SitePart.edge);
-    Turtle[2] ends = [start, backOf(start)];
-    foreach (end; ends) {
+    foreach (end; bothEnds(start)) {
         if (isRuinVertex(end, worlds)) {
             Ruin ruin = ruinOf(end.probeHash(SitePart.vertex), worlds.ruins);
-            Turtle chunk = end;
-            foreach (quarter; 0 .. QUARTERS) {
-                if (isPainter(chunk, edge)) {
-                    layOctant(chunk, ruin, pass, worlds.ruins);
-                }
-                chunk = chunk.rollRight();
+            void layOn(Turtle chunk) {
+                layOctant(chunk, ruin, pass, worlds.ruins);
             }
+            eachPaintedQuarter!layOn(end, edge);
         }
     }
 }

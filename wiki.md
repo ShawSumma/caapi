@@ -2,7 +2,7 @@
 
 Written by `caapi-headless wiki` (caapi 0.0.3) from a run of the behavior tests. Each statement in bold is a law that a test checked in that run, and the table under it holds what the run measured. Lengths are in units of the curvature radius of the space, and times are in seconds.
 
-All 729 laws held, in 851 checks.
+All 738 laws held, in 860 checks.
 
 ## Map
 
@@ -84,12 +84,12 @@ flowchart LR
 | [Space](#space) | 6 | [Movement](#movement) |  |
 | [Ground and gravity](#ground-and-gravity) | 29 | [Mining and placing](#mining-and-placing), [Plants](#plants), [The body](#the-body), [Clones](#clones) | [Built worlds](#built-worlds), [Clones](#clones) |
 | [Movement](#movement) | 29 | [The loaded world](#the-loaded-world), [Built worlds](#built-worlds) | [Space](#space), [Air](#air), [Perception](#perception) |
-| [The loaded world](#the-loaded-world) | 12 | [Signals](#signals) | [Movement](#movement), [Saves](#saves) |
+| [The loaded world](#the-loaded-world) | 15 | [Signals](#signals) | [Movement](#movement), [Saves](#saves) |
 | [Built worlds](#built-worlds) | 202 | [Ground and gravity](#ground-and-gravity), [Crafting](#crafting), [Plants](#plants), [Compounds](#compounds), [The body](#the-body), [Clones](#clones) | [Movement](#movement) |
 | [Climate and terrain](#climate-and-terrain) | 8 | [Plants](#plants) |  |
 | [Air](#air) | 14 | [Movement](#movement), [Plants](#plants), [Compounds](#compounds), [The body](#the-body) |  |
 | [Mining and placing](#mining-and-placing) | 24 |  | [Ground and gravity](#ground-and-gravity), [Saves](#saves), [Clones](#clones) |
-| [Crafting](#crafting) | 34 | [Saves](#saves) | [Built worlds](#built-worlds), [Saves](#saves) |
+| [Crafting](#crafting) | 38 | [Saves](#saves) | [Built worlds](#built-worlds), [Saves](#saves) |
 | [Learning](#learning) | 14 |  | [Finding the way](#finding-the-way), [Saves](#saves) |
 | [Plants](#plants) | 37 | [Compounds](#compounds), [The body](#the-body), [Clones](#clones) | [Ground and gravity](#ground-and-gravity), [Built worlds](#built-worlds), [Climate and terrain](#climate-and-terrain), [Air](#air), [The body](#the-body), [Clones](#clones) |
 | [Breeding](#breeding) | 4 | [The body](#the-body) |  |
@@ -97,7 +97,7 @@ flowchart LR
 | [The body](#the-body) | 35 | [Plants](#plants), [Perception](#perception), [Clones](#clones) | [Ground and gravity](#ground-and-gravity), [Built worlds](#built-worlds), [Air](#air), [Plants](#plants), [Breeding](#breeding), [Compounds](#compounds), [Signals](#signals) |
 | [Perception](#perception) | 27 | [Movement](#movement) | [The body](#the-body) |
 | [Finding the way](#finding-the-way) | 66 | [Learning](#learning), [Saves](#saves) | [Saves](#saves) |
-| [Saves](#saves) | 36 | [The loaded world](#the-loaded-world), [Mining and placing](#mining-and-placing), [Crafting](#crafting), [Learning](#learning), [Finding the way](#finding-the-way), [Screens](#screens), [Clones](#clones), [Signals](#signals), [Pipes](#pipes) | [Crafting](#crafting), [Finding the way](#finding-the-way) |
+| [Saves](#saves) | 38 | [The loaded world](#the-loaded-world), [Mining and placing](#mining-and-placing), [Crafting](#crafting), [Learning](#learning), [Finding the way](#finding-the-way), [Screens](#screens), [Clones](#clones), [Signals](#signals), [Pipes](#pipes) | [Crafting](#crafting), [Finding the way](#finding-the-way) |
 | [Screens](#screens) | 68 |  | [Saves](#saves) |
 | [Mods](#mods) | 4 |  |  |
 | [Falling and the deep](#falling-and-the-deep) | 4 |  |  |
@@ -650,7 +650,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | chunks | cells in open light | in shade | with no daylight | lit by glowing blocks | chunks with all around them known | found again | cells lit otherwise |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `light/streamed` | 13939 | 2326639 | 17748 | 21742205 | 1226726 | 1810 | 1810 | 0 |
+| `light/streamed` | 13939 | 2326516 | 17657 | 21742419 | 1226709 | 1810 | 1810 | 0 |
 
 **A rock afloat in the open void is lit on every side: few of its faces have less than half the daylight level of open air beside them.**
 
@@ -664,12 +664,30 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- | --- | --- | --- |
 | `light/shaft` | 12 | 19 | 0 | 19 | 0 |
 
+**A block the player breaks is gone from the picture in the next frame, however much around it still waits to be lit and drawn.**
+
+| Test | chunks waiting | chunks drawn in that frame |
+| --- | --- | --- |
+| `mesh/edited` | 185 | 5 |
+
+**In a world of even edges the longest edge of a block and the shortest are nearer in length than in a world of even volume.**
+
+| Test | longest over shortest with even volume | with even edges |
+| --- | --- | --- |
+| `mesh/shapes` | 2.274 | 1.941 |
+
+**A body stands and walks in a world of even edges as in any other.**
+
+| Test | walked |
+| --- | --- |
+| `mesh/shapes` | 0.2239 |
+
 **However far the player flies, cells are drawn where they are.**
 
 | Test | flown | largest offset |
 | --- | --- | --- |
-| `live/drift` | 1 | 9.872e-05 |
-| `live/drift` | 2 | 0.0001908 |
+| `live/drift` | 1 | 9.069e-05 |
+| `live/drift` | 2 | 0.0002758 |
 | `live/drift` | 3 | 0.0003313 |
 | `live/drift` | 4 | 0.00028 |
 | `live/drift` | 5 | 0.0002912 |
@@ -685,7 +703,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | seconds of play waited | nodes in reach | scanned | waiting on a building | being made | light worked out | reach cut by |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `live/hollow` | 22 | 3696 | 3696 | 0 | 0 | 1 | 0 |
+| `live/hollow` | 20.5 | 3696 | 3696 | 0 | 0 | 1 | 0 |
 
 **Ground left far behind is dropped, and made again the same when the body comes back: on a flat world, every cell sampled in a column through the ground twelve units from the start is what it was.**
 
@@ -699,7 +717,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | when its place unloaded | after waiting away from it | half a second after coming back |
 | --- | --- | --- | --- |
-| `signals/asleep` | 250 | 250 | 280 |
+| `signals/asleep` | 251 | 251 | 281 |
 
 ### The loaded world: acted on by
 
@@ -863,7 +881,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | nodes and tiles the strokes reach | where the node plans that tile | that do not know the ground | of the root's tiles | farthest of the others from the foot line | highest over the ground | edges the ground rose |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/straightreachworlds` | 475 | 475 | 0 | 0 | 0 | 0 | 0 |
+| `structure/straightreachworlds` | 574 | 574 | 0 | 0 | 0 | 0 | 0 |
 | `structure/straightreach` | 42 | 42 | 0 | 0 | 0 | 0 | 0 |
 
 **Inside a walled cloud high over an Ochre stands a marble temple that cannot be seen from the ground under it: searched for over the moon, its stone is found with a flame of sunlight by it under a roof of marble, and straight under it lies cloud.**
@@ -1394,10 +1412,10 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | world | brushes counted | brushes on no line through the tile's vertices |
 | --- | --- | --- | --- |
-| `structure/footprint` | `` | 7987 | 0 |
-| `structure/footprintcity` | `city` | 7480 | 0 |
+| `structure/footprint` | `` | 8013 | 0 |
+| `structure/footprintcity` | `city` | 7588 | 0 |
 | `structure/footprintbackrooms` | `backrooms` | 65917 | 0 |
-| `structure/footprintlibrary` | `library` | 11177 | 0 |
+| `structure/footprintlibrary` | `library` | 14964 | 0 |
 | `structure/footprintvaults` | `vaults` | 55459 | 0 |
 | `structure/footprintcaves` | `caves` | 9805 | 0 |
 | `structure/footprintlattice` | `lattice` | 1695 | 0 |
@@ -1457,7 +1475,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | height gained |
 | --- | --- |
-| `structure/hiddenvaults` | 0.001536 |
+| `structure/hiddenvaults` | -4.396e-07 |
 
 **Subway lines run under the city's streets: a body let go over a track lands on its ballast or a rail, below the street.**
 
@@ -1532,13 +1550,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | height gained | standing on |
 | --- | --- | --- |
-| `structure/hiddenvaultsclimb` | 2.059 | `base:mist-stone` |
+| `structure/hiddenvaultsclimb` | 2.059 | `base:slate` |
 
 **Under the default world there are things to dig into near spawn: around the ground vertices nearest spawn lie crystal geodes, bunkers holding a sieve and a spool to tape onto, and labs.**
 
 | Test | ground vertices searched | crystal cells | sieves | spools | labs |
 | --- | --- | --- | --- | --- | --- |
-| `structure/finds` | 400 | 1869 | 12 | 12 | 12 |
+| `structure/finds` | 400 | 1869 | 12 | 12 | 14 |
 
 **Every pivot of the Ship within four links of the one over the trunk holds one light, one middle and one heavy cabin, at weights 1.0, 1.4 and 1.8, or each of those times (43/45) squared in a cabin that turns in 45 seconds.**
 
@@ -1820,11 +1838,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- | --- | --- |
 | `structure/temple-altar` | 0 | 1 | 1 | 1 |
 
-**The temples on the bottom rock near spawn are built square to the block grid: every column standing whole is one block thick from its base to its top with open air on its four sides, and its capital reaches out over each side that faces no neighbouring column and leaves open air toward each neighbour; a column stands broken only where the entablature over it has fallen with it; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.**
+**The temples on the bottom rock near spawn stand whole and square to the block grid: every column is one block thick from its base to its top with open air on its four sides, carries the entablature and the cornice, and its capital reaches out over each side that faces no neighbouring column and leaves open air toward each neighbour; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.**
 
-| Test | temples | ground corners searched | ruined | columns sampled | broken | broken under a standing entablature | one block thick and free on four sides | with a capital over each open side and air toward each neighbour | tread edges sampled | open above | corners of the lowest step | on stone | flames between front columns sampled | lit |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/temple-census` | 12 | 46 | 2 | 72 | 4 | 0 | 68 | 68 | 144 | 144 | 48 | 48 | 72 | 72 |
+| Test | temples | ground corners searched | columns sampled | under the entablature and cornice | one block thick and free on four sides | with a capital over each open side and air toward each neighbour | tread edges sampled | open above | corners of the lowest step | on stone | flames between front columns sampled | lit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `structure/temple-census` | 12 | 46 | 72 | 72 | 72 | 72 | 144 | 144 | 48 | 48 | 72 | 72 |
 
 **Each temple on the bottom rock keeps a votive: the chest before its altar holds one the first time it is opened.**
 
@@ -2192,11 +2210,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- |
 | `trunk/hull` | 4 | 12 |
 
-**The canopy's first island floats over its root vertex an edge above the ground plane, with nothing under it, and the body stands on it.**
+**The canopy's first island stands on a trunk over its root vertex, solid from the floor of leaves an edge below up to the turf, and the body stands on it.**
 
 | Test | solid cells on the root line | highest solid cell | body altitude |
 | --- | --- | --- | --- |
-| `canopy/root-island` | 10 | 24 | 1.236 |
+| `canopy/root-island` | 25 | 24 | 1.236 |
 
 **Over a sample of canopy vertices about a third hold an island, and their tops stand at different heights.**
 
@@ -2216,7 +2234,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- |
 | `canopy/hamlet` | 20 | 2 |
 
-**Some canopy vertices with no island hold a small hut on its own floating plank deck, with nothing under the deck but air: a body set on the deck stands on it.**
+**Some canopy vertices with no island hold a small hut on its own plank deck, with air under the deck's corners: a body set on the deck stands on it.**
 
 | Test | vertices looked at |
 | --- | --- |
@@ -2240,11 +2258,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- | --- | --- | --- |
 | `arbor/hut` | 3 | 1 | `base:wood-planks` | 2 | `base:red-sandstone` |
 
-**A canopy bridge sags between two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.**
+**A canopy bridge joins two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.**
 
 | Test | blocks from the first planks at the end | blocks from the far island's top at the end | stands on at the end | standing at the start |
 | --- | --- | --- | --- | --- |
-| `canopy/bridge` | 24.49 | 6.203 | `base:lush-grass` | 1 |
+| `canopy/bridge` | 22.04 | 8.932 | `base:lush-grass` | 1 |
 
 ### Mining and placing: acted on by
 
@@ -2254,6 +2272,12 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 - [Ground and gravity](#ground-and-gravity): In a spun place heavier than a ground, mining is slow until the body is used to the weight.
 
 ## Crafting
+
+**A lens block queued at an anvil outside an aurora says to stand inside an aurora.**
+
+| Test | said |
+| --- | --- |
+| `lens/aurora` | `Stand inside an aurora to make 1 falling lens` |
 
 **Queuing a recipe also queues, ahead of it, the recipes that make its missing ingredients.**
 
@@ -2332,6 +2356,24 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | Test | crafts queued |
 | --- | --- |
 | `flat/several` | 27 |
+
+**What a queued craft makes too much of is used by the crafts queued after it: three spools, each of a plank and a lens, make planks and lenses once and not three times.**
+
+| Test | steps queued | spools made | wood left | glass left |
+| --- | --- | --- | --- | --- |
+| `flat/spare` | 5 | 9 | 2 | 2 |
+
+**Cancelling a craft whose spare parts later ones were waiting for queues those parts again, and the later crafts are made.**
+
+| Test | steps after cancelling | spools made | wood left |
+| --- | --- | --- | --- |
+| `flat/spare` | 4 | 6 | 2 |
+
+**A thing that can be worn is still an ingredient: a kick-frame in the pack is made into a glider.**
+
+| Test | steps left |
+| --- | --- |
+| `flat/spare` | 0 |
 
 **A queued craft is cancelled one at a click, three at a right click and every one like it at a crouch click, and what the cancelled crafts took comes back.**
 
@@ -2510,7 +2552,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | reached at the start | reached by flying there | reached standing on it | places this world has |
 | --- | --- | --- | --- | --- |
-| `worlds/places` | 1 | 0 | 1 | 13 |
+| `worlds/places` | 1 | 0 | 1 | 14 |
 
 **Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.**
 
@@ -2597,7 +2639,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | strands rooted at the underside | of them standing on rock | of them laid with fruit | chunks within the life layer's reach that the underside crosses | of them with crust strands | strand cells with open air above them | milliseconds of one life pass there |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-crust` | 9 | 9 | 3 | 10 | 3 | 0 | 0.1438 |
+| `plant/void-crust` | 9 | 9 | 3 | 10 | 3 | 0 | 0.1314 |
 
 **A picked fruit grows back: picked from a strand under the crust it goes into the inventory with genes, the cell stays vine with the strand below it whole, and the fruit is there again one growing time later at the place's pace, not before.**
 
@@ -2651,7 +2693,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | forks from the root to the cut bud | growing time at the place's pace (seconds) | buds at the new limbs' ends half a growing time after | seconds until both stood | cut limb's length (cells) | new limbs' lengths | and | milliseconds of one life pass beside it |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-manyhead-cut` | 3 | 240 | 0 | 241 | 2 | 2 | 2 | 0.08437 |
+| `plant/void-manyhead-cut` | 3 | 240 | 0 | 241 | 2 | 2 | 2 | 0.07532 |
 
 **Cutting a manyhead's buds multiplies them only up to a bound its body sets: every limb shortens at each fork, so once the new limbs would be under a cell and a half long a cut bud grows back as one; after every bud is cut once the buds stand at that bound, and cutting them all again leaves them as many.**
 
@@ -2979,25 +3021,25 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | meals | changing one thing | changing two or three | changing more | changing nothing |
 | --- | --- | --- | --- | --- | --- |
-| `biology/wild-meals` | 380 | 24 | 28 | 89 | 239 |
+| `biology/wild-meals` | 380 | 23 | 27 | 89 | 241 |
 
 **Some compounds do nothing as eaten and act only once the body has changed them.**
 
 | Test | meals that act | only once changed |
 | --- | --- | --- |
-| `biology/wild-meals` | 141 | 8 |
+| `biology/wild-meals` | 139 | 8 |
 
 **Some compounds wear the body out, so that a second meal does less than half as much, and most that act do not.**
 
 | Test | meals that act | much weaker the second time |
 | --- | --- | --- |
-| `biology/wild-meals` | 141 | 28 |
+| `biology/wild-meals` | 139 | 27 |
 
 **Some compounds do harm, and most that act do not.**
 
 | Test | meals that act | harmful |
 | --- | --- | --- |
-| `biology/wild-meals` | 141 | 11 |
+| `biology/wild-meals` | 139 | 10 |
 
 **Drinking water slows tolerance: a minute after the same dose, the most worn receptor of a body that drank first has lost less than half as much as that of one that did not.**
 
@@ -3280,7 +3322,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | climbed to | stops reached |
 | --- | --- | --- |
-| `biology/dosed-climb` | 2.048 | 49 |
+| `biology/dosed-climb` | 2.049 | 49 |
 
 [Movement](#movement): **A stair of hidden blocks can be climbed while perception reveals them.**
 
@@ -3296,7 +3338,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | rose to |
 | --- | --- |
-| `hidden/unrevealed` | 0.07163 |
+| `hidden/unrevealed` | 0.09801 |
 
 [Movement](#movement): **Perception that lowers the jump height lowers the jump by as much.**
 
@@ -3372,9 +3414,9 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | starts offered | this far from home after settling |
 | --- | --- | --- |
-| `worlds/spawn-point` | 34 | 0.009591 |
+| `worlds/spawn-point` | 35 | 0.009591 |
 
-**At the mouth of a well that ends in a copy room, four posts stand on the library floor, each two plates over a notice.**
+**At the mouth of a well that ends in a copy room, four posts stand on the library floor, each with a sign on top.**
 
 | Test | posts standing |
 | --- | --- |
@@ -3442,13 +3484,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | sights declared | ways to go | arrived |
 | --- | --- | --- | --- |
-| `creative/sights` | 34 | 35 | 35 |
+| `creative/sights` | 35 | 35 | 35 |
 
 **In creative the cheats list and the map's buttons go from place to place while the world loads, close their screen, and leave the body in the open even where a mark was built over.**
 
 | Test | visits | in the open | the mark was filled |
 | --- | --- | --- | --- |
-| `creative/visits` | 69 | 69 | 1 |
+| `creative/visits` | 71 | 71 | 1 |
 
 **Used in the hand, the rangefinder tells its reading and sets nothing down.**
 
@@ -3460,7 +3502,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | exposures that find | how far off the place it marked is |
 | --- | --- | --- |
-| `systems/sky` | 27 | 8.602 |
+| `systems/sky` | 27 | 26.5 |
 
 **Where Worlds starts the body is on wild ground: a second after the start the area is that ground's, and one toast shows it as a place found for the first time.**
 
@@ -3592,13 +3634,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | quarters | reading hall | of them with the table | atrium | of them open | library alone | of them floored, no table |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `areas/library` | 300 | 40 | 40 | 24 | 24 | 236 | 236 |
+| `areas/library` | 300 | 34 | 34 | 44 | 44 | 222 | 222 |
 
-**Telling which place the body is in, from the rules that build the places, costs under a hundredth of a 60 Hz frame a call at each place measured in Worlds: on the ground at the start, in a place of the void, in a temple on the bottom rock, on a library's floor at its well and on the last tread of the well; the least of five rounds of forty calls.**
+**Telling which place the body is in, from the rules that build the places, costs under a fiftieth of a 60 Hz frame a call at each place measured in Worlds: on the ground at the start, in a place of the void, in a temple on the bottom rock, on a library's floor at its well and on the last tread of the well; the least of five rounds of forty calls.**
 
 | Test | at the start, microseconds | in the void | in a temple | on the library's floor | on the well's last tread | places deep in the void | in the temple | on the well's last tread |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `areas/cost` | 14.82 | 16.77 | 66.46 | 119.8 | 1.27 | 3 | 4 | 2 |
+| `areas/cost` | 14.92 | 15.4 | 64.64 | 118.1 | 1.229 | 3 | 4 | 2 |
 
 **The finds under Worlds' ground are places of their own: going down the vertical line under each ground vertex near the start, where the area first names a geode its crystal lies on that line within twelve cells, where it names a bunker its steel floor does, and where it names a lab its plaster walls do.**
 
@@ -3642,7 +3684,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | microseconds a call | places deep |
 | --- | --- | --- |
-| `areas/great-tree` | 1.366 | 1 |
+| `areas/great-tree` | 1.325 | 1 |
 
 **The arbor's climbed tree is a place: at every stop of its route up the stair round its trunk the area is great tree, stair, or great tree, deck where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.**
 
@@ -3654,13 +3696,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | standing in a room | named by a building's use | first room named otherwise | as | standing under open sky | named the city alone |
 | --- | --- | --- | --- | --- | --- | --- |
-| `areas/city-buildings` | 128 | 128 | 0 | `` | 421 | 421 |
+| `areas/city-buildings` | 115 | 115 | 0 | `` | 421 | 421 |
 
 **Telling which building the body is in costs a few microseconds a call once the plan of the lots around it is known: in the first building room found by the city's start, the least of five rounds of forty calls.**
 
 | Test | microseconds a call | places deep |
 | --- | --- | --- |
-| `areas/city-buildings` | 1.101 | 2 |
+| `areas/city-buildings` | 1.062 | 2 |
 
 **An altar says what it needs: used with no votive carried it says so and where temples keep them, and with a votive but no mark made it says to mark a place first, keeps the votive and opens nothing.**
 
@@ -3674,7 +3716,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- |
 | `votive/rules` | `base:limestone` | 3 |
 
-**Used with a votive carried, an altar opens where you have been on the map with the first mark chosen, and Esc closes it again with nothing spent and the body where it was.**
+**Used with a votive carried, an altar lists the marks with the first one chosen, and Esc closes it again with nothing spent and the body where it was.**
 
 | Test | offered the marks | votives after Esc |
 | --- | --- | --- |
@@ -3692,11 +3734,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- | --- | --- |
 | `votive/rules` | 1 | 2 | 1 | 0 |
 
-**An altar set down away from any temple works as a temple's does: placed near the start of Worlds and used with a votive, a click on the temple's mark and a click on go there take the body back to the temple and spend one votive.**
+**An altar set down away from any temple works as a temple's does: placed near the start of Worlds and used with a votive, one click on the temple's mark in its list takes the body back to the temple and spends one votive.**
 
-| Test | altar set down | clicked the mark | clicked go there | at the temple's mark | votives left | last said |
-| --- | --- | --- | --- | --- | --- | --- |
-| `votive/rules` | 1 | 1 | 1 | 1 | 1 | `The votive took you to Mark 2.` |
+| Test | altar set down | mark listed | at the temple's mark | votives left | last said |
+| --- | --- | --- | --- | --- | --- |
+| `votive/rules` | 1 | 1 | 1 | 1 | `The votive took you to Mark 2.` |
 
 **In survival a votive is earned on the bottom rock and takes the body home: with the start of Worlds marked, a body walks from the bottom rock onto a temple's court, up its steps and through its door to the chest before the altar, opens it, takes the votive, lays it on the altar and stands at its mark, the votive spent.**
 
@@ -3729,6 +3771,8 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | Test | refused | in a world |
 | --- | --- | --- |
 | `ui/start-menu` | 1 | 0 |
+
+**A save keeps the block shape its world was made with.** Checked by `mesh/shapes`.
 
 **A save keeps every block the player changed.**
 
@@ -3765,6 +3809,12 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | Test | one less the cosine between the views |
 | --- | --- |
 | `save/outrun` | -1.192e-07 |
+
+**Every choice on the settings screen is still chosen when the settings are read back.**
+
+| Test | choices | read back |
+| --- | --- | --- |
+| `save/settings` | 9 | 9 |
 
 **A save written by a build with an older plugin interface, in the same save format, lists as playable and loads: the body comes back where it was saved, away from the start.**
 
@@ -4029,13 +4079,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | items offered | items there are | states among them | water taken |
 | --- | --- | --- | --- | --- |
-| `ui/catalog` | 233 | 249 | 16 | 81 |
+| `ui/catalog` | 243 | 259 | 16 | 81 |
 
 **Every block and every ware has an icon that tells its kind.**
 
 | Test | items | without one |
 | --- | --- | --- |
-| `ui/catalog` | 249 | 0 |
+| `ui/catalog` | 259 | 0 |
 
 **What is put in the trash can be taken back out while the inventory is open.**
 
@@ -4083,13 +4133,13 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | screens measured | sizes each | that overran | places on the map | links on the map |
 | --- | --- | --- | --- | --- | --- |
-| `ui/fits` | 556 | 5 | 0 | 95 | 135 |
+| `ui/fits` | 570 | 5 | 0 | 95 | 135 |
 
 **The cheats screen's list of everything in Worlds fits: at every size, scrolled through to its end, no text is cut off, nothing is drawn outside the window and no two controls overlap.**
 
 | Test | things listed | pages scrolled at all sizes | that overran |
 | --- | --- | --- | --- |
-| `ui/fits-sights` | 34 | 10 | 0 |
+| `ui/fits-sights` | 35 | 9 | 0 |
 
 **The journal of a long game in Worlds fits with the places reached in it: at every size, scrolled through to its ends, no text is cut off, nothing is drawn outside the window and no two controls overlap.**
 
@@ -4196,11 +4246,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- |
 | `creative/sights` | 5 | 0 |
 
-**A card uses the room it has: the library alone on where you have been, at 1280x720, is drawn wider than the narrowest card, as wide as a card grows, within the pane, and shows its rooms.**
+**A map that fits opens at its full size: the library alone on where you have been, at 1280x720, is drawn unshrunk, as wide as its longest row, within the pane, and shows its rooms.**
 
-| Test | card width | widest card | pane width | narrowest card |
+| Test | card width | its longest row | pane width | zoom |
 | --- | --- | --- | --- | --- |
-| `areas/layout` | 440 | 440 | 837 | 255 |
+| `areas/layout` | 233 | 233 | 837 | 1 |
 
 **Where you have been is a graph whose cards stay put: each place that holds rooms is a card, its rooms rows inside it in the order found and indented by how deep they lie, and a place found later takes a free cell beside the card of the place it was reached from, while every card already drawn keeps its cell.**
 
@@ -4230,11 +4280,11 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 | --- | --- | --- | --- |
 | `areas/view` | 6 | 6 | 6 |
 
-**Where you have been moves under the mouse: dragged from a bare spot, every card follows the pointer, and the wheel moves it a few rows.**
+**Where you have been moves under the mouse: dragged from a bare spot, every card follows the pointer, and the wheel zooms: turned back it draws the cards larger, and turned ahead again it draws them as they were.**
 
-| Test | dragged across | dragged down | rolled down |
-| --- | --- | --- | --- |
-| `areas/view` | 30 | 20 | 87 |
+| Test | dragged across | dragged down | row width | zoomed in | zoomed back |
+| --- | --- | --- | --- | --- | --- |
+| `areas/view` | 30 | 20 | 227 | 268.6 | 227 |
 
 **The map key closes the map again, and nothing new waits unseen.** Checked by `areas/view`.
 
@@ -4242,7 +4292,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | passages | lines drawn at both sizes | ending on their rows' edges | segments through a card | places and marks | reached by keys |
 | --- | --- | --- | --- | --- | --- | --- |
-| `areas/lines` | 135 | 204 | 204 | 0 | 95 | 95 |
+| `areas/lines` | 135 | 270 | 270 | 0 | 95 | 95 |
 
 **On the map the mark key's map is where marks are made: the mark key opens it, space marks where the body stands, and the new mark appears at once on the row of the place it was made in and is the one chosen; made again after walking on, a second mark does the same.**
 
@@ -4296,7 +4346,7 @@ Of those, reached once trips made in test scenes count too: a pivot of the Ship.
 
 | Test | keys pressed to the temple's mark | reached it | came back |
 | --- | --- | --- | --- |
-| `votive/rules` | 3 | 1 | 1 |
+| `votive/rules` | 1 | 1 | 1 |
 
 ### Screens: acted on by
 

@@ -1,11 +1,12 @@
 module app.scripts.ui;
 
 import app.script : Script, degrees, materialNamed, named, recipeNamed;
-import areas = app.scripts.areas;
+import app.scripts.areamap : longHistory;
+import app.scripts.areas : longestAreaPath;
 import app.scripts.claims : Measure, Topic, claim, link, titleOf;
 import app.scripts.journal : longJournal;
+import app.scripts.mapkeys : clickAt, spotActing;
 import app.scripts.tests : AHEAD_DEGREES, Bench, LEAST_FREE_FRACTION, MENU_HEIGHT, MENU_WIDTH, SCREEN_SIZES, benchUnder, largestDifference, measureFit, overlappingControls, writeLine;
-import temples = app.scripts.temples;
 import walk = app.scripts.walk;
 import base.array : Array;
 import base.bits : Bits;
@@ -18,9 +19,9 @@ import common.character.controller : MovementMode;
 import common.material : materialCount;
 import common.perception : Channel, presetNamed;
 import common.position : Position;
-import geometry.cube : Cell;
 import contract.material : Material;
 import contract.registry : Choices, Parameter;
+import geometry.cube : Cell;
 import plugins.crafting.crafting : HAND, IdSet, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount;
@@ -30,13 +31,14 @@ import plugins.game.areas : AreaId, AreaPath, Finding, MapPlace = Place, Toast;
 import plugins.game.around : BlockSpot;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.chat : CHAT;
+import plugins.game.cheats : BUILT_IN_CHEATS;
 import plugins.game.clicks : HudClick, Pressed, clickHud, pointHud;
 import plugins.game.clones : toggleRecording;
+import plugins.game.clonescreen : buildSpoolEditor;
 import plugins.game.config : ClientConfig;
 import plugins.game.craftable : CRAFTABLE, Craftable, Listing, listingsAt, standingOf;
 import plugins.game.game : ChunkSupply, Game, MOST_NOTES;
-import plugins.game.clonescreen : buildSpoolEditor;
-import plugins.game.guide : GOALS, TEXT_CAPACITY, currentGoal, showItem, showPage, withKeys;
+import plugins.game.guide : QUESTS,TEXT_CAPACITY, currentQuest, showItem, showPage, withKeys;
 import plugins.game.hud : Box, COLUMN_COUNT, Column, Hud, LINE_CAPACITY, Panel;
 import plugins.game.icons : Icon, iconOf;
 import plugins.game.input : Controls, ESCAPE_KEY, Request;
@@ -44,18 +46,17 @@ import plugins.game.itemscreen : clearTrash, miningLine;
 import plugins.game.keys : FrameInput, Key, KeyStroke;
 import plugins.game.mapabout : aboutArea;
 import plugins.game.mapgraph : markPlace, renameMark, visitHome, visitMark;
-import plugins.game.menuscreen : unfold;
 import plugins.game.markers : buildMarkers;
 import plugins.game.marks : toggleMark;
+import plugins.game.menuscreen : unfold;
 import plugins.game.mining : highestMiningTier, toolFor;
 import plugins.game.names : NAME_CAPACITY, itemName;
 import plugins.game.naming : Label;
 import plugins.game.notes : NoteKind, describe;
 import plugins.game.restart : pickWorldName, restartGame, worldgenOf;
-import plugins.game.senses : toggleSense;
 import plugins.game.save : Remap, Writer;
-import plugins.game.cheats : BUILT_IN_CHEATS;
 import plugins.game.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
+import plugins.game.senses : toggleSense;
 import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow;
 import plugins.game.signals : keepSignalBlock;
 import plugins.game.signalscreen : buildSignalScreen;
@@ -120,22 +121,22 @@ void uiChat(ref Script world) {
     world.game.closeScreen();
 }
 
-uint goalNamed(ref Script world, const(char)[] name) {
-    uint goal = 0;
-    while (goal < world.game.tables.guide.goals.length && world.game.tables.guide.goals.ptr[goal].name != name) {
-        goal += 1;
+uint questNamed(ref Script world, const(char)[] name) {
+    uint quest = 0;
+    while (quest < world.game.tables.guide.quests.length && world.game.tables.guide.quests.ptr[quest].name != name) {
+        quest += 1;
     }
-    return goal;
+    return quest;
 }
 
 void questSignals(ref Script world) {
     Bench bench = benchUnder(world);
-    uint lever = goalNamed(world, "game:quest-lever");
-    world.check(lever < world.game.tables.guide.goals.length, "no quest asks for a lever");
+    uint lever = questNamed(world, "game:quest-lever");
+    world.check(lever < world.game.tables.guide.quests.length, "no quest asks for a lever");
     if (!world.isFailed) {
-        bool before = world.game.goalsDone.has(lever);
+        bool before = world.game.questsDone.has(lever);
         bench.set(world, Cell(1, 3, 3), "game:lever");
-        world.claim(Topic.learning, "Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.", !before && world.game.goalsDone.has(lever), Measure.of("quest", world.game.tables.guide.goals.ptr[lever].topic));
+        world.claim(Topic.learning, "Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.", !before && world.game.questsDone.has(lever), Measure.of("quest", world.game.tables.guide.quests.ptr[lever].topic));
     }
 }
 
@@ -634,7 +635,7 @@ void uiStartMenu(ref Script world) {
         buildMenuHud(hud, fresh, controls);
         flow.pause(fresh);
         MenuBuilt left = buildMenuHud(hud, fresh, controls);
-        world.claim(Topic.screens, "Leaving a world for the menu after it has stepped shows the in-game menu: its controls are built and the game still counts itself in the world it left.",left.screen == Screen.menu && left.controls > 0 && flow.isInWorld() && !fresh.isOutsideWorld(),Measure.of("controls", left.controls), Measure.of("markers", left.markers));
+        world.claim(Topic.screens, "Leaving a world for the menu after it has stepped shows the in-game menu: its controls are built and the game still counts itself in the world it left.", left.screen == Screen.menu && left.controls > 0 && flow.isInWorld() && !fresh.isOutsideWorld(), Measure.of("controls", left.controls), Measure.of("markers", left.markers));
     }
     WorldFlow refusing;
     refusing.store = SaveStore(null, &noSaveNames, &noSaveStart, &cutShortSave, &keepNoSave, &removeNoSave);
@@ -678,7 +679,7 @@ void uiCompoundSearch(ref Script world) {
                 wrong += 1;
             }
         }
-        world.claim(Topic.screens, "In creative the chemistry sheet finds compounds by part of their name, among those held, the gases and what each living thing makes where you stand.", isFoundBy(world.game, wanted.molecule) && wrong == 0, Measure.of("candidates", found.length), Measure.of("made by living things here", living), Measure.of("matching the name", matched), Measure.of("shown against the name", wrong));
+        world.claim(Topic.screens, "In creative the Body screen finds compounds by part of their name, among those held, the gases and what each living thing makes where you stand.", isFoundBy(world.game, wanted.molecule) && wrong == 0, Measure.of("candidates", found.length), Measure.of("made by living things here", living), Measure.of("matching the name", matched), Measure.of("shown against the name", wrong));
         world.game.search = Label.init;
         pharma(world.game).catalog.molecule = wanted.molecule.rotated(SEARCH_TURN);
         pharma(world.game).shape = ShapeFilter.drawn;
@@ -688,7 +689,7 @@ void uiCompoundSearch(ref Script world) {
                 shaped += 1;
             }
         }
-        world.claim(Topic.screens, "Searching by shape finds a compound whose fragments sit where the shape drawn at a catalog has them, however the drawing is turned.", isFoundBy(world.game, wanted.molecule) && shaped <= found.length, Measure.of("candidates", found.length), Measure.of("holding the shape", shaped));
+        world.claim(Topic.screens, "Searching by shape finds a compound whose pieces sit where the shape drawn at a book finder has them, however the drawing is turned.", isFoundBy(world.game, wanted.molecule) && shaped <= found.length, Measure.of("candidates", found.length), Measure.of("holding the shape", shaped));
         uint before = cast(uint) world.game.compounds.length;
         takeFound(world.game, cast(uint) found.length - 1);
         MaybeIndex!uint taken = compoundIndexOf(world.game, wanted.molecule);
@@ -751,7 +752,7 @@ void uiFits(ref Script world) {
     world.wait(1);
     world.game.toggleRecording();
     world.game.rules = Rules.creative;
-    areas.longHistory(world.game);
+    longHistory(world.game);
     longJournal(world);
     Hud hud;
     Controls controls = Controls.make(world.game.linkage.extras);
@@ -787,7 +788,7 @@ void uiFits(ref Script world) {
     measureFit(world, hud, controls, broken);
     measured += 1;
     world.game.closeScreen();
-    world.game.areas.toast = Maybe!Toast.of(Toast(areas.longestAreaPath(world.game), world.game.time, Finding.discovered));
+    world.game.areas.toast = Maybe!Toast.of(Toast(longestAreaPath(world.game), world.game.time, Finding.discovered));
     measureFit(world, hud, controls, broken);
     measured += 1;
     world.game.areas.toast = Maybe!Toast.init;
@@ -887,18 +888,18 @@ void uiGuide(ref Script world) {
         }
         titled += 1;
     }
-    foreach (ref goal; world.game.tables.guide.goals.slice()) {
+    foreach (ref quest; world.game.tables.guide.quests.slice()) {
         char[TEXT_CAPACITY] buffer;
-        if (hasBrace(withKeys(goal.text, controls, world.game.linkage.extras, buffer[]))) {
+        if (hasBrace(withKeys(quest.text, controls, world.game.linkage.extras, buffer[]))) {
             unresolved += 1;
         }
     }
-    world.claim(Topic.screens, "Every page and goal of the guide names keys that exist, and every page that lists laws names a topic that has them.", titled > 0 && unresolved == 0, Measure.of("pages", titled), Measure.of("goals", world.game.tables.guide.goals.length), Measure.of("with a name that is nothing", unresolved));
+    world.claim(Topic.screens, "Every page and quest of the guide names keys that exist, and every page that lists laws names a topic that has them.", titled > 0 && unresolved == 0, Measure.of("pages", titled), Measure.of("quests", world.game.tables.guide.quests.length), Measure.of("with a name that is nothing", unresolved));
     controls.keyDown(world.game, "h", KeyStroke.first);
     bool opened = world.game.screen == Screen.guide;
     controls.keyDown(world.game, "h", KeyStroke.first);
     world.claim(Topic.screens, "The guide key opens the guide and closes it.", opened && world.game.screen == Screen.none);
-    MaybeIndex!uint first = currentGoal(world.game);
+    MaybeIndex!uint first = currentQuest(world.game);
     world.game.store(Stack(world.game.named("base:oak-wood"), 1));
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
@@ -906,22 +907,22 @@ void uiGuide(ref Script world) {
     world.check(world.placeBlock(), "could not set the wood down");
     world.step();
     world.check(world.breakBlock(), "could not break the wood");
-    MaybeIndex!uint second = currentGoal(world.game);
-    world.claim(Topic.learning, "A player who starts is shown one thing to do, and doing it shows the next.", first == MaybeIndex!uint.of(0) && second == MaybeIndex!uint.of(1), Measure.of("goals", world.game.tables.guide.goals.length));
+    MaybeIndex!uint second = currentQuest(world.game);
+    world.claim(Topic.learning, "A player who starts is shown one thing to do, and doing it shows the next.", first == MaybeIndex!uint.of(0) && second == MaybeIndex!uint.of(1), Measure.of("quests", world.game.tables.guide.quests.length));
     Writer writer;
-    GOALS.write(world.game, writer);
-    world.game.goalsDone = IdSet.init;
+    QUESTS.write(world.game, writer);
+    world.game.questsDone = IdSet.init;
     Remap remap;
-    GOALS.read(world.game, writer.bytes.slice(), remap);
-    world.link(Topic.saves, Topic.learning, "Which of the first things to do are done is in the save.", currentGoal(world.game) == second);
+    QUESTS.read(world.game, writer.bytes.slice(), remap);
+    world.link(Topic.saves, Topic.learning, "Which of the first things to do are done is in the save.", currentQuest(world.game) == second);
     writer.bytes.release();
-    uint copper = goalNamed(world, "game:find-copper");
-    world.check(copper < world.game.tables.guide.goals.length, "no goal asks for copper");
+    uint copper = questNamed(world, "game:quest-copper");
+    world.check(copper < world.game.tables.guide.quests.length, "no quest asks for copper");
     if (!world.isFailed) {
-        bool before = world.game.goalsDone.has(copper);
+        bool before = world.game.questsDone.has(copper);
         world.game.store(Stack(world.game.named("game:copper-bar"), 1));
         world.step();
-        world.claim(Topic.learning, "Having copper meets the goal that asks for it, however it was come by.", !before && world.game.goalsDone.has(copper));
+        world.claim(Topic.learning, "Having copper meets the quest that asks for it, however it was come by.", !before && world.game.questsDone.has(copper));
     }
 }
 
@@ -1065,7 +1066,7 @@ void uiCheats(ref Script world) {
     world.game.areas.chosen = Maybe!MapPlace.of(markPlace(0));
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint travelling = hotspotsOf(hud, UiKind.act);
-    Maybe!Box going = temples.spotActing(hud, &visitHome, 0);
+    Maybe!Box going = spotActing(hud, &visitHome, 0);
     world.game.rules = Rules.survival;
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint staying = hotspotsOf(hud, UiKind.act);
@@ -1073,7 +1074,7 @@ void uiCheats(ref Script world) {
     world.game.rules = Rules.creative;
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     if (going.exists) {
-        areas.clickAt(world, hud, controls, going.value);
+        clickAt(world, hud, controls, going.value);
     }
     Position back = world.game.characterState.position;
     float apart = largestDifference(start.local, back.local);

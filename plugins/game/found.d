@@ -87,7 +87,7 @@ Tape tapeOf(ref const Game game, ref const FoundTape found) {
         Flags!Key held;
         held.set(Key.forward);
         if (isJumpFrame(found, frame, frames)) {
-            held.set(Key.up);
+            held.set(Key.jump);
         }
         made.frames.append(CloneFrame(FOUND_STEP, Angle(0), Angle(0), held));
     }

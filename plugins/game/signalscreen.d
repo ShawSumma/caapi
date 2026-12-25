@@ -88,16 +88,7 @@ bool isSender(SignalPart part) {
     return readsOf(part) > 0 || part == SignalPart.logic || part == SignalPart.tally;
 }
 
-SignalBlock* shownBlock(ref Game game) {
-    uint* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
-    if (found is null) {
-        return null;
-    } else {
-        return &game.signals.blocks.ptr[*found];
-    }
-}
-
-const(SignalBlock)* blockShown(ref const Game game) {
+inout(SignalBlock)* shownBlock(ref inout Game game) {
     const(uint)* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
     if (found is null) {
         return null;
@@ -111,7 +102,7 @@ const(char)[] readsTitle(ref const Game game, uint index, char[] buffer) {
 }
 
 bool isReadsChosen(ref const Game game, uint index) {
-    const(SignalBlock)* block = blockShown(game);
+    const(SignalBlock)* block = shownBlock(game);
     return block !is null && block.reads == index;
 }
 
@@ -127,12 +118,12 @@ const(char)[] wireTitle(ref const Game game, uint index, char[] buffer) {
 }
 
 bool isHeard(ref const Game game, uint index) {
-    const(SignalBlock)* block = blockShown(game);
+    const(SignalBlock)* block = shownBlock(game);
     return block !is null && !block.unheard.has(game.tables.signals.wires.ptr[index]);
 }
 
 bool isSent(ref const Game game, uint index) {
-    const(SignalBlock)* block = blockShown(game);
+    const(SignalBlock)* block = shownBlock(game);
     return block !is null && !block.unsent.has(game.tables.signals.wires.ptr[index]);
 }
 
@@ -180,7 +171,7 @@ const(char)[] digitTitle(ref const Game game, uint index, char[] buffer) {
 }
 
 bool isDigitChosen(ref const Game game, uint index) {
-    const(SignalBlock)* block = blockShown(game);
+    const(SignalBlock)* block = shownBlock(game);
     if (block is null) {
         return false;
     } else if (block.lines[DIGIT_LINE].state == LineState.empty) {
@@ -230,7 +221,7 @@ void buildSignalScreen(ref Hud hud, ref const Game game, Box area) {
         }
         known.release();
         if (block.part == SignalPart.spool) {
-            choiceRows(hud, game, panel, "Loop",Playing.max + 1, &playingTitle, &isPlayingChosen, &choosePlaying);
+            choiceRows(hud, game, panel, "Loop", Playing.max + 1, &playingTitle, &isPlayingChosen, &choosePlaying);
         }
         if (readsOf(block.part) > 0) {
             choiceRows(hud, game, panel, "Reports", readsOf(block.part), &readsTitle, &isReadsChosen, &chooseReads);

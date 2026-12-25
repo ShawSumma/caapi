@@ -2,16 +2,16 @@ module plugins.game.visited;
 
 import core.stdc.math : ceilf, floorf;
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
+import base.maybe : Maybe;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.drawing : ScreenPoint;
 import plugins.game.areas : AREA_TOAST, AreaId, Place, PlaceKind, areaOfPlace, areaTitle, discoveryOf;
 import plugins.game.game : Game;
-import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LEAST_ZOOM, LINE_CAPACITY, Measures, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, ZOOM_STEP, faded, placeTitle;
+import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LEAST_MAP_ZOOM, LINE_CAPACITY, Measures, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, ZOOM_STEP, faded, goalTitle;
 import plugins.game.mapabout : buildAbout, keysHint;
-import plugins.game.mapgraph : Card, GridCell, HERE_TAB, Link, MapGraph, Row, WAY_CAPACITY, areaPlace, choosePlace, graphOf, isOpened, markName, markPlace, placeCode, placeOfCode;
+import plugins.game.mapgraph : Card, GridCell, HERE_TAB, MapGraph, Row, RowCrossing, WAY_CAPACITY, areaPlace, choosePlace, graphOf, isOpened, markName, markPlace, placeCode, placeOfCode;
 import plugins.game.maplayout : CardLine, LineKind, MOST_INDENTS, Picture, STRIP_LABEL, Shape, Sizes, chipWidth, isMeeting, isOnWay, labelLeft, layStrip, overlapOf, pictureOf, shiftToShow, stripHeight;
 import plugins.game.ui : UiAction;
 import plugins.game.widgets : actOn, tooltip;
@@ -21,7 +21,7 @@ enum uint FIRST_DOWN_LANE = 1;
 enum uint ABOUT_COLUMNS = 33;
 enum uint MOST_HINT_LINES = 2;
 enum float ABOUT_SHARE = 0.42f;
-enum float LINK_SHADE = 0.22f;
+enum float CROSSING_SHADE = 0.22f;
 enum float GLOW_SHADE = 0.35f;
 enum float LEAST_OPENING_ZOOM = 0.75f;
 enum float CARD_RIM_SHADE = 0.5f;
@@ -29,7 +29,7 @@ enum float TITLE_SHADE = 0.25f;
 enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
 enum uint MOST_PATH_POINTS = 6;
-enum string NOTHING_YET = "No places yet. Areas you enter are added here, with the paths between them.";
+enum string NOTHING_YET = "No places yet. Places you reach are added here, with the ways between them.";
 
 enum Side : ubyte {
     left,
@@ -62,8 +62,8 @@ float glowOf(ref const Game game, AreaId area) {
     }
 }
 
-float wayGlowOf(ref const Game game, uint crossing) {
-    if (crossing < game.areas.fresh.ways) {
+float crossingGlowOf(ref const Game game, uint crossing) {
+    if (crossing < game.areas.fresh.crossings) {
         return 0;
     } else {
         Time since = game.time - higherOf(game.areas.shownAt, game.areas.crossings.ptr[crossing].last);
@@ -71,7 +71,7 @@ float wayGlowOf(ref const Game game, uint crossing) {
     }
 }
 
-bool isWayLink(const(AreaId)[] way, AreaId one, AreaId other) {
+bool isWayCrossing(const(AreaId)[] way, AreaId one, AreaId other) {
     size_t index = 1;
     while (index < way.length && !((way[index - 1] == one && way[index] == other) || (way[index - 1] == other && way[index] == one))) {
         index += 1;
@@ -202,9 +202,9 @@ struct Ends {
     Side farSide;
 }
 
-Ends endsOf(ref const Picture picture, ref const MapGraph graph, ref const Link link) {
-    uint near = picture.standIn.ptr[link.near];
-    uint far = picture.standIn.ptr[link.far];
+Ends endsOf(ref const Picture picture, ref const MapGraph graph, ref const RowCrossing crossing) {
+    uint near = picture.standIn.ptr[crossing.near];
+    uint far = picture.standIn.ptr[crossing.far];
     GridCell from = graph.cards.ptr[picture.lines.ptr[near].card].cell;
     GridCell to = graph.cards.ptr[picture.lines.ptr[far].card].cell;
     if (to.column > from.column) {
@@ -230,14 +230,14 @@ float sideX(ref const Picture picture, uint line, Side side) {
     }
 }
 
-Look lookOf(ref const Game game, ref const MapGraph graph, ref const Link link) {
-    AreaId near = graph.rows.ptr[link.near].area;
-    AreaId far = graph.rows.ptr[link.far].area;
+Look lookOf(ref const Game game, ref const MapGraph graph, ref const RowCrossing crossing) {
+    AreaId near = graph.rows.ptr[crossing.near].area;
+    AreaId far = graph.rows.ptr[crossing.far].area;
     Maybe!AreaId chosen;
     if (graph.chosen.exists) {
         chosen = areaOfPlace(game, graph.chosen.value);
     }
-    if (isWayLink(graph.way.slice(), near, far)) {
+    if (isWayCrossing(graph.way.slice(), near, far)) {
         return Look.way;
     } else if (chosen.exists && (chosen.value == near || chosen.value == far)) {
         return Look.touching;
@@ -286,8 +286,8 @@ void pathsOf(ref const Hud hud, ref const Game game, ref const MapGraph graph, r
     Array!uint taken;
     ports.resize(2 * picture.lines.length);
     taken.resize(2 * picture.lines.length);
-    foreach (ref link; graph.links.slice()) {
-        Ends ends = endsOf(picture, graph, link);
+    foreach (ref crossing; graph.crossings.slice()) {
+        Ends ends = endsOf(picture, graph, crossing);
         if (ends.near != ends.far && !isInside(picture, ends)) {
             ports.ptr[2 * ends.near + ends.nearSide] += 1;
             ports.ptr[2 * ends.far + ends.farSide] += 1;
@@ -296,12 +296,12 @@ void pathsOf(ref const Hud hud, ref const Game game, ref const MapGraph graph, r
     Array!Lanes across;
     Array!Lanes down;
     float band = picture.sizes.rowH;
-    foreach (ref link; graph.links.slice()) {
-        Ends ends = endsOf(picture, graph, link);
+    foreach (ref crossing; graph.crossings.slice()) {
+        Ends ends = endsOf(picture, graph, crossing);
         if (ends.near != ends.far && isInside(picture, ends)) {
             Path path = insideOf(hud, graph, picture, ends);
-            path.look = lookOf(game, graph, link);
-            path.crossing = link.crossing;
+            path.look = lookOf(game, graph, crossing);
+            path.crossing = crossing.crossing;
             paths.append(path);
         } else if (ends.near != ends.far) {
             uint nearPort = 2 * ends.near + ends.nearSide;
@@ -315,8 +315,8 @@ void pathsOf(ref const Hud hud, ref const Game game, ref const MapGraph graph, r
             GridCell from = graph.cards.ptr[picture.lines.ptr[ends.near].card].cell;
             GridCell to = graph.cards.ptr[picture.lines.ptr[ends.far].card].cell;
             Path path;
-            path.look = lookOf(game, graph, link);
-            path.crossing = link.crossing;
+            path.look = lookOf(game, graph, crossing);
+            path.crossing = crossing.crossing;
             path.add(start);
             if (from.column == to.column || from.column + 1 == to.column || to.column + 1 == from.column) {
                 int channel = lowerOf(from.column, to.column);
@@ -365,18 +365,18 @@ void drawPath(ref Hud hud, Box clip, ref const Path path, float thickness, uint 
     }
 }
 
-void drawLinks(ref Hud hud, ref const Game game, Box clip, const(Path)[] paths, Route route) {
+void drawCrossings(ref Hud hud, ref const Game game, Box clip, const(Path)[] paths, Route route) {
     float thin = higherOf(hud.scale, 1.0f);
     float thick = NEEDLE_THICKNESS * thin;
     foreach (ref path; paths) {
-        float glow = wayGlowOf(game, path.crossing);
+        float glow = crossingGlowOf(game, path.crossing);
         if (glow > 0 && path.route == route) {
             drawPath(hud, clip, path, 2 * thick, faded(GOLD, glow * GLOW_SHADE));
         }
     }
     foreach (ref path; paths) {
         if (path.look == Look.faint && path.route == route) {
-            drawPath(hud, clip, path, thin, faded(CYAN, LINK_SHADE));
+            drawPath(hud, clip, path, thin, faded(CYAN, CROSSING_SHADE));
         }
     }
     foreach (ref path; paths) {
@@ -509,7 +509,7 @@ void markTooltip(ref Hud hud, ref const Game game) {
     Maybe!UiAction action = hud.actionAt();
     if (hud.pointing == Pointing.known && action.exists && action.value.act is &choosePlace && placeOfCode(action.value.index).kind == PlaceKind.mark) {
         char[LINE_CAPACITY] named;
-        tooltip(hud, placeTitle(game, placeOfCode(action.value.index).index + 1, named[]));
+        tooltip(hud, goalTitle(game, placeOfCode(action.value.index).index + 1, named[]));
     }
 }
 
@@ -535,11 +535,11 @@ void drawGraph(ref Hud hud, ref const Game game, ref const MapGraph graph, Box p
     }
     Array!Path paths;
     pathsOf(hud, game, graph, picture, paths);
-    drawLinks(hud, game, area, paths.slice(), Route.between);
+    drawCrossings(hud, game, area, paths.slice(), Route.between);
     foreach (index; 0 .. cast(uint) graph.cards.length) {
         drawCard(hud, game, graph, picture, index);
     }
-    drawLinks(hud, game, area, paths.slice(), Route.inside);
+    drawCrossings(hud, game, area, paths.slice(), Route.inside);
     hud.restore(kept);
     layStrip(hud, graph, picture, below);
     drawStrip(hud, game, graph, picture);
@@ -553,7 +553,7 @@ float openingZoom(ref Hud hud, ref const Game game, ref const MapGraph graph, Bo
     while (zoom > LEAST_OPENING_ZOOM && !isWholeAt(hud, game, graph, area, zoom)) {
         zoom /= ZOOM_STEP;
     }
-    return higherOf(zoom, LEAST_ZOOM);
+    return higherOf(zoom, LEAST_MAP_ZOOM);
 }
 
 bool isWholeAt(ref Hud hud, ref const Game game, ref const MapGraph graph, Box area, float zoom) {
@@ -597,4 +597,3 @@ void buildPlaces(ref Hud hud, ref const Game game, Box body) {
     hud.closeScroll(panel, panes.about, Column.second);
     graph.release();
 }
-

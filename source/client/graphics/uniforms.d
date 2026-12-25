@@ -105,7 +105,7 @@ WaterUniforms waterUniforms(ref const LocalWorld world) {
     }
     Maybe!Material atEye = materialAtEye(world);
     if (atEye.exists) {
-        made.eye =(*materials).clearSlotOf(atEye.value);
+        made.eye = (*materials).clearSlotOf(atEye.value);
     }
     return made;
 }

@@ -25,6 +25,7 @@ enum Rhythm EVERY_HEIGHT = Rhythm(0, 0, 0, Repeat.always);
 enum uint PERCENT = 100;
 enum uint FACE_CORNERS = 5;
 enum uint EDGE_FACES = 4;
+enum uint QUARTERS = 4;
 enum int PORT = 4;
 enum ulong MIX = TAG_MIX;
 enum uint MIX_SHIFT = 24;
@@ -83,8 +84,52 @@ struct Offset {
     float y;
 }
 
+Span at(int cell) {
+    return Span(cell, cell);
+}
+
+Span centered(int half) {
+    return Span(-half, half - 1);
+}
+
 Box boxOf(Span x, Span y, Span z) {
     return Box(ColumnCell(x.low, y.low, z.low), ColumnCell(x.high, y.high, z.high));
+}
+
+Box[4] boxesAround(Span x, Span y, Span holeX, Span holeY, Span z) {
+    return [boxOf(Span(x.low, holeX.low - 1), y, z), boxOf(Span(holeX.high + 1, x.high), y, z), boxOf(holeX, Span(y.low, holeY.low - 1), z), boxOf(holeX, Span(holeY.high + 1, y.high), z)];
+}
+
+Box[4] rimBoxes(Span x, Span y, Span z) {
+    return boxesAround(x, y, Span(x.low + 1, x.high - 1), Span(y.low + 1, y.high - 1), z);
+}
+
+bool isNeverBlank()(int y, int z) {
+    return false;
+}
+
+void eachPartRun(alias partAt, alias lay, alias isBlankRow = isNeverBlank, Part)(int across, Part outside) {
+    foreach (z; 0 .. across) {
+        foreach (y; 0 .. across) {
+            if (!isBlankRow(y, z)) {
+                Part open = outside;
+                int first = 0;
+                foreach (x; 0 .. across + 1) {
+                    Part part = outside;
+                    if (x < across) {
+                        part = partAt(x, y, z);
+                    }
+                    if (part != open) {
+                        if (open != outside) {
+                            lay(open, boxOf(Span(first, x - 1), at(y), at(z)));
+                        }
+                        open = part;
+                        first = x;
+                    }
+                }
+            }
+        }
+    }
 }
 
 Box alongLine(Span x, Span y) {
@@ -144,7 +189,7 @@ Span negated()(Span span) {
     return Span(-span.high - 1, -span.low - 1);
 }
 
-Tread treadAround(int inner, int width, int sides, int index) {
+Tread treadAround()(int inner, int width, int sides, int index) {
     int at = floorMod(index, 4 * (sides + 1));
     int step = at % (sides + 1);
     int depth = 2 * inner / sides;
@@ -204,7 +249,7 @@ struct Rows {
         if (count > 0 && items[count - 1].y == y && items[count - 1].x.high == x - 1) {
             items[count - 1].x.high = x;
         } else {
-            items[count] = Row(y, Span(x, x));
+            items[count] = Row(y, at(x));
             count += 1;
         }
     }
@@ -262,12 +307,12 @@ Span treadSpan(int tread) {
     return Span(higherOf(0, tread - TREAD_THICKNESS + 1), tread);
 }
 
-Rows discRows(Span column, double centreX, double centreY, double radius) {
+Rows discRows(Span column, double centerX, double centerY, double radius) {
     Rows rows;
     foreach (y; column.low .. column.high + 1) {
         foreach (x; column.low .. column.high + 1) {
-            double across = x + 0.5 - centreX;
-            double along = y + 0.5 - centreY;
+            double across = x + 0.5 - centerX;
+            double along = y + 0.5 - centerY;
             if (across * across + along * along < radius * radius) {
                 rows.add(x, y);
             }
@@ -292,16 +337,16 @@ immutable Side[4] SIDES = [Side.xLow, Side.yLow, Side.xHigh, Side.yHigh];
 
 Box line(Along along, Span span, Span z) {
     if (along == Along.x) {
-        return boxOf(span, Span(0, 0), z);
+        return boxOf(span, at(0), z);
     } else {
-        return boxOf(Span(0, 0), span, z);
+        return boxOf(at(0), span, z);
     }
 }
 
 void grass(Turtle face, Material material) {
     foreach (corner; cornersOf(face)) {
         Span whole = Span(0, corner.column().high);
-        upright(corner).paint(material, boxOf(whole, whole, Span(-1, -1)));
+        upright(corner).paint(material, boxOf(whole, whole, at(-1)));
     }
 }
 
@@ -309,8 +354,32 @@ void lawn(const(Api)* api, Site face, ref const Risen risen, ref const Material 
     grass(Turtle(api, face), material);
 }
 
+enum Pass : ubyte {
+    paint,
+    lamps,
+}
+
+void layLamp(Turtle frame, Pass pass, Material lamp, Box area, Cover how, Rhythm rhythm = EVERY_HEIGHT) {
+    final switch (pass) {
+        case Pass.paint:
+            frame.cover(lamp, area, rhythm, how);
+            break;
+        case Pass.lamps:
+            frame.emit(lamp, area, rhythm);
+            break;
+    }
+}
+
 Turtle upright(Turtle site) {
     return site.pitchUp().rollRight();
+}
+
+Turtle laidFlat(Turtle post) {
+    return post.rollLeft().pitchDown();
+}
+
+Turtle reversed(Turtle frame) {
+    return frame.pitchUp().pitchUp();
 }
 
 Turtle[FACE_CORNERS] cornersOf(Turtle face) {
@@ -443,6 +512,33 @@ struct Hashes {
     }
 }
 
+struct Recent(Item, uint MOST) {
+    Item[MOST] items;
+    uint count;
+    uint next;
+
+    Item* take() return {
+        Item* taken = &items[next];
+        next = (next + 1) % MOST;
+        if (count < MOST) {
+            count += 1;
+        }
+        return taken;
+    }
+}
+
+const(Item)* recentIn(alias isWanted, Item, uint MOST)(ref const Recent!(Item, MOST) recent) {
+    uint index = 0;
+    while (index < recent.count && !isWanted(recent.items[index])) {
+        index += 1;
+    }
+    if (index < recent.count) {
+        return &recent.items[index];
+    } else {
+        return null;
+    }
+}
+
 struct Turtle {
     const(Api)* api;
     Site site;
@@ -572,13 +668,13 @@ struct Turtle {
 
     void paintRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
         foreach (row; rows.slice()) {
-            paint(material, boxOf(row.x, Span(row.y, row.y), z), rhythm);
+            paint(material, boxOf(row.x, at(row.y), z), rhythm);
         }
     }
 
     void fillRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
         foreach (row; rows.slice()) {
-            fill(material, boxOf(row.x, Span(row.y, row.y), z), rhythm);
+            fill(material, boxOf(row.x, at(row.y), z), rhythm);
         }
     }
 
@@ -668,10 +764,18 @@ struct Turtle {
     }
 }
 
+ulong probeFootHash(const(Api)* api, ref const Risen risen) {
+    return Turtle(api, risen.foot).probeHash(SitePart.vertex);
+}
+
 bool probeFoot(Turtle corner, ref const Risen risen) {
     ulong own = corner.probeHash(SitePart.vertex);
-    ulong foot = Turtle(corner.api, risen.foot).probeHash(SitePart.vertex);
+    ulong foot = probeFootHash(corner.api, risen);
     return own == foot;
+}
+
+bool probeBuilt(Turtle vertex) {
+    return vertex.probeRising().exists || vertex.probePort() || vertex.probeSown();
 }
 
 bool probeTaken(Turtle corner, ref const Risen risen) {
@@ -689,7 +793,11 @@ double lorentzOf(Drawing a, size_t first, Drawing b, size_t second) {
 }
 
 Turtle backOf(Turtle start) {
-    return start.forward(1).pitchUp().pitchUp();
+    return reversed(start.forward(1));
+}
+
+Turtle[2] bothEnds(Turtle start) {
+    return [start, backOf(start)];
 }
 
 double signedKleinOf(Turtle frame, double grid) {
@@ -766,7 +874,7 @@ Turtle along(Turtle frame, Way way) {
         case Way.zPlus:
             return frame;
         case Way.zMinus:
-            return frame.pitchUp().pitchUp();
+            return reversed(frame);
         case Way.xPlus:
             return frame.right();
         case Way.xMinus:
@@ -867,6 +975,16 @@ bool isPainter(Turtle chunk, ulong edge) {
     return edge < chunk.right().probeHash(SitePart.edge) && edge < chunk.pitchUp().probeHash(SitePart.edge);
 }
 
+void eachPaintedQuarter(alias work)(Turtle end, ulong edge) {
+    Turtle chunk = end;
+    foreach (quarter; 0 .. QUARTERS) {
+        if (isPainter(chunk, edge)) {
+            work(chunk);
+        }
+        chunk = chunk.rollRight();
+    }
+}
+
 Turtle upwardFrom(Turtle end) {
     Turtle[WAY_COUNT] ways = waysFrom(end);
     Turtle steepest = end;
@@ -923,19 +1041,32 @@ bool isTrunkLevel(Turtle mouth, int level) {
     return level >= top && level <= top + TRUNK_EDGES;
 }
 
+struct Depth {
+    int edges;
+    Found found;
+}
+
+Depth wholeDepthOf(double height, double edge, double slack) {
+    int edges = cast(int) floor(-height / edge + 0.5);
+    if (fabs(height + edges * edge) <= slack) {
+        return Depth(edges, Found.some);
+    } else {
+        return Depth.init;
+    }
+}
+
 bool isWellVertex(Turtle vertex) {
     double edge = vertex.edgeCells();
-    double height = vertex.openPen().height();
-    int level = cast(int) floor(-height / edge + 0.5);
-    if (level < 1 || fabs(height + level * edge) > WELL_SLACK * edge) {
+    Depth depth = wholeDepthOf(vertex.openPen().height(), edge, WELL_SLACK * edge);
+    if (depth.found == Found.none || depth.edges < 1) {
         return false;
     } else {
         Turtle up = upwardFrom(vertex);
         if (!(up.openPen().rise() > UPRIGHT_ELEVATION)) {
             return false;
         } else {
-            Turtle mouth = up.forward(level).pitchUp().pitchUp();
-            return isTrunkMouth(mouth) && level <= landingEdges(mouth.probeCrust()) + TRUNK_EDGES;
+            Turtle mouth = reversed(up.forward(depth.edges));
+            return isTrunkMouth(mouth) && depth.edges <= landingEdges(mouth.probeCrust()) + TRUNK_EDGES;
         }
     }
 }
@@ -961,11 +1092,11 @@ WellSegment wellSegmentOf(Turtle start, Lie lie) {
             down = backOf(start);
             top = lie.far;
         }
-        int above = cast(int) floor(-top / edge + 0.5);
-        if (above < 0 || above >= MOST_WELL_EDGES + TRUNK_EDGES || fabs(top + above * edge) > WELL_SLACK * edge) {
+        Depth above = wholeDepthOf(top, edge, WELL_SLACK * edge);
+        if (above.found == Found.none || above.edges < 0 || above.edges >= MOST_WELL_EDGES + TRUNK_EDGES) {
             return WellSegment.init;
         } else {
-            return WellSegment(down.forward(-above).rebased(), above, Found.some);
+            return WellSegment(down.forward(-above.edges).rebased(), above.edges, Found.some);
         }
     }
 }
@@ -1023,19 +1154,32 @@ struct Doorstep {
     int headroom;
     int least;
     Cover how = Cover.over;
+    int raised;
 }
 
 Drawing besideDoor(Turtle door, ref const Doorstep step, int away) {
-    return door.openPen().forward(step.level + step.rising).turn(-QUARTER_TURN, 0).forward(step.wall + away);
+    return door.openPen().forward(step.level + (1 + step.rising) / 2).turn(-QUARTER_TURN, 0).forward(step.wall + away);
 }
 
 int riseBeside(Turtle door, ref const Doorstep step, int away) {
-    double relief = besideDoor(door, step, away).relief();
-    return (cellFrom(step.plane, step.rising, surfaceCell(relief)) - step.level) * step.rising;
+    return step.raised - cast(int) floor(besideDoor(door, step, away).overLand() + 0.5);
 }
 
-int doorstepRun(int rise, int least, int room) {
-    return lowerOf(higherOf(least, TREAD_DEPTH * (1 + higherOf(rise, -rise))), room);
+int apart(int one, int other) {
+    return higherOf(one - other, other - one);
+}
+
+bool isMetAt(Turtle door, ref const Doorstep step, int run) {
+    int rise = riseBeside(door, step, run);
+    return TREAD_DEPTH * (1 + apart(rise, 0)) <= run && apart(rise, riseBeside(door, step, run + TREAD_DEPTH)) <= 1;
+}
+
+int doorstepRun(Turtle door, ref const Doorstep step, int room) {
+    int run = step.least;
+    while (run + TREAD_DEPTH <= room && !isMetAt(door, step, run)) {
+        run += TREAD_DEPTH;
+    }
+    return run;
 }
 
 int doorstepHeight(int rise, int away, int run) {
@@ -1049,17 +1193,13 @@ int doorstepHeight(int rise, int away, int run) {
 
 void layDoorstep(Turtle door, Doorstep step, Material landing) {
     int room = -door.column().low - step.wall;
-    int rise = riseBeside(door, step, step.least);
-    int run = doorstepRun(rise, step.least, room);
-    if (run != step.least) {
-        rise = riseBeside(door, step, run);
-        run = doorstepRun(rise, step.least, room);
-    }
+    int run = doorstepRun(door, step, room);
+    int rise = riseBeside(door, step, run);
     int deepest = lowerOf(0, rise) - 1;
     Material soil = besideDoor(door, step, run).surface().soil;
     foreach (away; 1 .. run + 1) {
         int height = doorstepHeight(rise, away, run);
-        Span x = Span(-step.wall - away, -step.wall - away);
+        Span x = at(-step.wall - away);
         door.cover(landing, boxOf(x, step.width, risenSpan(step.level, step.rising, height, height)), EVERY_HEIGHT, step.how);
         door.paint(Material.none, boxOf(x, step.width, risenSpan(step.level, step.rising, height + 1, height + step.headroom)));
         if (deepest < height) {

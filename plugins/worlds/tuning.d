@@ -15,13 +15,8 @@ import plugins.turtle.turtle : Hashes;
 import plugins.worlds.finds : FindsMaterials;
 import plugins.worlds.ruins : RuinMaterials;
 import plugins.worlds.sights : GroundSights;
-import plugins.worlds.temples : TempleMaterials;
+import plugins.worlds.templedesign : TempleMaterials;
 import plugins.worlds.underground : GroundRules, RisenLibrary, Voids;
-
-enum Pass : ubyte {
-    paint,
-    lamps,
-}
 
 struct Tuning {
     double riseOdds;

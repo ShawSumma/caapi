@@ -15,14 +15,13 @@ import app.session : Session, stopOnSignals;
 import app.shots : renderReplay, renderScreenshot;
 import base.crash : reportCrashes;
 import base.maybe : Maybe;
-import base.units : Angle;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, NO_WORLDS, OUTPUT_OPTION, OptionSpec, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, numberIn, parseOptions, sliceOf, usageOf;
 import client.plugins : Worlds, gatherWorlds;
 import client.sampler : Profiling;
 import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
-import plugins.game.config : ClientConfig, ConfigEntry, PitchAxis;
+import plugins.game.config : ClientConfig, ConfigEntry, PitchAxis, Setting;
 import plugins.game.menuscreen : DEFAULT_MOUSE_TURN;
 
 enum uint SCREENSHOT_WIDTH = 640;
@@ -419,7 +418,7 @@ ExitStatus runWindowed(Arguments arguments) {
         session.flow.rules = Rules.creative;
     }
     if (arguments.sensitivity.exists) {
-        session.config.mouseTurnPerCount = Angle(arguments.sensitivity.value);
+        session.config.set(Setting.sensitivity, arguments.sensitivity.value);
     }
     if (arguments.pitchAxis == PitchAxis.inverted) {
         session.config.pitchAxis = PitchAxis.inverted;

@@ -5,6 +5,7 @@
 #include "dither.h"
 #include "far.h"
 #include "land.h"
+#include "water.h"
 
 STAGE_LINK(0) in vec2 screen;
 
@@ -34,6 +35,6 @@ void main() {
             composed = vec4(behind.rgb, 0.0);
         }
     } else {
-        composed = vec4(behind.rgb * LOAD_INPUT(through_input).rgb, 1.0);
+        composed = vec4(behind.rgb * share_through(LOAD_INPUT(through_input)), 1.0);
     }
 }

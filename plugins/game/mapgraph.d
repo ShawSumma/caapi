@@ -65,7 +65,7 @@ struct Row {
     uint chipCount;
 }
 
-struct Link {
+struct RowCrossing {
     uint crossing;
     uint near;
     uint far;
@@ -76,7 +76,7 @@ struct MapGraph {
     Array!Row rows;
     Array!ushort chips;
     uint strip;
-    Array!Link links;
+    Array!RowCrossing crossings;
     Array!AreaId way;
     Joined joined;
     MaybeIndex!uint here;
@@ -87,7 +87,7 @@ struct MapGraph {
         cards.release();
         rows.release();
         chips.release();
-        links.release();
+        crossings.release();
         way.release();
     }
 }
@@ -121,11 +121,7 @@ MaybeIndex!uint rowOf(const(Row)[] rows, AreaId area) {
     while (index < rows.length && rows[index].area != area) {
         index += 1;
     }
-    if (index < rows.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, rows.length);
 }
 
 MaybeIndex!uint cardOf(const(Card)[] cards, AreaId area) {
@@ -133,11 +129,7 @@ MaybeIndex!uint cardOf(const(Card)[] cards, AreaId area) {
     while (index < cards.length && cards[index].area != area) {
         index += 1;
     }
-    if (index < cards.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, cards.length);
 }
 
 MaybeIndex!uint chipOf(ref const MapGraph graph, uint mark) {
@@ -145,11 +137,7 @@ MaybeIndex!uint chipOf(ref const MapGraph graph, uint mark) {
     while (index < graph.chips.length && graph.chips.ptr[index] != mark) {
         index += 1;
     }
-    if (index < graph.chips.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, graph.chips.length);
 }
 
 MaybeIndex!uint rowOfChip(ref const MapGraph graph, uint chip) {
@@ -157,11 +145,7 @@ MaybeIndex!uint rowOfChip(ref const MapGraph graph, uint chip) {
     while (index < graph.rows.length && !(chip >= graph.rows.ptr[index].firstChip && chip < graph.rows.ptr[index].firstChip + graph.rows.ptr[index].chipCount)) {
         index += 1;
     }
-    if (index < graph.rows.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, graph.rows.length);
 }
 
 bool isTaken(const(Card)[] cards, GridCell cell) {
@@ -321,7 +305,7 @@ MapGraph graphOf(ref const Game game) {
         MaybeIndex!uint near = rowOf(graph.rows.slice(), crossing.near);
         MaybeIndex!uint far = rowOf(graph.rows.slice(), crossing.far);
         if (near.exists && far.exists) {
-            graph.links.append(Link(cast(uint) index, near.value, far.value));
+            graph.crossings.append(RowCrossing(cast(uint) index, near.value, far.value));
         }
     }
     Maybe!AreaId here = game.areas.current.leaf();
@@ -458,11 +442,7 @@ MaybeIndex!uint targetOf(const(Target)[] targets, Place place) {
     while (index < targets.length && targets[index].place != place) {
         index += 1;
     }
-    if (index < targets.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, targets.length);
 }
 
 immutable Maybe!ChoiceStep[ACTION_COUNT] CHOICE_STEPS = [
@@ -529,7 +509,7 @@ void confirmChosen(ref Game game) {
     if (chosen.exists && chosen.value.kind == PlaceKind.mark && game.offering.exists) {
         travelToMark(game, chosen.value.index);
     } else if (chosen.exists && chosen.value.kind == PlaceKind.mark) {
-        leadHere(game, chosen.value.index);
+        leadToMark(game, chosen.value.index);
     } else if (chosen.exists) {
         showWayTo(game, placeCode(chosen.value));
     }
@@ -556,7 +536,7 @@ void markHere(ref Game game, uint index) {
     }
 }
 
-void leadHere(ref Game game, uint mark) {
+void leadToMark(ref Game game, uint mark) {
     game.leadTo(MaybeIndex!uint.of(mark + 1));
     game.areas.chosen = Maybe!Place.of(markPlace(mark));
     game.areas.target = Maybe!Place.of(markPlace(mark));
@@ -567,7 +547,7 @@ void toggleLead(ref Game game, uint mark) {
         game.leadTo(MaybeIndex!uint.init);
         game.areas.target = Maybe!Place.init;
     } else {
-        leadHere(game, mark);
+        leadToMark(game, mark);
     }
 }
 

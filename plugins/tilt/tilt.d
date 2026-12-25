@@ -55,7 +55,7 @@ struct TiltTables {
 }
 
 void defineTilt(const(Define)* define) {
-    define.node(define,ROLE_KIND, PLUMB_ROLE);
+    define.node(define, ROLE_KIND, PLUMB_ROLE);
 }
 
 Tilt tiltNamed(const(char)[] name) {

@@ -68,8 +68,8 @@ BeaconSighting sightingOf(ref const Game game, Beacon beacon) {
     return game.sightingAcross(game.world.graph.slotOf(beacon.chunk.node).value, game.blockCenter(beacon.chunk, beacon.cell));
 }
 
-BeaconSighting sightingOfPlace(ref const Game game, Position place) {
-    return game.sightingAcross(game.world.graph.slotOf(place.node).value, place.local * Point!float.origin());
+BeaconSighting sightingOfPosition(ref const Game game, Position at) {
+    return game.sightingAcross(game.world.graph.slotOf(at.node).value, at.local * Point!float.origin());
 }
 
 BeaconSighting sightingAcross(ref const Game game, uint slot, Point!float inNode) {

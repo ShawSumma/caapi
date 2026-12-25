@@ -13,6 +13,14 @@ const uint COARSE_BIT = 1u << 4u;
 const uint COARSE_SIZE = 2u;
 const uint WATER_SHIFT = 5u;
 const uint WATER_MASK = 7u;
+const uint SURFACE_SHIFT = 8u;
+const uint RISE_SHIFT = 12u;
+const uint RISE_BIT = 1u << 14u;
+const uint LETTERED_BIT = 1u << 15u;
+const uint LETTERS_SWAPPED = 1u;
+const uint LETTERS_TURNED_ACROSS = 2u;
+const uint LETTERS_TURNED_DOWN = 4u;
+const uint LETTERS_BLANK = 8u;
 
 struct Face {
     uint pos_axis;
@@ -74,12 +82,47 @@ uint face_water(Face face) {
     return (face_code(face) >> WATER_SHIFT) & WATER_MASK;
 }
 
+bool is_on_surface(Face face, uint corner) {
+    return ((face.material_window >> (SURFACE_SHIFT + corner)) & 1u) != 0u;
+}
+
+vec3 face_rise(Face face) {
+    vec3 upward = vec3(equal(uvec3((face.material_window >> RISE_SHIFT) & AXIS_MASK), uvec3(0u, 1u, 2u)));
+    if ((face.material_window & RISE_BIT) != 0u) {
+        return upward;
+    } else {
+        return -upward;
+    }
+}
+
 uint face_material(Face face) {
     return face.material_window & MATERIAL_MASK;
 }
 
 uint face_window(Face face) {
     return (face.material_window >> WINDOW_SHIFT) & WINDOW_MASK;
+}
+
+bool is_lettered(Face face) {
+    return (face.material_window & LETTERED_BIT) != 0u;
+}
+
+vec2 letters_at(uint window, uvec2 corner, bool is_mirrored) {
+    if ((window & LETTERS_BLANK) != 0u) {
+        return vec2(0.0);
+    } else {
+        vec2 spot = vec2(corner);
+        if ((window & LETTERS_SWAPPED) != 0u) {
+            spot = spot.yx;
+        }
+        if (((window & LETTERS_TURNED_ACROSS) != 0u) != is_mirrored) {
+            spot.x = 1.0 - spot.x;
+        }
+        if ((window & LETTERS_TURNED_DOWN) != 0u) {
+            spot.y = 1.0 - spot.y;
+        }
+        return spot;
+    }
 }
 
 #endif

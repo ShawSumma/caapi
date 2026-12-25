@@ -1,22 +1,9 @@
 module app.headless;
 
 import core.stdc.math : sqrt;
-import core.stdc.stdio : FILE, fflush, fprintf, fwrite, printf, stderr;
-import base.array : Array;
-import base.clock : nowSeconds;
-import base.crash : reportCrashes, reportHangAfter;
-import base.maybe : Maybe, MaybeIndex;
-import base.names : ENUM_NAMES;
-import base.numbers : higherOf, lowerOf;
-import base.splitmix : SplitMix;
-import base.units : Length, Ratio, Time;
-import app.linked : LINKAGE, LINKED;
-import app.farlamps : checkFarLamps;
-import app.lightmodel : checkLightModel;
-import app.meals : Breadth, FEW_EFFECTS, MealTally, starterBody;
-import app.stress : benchEdits;
+import core.stdc.stdio : FILE, fprintf, fwrite, printf, stderr;
+import core.stdc.stdlib : abs;
 import app.bouldercensus : printBoulderCensus;
-import app.voids : printVoidCensus;
 import app.checkchunks : checkVirtualChunks;
 import app.checkcoarse : checkCoarseClimate, checkCoarseFootprints, checkCoarseRelief, checkCoarseSurface, checkCoarseUnderside;
 import app.checkcontent : checkContent;
@@ -26,14 +13,32 @@ import app.checkheight : printHeightCensus;
 import app.checkmix : checkFarMix;
 import app.checkorder : checkOrder;
 import app.checkshell : checkShell;
-import app.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import app.checkstructure : checkForget, checkRepaint, dumpStructure, printSlices;
+import app.exporting : writeGraphData, writeGraphDot, writeGraphJson;
+import app.farlamps : checkFarLamps;
+import app.lightmodel : checkLightModel;
+import app.linked : LINKAGE, LINKED;
+import app.meals : Breadth, FEW_EFFECTS, MealTally, starterBody;
+import app.running : ClaimLines, Counts, Eye, Reports, runAll;
+import app.script : NamedScript, Script;
+import app.scripts.capture : CapturedPlay, Capturing, playCaptured;
+import app.scripts.claims : Ledger, Topic, isPrefixOf, isTopicName, namesTopic, writeProblems, writeTally, writeWiki;
+import app.scripts.films : FILMS;
+import app.scripts.tests : TESTS;
+import app.scripts.views : VIEWS;
+import app.stress : benchEdits;
+import app.voids : printVoidCensus;
 import app.worldbench : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby;
 import app.worldcheck : dumpWorld, printMaterialCensus, printWorldDigest;
+import base.array : Array;
+import base.crash : reportCrashes;
+import base.maybe : Maybe, MaybeIndex;
+import base.names : ENUM_NAMES;
+import base.numbers : higherOf, lowerOf;
+import base.units : Ratio, Time;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, NO_WORLDS, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : Worlds, gatherWorlds;
 import client.png : PngImage, RGB_BYTES, readPng;
-import core.stdc.stdlib : abs;
 import client.sampler : Profiling;
 import client.structures : StructureProblem;
 import client.tasks : usableWorkers;
@@ -51,13 +56,6 @@ import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : Writer, writeGame;
-import app.running : ClaimLines, Counts, Eye, Reports, runAll;
-import app.script : NamedScript, Script;
-import app.scripts.claims : Ledger, Topic, isPrefixOf, isTopicName, namesTopic, writeProblems, writeTally, writeWiki;
-import app.scripts.films : FILMS;
-import app.scripts.capture : CapturedPlay, Capturing, playCaptured;
-import app.scripts.tests : TESTS;
-import app.scripts.views : VIEWS;
 import plugins.pharmacology.breeding : isLiving, productOf;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
@@ -177,22 +175,22 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.heightCensus: OptionSpec("height-census", "", "tell by the root ground's relief what covers it from above and which grounds rise from it"),
     Command.caveCensus: OptionSpec("cave-census", "", "count the separate air spaces in a band of rock under the root's ground, and how large the largest is"),
     Command.voidCensus: OptionSpec("void-census", "", "sample --samples vertices (default 300, at most 2000) of the open void under spawn, nearest first, and count what is broken in the structure hanging there: stair treads without headroom, stairs under a solid floor, flights that jump at a vertex, stair wells without a stair, stairs that arrive nowhere, gaps in floors, lattice cells against a boulder, loose pieces"),
-    Command.boulderCensus: OptionSpec("boulder-census", "", "read the nodes of the open void under spawn, nearest first, until --samples of them (default 100, at most 200) hold a boulder, and measure each: its cells, its reach from its centre, its elongation, how much of its surface lies on the faces of a box squared to the grid of a chunk around it, and whether it touches another solid or crosses its node's faces"),
+    Command.boulderCensus: OptionSpec("boulder-census", "", "read the nodes of the open void under spawn, nearest first, until --samples of them (default 100, at most 200) hold a boulder, and measure each: its cells, its reach from its center, its elongation, how much of its surface lies on the faces of a box squared to the grid of a chunk around it, and whether it touches another solid or crosses its node's faces"),
     Command.groundCensus: OptionSpec("ground-census", "", "walk the root ground's rings outward from the anchor and count the ground nodes and real nodes each ring step adds, with how far the step reaches"),
     Command.dumpStructure: OptionSpec("dump-structure", "", "print a structure world"),
     Command.slice: OptionSpec("slice", "", "print slices of a structure world"),
     Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),
     Command.checkShell: OptionSpec("check-shell", "", "generate chunks at random directions on the world's shell and check each cell lies in the band with its region's materials, each region's mix within its binomial interval"),
     Command.checkFarMix: OptionSpec("check-far-mix", "", "aim wide footprints across the shell's region borders and check the computed mix of materials against chunks generated at random points in each footprint"),
-    Command.checkCoarseClimate: OptionSpec("check-coarse-climate", "", "check each ground node's climate against its coarse form (the generator's recursion with the last generations' innovations at their mean): residuals centred on zero, their mean square within the variance bound"),
+    Command.checkCoarseClimate: OptionSpec("check-coarse-climate", "", "check each ground node's climate against its coarse form (the generator's recursion with the last generations' innovations at their mean): residuals centerd on zero, their mean square within the variance bound"),
     Command.checkCoarseFootprints: OptionSpec("check-coarse-footprints", "", "check footprints of ground nodes with independent ancestry: the real mean of each climate drift against the coarse mean, scored by the exact standard deviation of the footprint's mean"),
-    Command.checkCoarseRelief: OptionSpec("check-coarse-relief", "", "check each ground node's relief against its expected relief over the coarse climate's residuals, on footprints with independent ancestry: offsets centred on zero, mean squared offset equal to the predicted variance"),
+    Command.checkCoarseRelief: OptionSpec("check-coarse-relief", "", "check each ground node's relief against its expected relief over the coarse climate's residuals, on footprints with independent ancestry: offsets centerd on zero, mean squared offset equal to the predicted variance"),
     Command.checkCoarseSurface: OptionSpec("check-coarse-surface", "", "check the share of each surface material on footprints with independent ancestry against its share drawn from the coarse climate's residuals"),
     Command.checkCoarseUnderside: OptionSpec("check-coarse-underside", "", "check the base ground's underside depth and the rock at its roof on footprints with independent ancestry against draws from the coarse climate's residuals"),
     Command.checkFarMap: OptionSpec("check-far-map", "", "build the far map of the base ground around the anchor and check each cell's summed conditional moments (relief, underside depth) against the generator's nodes in the cell"),
     Command.checkFarRefinement: OptionSpec("check-far-refinement", "", "build the far map's structure and count the cells drawn when each cell is expanded while its unresolved relief would show at a 4K pixel, against nodes and pixels"),
     Command.checkFarSampling: OptionSpec("check-far-sampling", "", "walk geodesics along the base ground from the anchor, find the drawn far cell covering each point through its ground node, and check the cell's predicted relief against the node's"),
-    Command.farImage: OptionSpec("far-image", "", "write to --out a PNG of the world's shell as the far field draws it, from the centre looking up"),
+    Command.farImage: OptionSpec("far-image", "", "write to --out a PNG of the world's shell as the far field draws it, from the center looking up"),
     Command.checkVirtualChunks: OptionSpec("check-virtual-chunks", "", "check that chunks generated on a thread view's virtual nodes equal the same chunks generated on real nodes, where no building is involved"),
     Command.checkFarLamps: OptionSpec("check-far-lamps", "", "check the lamps the world's lamp tiles emit against the glowing cells generated in nodes under the start vertex, then emit at --samples nodes drawn by volume between the load radius under spawn and --radius, one at a time, and print the cost per node"),
     Command.checkLightModel: OptionSpec("check-light-model", "", "solve the transport of light from glowing air cell by cell around the start, under it and in the open void, check its invariants, and print how much light could still arrive from beyond each reach at each clearness of the air"),
@@ -213,7 +211,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.captureSample: OptionSpec("capture-sample", "", "play the session the capture/replay test plays, through the window's capture writer, and write its capture to --out, for caapi --replay to render"),
     Command.saveView: OptionSpec("save-view", "", "run the named screenshot view and write the game it ends in to --out as a save in creative mode, for caapi --save to play"),
     Command.compareImages: OptionSpec("compare-images", "", "compare two PNG files of one size pixel by pixel: the mean absolute difference of a channel and of a pixel's three channels, the largest, and how many pixels differ"),
-    Command.imageRegion: OptionSpec("image-region", "", "print the mean linear (sRGB decoded) red, green, blue, their mean and luminance over the rectangle x0 y0 x1 y1 (inclusive) of a PNG, and the shares of its pixels with a channel at 250 or more, with every channel at 250 or more and with every channel at 5 or less, and the standard deviation over its pixels of their linear luminance and of their mean byte, and the root mean square of each pixel's mean byte less the mean of its four neighbours (dot noise, apart from smooth gradients), given as: file x0 y0 x1 y1"),
+    Command.imageRegion: OptionSpec("image-region", "", "print the mean linear (sRGB decoded) red, green, blue, their mean and luminance over the rectangle x0 y0 x1 y1 (inclusive) of a PNG, and the shares of its pixels with a channel at 250 or more, with every channel at 250 or more and with every channel at 5 or less, and the standard deviation over its pixels of their linear luminance and of their mean byte, and the root mean square of each pixel's mean byte less the mean of its four neighbors (dot noise, apart from smooth gradients), given as: file x0 y0 x1 y1"),
 ];
 
 enum RunKind : ubyte {
@@ -763,7 +761,7 @@ ExitStatus measureRegion(ref const HeadlessArguments arguments, FILE* output) {
         double lightSpread = sqrt(higherOf(lightSquares / count - luminance * luminance, 0.0));
         double byteSpread = sqrt(higherOf(byteSquares / count - byteMean * byteMean, 0.0));
         double roughness = sqrt(roughSquares / higherOf(roughCount, cast(size_t) 1));
-        fprintf(output, "image-region: %zu pixels, linear red %.5f green %.5f blue %.5f mean %.5f luminance %.5f; a channel at %u or more %.2f%%, every channel at %u or more %.2f%%, every channel at %u or less %.2f%%; standard deviation of the pixels' linear luminance %.5f, of their mean byte %.3f around %.2f; root mean square of each mean byte less the mean of its four neighbours %.3f\n", count, sums[0] / count, sums[1] / count, sums[2] / count, mean, luminance, CLIPPED_BYTE, 100.0 * clipped / count, CLIPPED_BYTE, 100.0 * white / count, CRUSHED_BYTE, 100.0 * crushed / count, lightSpread, byteSpread, byteMean, roughness);
+        fprintf(output, "image-region: %zu pixels, linear red %.5f green %.5f blue %.5f mean %.5f luminance %.5f; a channel at %u or more %.2f%%, every channel at %u or more %.2f%%, every channel at %u or less %.2f%%; standard deviation of the pixels' linear luminance %.5f, of their mean byte %.3f around %.2f; root mean square of each mean byte less the mean of its four neighbors %.3f\n", count, sums[0] / count, sums[1] / count, sums[2] / count, mean, luminance, CLIPPED_BYTE, 100.0 * clipped / count, CLIPPED_BYTE, 100.0 * white / count, CRUSHED_BYTE, 100.0 * crushed / count, lightSpread, byteSpread, byteMean, roughness);
         status = ExitStatus.ok;
     }
     image.release();

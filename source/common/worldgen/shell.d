@@ -4,7 +4,7 @@ import core.bitop : bsf, bsr;
 import core.stdc.math : atan, exp, fabs, floor, log2, sinh, sqrt, tan;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.numbers : HALF_TURN, higherOf, lowerOf, smoothStep;
+import base.numbers : PRECISE_PI, higherOf, lowerOf, smoothStep;
 import common.worldgen.gardens : FOUNTAIN_RADIUS, GARDEN_KINDS, GARDEN_ODDS, GARDEN_SALT, Garden, GardenSpot, LEAST_GARDEN_LEVEL, MOST_GARDEN_LEVEL, MazeSpot, PLAZA_RADIUS, TERRACE_SIDE, hTreeLevel, isBenchCell, outward, terraceRise;
 import contract.grounds : ShellRegion;
 import contract.material : Material;
@@ -39,11 +39,11 @@ enum uint SMOOTH_SAMPLES = 4096;
 enum double UNIFORM_VARIANCE = 1.0 / 3;
 enum double SQUARE_ROOT_THREE = 1.7320508075688772;
 static assert(SQUARE_ROOT_THREE * SQUARE_ROOT_THREE > 3 - 1e-15 && SQUARE_ROOT_THREE * SQUARE_ROOT_THREE < 3 + 1e-15);
-enum double LOGISTIC_SCALE = HALF_TURN / SQUARE_ROOT_THREE;
+enum double LOGISTIC_SCALE = PRECISE_PI / SQUARE_ROOT_THREE;
 enum double SQUARE_ROOT_TWO = 1.4142135623730951;
 static assert(SQUARE_ROOT_TWO * SQUARE_ROOT_TWO > 2 - 1e-15 && SQUARE_ROOT_TWO * SQUARE_ROOT_TWO < 2 + 1e-15);
 enum double FOOTPRINT_VARIANCE = 1.0 / 12;
-enum double MAZE_SIDE_ANGLE = HALF_TURN / 2;
+enum double MAZE_SIDE_ANGLE = PRECISE_PI / 2;
 enum double POST_SILHOUETTE = 2;
 
 double closedShareOf(uint level) {
@@ -245,7 +245,7 @@ struct WorldShell {
         }
         uint side = 1u << mazeLevels;
         foreach (along; 0 .. 2) {
-            double across = atan(toward[(axis + 1 + along) % 3] / fabs(toward[axis])) * 4 / HALF_TURN;
+            double across = atan(toward[(axis + 1 + along) % 3] / fabs(toward[axis])) * 4 / PRECISE_PI;
             double scaled = (across + 1) / 2 * side;
             double low = floor(scaled);
             if (low < 0) {
@@ -351,7 +351,7 @@ struct WorldShell {
             made[axis] = -1;
         }
         foreach (along; 0 .. 2) {
-            made[(axis + 1 + along) % 3] = tan((at[along] / (1u << mazeLevels) * 2 - 1) * HALF_TURN / 4);
+            made[(axis + 1 + along) % 3] = tan((at[along] / (1u << mazeLevels) * 2 - 1) * PRECISE_PI / 4);
         }
         double length = sqrt(made[0] * made[0] + made[1] * made[1] + made[2] * made[2]);
         foreach (index; 0 .. 3) {
@@ -393,12 +393,12 @@ struct WorldShell {
         if (garden.kind < Garden.triangle || garden.kind > Garden.triangleBack) {
             return false;
         } else {
-            double[2] at = blocksFromCentre(spot, garden);
+            double[2] at = blocksFromCenter(spot, garden);
             return at[0] * at[0] + at[1] * at[1] < FOUNTAIN_RADIUS * FOUNTAIN_RADIUS;
         }
     }
 
-    double[2] blocksFromCentre(ref const MazeSpot spot, ref const GardenSpot garden) const {
+    double[2] blocksFromCenter(ref const MazeSpot spot, ref const GardenSpot garden) const {
         double pitch = HEDGE_CELLS / wallShare();
         double half = garden.size * pitch / 2;
         return [(garden.local[0] + spot.within[0]) * pitch - half, (garden.local[1] + spot.within[1]) * pitch - half];
@@ -408,7 +408,7 @@ struct WorldShell {
         if (garden.kind < Garden.triangle || garden.kind > Garden.triangleBack) {
             return false;
         } else {
-            double[2] at = blocksFromCentre(spot, garden);
+            double[2] at = blocksFromCenter(spot, garden);
             return at[0] * at[0] + at[1] * at[1] < PLAZA_RADIUS * PLAZA_RADIUS;
         }
     }
@@ -422,7 +422,7 @@ struct WorldShell {
         if (garden.size != 1u << MOST_GARDEN_LEVEL || garden.kind == Garden.none || (garden.kind >= Garden.triangle && garden.kind <= Garden.triangleBack)) {
             return false;
         } else {
-            double[2] at = blocksFromCentre(spot, garden);
+            double[2] at = blocksFromCenter(spot, garden);
             int level = 0;
             if (garden.kind == Garden.terraces) {
                 level = 1 + terraceRise(TERRACE_SIDE / 2);
@@ -440,7 +440,7 @@ struct WorldShell {
         if (garden.kind < Garden.triangle || garden.kind > Garden.triangleBack) {
             return false;
         } else {
-            double[2] at = blocksFromCentre(spot, garden);
+            double[2] at = blocksFromCenter(spot, garden);
             int x = outward(cast(int) floor(at[0]));
             int z = outward(cast(int) floor(at[1]));
             int y = cast(int) floor(up);

@@ -107,6 +107,12 @@ struct TaskQueues {
             building.plan.release();
             took = buildings.pop(building);
         }
+        GenRequest generation;
+        took = generations.pop(generation);
+        while (took) {
+            generation.params.release();
+            took = generations.pop(generation);
+        }
         drained!dropVoxels(finished);
         drained!dropBuilding(made);
         generations.release();
@@ -200,6 +206,7 @@ void generate(TaskQueues* queues, GenRequest request, uint worker) {
     JobHelp help = JobHelp(queues.pool, worker);
     bool accepted = queues.finished.push(GenResult(request.params.generateVoxels(Yield(&yieldToJob, &help)), request.chunk, request.kind));
     assert(accepted);
+    request.params.release();
 }
 
 version (WebAssembly) {

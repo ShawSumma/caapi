@@ -34,22 +34,20 @@ library-materials materials {
     staff-floor -> base:concrete
     staff-ceiling -> base:ceiling-tile
     staff-wall -> base:wallpaper
-    catalog -> pharmacology:catalog
+    catalog -> pharmacology:book-finder
     pipe -> base:steel
-    thread -> thread
+    thread -> guide-line
     desk -> game:collating-desk
     editor -> game:spool-editor
     plate -> collation-plate
     notice -> stacks-notice
-    letter -> sign-letter
-    board -> sign-board
     trail -> base:hangvine
     fruit -> base:hangfruit
     weight -> base:steel
-    placed -> base:red-sandstone
+    placed -> base:ferric-sandstone
     tallies -> [tally-none tally-once tally-twice tally-thrice]
-    floors -> [base:wood-planks base:spruce-wood base:marble base:red-carpet]
-    books -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
+    floors -> [base:wood-planks base:spruce-wood base:marble base:wool-carpet]
+    books -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
     rooms -> [
         timber-room
         hardwood-room
@@ -64,12 +62,12 @@ library-materials materials {
         meeting-room { weight: 2 }
         carrels { weight: 2 }
         office
-        narrow-stacks { weight: 2 }
+        narrow-shelves { weight: 2 }
         stairs-down
         storage { weight: 3 }
         boiler-room
         archive { weight: 2 }
-        deep-stacks { weight: 3 }
+        deep-shelves { weight: 3 }
         stairs-deeper
     ]
 }
@@ -79,33 +77,30 @@ library-void void-materials {
     step -> base:wood-planks
     lamp -> base:light-panel
     star -> base:light-panel
-    decks -> [base:wood-planks base:marble base:red-carpet]
-    books -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
+    decks -> [base:wood-planks base:marble base:wool-carpet]
+    books -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
     rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
 
-material thread { title: "red line", color: #eb1e28, unbreakable }
-
-material sign-letter { title: "copy room sign", color: #a82420, unbreakable }
-material sign-board { title: "copy room sign", color: #e8e0c4, unbreakable }
+material guide-line { color: #eb1e28, unbreakable }
 
 template bound { break-seconds: 0.5, about: "Old books from the library's shelves." }
 
-material red-books like bound { title: "red books", color: #802428, grain: 0.14 }
-material grey-books like bound { title: "grey books", color: #8c735f, grain: 0.16 }
-material umber-books like bound { title: "umber books", color: #7d5f37, grain: 0.16 }
-material cream-books like bound { title: "cream books", color: #d7d2c3, grain: 0.1 }
-material brown-books like bound { title: "brown books", color: #694b2d, grain: 0.16 }
-material tan-books like bound { title: "tan books", color: #a6945c, grain: 0.13 }
-material orange-books like bound { title: "orange books", color: #aa5037, grain: 0.14 }
+material cloth-books like bound { title: "clothbound books", color: #802428, grain: 0.14 }
+material linen-books like bound { title: "linen-bound books", color: #8c735f, grain: 0.16 }
+material leather-books like bound { title: "leather-bound books", color: #7d5f37, grain: 0.16 }
+material vellum-books like bound { title: "vellum-bound books", color: #d7d2c3, grain: 0.1 }
+material calfskin-books like bound { title: "calfskin-bound books", color: #694b2d, grain: 0.16 }
+material paper-books like bound { title: "paperbound books", color: #a6945c, grain: 0.13 }
+material buckram-books like bound { title: "buckram-bound books", color: #aa5037, grain: 0.14 }
 
 group books {
     label: "books"
-    member -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
+    member -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
 }
 
 recipe burn-books { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> books { count: 3 } }
-recipe unbind-books { seconds: 1, at -> game:workbench-station, produces -> base:red-carpet, consumes -> books { count: 3 } }
+recipe unbind-books { seconds: 1, at -> game:workbench-station, produces -> base:wool-carpet, consumes -> books { count: 3 } }
 
 library-room timber-room {
     level: main
@@ -167,9 +162,9 @@ library-room desert-room {
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
         { material -> base:sand, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
-        { material -> base:red-sand, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:ferric-sand, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
         { material -> base:sandstone, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
-        { material -> base:red-sandstone, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:ferric-sandstone, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
         { material -> base:cactus, x: 1, y: 6, wide: 3, z: 2, tall: 2 }
         { material -> base:glass, x: 4, y: 6, wide: 3, z: 2, tall: 2 }
     ]
@@ -200,8 +195,8 @@ library-room masonry-room {
         { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
-        { material -> base:grey-brick, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
-        { material -> base:white-brick, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:fired-brick, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:lime-brick, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
         { material -> base:concrete, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
         { material -> base:plaster, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
         { material -> base:glass, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
@@ -212,7 +207,7 @@ library-room quarry-room {
     level: basement
     floor -> base:concrete
     light -> base:light-panel
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     pieces -> [
         { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
@@ -229,7 +224,7 @@ library-room deep-rock-room {
     level: basement
     floor -> base:concrete
     light -> base:light-panel
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     pieces -> [
         { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
@@ -255,7 +250,7 @@ material collation-plate {
     unbreakable
 }
 
-material stacks-notice { title: "sign: copy room, down these stairs", color: #d6c48c, grain: 0.06, glows, unbreakable }
+material stacks-notice { title: "sign: copy room, down these stairs", lettering: "COPY ROOM", ink: #2c1c10, color: #d6c48c, grain: 0.06, glows, unbreakable }
 
 insight the-copy-room {
     title: "The copy room"
@@ -263,9 +258,9 @@ insight the-copy-room {
     noticed: reading { read -> stacks-notice }
 }
 
-insight rumor-red-thread {
-    title: "The red line in the library"
-    notice: "Follow the red line on a library floor. It leads to a round stairwell, and the stairs go down to the copy room. There you can copy a recorded spool without wearing it out."
+insight rumor-guide-line {
+    title: "The guide line in the library"
+    notice: "Follow the guide line on a library floor. It leads to a round stairwell, and the stairs go down to the copy room. There you can copy a recorded spool without wearing it out."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -278,8 +273,8 @@ library-room reading-room {
         { material -> base:spruce-wood, x: 1, y: 1, wide: 7, tall: 3 }
         { x: 1, y: 1, wide: 7, z: 2 }
         { material -> base:oak-wood, x: 3, y: 4, wide: 3 }
-        { material -> base:red-carpet, x: 2, y: 4 }
-        { material -> base:red-carpet, x: 6, y: 4 }
+        { material -> base:wool-carpet, x: 2, y: 4 }
+        { material -> base:wool-carpet, x: 6, y: 4 }
         pamphlet
     ]
 }
@@ -287,7 +282,7 @@ library-room reading-room {
 library-room childrens-corner {
     level: main
     wall -> base:plaster
-    floor -> base:red-carpet
+    floor -> base:wool-carpet
     light -> base:light-panel
     pieces -> [
         { x: 1, y: 1, wide: 7 }
@@ -304,7 +299,7 @@ library-room meeting-room {
     floor -> base:carpet
     light -> base:light-panel
     pieces -> [
-        { material -> base:white-brick, x: 2, y: 3, wide: 5, deep: 3 }
+        { material -> base:lime-brick, x: 2, y: 3, wide: 5, deep: 3 }
         { material -> base:spruce-wood, x: 3, y: 2, wide: 3 }
         { material -> base:spruce-wood, x: 3, y: 6, wide: 3 }
         pamphlet
@@ -338,11 +333,11 @@ library-room office {
     ]
 }
 
-library-room narrow-stacks {
+library-room narrow-shelves {
     level: main
     wall -> base:plaster
     light -> base:light-panel
-    pieces -> [stack-row-1 stack-books-1 stack-row-2 stack-books-2 stack-row-3 stack-books-3]
+    pieces -> [shelf-row-1 shelf-books-1 shelf-row-2 shelf-books-2 shelf-row-3 shelf-books-3]
 }
 
 library-room stairs-down {
@@ -356,7 +351,7 @@ library-room stairs-down {
 
 library-room storage {
     level: basement
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     floor -> base:concrete
     light -> base:light-panel
     pieces -> [
@@ -369,7 +364,7 @@ library-room storage {
 
 library-room boiler-room {
     level: basement
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     floor -> base:concrete
     light -> base:light-panel
     pieces -> [
@@ -395,16 +390,16 @@ library-room archive {
     ]
 }
 
-library-room deep-stacks {
+library-room deep-shelves {
     level: basement
     wall -> base:plaster
     light -> base:light-panel
-    pieces -> [stack-row-1 stack-books-1 stack-row-2 stack-books-2 stack-row-3 stack-books-3]
+    pieces -> [shelf-row-1 shelf-books-1 shelf-row-2 shelf-books-2 shelf-row-3 shelf-books-3]
 }
 
 library-room stairs-deeper {
     level: basement
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     floor -> base:concrete
     light -> base:light-panel
     stair: down
@@ -412,12 +407,12 @@ library-room stairs-deeper {
 }
 
 library-piece pamphlet { material -> game:pamphlet, x: 4, y: 4, z: 2 }
-library-piece stack-row-1 { material -> base:spruce-wood, x: 1, y: 2, wide: 6, tall: 3 }
-library-piece stack-books-1 { x: 1, y: 2, wide: 6, z: 2 }
-library-piece stack-row-2 { material -> base:spruce-wood, x: 1, y: 4, wide: 6, tall: 3 }
-library-piece stack-books-2 { x: 1, y: 4, wide: 6, z: 2 }
-library-piece stack-row-3 { material -> base:spruce-wood, x: 1, y: 6, wide: 6, tall: 3 }
-library-piece stack-books-3 { x: 1, y: 6, wide: 6, z: 2 }
+library-piece shelf-row-1 { material -> base:spruce-wood, x: 1, y: 2, wide: 6, tall: 3 }
+library-piece shelf-books-1 { x: 1, y: 2, wide: 6, z: 2 }
+library-piece shelf-row-2 { material -> base:spruce-wood, x: 1, y: 4, wide: 6, tall: 3 }
+library-piece shelf-books-2 { x: 1, y: 4, wide: 6, z: 2 }
+library-piece shelf-row-3 { material -> base:spruce-wood, x: 1, y: 6, wide: 6, tall: 3 }
+library-piece shelf-books-3 { x: 1, y: 6, wide: 6, z: 2 }
 library-piece stair-shelf { material -> base:spruce-wood, x: 1, y: 7, wide: 3, tall: 3 }
 library-piece stair-books { x: 1, y: 7, wide: 3, z: 2 }
 library-piece stair-rail { material -> base:limestone, x: 2, y: 4, wide: 4 }

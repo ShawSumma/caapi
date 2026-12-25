@@ -1,8 +1,10 @@
 module app.scripts.falls;
 
-import app.script : Script, degrees;
+import core.stdc.math : fabs;
+import app.script : Script;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : apartOn, dive, solidCellsAt;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
@@ -10,10 +12,8 @@ import common.position : Position;
 import common.worldgen.climate : reliefBound;
 import common.worldgen.climatehere : loadedClimateHere;
 import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, ROOT, bottomOf, edgeOf;
-import core.stdc.math : fabs;
 import geometry.lorentz : Point;
 import plugins.crafting.inventory : Inventory;
-import walk = app.scripts.walk;
 
 enum string ABYSS_RIG = "abyss";
 enum float DIVE_EDGES = 1.5f;

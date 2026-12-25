@@ -128,6 +128,7 @@ struct ChunkPass {
         graph.chunks.writable(slot).predicted = params.predictOccupancy();
         double t1 = nowMilliseconds();
         GeneratedVoxels result = params.generateVoxels();
+        params.release();
         double t2 = nowMilliseconds();
         graph.populateChunk(slot, result, GenKind.fresh);
         double t3 = nowMilliseconds();

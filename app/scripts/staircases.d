@@ -3,19 +3,19 @@ module app.scripts.staircases;
 import core.stdc.math : fabs;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.vector3 : Vec3, dot, magnitude;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : nodeToNode;
-import geometry.lorentz : Point, Shift = Motion;
 import contract.material : Material;
-import plugins.game.beacons : sightingOfPlace;
+import geometry.lorentz : Point, Shift = Motion;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.clones : Clone, toggleRecording;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import walk = app.scripts.walk;
 
 enum float REACHED_WITHIN = 0.03f;
 enum float REACHED_RISE = 0.05f;
@@ -41,14 +41,14 @@ bool walkTo(ref Script world, size_t stop, uint most) {
         } else {
             world.look(waypoint.yaw, degrees(0));
             world.step();
-            world.release(Key.up);
+            world.release(Key.jump);
             if (world.isOnGround() && world.horizontalSpeed().value < walk.BLOCKED_SPEED && waypoint.rise.value > STEP_RISE) {
-                world.hold(Key.up);
+                world.hold(Key.jump);
             }
             steps += 1;
         }
     }
-    world.release(Key.forward, Key.up);
+    world.release(Key.forward, Key.jump);
     return there;
 }
 
@@ -133,7 +133,7 @@ void alwaysUp(ref Script world) {
     double lap = world.time.value - began;
     toggleRecording(world.game);
     world.onStep(StepHook.init);
-    double gap = world.game.sightingOfPlace(from).distance.value / block;
+    double gap = world.game.sightingOfPosition(from).distance.value / block;
     float least = flights[0];
     foreach (flight; flights) {
         if (flight < least) {
@@ -171,14 +171,14 @@ void threeDowns(ref Script world) {
         walking = walking && walkTo(world, 2 * flight + 4);
     }
     world.onStep(StepHook.init);
-    double gap = world.game.sightingOfPlace(foot).distance.value / block;
+    double gap = world.game.sightingOfPosition(foot).distance.value / block;
     world.claim(Topic.structures, "In the hall of three downs each of the three stair sets is climbed in a down of its own, and the third sets the body down at the foot of the first: three climbs that end where they began.", walking && gap < HALL_CLOSES && flights[0] > FLIGHT_LEAST_CLIMB && flights[1] > FLIGHT_LEAST_CLIMB && flights[2] > FLIGHT_LEAST_CLIMB, Measure.of("blocks climbed on the first set", flights[0]), Measure.of("on the second", flights[1]), Measure.of("on the third", flights[2]), Measure.of("blocks from the first foot at the end", gap));
 }
 
 enum float UNDER_BY = 1.5f;
 enum float UNDER_WITHIN = 6;
 enum float BACK_WITHIN = 2;
-enum string MOBIUS_WIRE = "game:red-wire";
+enum string MOBIUS_WIRE = "game:thin-wire";
 
 void mobius(ref Script world) {
     start(world, "mobius", 1);
@@ -189,10 +189,10 @@ void mobius(ref Script world) {
     bool walking = walkThrough(world, 2, 5);
     float under = world.altitude().value;
     const(char)[] hung = walk.nameOf(world, walk.lookBelow(world));
-    double below = world.game.sightingOfPlace(from).distance.value / block;
+    double below = world.game.sightingOfPosition(from).distance.value / block;
     Maybe!Position wire = walk.nearestAround(world, bodyOf(world), world.game.materialNamed(MOBIUS_WIRE));
     walking = walking && walkThrough(world, 6, 9);
-    double back = world.game.sightingOfPlace(from).distance.value / block;
+    double back = world.game.sightingOfPosition(from).distance.value / block;
     world.claim(Topic.structures, "One lap of the Mobius walkway ends on its underside: a body that walks out along the plate, off its end and back comes to stand on the same plate from below, under where it began with the plate's wire by it, and a second lap brings it back on top.", walking && wire.exists && stood == hung && (top - under) / block > UNDER_BY && below < UNDER_WITHIN && back < BACK_WITHIN, Measure.of("stood on", stood), Measure.of("after a lap stood on", hung), Measure.of("blocks lower", (top - under) / block), Measure.of("blocks from the start", below), Measure.of("wire in reach", wire.exists), Measure.of("blocks from the start after two laps", back));
 }
 

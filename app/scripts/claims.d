@@ -89,7 +89,7 @@ string titleOf(Topic topic) {
         case Topic.mods:
             return "Mods";
         case Topic.falls:
-            return "Falling and the deep";
+            return "Falling and the void";
         case Topic.clones:
             return "Clones";
         case Topic.signals:
@@ -189,7 +189,7 @@ string placeTitle(Place place) {
         case Place.trunk:
             return "up the trunk";
         case Place.shipPivot:
-            return "a pivot of the Ship";
+            return "a hinge of the Ship";
         case Place.otherTrunk:
             return "the top of another trunk";
         case Place.otherGround:
@@ -213,7 +213,7 @@ string placeTitle(Place place) {
     }
 }
 
-enum Way : ubyte {
+enum Trip : ubyte {
     walked,
     fell,
     glided,
@@ -231,7 +231,7 @@ struct Passage {
     uint sceneLength;
     Place from;
     Place to;
-    Way way;
+    Trip how;
     Setting setting;
 }
 
@@ -641,7 +641,7 @@ void link(string file = __FILE__, uint line = __LINE__)(ref Script world, Topic 
     record(world, stated, condition, measures);
 }
 
-void passage(ref Script world, Place from, Place to, Way way, bool condition) {
+void passage(ref Script world, Place from, Place to, Trip how, bool condition) {
     if (!world.isFailed && !condition) {
         world.fail("no passage from %s to %s", placeTitle(from).ptr, placeTitle(to).ptr);
     } else if (!world.isFailed && world.ledger.open.exists) {
@@ -649,7 +649,7 @@ void passage(ref Script world, Place from, Place to, Way way, bool condition) {
         made.test = world.ledger.open.value;
         made.from = from;
         made.to = to;
-        made.way = way;
+        made.how = how;
         const(char)[] name = world.game.world.graph.worldgen.structureName(world.game.loaded.palette);
         made.sceneStart = world.ledger.keepText(name);
         made.sceneLength = cast(uint) name.length;
@@ -663,15 +663,15 @@ void passage(ref Script world, Place from, Place to, Way way, bool condition) {
     }
 }
 
-immutable(char)* verbOf(Way way) {
-    final switch (way) {
-        case Way.walked:
+immutable(char)* verbOf(Trip how) {
+    final switch (how) {
+        case Trip.walked:
             return "walked";
-        case Way.fell:
+        case Trip.fell:
             return "fell";
-        case Way.glided:
+        case Trip.glided:
             return "glided";
-        case Way.votive:
+        case Trip.votive:
             return "laid a votive";
     }
 }
@@ -700,11 +700,11 @@ void writePlaces(FILE* output, ref const Ledger ledger) {
         string to = ENUM_NAMES!Place[trip.to];
         final switch (trip.setting) {
             case Setting.defaultWorld:
-                fprintf(output, "    %s -->|%s| %s\n", from.ptr, verbOf(trip.way), to.ptr);
+                fprintf(output, "    %s -->|%s| %s\n", from.ptr, verbOf(trip.how), to.ptr);
                 break;
             case Setting.scene:
                 const(char)[] scene = ledger.sceneOf(trip);
-                fprintf(output, "    %s -.->|%s in %.*s| %s\n", from.ptr, verbOf(trip.way), cast(int) scene.length, scene.ptr, to.ptr);
+                fprintf(output, "    %s -.->|%s in %.*s| %s\n", from.ptr, verbOf(trip.how), cast(int) scene.length, scene.ptr, to.ptr);
                 break;
         }
     }
@@ -712,7 +712,7 @@ void writePlaces(FILE* output, ref const Ledger ledger) {
     foreach (ref trip; ledger.passages.slice()) {
         const(char)[] scene = ledger.sceneOf(trip);
         string name = ledger.tests.ptr[trip.test].name;
-        fprintf(output, "| %s | %s | %s | %.*s | `%.*s` |\n", placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, verbOf(trip.way), cast(int) scene.length, scene.ptr, cast(int) name.length, name.ptr);
+        fprintf(output, "| %s | %s | %s | %.*s | `%.*s` |\n", placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, verbOf(trip.how), cast(int) scene.length, scene.ptr, cast(int) name.length, name.ptr);
     }
     Reach[PLACE_COUNT] inWorlds = ledger.reachedFromStart(Setting.defaultWorld);
     Reach[PLACE_COUNT] anywhere = ledger.reachedFromStart(Setting.scene);
@@ -748,7 +748,7 @@ void writeClaimLines(FILE* output, ref const Ledger ledger, uint test, const(con
     foreach (ref trip; ledger.passages.slice()) {
         if (trip.test == test) {
             const(char)[] scene = ledger.sceneOf(trip);
-            fprintf(output, "  %s: %s -> %s, in %.*s\n", verbOf(trip.way), placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, cast(int) scene.length, scene.ptr);
+            fprintf(output, "  %s: %s -> %s, in %.*s\n", verbOf(trip.how), placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, cast(int) scene.length, scene.ptr);
         }
     }
     foreach (ref claim; ledger.claimsOf(test)) {

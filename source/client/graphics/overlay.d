@@ -3,6 +3,7 @@ module client.graphics.overlay;
 import core.stdc.string : memcpy;
 import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_FILTER_NEAREST, VK_FORMAT_R8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VkBufferImageCopy, VkCommandBuffer, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkExtent2D, VkExtent3D, VkImageSubresourceLayers, VkImageSubresourceRange, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRenderPass, VkSampler, VkShaderModule, VkWriteDescriptorSet, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdCopyBufferToImage, vkCmdDraw, vkCmdPushConstants, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroySampler, vkDestroyShaderModule, vkUpdateDescriptorSets;
 import base.maybe : Maybe;
+import client.graphics.base : SURFACE_SUBPASS;
 import client.graphics.core : SCENE_SAMPLES;
 import client.graphics.pipeline : Blend, Culling, Depth, GpuBuffer, GpuImage, Outputs, PipelineSettings, WHOLE_SIZE, allocateSet, bufferWrite, createDescriptorPool, createGraphicsPipeline, createPipelineLayout, createSampler, createSetLayout, createShader, imageBarrier, imageWrite, layoutBinding, singleRange;
 import client.drawing : CUBE_VERTICES, HudVertex, MOST_VERTICES, Marker;
@@ -13,7 +14,6 @@ enum string HUD_FRAG_SPV = import("hud.frag.spv");
 enum string MARKER_VERT_SPV = import("marker.vert.spv");
 enum string MARKER_FRAG_SPV = import("marker.frag.spv");
 enum uint HUD_SUBPASS = 1;
-enum uint MARKER_SUBPASS = 0;
 enum uint HUD_VERTICES_BINDING = 0;
 enum uint HUD_ATLAS_BINDING = 1;
 
@@ -135,11 +135,11 @@ struct MarkerPipeline {
             vertexShader,
             fragmentShader,
             VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-            MARKER_SUBPASS,
+            SURFACE_SUBPASS,
             Blend.opaque,
             Depth.written,
             Culling.none,
-            Outputs.colorKeepingThrough,
+            Outputs.color,
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);

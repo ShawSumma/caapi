@@ -2,11 +2,11 @@ module common.graph;
 
 import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.bitop : bsf;
-import base.array : Array;
 import core.stdc.stdlib : calloc, free;
-import base.limbo : Limbo;
+import base.array : Array;
 import base.clock : Allowance, Deadline;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
+import base.limbo : Limbo;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : Hash128, murmurHash3;
 import base.parallel : Executor;
@@ -14,9 +14,8 @@ import base.readiness : Readiness;
 import base.slab : FreeIndices, Slab;
 import common.chunks : Cause, ChunkStore, Registration, Wake, wakeOf;
 import common.content.load : Loaded;
-import common.material : Materials;
-import common.worldgen.palette : Palette;
 import common.edits : EditStore;
+import common.material : Materials;
 import common.neighbors : needsMesh;
 import common.node : Awaited, ChunkLayout, ChunkSlot, ChunkState, Drawn, GROUND_PART, Glow, RELIEF_PART;
 import common.position : Position;
@@ -25,6 +24,7 @@ import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : NodeState, Worldgen;
 import common.worldgen.horospheres : Fill, Horospheres, plainKind;
+import common.worldgen.palette : Palette;
 import common.worldgen.store : AheadPass, AheadStart, NodeMark, StructureStore, unpin;
 import common.worldgen.structure : PAINT_REACH, ensureAnchorSlot, finalizeStructure;
 import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, Corner, FACE_COUNT, Face, adjacentFaces, faceBit, faces, mirror, normal;
@@ -399,7 +399,7 @@ struct Graph {
         ulong before = chunks.waits.requeued;
         chunks.waits.take(awaited, chunks.waits.woken);
         foreach (woken; chunks.waits.woken.slice()) {
-            if (woken.registration == Registration.deferred) {
+            if (woken.registration == Registration.putOff) {
                 requeueWaiter(woken.waiter);
             } else {
                 chunks.waits.await(awaited, woken.waiter, woken.registration);

@@ -1,6 +1,14 @@
 module app.scripts.wells;
 
 import core.stdc.math : ceil;
+import app.script : Script, degrees, materialNamed, named;
+import app.scripts.caves : CAVES_RIM_BACK, CAVES_RIM_RISE;
+import app.scripts.citysides : Sided, ensureSided;
+import climb = app.scripts.climb;
+import app.scripts.grounds : PoleStair, RisenGround, ensureBelowVertex, ensureLastFlat, ensurePoleStair, ensurePort, ensureRisen, ensureRisingFrom, groundsAround, reliefAtSite;
+import app.scripts.structure_library : BOOK_FINDER, CopyWell, LIBRARY_GROUND, LIBRARY_WELL, copyRoomUnder, ensureCopyWell;
+import app.scripts.views : SPAWN_GROUNDS, noclip, viewColumn;
+import walk = app.scripts.walk : SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES, ensureVertex;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Length;
@@ -14,22 +22,16 @@ import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, sideAxis, sitePlacement, turnSite;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import geometry.lorentz : Motion, Point;
 import contract.material : Material;
 import contract.site : Cover, Turn;
 import contract.tags : KindTag;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face;
+import geometry.lorentz : Motion, Point;
 import plugins.crafting.inventory : Stack;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import app.script : Script, degrees, materialNamed, named;
-import app.scripts.caves : CAVES_RIM_BACK, CAVES_RIM_RISE;
-import app.scripts.structure_library : CopyWell, LIBRARY_GROUND, LIBRARY_WELL, copyRoomUnder, ensureCopyWell;
-import app.scripts.views : SPAWN_GROUNDS, noclip, viewColumn;
-import climb = app.scripts.climb;
-import walk = app.scripts.walk : SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES, ensureVertex;
 
 void libraryWell(ref Script view) {
     view.structure("library");
@@ -41,12 +43,12 @@ void libraryWell(ref Script view) {
 
 void sinkhole(ref Script view) {
     view.defaultWorld();
-    Maybe!Position rim = walk.ensureLastFlat(view);
+    Maybe!Position rim = ensureLastFlat(view);
     view.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
     if (rim.exists) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(rim.value, Length(0));
-        noclip(view, CAVES_RIM_RISE, Key.up);
+        noclip(view, CAVES_RIM_RISE, Key.jump);
         noclip(view, CAVES_RIM_BACK, Key.back);
         view.look(degrees(0), degrees(40));
     }
@@ -55,12 +57,12 @@ void sinkhole(ref Script view) {
 
 void atPort(string name, float rise, float back, double pitch)(ref Script view) {
     view.structure(name);
-    Maybe!Position port = walk.ensurePort(view);
+    Maybe!Position port = ensurePort(view);
     view.check(port.exists, "found no port among the vertices nearest the root of %s", name.ptr);
     if (port.exists) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(port.value, Length(0));
-        noclip(view, rise, Key.up);
+        noclip(view, rise, Key.jump);
         noclip(view, back, Key.back);
         view.look(degrees(0), degrees(pitch));
     }
@@ -68,7 +70,7 @@ void atPort(string name, float rise, float back, double pitch)(ref Script view) 
 }
 
 void inWell(ref Script view, float edges, float aside, double yaw, double pitch) {
-    Maybe!Position port = walk.ensurePort(view);
+    Maybe!Position port = ensurePort(view);
     view.check(port.exists, "found no port among the vertices nearest the world's root");
     if (port.exists) {
         view.mode(MovementMode.noclip);
@@ -86,7 +88,7 @@ void downWell(string name, float edges, float aside, double yaw, double pitch)(r
 
 void inStack(string name, float edges, string floor, float lift, float back, double pitch)(ref Script view) {
     view.structure(name);
-    Maybe!Position port = walk.ensurePort(view);
+    Maybe!Position port = ensurePort(view);
     view.check(port.exists, "found no port among the vertices nearest the root of %s", name.ptr);
     if (port.exists) {
         view.mode(MovementMode.noclip);
@@ -111,7 +113,7 @@ enum float TANK_SAMPLE = 0.25f;
 enum float TANK_REACH = 2.5f;
 enum float TANK_MARK_ASIDE = 1.5f;
 immutable float[5] TANK_MARKS = [2, 4, 8, 16, 32];
-immutable string[2] TANK_MARK_BLOCKS = ["base:marble", "base:red-carpet"];
+immutable string[2] TANK_MARK_BLOCKS = ["base:marble", "base:wool-carpet"];
 
 Position besideCamera(ref Script view, float right, float up, float ahead) {
     float cell = cast(float) cellLengthOf(view.game.world.graph.layout);
@@ -159,7 +161,7 @@ void waterTank(float rise, float back, double yaw, double pitch)(ref Script view
     view.mode(MovementMode.noclip);
     float cell = cast(float) cellLengthOf(view.game.world.graph.layout);
     if (rise > 0) {
-        noclip(view, rise * cell, Key.up);
+        noclip(view, rise * cell, Key.jump);
     }
     if (back < 0) {
         noclip(view, -back * cell, Key.back);
@@ -170,7 +172,7 @@ void waterTank(float rise, float back, double yaw, double pitch)(ref Script view
 
 Maybe!SiteFrame deepestGround(ref Script view) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
+    Array!uint grounds = groundsAround(view, SPAWN_GROUNDS);
     Maybe!SiteFrame found;
     float lowest = view.game.loaded.palette.shape.waterLevel;
     foreach (ground; grounds.slice()) {
@@ -178,7 +180,7 @@ Maybe!SiteFrame deepestGround(ref Script view) {
             Corner corner = cast(Corner) index;
             if (sideAxis(corner, Face.first) < 3) {
                 SiteFrame site = groundSite(ground, corner, Face.first);
-                float relief = walk.reliefAtSite(*graph, site);
+                float relief = reliefAtSite(*graph, site);
                 if (relief < lowest) {
                     lowest = relief;
                     found = Maybe!SiteFrame.of(site);
@@ -212,7 +214,7 @@ enum float SIGN_DROP = 0.08f;
 
 void signAtPort(string name, string material, double yaw, float back, double pitch)(ref Script view) {
     view.structure(name);
-    Maybe!Position port = walk.ensurePort(view);
+    Maybe!Position port = ensurePort(view);
     view.check(port.exists, "found no port among the vertices nearest the root of %s", name.ptr);
     if (port.exists) {
         Maybe!Position sign = walk.nearestAround(view, port.value, view.game.materialNamed(material));
@@ -220,7 +222,7 @@ void signAtPort(string name, string material, double yaw, float back, double pit
         if (sign.exists) {
             view.mode(MovementMode.noclip);
             view.game.placeAt(sign.value, Length(0));
-            noclip(view, SIGN_DROP, Key.down);
+            noclip(view, SIGN_DROP, Key.sink);
             view.look(degrees(yaw), degrees(0));
             noclip(view, back, Key.back);
             view.look(degrees(0), degrees(pitch));
@@ -235,9 +237,9 @@ enum uint CATALOG_HOPS = 12;
 void catalogDesk(ref Script view) {
     view.structure("library");
     view.mode(MovementMode.noclip);
-    noclip(view, CATALOG_DROP, Key.down);
-    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, view.game.materialNamed("pharmacology:catalog"), CATALOG_HOPS);
-    view.check(found.exists, "no catalog stands within %u hops of the library's start", CATALOG_HOPS);
+    noclip(view, CATALOG_DROP, Key.sink);
+    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, view.game.materialNamed(BOOK_FINDER), CATALOG_HOPS);
+    view.check(found.exists, "no book finder stands within %u hops of the library's start", CATALOG_HOPS);
     if (found.exists) {
         view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
         view.game.placeAt(found.value, Length(0.06f));
@@ -286,8 +288,8 @@ void routeShaftTop(ref Script view) {
 enum float COPY_ROOM_VIEW_X = -4;
 enum float COPY_ROOM_VIEW_Y = 5.5f;
 enum float COPY_ROOM_VIEW_Z = 3.5f;
-enum float MOUTH_VIEW_X = 9.5f;
-enum float MOUTH_VIEW_Y = 1.5f;
+enum float MOUTH_VIEW_X = 10.5f;
+enum float MOUTH_VIEW_Y = 9.5f;
 enum float MOUTH_VIEW_Z = 3;
 enum double AREA_TOAST_SECONDS = 1.5;
 
@@ -307,7 +309,8 @@ void areaToast(ref Script view) {
         view.wait(AREA_TOAST_SECONDS);
         RouteWaypoint toward = climb.waypointTo(view, walk.columnPosition(view, room, 0, 0, COPY_ROOM_VIEW_Z));
         view.look(toward.yaw, degrees(0));
-        view.step();    }
+        view.step();
+    }
 }
 
 void copyRoomView(ref Script view) {
@@ -363,22 +366,23 @@ enum double WELL_BOTTOM_PITCH = -15;
 
 void libraryVoid(float drop, double pitch)(ref Script view) {
     view.defaultWorld();
-    Maybe!(walk.RisenGround) library = walk.ensureRisen(view, LIBRARY_GROUND);
+    Maybe!RisenGround library = ensureRisen(view, LIBRARY_GROUND);
     if (library.exists) {
         Graph* graph = &view.game.world.graph;
         SiteFrame away = graph.view.moveToLevel(forwarded(library.value.foot, LIBRARY_AWAY_EDGES), 0);
         view.mode(MovementMode.noclip);
-        view.game.placeAt(walk.ensureBelowVertex(*graph, away, LIBRARY_BELOW_EDGES), Length(0));
-        noclip(view, drop, Key.down);
+        view.game.placeAt(ensureBelowVertex(*graph, away, LIBRARY_BELOW_EDGES), Length(0));
+        noclip(view, drop, Key.sink);
         view.look(degrees(0), degrees(pitch));
     }
-    view.step();}
+    view.step();
+}
 
 void wellBottom(ref Script view) {
     view.defaultWorld();
-    Maybe!(walk.RisenGround) library = walk.ensureRisen(view, LIBRARY_GROUND);
+    Maybe!RisenGround library = ensureRisen(view, LIBRARY_GROUND);
     if (library.exists) {
-        Maybe!SiteFrame well = walk.ensureRisingFrom(view, library.value.foot, library.value.ground, KindTag.of(LIBRARY_WELL));
+        Maybe!SiteFrame well = ensureRisingFrom(view, library.value.foot, library.value.ground, KindTag.of(LIBRARY_WELL));
         view.check(well.exists, "no well sinks among the library's vertices searched from its foot");
         if (well.exists) {
             Graph* graph = &view.game.world.graph;
@@ -393,11 +397,12 @@ void wellBottom(ref Script view) {
             view.look(degrees(0), degrees(WELL_BOTTOM_PITCH));
         }
     }
-    view.step();}
+    view.step();
+}
 
 void sidedView(alias matches, float x, float y, float z, float toX, float toY, float toZ, double pitch)(ref Script view) {
     view.structure("city");
-    Maybe!(walk.Sided) found = walk.ensureSided!(matches)(view);
+    Maybe!Sided found = ensureSided!(matches)(view);
     view.check(found.exists, "no such place in the subway lies near the city's start");
     if (found.exists) {
         view.mode(MovementMode.noclip);
@@ -413,7 +418,7 @@ enum double POLE_PITCH = 0;
 
 void poleStair(ref Script view) {
     view.structure("lattice");
-    Maybe!(walk.PoleStair) stair = walk.ensurePoleStair(view);
+    Maybe!PoleStair stair = ensurePoleStair(view);
     view.check(stair.exists, "no pole stair of two edges stands on the lines through the lattice's vertices near its start");
     if (stair.exists) {
         int cells = edgeCells(view.game.world.graph.layout.dimension);

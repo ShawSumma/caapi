@@ -174,7 +174,7 @@ mixin template DrawList() {
     import base.maybe : Maybe, MaybeIndex;
     import base.numbers : LN_TWO, lowerOf;
     import base.slab : Slab;
-    import client.farlands : LandPlanes, addGroundPlanes, addKnownGroundPlanes, eyeIn, landPlanesAt, sortGrounds;
+    import client.farlands : LandPlanes, addGroundPlanes, addKnownGroundPlanes, carryPlanes, eyeIn, landPlanesAt, sortGrounds;
     import client.graphics.uniforms : HALF_VERTICAL_FOV;
     import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, PLANES_CHECKED_EVERY, RenderChunk, SHINE_STEPS, ScanMark, fineReachOf, recordedNode, subPixelReach;
     import client.hosting : cellLengthOf;
@@ -255,11 +255,7 @@ mixin template DrawList() {
             planesAround = landPlanesAt(world, world.cameraPosition, nearby.nodes.ptr[camera].transform.as!double());
             planesScan += 1;
             planesCursor = 0;
-            foreach (ref plane; before.planes[0 .. before.count]) {
-                if (plane.from.exists && world.graph.slotOf(plane.from.value).exists) {
-                    addNodePlanes(world, *nearby, world.graph.slotOf(plane.from.value).value);
-                }
-            }
+            carryPlanes(world, before, nearby.nodes.ptr[camera].transform.as!double(), planesAround);
             planesListed = Maybe!uint.of(world.listVersion);
         }
         scanPlanes(world, *nearby, deadline);
@@ -268,8 +264,8 @@ mixin template DrawList() {
                 addDrawnPlanes(world, *nearby, chunks.at(drawableChunks.ptr[drawable]).slot);
             }
         }
-        sortGrounds(planesAround);
         planesAround.eye = eyeIn(world.cameraPosition, nearby.nodes.ptr[world.cameraNearbyIndex().value].transform.as!double());
+        sortGrounds(planesAround);
         planesPending.clear();
         return planesAround;
     }
@@ -299,7 +295,7 @@ mixin template DrawList() {
     void addNodePlanes(ref LocalWorld world, ref const NearbyScratch nearby, uint slot) {
         MaybeIndex!uint index = nearby.indexOf(slot);
         if (index.exists) {
-            addGroundPlanes(world.graph, slot, world.graph.view.ensureGrounds(slot), nearby.nodes.ptr[index.value].transform.as!double(), planesAround);
+            addGroundPlanes(world.graph, world.graph.view.ensureGrounds(slot), nearby.nodes.ptr[index.value].transform.as!double(), planesAround);
         }
     }
 
@@ -328,6 +324,7 @@ mixin template DrawList() {
         batch.forgetWorld();
         listedVersion = Maybe!uint.init;
         planesListed = Maybe!uint.init;
+        planesAround = LandPlanes.init;
         planesPending.clear();
         listedNodes = 0;
         meshedChunks = 0;

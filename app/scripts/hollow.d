@@ -4,9 +4,12 @@ import core.stdc.math : acosh, cos, cosh, fabs, sin, sinh, sqrt;
 import app.script : Script, degrees;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
+import app.scripts.grounds : ensureMaze, ensureMazeDeck;
+import app.scripts.views : noclip;
+import walk = app.scripts.walk : STRAIGHT_DOWN_DEGREES;
 import base.maybe : Maybe;
 import base.names : textFor;
-import base.numbers : HALF_TURN, higherOf;
+import base.numbers : PRECISE_PI, higherOf;
 import base.splitmix : SplitMix;
 import base.units : Length;
 import base.vector3 : Vec3;
@@ -18,21 +21,20 @@ import common.worldgen.gardens : Garden, GardenSpot, LEAST_GARDEN_LEVEL, MazeSpo
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : HEDGE_CELLS, WorldShell;
-import common.worldgen.structure : ColumnSpot, SiteFrame;
+import common.worldgen.structure : SiteFrame;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
-import plugins.game.around : BlockSpot;
+import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.keys : Key;
-import walk = app.scripts.walk : STRAIGHT_DOWN_DEGREES;
-import app.scripts.views : noclip;
+import plugins.game.storage : chestAt, openChest, stacksIn;
 
-enum float HOLLOW_CENTRE_OUT = 1.0f;
+enum float HOLLOW_CENTER_OUT = 1.0f;
 
 void hollowView(ref Script view) {
     view.structure("hollow");
     Graph* graph = &view.game.world.graph;
     view.mode(MovementMode.noclip);
     view.game.placeAt(Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), Length(0));
-    noclip(view, HOLLOW_CENTRE_OUT, Key.down);
+    noclip(view, HOLLOW_CENTER_OUT, Key.sink);
     view.look(degrees(0), degrees(20));
     view.step();
 }
@@ -47,11 +49,12 @@ void hollowAboveView(ref Script view) {
     Graph* graph = &view.game.world.graph;
     view.mode(MovementMode.noclip);
     view.game.placeAt(Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), Length(0));
-    noclip(view, HOLLOW_ABOVE_OUT, Key.down);
+    noclip(view, HOLLOW_ABOVE_OUT, Key.sink);
     view.look(degrees(0), degrees(HOLLOW_ABOVE_PITCH));
     view.live();
     view.wait(HOLLOW_EDGE_LOAD_SECONDS);
 }
+
 enum double HOLLOW_EDGE_LOAD_SECONDS = 8;
 
 void hollowEdgeView(double heading, double rise, double pitch = HOLLOW_EDGE_PITCH)(ref Script view) {
@@ -60,7 +63,7 @@ void hollowEdgeView(double heading, double rise, double pitch = HOLLOW_EDGE_PITC
     view.mode(MovementMode.noclip);
     view.game.placeAt(Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), Length(0));
     view.look(degrees(heading), degrees(rise));
-    noclip(view, HOLLOW_EDGE_OUT, Key.down);
+    noclip(view, HOLLOW_EDGE_OUT, Key.sink);
     view.look(degrees(0), degrees(pitch));
     view.live();
     view.wait(HOLLOW_EDGE_LOAD_SECONDS);
@@ -94,7 +97,6 @@ Motion!float downToward(double[3] toward) {
     return Motion!float.fromFrame(axes, Point!float.origin());
 }
 
-
 void hollowMarkView(alias isWanted)(ref Script view) {
     view.structure("hollow");
     Graph* graph = &view.game.world.graph;
@@ -104,7 +106,7 @@ void hollowMarkView(alias isWanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_MARK_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         double[3] toward = [across * cos(turn), height, across * sin(turn)];
         if (isWanted(*shell, toward)) {
@@ -171,9 +173,9 @@ double blocksAboveFloor(ref Script world) {
 }
 
 void hollowTerraceClimb(ref Script world) {
-    Maybe!Position centre = standByTerrace(world);
-    if (centre.exists) {
-        Position terraceCentre = centre.value;
+    Maybe!Position center = standByTerrace(world);
+    if (center.exists) {
+        Position terraceCenter = center.value;
         const(WorldShell)* shell = &world.game.world.graph.structures.blueprint.shell;
         double start = blocksAboveFloor(world);
         double distance = (TERRACE_SIDE / 2.0 + TERRACE_STAND_BACK) * shell.cell;
@@ -183,7 +185,7 @@ void hollowTerraceClimb(ref Script world) {
         uint loaded = world.isLoaded();
         float before = world.traveled().value;
         while (walking < TERRACE_WALK_SHARE * distance / world.game.character.walkSpeed.value) {
-            world.look(climb.waypointTo(world, terraceCentre).yaw, degrees(0));
+            world.look(climb.waypointTo(world, terraceCenter).yaw, degrees(0));
             walk.climbForward(world, TERRACE_PRESS_SECONDS, world.timestep, walk.ClimbGoal.timed, 0);
             walking += TERRACE_PRESS_SECONDS;
             if (world.isOnGround()) {
@@ -196,9 +198,9 @@ void hollowTerraceClimb(ref Script world) {
 }
 
 void hollowTerraceView(ref Script view) {
-    Maybe!Position centre = standByTerrace(view);
-    if (centre.exists) {
-        view.look(climb.waypointTo(view, centre.value).yaw, degrees(TERRACE_LOOK_PITCH));
+    Maybe!Position center = standByTerrace(view);
+    if (center.exists) {
+        view.look(climb.waypointTo(view, center.value).yaw, degrees(TERRACE_LOOK_PITCH));
         view.wait(HOLLOW_EDGE_LOAD_SECONDS);
     }
 }
@@ -208,8 +210,6 @@ enum uint CHEST_RINGS = 2;
 enum uint CHEST_DRAWS = 3;
 
 void hollowChest(ref Script world) {
-    import plugins.game.around : spotAt;
-    import plugins.game.storage : chestAt, openChest, stacksIn;
     world.structure("hollow");
     Graph* graph = &world.game.world.graph;
     const(WorldShell)* shell = &graph.structures.blueprint.shell;
@@ -218,7 +218,7 @@ void hollowChest(ref Script world) {
     uint tries = 0;
     while (!found.exists && tries < MOST_MARK_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         double[3] toward = [across * cos(turn), height, across * sin(turn)];
         foreach (level; 0 .. TERRACE_SIDE) {
@@ -262,7 +262,7 @@ void hollowGardenAbove(Garden wanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         garden = shell.gardenOf(spot);
@@ -274,11 +274,11 @@ void hollowGardenAbove(Garden wanted)(ref Script view) {
     view.check(found.exists, "no smallest garden of the wanted kind in %u tries", MOST_FEATURE_TRIES);
     if (!view.isFailed) {
         double pitch = HEDGE_CELLS / shell.wallShare();
-        double[2] centre;
+        double[2] center;
         foreach (along; 0 .. 2) {
-            centre[along] = found.value.cell[along] - garden.local[along] + garden.size / 2.0;
+            center[along] = found.value.cell[along] - garden.local[along] + garden.size / 2.0;
         }
-        double[3] toward = shell.directionOf(found.value.face, centre);
+        double[3] toward = shell.directionOf(found.value.face, center);
         double clear = shell.wallHeight(garden.size) + garden.size * pitch / 2;
         view.mode(MovementMode.noclip);
         view.game.placeAt(shellPosition(graph, toward, shell.floorAt(toward[0], toward[1], toward[2]) - clear * shell.cell), Length(0));
@@ -298,7 +298,7 @@ Maybe!Position standByTerrace(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         garden = shell.gardenOf(spot);
@@ -311,16 +311,16 @@ Maybe!Position standByTerrace(ref Script view) {
     Maybe!Position made;
     if (!view.isFailed) {
         double pitch = HEDGE_CELLS / shell.wallShare();
-        double[2] centre;
+        double[2] center;
         foreach (along; 0 .. 2) {
-            centre[along] = found.value.cell[along] - garden.local[along] + garden.size / 2.0;
+            center[along] = found.value.cell[along] - garden.local[along] + garden.size / 2.0;
         }
-        double[2] stand = [centre[0], centre[1] + (TERRACE_SIDE / 2.0 + TERRACE_STAND_BACK) / pitch];
+        double[2] stand = [center[0], center[1] + (TERRACE_SIDE / 2.0 + TERRACE_STAND_BACK) / pitch];
         double[3] standToward = shell.directionOf(found.value.face, stand);
-        double[3] centreToward = shell.directionOf(found.value.face, centre);
+        double[3] centerToward = shell.directionOf(found.value.face, center);
         double standDepth = shell.floorAt(standToward[0], standToward[1], standToward[2]) - CORRIDOR_DROP_CELLS * shell.cell;
-        double centreDepth = shell.floorAt(centreToward[0], centreToward[1], centreToward[2]) - TERRACE_EYE_CELLS * shell.cell;
-        Position target = shellPosition(graph, centreToward, centreDepth);
+        double centerDepth = shell.floorAt(centerToward[0], centerToward[1], centerToward[2]) - TERRACE_EYE_CELLS * shell.cell;
+        Position target = shellPosition(graph, centerToward, centerDepth);
         view.mode(MovementMode.noclip);
         view.game.placeAt(shellPosition(graph, standToward, standDepth), Length(0));
         view.mode(MovementMode.walk);
@@ -346,16 +346,16 @@ void hollowFeatureView(Garden wanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         GardenSpot garden = shell.gardenOf(spot);
         if (garden.kind == wanted) {
-            double[2] centre;
+            double[2] center;
             foreach (along; 0 .. 2) {
-                centre[along] = spot.cell[along] - garden.local[along] + garden.size / 2.0;
+                center[along] = spot.cell[along] - garden.local[along] + garden.size / 2.0;
             }
-            found = Maybe!(double[3]).of(shell.directionOf(spot.face, centre));
+            found = Maybe!(double[3]).of(shell.directionOf(spot.face, center));
         }
         tries += 1;
     }
@@ -411,7 +411,7 @@ Maybe!Corridor openCorridorOf(ref const WorldShell shell) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * HALF_TURN * draw.unit();
+        double turn = 2 * PRECISE_PI * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         double[3] middle = shell.directionOf(spot.face, [spot.cell[0] + 0.5, spot.cell[1] + 0.5]);
@@ -486,9 +486,9 @@ enum double MAZE_OVER_PITCH = 70;
 
 void mazeWalk(ref Script view) {
     view.defaultWorld();
-    Maybe!HorosphereId maze = walk.ensureMaze(view);
+    Maybe!HorosphereId maze = ensureMaze(view);
     if (maze.exists) {
-        Maybe!Position found = walk.ensureMazeDeck(view, maze.value);
+        Maybe!Position found = ensureMazeDeck(view, maze.value);
         view.check(found.exists, "no walkway runs along an edge from the maze's foot");
         if (found.exists) {
             view.mode(MovementMode.noclip);
@@ -500,27 +500,29 @@ void mazeWalk(ref Script view) {
             view.look(degrees(0), degrees(MAZE_PITCH));
         }
     }
-    view.step();}
+    view.step();
+}
 
 void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref Script view) {
     view.defaultWorld();
-    Maybe!HorosphereId maze = walk.ensureMaze(view);
+    Maybe!HorosphereId maze = ensureMaze(view);
     if (maze.exists) {
         Graph* graph = &view.game.world.graph;
         SiteFrame foot = graph.horospheres.horosphere(maze.value).foot;
         view.mode(MovementMode.noclip);
-        view.game.placeAt(walk.ensureOnMaze(*graph, foot, ColumnSpot(x, y, z)), Length(0));
-        view.look(climb.waypointTo(view, walk.ensureOnMaze(*graph, foot, ColumnSpot(toX, 0, toZ))).yaw, degrees(pitch));
+        view.game.placeAt(walk.columnPosition(view, foot, x, y, z), Length(0));
+        view.look(climb.waypointTo(view, walk.columnPosition(view, foot, toX, 0, toZ)).yaw, degrees(pitch));
     }
-    view.step();}
+    view.step();
+}
 
 void mazeAbove(ref Script view) {
     view.defaultWorld();
-    Maybe!HorosphereId maze = walk.ensureMaze(view);
+    Maybe!HorosphereId maze = ensureMaze(view);
     if (maze.exists) {
-        Graph* graph = &view.game.world.graph;
         view.mode(MovementMode.noclip);
-        view.game.placeAt(walk.ensureOnMaze(*graph, graph.horospheres.horosphere(maze.value).foot, ColumnSpot(3, 0, 3)), Length(MAZE_OVER));
+        view.game.placeAt(walk.columnPosition(view, view.game.world.graph.horospheres.horosphere(maze.value).foot, 3, 0, 3), Length(MAZE_OVER));
         view.look(degrees(0), degrees(MAZE_OVER_PITCH));
     }
-    view.step();}
+    view.step();
+}

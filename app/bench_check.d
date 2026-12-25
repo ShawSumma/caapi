@@ -4,8 +4,8 @@ import core.bitop : bsf;
 import core.stdc.math : coshf;
 import core.stdc.stdio : FILE, fprintf;
 import base.array : Array;
-import base.clock : Deadline, nowSeconds;
 import base.bits : Bits;
+import base.clock : Deadline, nowSeconds;
 import base.hashmap : HashSlot;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
@@ -18,14 +18,14 @@ import client.world : LocalWorld, NearbyStats;
 import common.chunks : WaitLink, Waits;
 import common.eviction : isResident;
 import common.graph : Exposure, Graph, NodeContent, childParentFaces;
+import common.material : Materials;
 import common.neighbors : Neighborhood, chunkNeighborSlot, needsMesh;
 import common.node : Awaited, Chunk, ChunkSlot, ChunkState, Drawn, GROUND_PART, RELIEF_PART;
 import common.traversal : NearbyNode, NearbyScratch;
+import contract.flags : Flags;
 import geometry.cube : DIRECTIONS;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, mirror;
 import geometry.lorentz : Motion, Point;
-import contract.flags : Flags;
-import common.material : Materials;
 
 enum uint STALE_MESHES_SHOWN = 8;
 enum uint FACE_CHANGES_SHOWN = 6;
@@ -245,7 +245,7 @@ void printAwaited(FILE* report, ref const Renderer renderer, ref const Graph gra
     if (link.exists) {
         registration = graph.chunks.waits.links.ptr[link.value].registration;
     }
-    fprintf(report, "      %.*s slot %u part %u (node %s), still awaited %s (registration %d: -1 none, 0 meshed, 1 carried, 2 deferred): ", cast(int) label.length, label.ptr, awaited.slot, awaited.part, textFor(graph.isLive(awaited.slot), "live", "free"), textFor(graph.chunks.waits.isAwaitingSinceMeshed(awaited, waiter), "yes", "no"), registration);
+    fprintf(report, "      %.*s slot %u part %u (node %s), still awaited %s (registration %d: -1 none, 0 meshed, 1 carried, 2 put off): ", cast(int) label.length, label.ptr, awaited.slot, awaited.part, textFor(graph.isLive(awaited.slot), "live", "free"), textFor(graph.chunks.waits.isAwaitingSinceMeshed(awaited, waiter), "yes", "no"), registration);
     if (!graph.isLive(awaited.slot)) {
         fprintf(report, "slot free\n");
     } else if (awaited.part < CORNER_COUNT) {
@@ -264,9 +264,9 @@ void printAwaited(FILE* report, ref const Renderer renderer, ref const Graph gra
         }
         fprintf(report, "chunk state %u, coming %s, scan pending %s, node content %u, nearby index %lld of %zu, scan cursor %u, waiting on its building %s\n", cast(uint) graph.chunks.at(lacked).state, textFor(renderer.meshes.batch.isComing(lacked), "yes", "no"), textFor(streamer.isScanPending(awaited.slot), "yes", "no"), cast(uint) graph.nodeAt(awaited.slot).content, shown, renderer.meshes.batch.nearby.nodes.length, streamer.scanCursor, textFor(building, "yes", "no"));
     } else if (awaited.part < GROUND_PART) {
-        fprintf(report, "neighbour across face %u %s\n", awaited.part - CORNER_COUNT, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - CORNER_COUNT)).exists, "made", "missing"));
+        fprintf(report, "neighboracross face %u %s\n", awaited.part - CORNER_COUNT, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - CORNER_COUNT)).exists, "made", "missing"));
     } else if (awaited.part > GROUND_PART) {
-        fprintf(report, "neighbour for relief across face %u %s\n", awaited.part - RELIEF_PART, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - RELIEF_PART)).exists, "made", "missing"));
+        fprintf(report, "neighborfor relief across face %u %s\n", awaited.part - RELIEF_PART, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - RELIEF_PART)).exists, "made", "missing"));
     } else {
         fprintf(report, "node state %s, grounds %s\n", textFor(graph.nodeAt(awaited.slot).hasState, "ready", "missing"), textFor(graph.horospheres.hasHorospheresAt(awaited.slot), "stored", "missing"));
     }
@@ -348,7 +348,7 @@ void printUnsettled(FILE* report, ref const Renderer renderer, ref const LocalWo
             pendingScans += 1;
         }
     }
-    fprintf(report, "unsettled at frame %u: nearby stage %u building %s, radius cut %.3f, published cut %.3f; chunks in flight %u, buildings in flight %u, queued %zu and urgent %zu, nodes waiting on a building %zu, scan cursor %u of %zu, nodes due a scan %u, awaited scans %zu, camera %s; meshes queued %u, put off for coming chunks %zu\n", frame, cast(uint) world.nearbyStage, textFor(world.nearby[world.published].isBuilding(), "yes", "no"), cast(double) world.radiusCut, cast(double) world.publishedCut, streamer.inFlight, streamer.buildingsInFlight, streamer.buildingSlots.length, streamer.urgentBuildingSlots.length, streamer.waiting.length, streamer.scanCursor, world.cachedNodes.length, pendingScans, streamer.awaited.length, textFor(streamer.rest == Rest.resting, "resting", "moving"), renderer.meshBacklog(), renderer.meshes.batch.held.length);
+    fprintf(report, "unsettled at frame %u: nearby stage %u building %s, radius cut %.3f, published cut %.3f; chunks in flight %u, buildings in flight %u, queued %zu and urgent %zu, nodes waiting on a building %zu, scan cursor %u of %zu, nodes due a scan %u, awaited scans %zu, camera %s; meshes queued %u, put off for coming chunks %zu\n", frame, cast(uint) world.nearbyStage, textFor(world.nearby[world.published].isBuilding(), "yes", "no"), cast(double) world.radiusCut, cast(double) world.publishedCut, streamer.inFlight, streamer.buildingsInFlight, streamer.buildingSlots.length, streamer.urgentBuildingSlots.length, streamer.waiting.length, streamer.scanCursor, world.cachedNodes.length, pendingScans, streamer.awaited.length, textFor(streamer.rest == Rest.resting, "resting", "moving"), renderer.meshBacklog(), renderer.meshes.batch.putOff.length);
     uint shown = 0;
     foreach (index; streamer.waiting.slice()) {
         if (shown < STALE_MESHES_SHOWN && index < world.cachedNodes.length) {

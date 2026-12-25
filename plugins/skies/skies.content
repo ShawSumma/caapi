@@ -25,10 +25,10 @@ skies-materials skies:materials {
 }
 
 skies-palette skies:pale { floor -> base:marble, step -> base:dolomite, accent -> base:limestone, light -> base:sunlight }
-skies-palette skies:sand { floor -> base:sandstone, step -> base:red-sandstone, accent -> base:limestone, light -> base:sunlight }
+skies-palette skies:sand { floor -> base:sandstone, step -> base:ferric-sandstone, accent -> base:limestone, light -> base:sunlight }
 skies-palette skies:slate { floor -> base:slate, step -> base:diorite, accent -> base:marble, light -> base:light-panel }
-skies-palette skies:night { floor -> base:basalt, step -> base:marble, accent -> base:red-sandstone, light -> base:light-panel }
+skies-palette skies:night { floor -> base:basalt, step -> base:marble, accent -> base:ferric-sandstone, light -> base:light-panel }
 skies-palette skies:ash { floor -> base:slate, step -> base:snow, accent -> base:steel, light -> base:sunlight }
-skies-palette skies:rust { floor -> base:basalt, step -> base:red-sandstone, accent -> base:glass, light -> base:light-panel }
+skies-palette skies:rust { floor -> base:basalt, step -> base:ferric-sandstone, accent -> base:glass, light -> base:light-panel }
 skies-palette skies:glass { floor -> base:glass, step -> base:wood-planks, accent -> base:steel, light -> base:sunlight }
 skies-palette skies:timber { floor -> base:glass, step -> base:spruce-wood, accent -> base:oak-wood, light -> base:light-panel }

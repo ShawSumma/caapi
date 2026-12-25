@@ -1,16 +1,16 @@
 module app.scripts.structure_climb;
 
+import core.stdc.math : fabs;
 import app.script : Script, StepHook, degrees;
-import app.scripts.claims : Measure, Place, Topic, Way, claim, passage;
+import app.scripts.claims : Measure, Place, Topic, Trip, claim, passage;
+import climb = app.scripts.climb;
+import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3, ZERO_VECTOR, magnitude, minus;
 import common.position : Position;
-import core.stdc.math : fabs;
 import plugins.game.game : RouteWaypoint;
-import walk = app.scripts.walk;
-import climb = app.scripts.climb;
 
 enum SpawnCheck : ubyte {
     skipped,
@@ -41,8 +41,8 @@ void structureChain(ref Script world) {
     world.check(world.isOnGround(), "standing in the city risen from the first");
     world.check(fabs(world.altitude().value - start) > LEAST_MOVED, "ended %.3f above the ground from %.3f, still by the first city", world.altitude().value, start);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isMaterial(world,world.targetMaterial(), "base:concrete"), "standing on %.*s instead of the connector's landing", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isMaterial(world, world.targetMaterial(), "base:concrete"), "standing on %.*s instead of the connector's landing", cast(int) below.length, below.ptr);
     world.claim(Topic.structures, "A city can rise from a risen city: a body walks from the first up the connector and ends standing on its concrete landing in the second.", !world.isFailed, Measure.of("started this far over the ground", start), Measure.of("ended this far over it", world.altitude().value), Measure.of("standing on", below));
 }
 
@@ -58,8 +58,8 @@ void risen(string name, float risenAltitude, string landing, string what)(ref Sc
     world.check(world.isOnGround(), "standing at the end of the route");
     world.claim(Topic.structures, "A connector's route leads on foot from the lower ground up onto the risen one.", world.altitude().value > risenAltitude, Measure.of("ended this high", world.altitude().value));
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isMaterial(world,world.targetMaterial(), landing), "standing on %.*s instead of %.*s", cast(int) below.length, below.ptr, cast(int) what.length, what.ptr);
+    const(char)[] below = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isMaterial(world, world.targetMaterial(), landing), "standing on %.*s instead of %.*s", cast(int) below.length, below.ptr, cast(int) what.length, what.ptr);
 }
 
 enum float TRIP_LEAST_RISE = 1.5f;
@@ -106,12 +106,12 @@ void roundTrip(string name, Place far = Place.flatGround)(ref Script world) {
     world.claim(Topic.gravity, "On the way up to a risen ground and back down, the pull of gravity changes gradually and never jumps.", watch.largest <= MOST_PULL_PER_STEP, Measure.of("largest change in one step", watch.largest), Measure.of("rose", watch.highest - start));
     static if (far != Place.flatGround) {
         bool went = reached > 0 && watch.highest - start > TRIP_LEAST_RISE;
-        world.passage(Place.flatGround, far, Way.walked, went);
-        world.passage(far, Place.flatGround, Way.walked, went && fabs(world.altitude().value - start) < TRIP_HOME_TOLERANCE);
+        world.passage(Place.flatGround, far, Trip.walked, went);
+        world.passage(far, Place.flatGround, Trip.walked, went && fabs(world.altitude().value - start) < TRIP_HOME_TOLERANCE);
     }
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isMaterial(world,world.targetMaterial(), "base:concrete"), "ended on %.*s instead of the lower landing", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isMaterial(world, world.targetMaterial(), "base:concrete"), "ended on %.*s instead of the lower landing", cast(int) below.length, below.ptr);
 }
 
 enum string STRAIGHT_SCENE = "stair straight wild wild round-trip";
@@ -135,7 +135,7 @@ void straightFlight(string scene)(ref Script world) {
         const(char)[] ahead = walk.nameOf(world, world.targetMaterial());
         world.wait(walk.SETTLE_SECONDS);
         float risen = world.altitude().value - start;
-        bool arrived = climbed == up && world.isOnGround() && walk.isMaterial(world,walk.lookBelow(world), "base:concrete");
+        bool arrived = climbed == up && world.isOnGround() && walk.isMaterial(world, walk.lookBelow(world), "base:concrete");
         world.look(degrees(0), degrees(0));
         size_t returned = climb.followPath(world, stops.slice()[up .. $], climb.Ledges.walked);
         world.wait(walk.SETTLE_SECONDS);

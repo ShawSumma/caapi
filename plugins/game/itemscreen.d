@@ -45,6 +45,7 @@ immutable CatalogGroup[12] CATALOG_GROUPS = [
     CatalogGroup(Icon.part, "Parts"),
     CatalogGroup(Icon.vial, "Compounds"),
 ];
+
 enum uint ITEM_ROWS = 2;
 enum float SLOTS_SHARE = 0.45f;
 enum float LEAST_CELL_LINES = 1.5f;
@@ -304,7 +305,7 @@ void recipeTooltip(ref Hud hud, ref const Game game, uint recipe) {
     if (plan.shortfall.count > 0) {
         char[NAME_CAPACITY] storage;
         const(char)[] missing = displayName(plan.shortfall.label, storage[]);
-        tips[count] = Tip(printed(planned[], "Missing %u %.*s", plan.shortfall.count, cast(int) missing.length, missing.ptr), RED);
+        tips[count] = Tip(printed(planned[], "Missing: %u %.*s", plan.shortfall.count, cast(int) missing.length, missing.ptr), RED);
         count += 1;
     } else if (plan.steps > 1) {
         tips[count] = Tip(printed(planned[], "Ingredients made first: %u", plan.steps - 1), CYAN);
@@ -509,7 +510,7 @@ void queueTooltip(ref Hud hud, ref const Game game, Run run, MaybeIndex!uint act
     const(Crafting)* crafting = &game.crafts.ptr[run.first];
     const(char)[] name = craftLabel(game, *crafting, storage[]);
     if (run.length > 1) {
-        name = printed(counted[], "%u x %.*s", run.length, cast(int) name.length, name.ptr);
+        name = printed(counted[], "%.*s x%u", cast(int) name.length, name.ptr, run.length);
     }
     char[LINE_CAPACITY] waiting;
     const(char)[] state;

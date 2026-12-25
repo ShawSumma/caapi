@@ -4,7 +4,7 @@ import core.stdc.math : cos, fabs, floor, fmod, sin, sqrt;
 import contract.material : Material;
 import contract.site : Rhythm, Span;
 import plugins.connector.settings : DOOR, DOOR_TOP, HALF_WIDTH, Palette;
-import plugins.turtle.turtle : FULL_TURN, GOLDEN_ANGLE, HALF_TURN, RADIANS_PER_DEGREE, Rows, STORY, TURN_TREADS, Turtle, boxOf, discRows, floorMod, higherOf, lowerOf, ringRows, wedgeRows;
+import plugins.turtle.turtle : FULL_TURN, GOLDEN_ANGLE, HALF_TURN, RADIANS_PER_DEGREE, Rows, STORY, TURN_TREADS, Turtle, at, boxOf, discRows, floorMod, higherOf, lowerOf, ringRows, wedgeRows;
 
 enum int TRUNK_HALF = HALF_WIDTH + 1;
 enum Span TRUNK_COLUMN = Span(-TRUNK_HALF - 1, TRUNK_HALF);
@@ -99,10 +99,10 @@ Aside asideAt(double around, double reach) {
     return Aside(reach * cos(angle), reach * sin(angle));
 }
 
-void disc(Turtle tower, Material material, Half half, Aside centre, double radius, int from, int to) {
+void disc(Turtle tower, Material material, Half half, Aside center, double radius, int from, int to) {
     Span z = levels(half, from, to);
     if (z.low <= z.high) {
-        Rows rows = discRows(tower.column(), centre.x, centre.y, radius);
+        Rows rows = discRows(tower.column(), center.x, center.y, radius);
         tower.fillRows(material, rows, z);
     }
 }
@@ -112,7 +112,7 @@ int widthAt(int radius, int tall, int above) {
     return cast(int) floor(radius * sqrt(1 - share * share) + 0.5);
 }
 
-void blob(Turtle tower, Material material, Half half, Aside centre, int middle, int radius, int tall) {
+void blob(Turtle tower, Material material, Half half, Aside center, int middle, int radius, int tall) {
     int from = -tall;
     while (from <= tall) {
         int wide = widthAt(radius, tall, from);
@@ -121,7 +121,7 @@ void blob(Turtle tower, Material material, Half half, Aside centre, int middle, 
             to += 1;
         }
         if (wide > 0) {
-            disc(tower, material, half, centre, wide, middle + from, middle + to);
+            disc(tower, material, half, center, wide, middle + from, middle + to);
         }
         from = to + 1;
     }
@@ -195,13 +195,12 @@ void crown(Turtle tower, Material leaves, Half half) {
 
 void lampsInside(Turtle tower, Half half, Material light) {
     Rhythm rows = Rhythm(LAMP_EVERY, floorMod(half.floor + LAMP_EVERY / 2, LAMP_EVERY), 1);
-    tower.paint(light, boxOf(LAMP_WIDE, Span(-HALF_WIDTH, -HALF_WIDTH), roomsOf(half)), rows);
-    tower.paint(light, boxOf(LAMP_WIDE, Span(HALF_WIDTH - 1, HALF_WIDTH - 1), roomsOf(half)), rows);
+    tower.paint(light, boxOf(LAMP_WIDE, at(-HALF_WIDTH), roomsOf(half)), rows);
+    tower.paint(light, boxOf(LAMP_WIDE, at(HALF_WIDTH - 1), roomsOf(half)), rows);
 }
 
 void lamp(Turtle tower, Half half, Material light) {
     if (half.end == End.lower) {
-        int over = half.floor + DOOR_TOP + 1;
-        tower.paint(light,boxOf(Span(-TRUNK_HALF, -TRUNK_HALF), DOOR, Span(over, over)));
+        tower.paint(light, boxOf(at(-TRUNK_HALF), DOOR, at(half.floor + DOOR_TOP + 1)));
     }
 }

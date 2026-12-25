@@ -5,6 +5,7 @@ import app.script : Script, degrees, materialNamed, named, recipeNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, GIVEN_BLOCKS, GROUND_BRED, MINING_SLACK_SECONDS, SPOOL_TURN_SECONDS, USE_LOOK_DOWN, apartOn, placeSpool;
 import walk = app.scripts.walk;
+import app.scripts.walls : WALL_DISTANCE;
 import base.maybe : Maybe, MaybeIndex;
 import base.units : Time;
 import base.vector3 : Vec3, magnitude, rejectAlong;
@@ -14,8 +15,8 @@ import common.position : Position;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.structure : nodeToNode;
-import geometry.lorentz : Point;
 import contract.material : Material;
+import geometry.lorentz : Point;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.beacons : Beacon;
@@ -23,14 +24,14 @@ import plugins.game.clones : COPIES_THAT_STAY, Clone, Tape, Taping, Use, copySpo
 import plugins.game.clonescreen : buildSpoolEditor, renameClone;
 import plugins.game.crafts : canQueue;
 import plugins.game.game : AimKind;
-import plugins.game.naming : LABEL_CAPACITY;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.game.hud : cloneTitle;
-import plugins.game.keys : Key, KeyStroke;
 import plugins.game.input : Controls, ENTER_KEY, ERASE_KEY, typeText;
+import plugins.game.keys : Key, KeyStroke;
+import plugins.game.naming : LABEL_CAPACITY;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
 import plugins.game.screens : isAddedShown;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.game.widgets : actOn;
 
 enum double CLONE_WALK_SECONDS = 1.5;
@@ -168,7 +169,7 @@ void clonePlace(ref Script world) {
     uint kept = world.game.inventory.countOf(planks);
     bool empty = !(world.targetMaterial().exists && world.targetMaterial().value == planks.block);
     world.claim(Topic.clones, "A clone uses nothing of the player's: with nothing of its own to place, it places nothing, however much the player holds.", kept == CLONE_BLOCKS && empty, Measure.of("held by the player before", CLONE_BLOCKS), Measure.of("after two loops", kept));
-    world.game.storeInto(world.game.clones.ptr[0].inventory,Stack(planks, GIVEN_BLOCKS));
+    world.game.storeInto(world.game.clones.ptr[0].inventory, Stack(planks, GIVEN_BLOCKS));
     world.wait(loop);
     uint left = world.game.clones.ptr[0].inventory.countOf(planks);
     world.claim(Topic.clones, "A clone places from its own inventory.", left == GIVEN_BLOCKS - 1 && world.game.inventory.countOf(planks) == CLONE_BLOCKS, Measure.of("given to the clone", GIVEN_BLOCKS), Measure.of("left with it", left));
@@ -190,27 +191,27 @@ void cloneLiving(ref Script world) {
     world.game.toggleRecording();
     world.check(world.breakBlock() && world.game.inventory.countOfKind(kind) == 1, "could not take the leaves back");
     world.game.inventory = Inventory.init;
-    world.game.storeInto(world.game.clones.ptr[0].inventory,kind);
+    world.game.storeInto(world.game.clones.ptr[0].inventory, kind);
     world.wait(world.game.clones.ptr[0].tape.duration().value);
     uint left = world.game.clones.ptr[0].inventory.countOfKind(kind);
     bool broke = world.breakBlock();
     world.link(Topic.plants, Topic.clones, "A clone places living blocks with their genes: what it set down comes back the same strain.", left == 0 && broke && world.game.inventory.countOfKind(kind) == 1, Measure.of("left with the clone", left), Measure.of("of that strain taken back", world.game.inventory.countOfKind(kind)));
 }
 
-void cloneGoal(ref Script world) {
+void cloneQuest(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    uint goal = 0;
-    while (goal < world.game.tables.guide.goals.length && world.game.tables.guide.goals.ptr[goal].name != "game:first-clone") {
-        goal += 1;
+    uint quest = 0;
+    while (quest < world.game.tables.guide.quests.length && world.game.tables.guide.quests.ptr[quest].name != "game:quest-clone") {
+        quest += 1;
     }
-    world.check(goal < world.game.tables.guide.goals.length, "no goal asks for a clone");
+    world.check(quest < world.game.tables.guide.quests.length, "no quest asks for a clone");
     if (!world.isFailed) {
-        bool before = world.game.goalsDone.has(goal);
+        bool before = world.game.questsDone.has(quest);
         world.game.toggleRecording();
         world.wait(PLACE_PAUSE_SECONDS);
         world.game.toggleRecording();
-        world.claim(Topic.clones, "Making a first clone is one of the first things to do: a goal right after the first pickaxe is met when a recording becomes a clone.", !before && world.game.goalsDone.has(goal) && world.game.clones.length == 1, Measure.of("goal met before", before), Measure.of("clones made", world.game.clones.length));
+        world.claim(Topic.clones, "Making a first clone is one of the first things to do: a quest right after the first pickaxe is met when a recording becomes a clone.", !before && world.game.questsDone.has(quest) && world.game.clones.length == 1, Measure.of("quest met before", before), Measure.of("clones made", world.game.clones.length));
     }
 }
 
@@ -221,7 +222,7 @@ void cloneOpen(ref Script world) {
     world.wait(PLACE_PAUSE_SECONDS);
     world.game.toggleRecording();
     world.mode(MovementMode.noclip);
-    world.press(walk.WALL_DISTANCE / walk.NOCLIP_SPEED, Key.back);
+    world.press(WALL_DISTANCE / walk.NOCLIP_SPEED, Key.back);
     world.look(degrees(0), degrees(0));
     world.step();
     AimKind seen = world.game.aim.kind;
@@ -389,7 +390,7 @@ void useTurns(ref Script world) {
     bool again = world.interact();
     world.step();
     bool back = isAimedAt(world, closed);
-    world.claim(Topic.blocks, "Using a closed breaker opens it, so its flag turns from red to white, and using it again closes it.", used && opened && again && back, Measure.of("opened", cast(int) opened), Measure.of("closed again", cast(int) back));
+    world.claim(Topic.blocks, "Using a closed breaker opens it, and using it again closes it.", used && opened && again && back, Measure.of("opened", cast(int) opened), Measure.of("closed again", cast(int) back));
 }
 
 uint usesIn(ref Script world) {
@@ -423,7 +424,7 @@ void useClone(ref Script world) {
             turns += 1;
         }
     }
-    world.link(Topic.clones, Topic.blocks,"A clone repeats a use: a recording in which a breaker was used once turns it once each time the clone goes through it.", left && world.game.clones.length == 1 && turns >= USE_LOOPS - 1 && turns <= USE_LOOPS + 1, Measure.of("times through the recording", USE_LOOPS), Measure.of("turns seen", turns), Measure.of("open when recording ended", cast(int) left), Measure.of("clones", world.game.clones.length), Measure.of("uses in the recording", usesIn(world)));
+    world.link(Topic.clones, Topic.blocks, "A clone repeats a use: a recording in which a breaker was used once turns it once each time the clone goes through it.", left && world.game.clones.length == 1 && turns >= USE_LOOPS - 1 && turns <= USE_LOOPS + 1, Measure.of("times through the recording", USE_LOOPS), Measure.of("turns seen", turns), Measure.of("open when recording ended", cast(int) left), Measure.of("clones", world.game.clones.length), Measure.of("uses in the recording", usesIn(world)));
 }
 
 struct TapeMarks {
@@ -438,7 +439,7 @@ TapeMarks marksOn(ref const Tape tape) {
         if (frame.held.has(Key.forward)) {
             found.walking += 1;
         }
-        if (frame.held.has(Key.up)) {
+        if (frame.held.has(Key.jump)) {
             found.jumping += 1;
         }
         if (frame.placed.kind != ItemKind.nothing) {
@@ -453,11 +454,7 @@ MaybeIndex!uint slotWithCopy(ref Script world, uint copies) {
     while (slot < world.game.inventory.slots.length && !(world.game.inventory.slots[slot].tape.exists && world.game.tapes.ptr[world.game.inventory.slots[slot].tape.value].copies == copies)) {
         slot += 1;
     }
-    if (slot < world.game.inventory.slots.length) {
-        return MaybeIndex!uint.of(slot);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(slot, world.game.inventory.slots.length);
 }
 
 void useSpoolCopies(ref Script world) {
@@ -472,7 +469,7 @@ void useSpoolCopies(ref Script world) {
     world.game.toggleRecording();
     world.game.inventory.slots[world.game.inventory.selected] = Stack(world.game.named("base:wood-planks"), 1);
     world.press(USE_BEFORE_SECONDS, Key.forward);
-    world.press(USE_BEFORE_SECONDS, Key.up);
+    world.press(USE_BEFORE_SECONDS, Key.jump);
     world.wait(walk.SETTLE_SECONDS);
     world.check(world.placeBlock(), "could not put a block down while recording");
     world.wait(USE_BEFORE_SECONDS);

@@ -88,11 +88,12 @@ struct ChunkLayout {
     float kleinToCube;
     float cellRatio;
     float cubeSpan;
+    float logRatio;
     ubyte dimension;
 
     static ChunkLayout make(ubyte dimension, BlockShape shape) {
         float cellRatio = cellRatioFor(shape, dimension);
-        return ChunkLayout(1 / cubeScale(), cellRatio, 1.0f - powf(cellRatio, dimension), dimension);
+        return ChunkLayout(1 / cubeScale(), cellRatio, 1.0f - powf(cellRatio, dimension), logf(cellRatio), dimension);
     }
 
     float gridToCube(float grid) const {
@@ -102,7 +103,7 @@ struct ChunkLayout {
     float cubeToGrid(float cube) const {
         float remaining = 1.0f - cube * cubeSpan;
         if (remaining > 0) {
-            return logf(remaining) / logf(cellRatio);
+            return logf(remaining) / logRatio;
         } else {
             return float.infinity;
         }

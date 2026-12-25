@@ -1,9 +1,12 @@
 module app.scripts.ochre;
 
+import core.stdc.math : fabs;
+import core.stdc.stdlib : free, malloc;
 import app.script : Script, degrees, materialNamed, named, recipeNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.moon : MONU_CAVE_RINGS, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SOUNDING_REACH, MOON_SOUNDING_STRIDES, MoonWalker, TEMPLE_SEARCH_APART, TEMPLE_SEARCH_RINGS, nearestAtHeight, ontoMoon, ontoMoonUnder, shiftedIn, walkMoon;
 import app.scripts.tests : SHIP_HEAVY, SHIP_LIGHT, ShipFoot, apartOn, middleArmBeyond, secondsOf, trunkUpFrom;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.units : Angle, Length;
 import base.vector3 : Vec3, magnitude, rejectAlong, scaled;
@@ -17,27 +20,24 @@ import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : HorosphereId, edgeOf;
-import common.worldgen.structure : edgeCells;
 import common.worldgen.lineage : Lineage;
-import core.stdc.math : fabs;
-import core.stdc.stdlib : free, malloc;
+import common.worldgen.structure : edgeCells;
+import contract.material : Material;
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Shift = Motion;
 import lorentz = geometry.lorentz;
-import contract.material : Material;
 import plugins.crafting.crafting : stationOf;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
-import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.beacons : Beacon, sightingOfPlace;
+import plugins.game.beacons : Beacon, sightingOfPosition;
 import plugins.game.bindings : Rules;
+import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.game : Held;
 import plugins.game.keys : Key;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.harvest : wildGenesAt;
 import plugins.pharmacology.state : pharmacy;
-import walk = app.scripts.walk;
 
 enum uint MOST_WAY_CELLS = 16384;
 enum uint WAY_DROP_CELLS = 3;
@@ -167,13 +167,13 @@ uint hopsAlong(ref Script world, Placement toward) {
     uint stale = 0;
     uint strides = 0;
     uint hops = 0;
-    float apart = world.game.sightingOfPlace(target).direction.rejectAlong(world.game.camera.viewUp).magnitude;
+    float apart = world.game.sightingOfPosition(target).direction.rejectAlong(world.game.camera.viewUp).magnitude;
     while (!world.isFailed && strides < WAY_STRIDES && apart > WAY_NEAR_BLOCKS * block) {
-        world.game.camera.turn(world.game.yawToward(world.game.sightingOfPlace(target).direction.rejectAlong(world.game.camera.viewUp)), Angle(0));
+        world.game.camera.turn(world.game.yawToward(world.game.sightingOfPosition(target).direction.rejectAlong(world.game.camera.viewUp)), Angle(0));
         world.game.updateView();
         if (stale > WAY_STALE_STRIDES && world.isOnGround()) {
             world.hold(Key.forward);
-            world.press(WAY_STRIDE_SECONDS, Key.up);
+            world.press(WAY_STRIDE_SECONDS, Key.jump);
             world.wait(WAY_HOP_SECONDS);
             world.release(Key.forward);
             stale = 0;
@@ -181,7 +181,7 @@ uint hopsAlong(ref Script world, Placement toward) {
         } else {
             world.press(WAY_STRIDE_SECONDS, Key.forward);
         }
-        apart = world.game.sightingOfPlace(target).direction.rejectAlong(world.game.camera.viewUp).magnitude;
+        apart = world.game.sightingOfPosition(target).direction.rejectAlong(world.game.camera.viewUp).magnitude;
         if (apart < nearest - block / 20) {
             nearest = apart;
             stale = 0;
@@ -353,7 +353,7 @@ void moonRings(ref Script world) {
     Maybe!Position light;
     if (!world.isFailed) {
         walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
-        light = nearestAtHeight(world, walker, RING_SEARCH_EDGES, "ship:green-aurora", RING_SEARCH_RINGS);
+        light = nearestAtHeight(world, walker, RING_SEARCH_EDGES, "ship:oxygen-aurora", RING_SEARCH_RINGS);
     }
     float height = 0;
     uint inside = 0;

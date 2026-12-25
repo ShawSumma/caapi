@@ -8,7 +8,7 @@ import contract.site : SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Mouth;
-import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll, upright;
+import plugins.turtle.turtle : Found, Turtle, at, boxOf, centered, floorDiv, higherOf, roll, upright;
 
 enum ulong FIND_SALT = 0x4649_4E44;
 enum ulong DEPTH_SALT = 0x4445_5054;
@@ -68,33 +68,29 @@ Find findOf(ulong hash, ref const FindsMaterials materials) {
     }
 }
 
-Span across(int half) {
-    return Span(-half, half - 1);
-}
-
 void corners(Turtle up, Material material, int z) {
     int far = ROOM_HALF - 2;
     foreach (x; [-far - 1, far]) {
         foreach (y; [-far - 1, far]) {
-            up.paint(material, boxOf(Span(x, x), Span(y, y), Span(z, z)));
+            up.paint(material, boxOf(at(x), at(y), at(z)));
         }
     }
 }
 
 void middle(Turtle up, Material material, int z) {
-    up.paint(material, boxOf(across(1), across(1), Span(z, z)));
+    up.paint(material, boxOf(centered(1), centered(1), at(z)));
 }
 
 void room(Turtle up, Material wall, int bottom, int top, ref const FindsMaterials materials) {
-    up.paint(materials.madeGround, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(top - FIND_BELOW, top - FIND_BELOW)));
-    up.paint(wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(bottom - 1, top + 1)));
-    up.paint(Material.none, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), Span(bottom, top)));
+    up.paint(materials.madeGround, boxOf(centered(ROOM_HALF), centered(ROOM_HALF), at(top - FIND_BELOW)));
+    up.paint(wall, boxOf(centered(ROOM_HALF), centered(ROOM_HALF), Span(bottom - 1, top + 1)));
+    up.paint(Material.none, boxOf(centered(ROOM_HALF - 1), centered(ROOM_HALF - 1), Span(bottom, top)));
     middle(up, materials.lamp, top + 1);
 }
 
 void bunker(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
     room(up, materials.wall, bottom, top, materials);
-    up.paint(materials.floor, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), Span(bottom - 1, bottom - 1)));
+    up.paint(materials.floor, boxOf(centered(ROOM_HALF - 1), centered(ROOM_HALF - 1), at(bottom - 1)));
     corners(up, materials.sieve, bottom);
     middle(up, materials.spool, bottom);
     middle(up, materials.pamphlet, bottom + 1);
@@ -103,9 +99,9 @@ void bunker(Turtle up, int bottom, int top, ref const FindsMaterials materials) 
 void lab(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
     room(up, materials.labWall, bottom, top, materials);
     Span band = Span(bottom + 1, top - 1);
-    up.paint(materials.pane, boxOf(across(ROOM_HALF), across(PANE_HALF), band));
-    up.paint(materials.pane, boxOf(across(PANE_HALF), across(ROOM_HALF), band));
-    up.paint(Material.none, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), band));
+    up.paint(materials.pane, boxOf(centered(ROOM_HALF), centered(PANE_HALF), band));
+    up.paint(materials.pane, boxOf(centered(PANE_HALF), centered(ROOM_HALF), band));
+    up.paint(Material.none, boxOf(centered(ROOM_HALF - 1), centered(ROOM_HALF - 1), band));
     corners(up, materials.lab, bottom);
     middle(up, materials.catalog, bottom);
     middle(up, materials.pamphlet, bottom + 1);
@@ -115,9 +111,9 @@ void geode(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
     int middle = top + FIND_ABOVE - GEODE_RADIUS;
     foreach (z; -GEODE_RADIUS .. GEODE_RADIUS + 1) {
         int half = higherOf(cast(int) floor(sqrt(cast(double)(GEODE_RADIUS * GEODE_RADIUS - z * z))), 1);
-        up.paint(materials.crystal, boxOf(across(half), across(half), Span(middle + z, middle + z)));
+        up.paint(materials.crystal, boxOf(centered(half), centered(half), at(middle + z)));
         if (half > 1) {
-            up.paint(Material.none, boxOf(across(half - 1), across(half - 1), Span(middle + z, middle + z)));
+            up.paint(Material.none, boxOf(centered(half - 1), centered(half - 1), at(middle + z)));
         }
     }
 }

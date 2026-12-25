@@ -1,17 +1,17 @@
 module app.scripts.truths;
 
+import app.script : Script, degrees, insightNamed, materialNamed, named;
+import app.scripts.claims : Measure, Topic, claim;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
+import client.world : Placement;
 import common.material : has, materialCount;
 import common.perception : Lenses, isLens;
 import common.raycast.graph : GraphCastHit;
-import client.world : Placement;
 import contract.material : Material;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Stack;
 import plugins.game.bindings : Rules;
-import app.script : Script, degrees, insightNamed, materialNamed, named;
-import app.scripts.claims : Measure, Topic, claim;
-import walk = app.scripts.walk;
 
 enum double DOWN_AHEAD = 50;
 enum string STONE = "base:mist-stone";

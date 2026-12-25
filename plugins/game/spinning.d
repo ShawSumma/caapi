@@ -25,15 +25,15 @@ enum float MOST_SPIN_CHANGE = 2;
 enum float COARSE_SECONDS = 1;
 enum float FINE_SECONDS = 0.1f;
 
-enum Dial : uint {
+enum SpinChange : uint {
     slower,
     faster,
     slightlySlower,
     slightlyFaster,
 }
 
-immutable float[Dial.max + 1] DIAL_SECONDS = [Dial.slower: COARSE_SECONDS, Dial.faster: -COARSE_SECONDS, Dial.slightlySlower: FINE_SECONDS, Dial.slightlyFaster: -FINE_SECONDS];
-immutable string[Dial.max + 1] DIAL_TITLES = [Dial.slower: "1 s slower", Dial.faster: "1 s faster", Dial.slightlySlower: "0.1 s slower", Dial.slightlyFaster: "0.1 s faster"];
+immutable float[SpinChange.max + 1] CHANGE_SECONDS = [SpinChange.slower: COARSE_SECONDS, SpinChange.faster: -COARSE_SECONDS, SpinChange.slightlySlower: FINE_SECONDS, SpinChange.slightlyFaster: -FINE_SECONDS];
+immutable string[SpinChange.max + 1] CHANGE_TITLES = [SpinChange.slower: "1 s slower", SpinChange.faster: "1 s faster", SpinChange.slightlySlower: "0.1 s slower", SpinChange.slightlyFaster: "0.1 s faster"];
 
 struct SpinSetting {
     BlockSpot control;
@@ -132,7 +132,7 @@ void stepSpins(ref Game game) {
     }
 }
 
-void turnDial(ref Game game, uint dial) {
+void changeSpin(ref Game game, uint change) {
     BlockSpot control = BlockSpot(game.machine, game.machineCell);
     Maybe!Material there = game.materialAt(control.chunk, control.cell);
     if (there.exists && game.isSpinControl(there.value)) {
@@ -146,7 +146,7 @@ void turnDial(ref Game game, uint dial) {
         }
         if (kept.exists) {
             SpinSetting* setting = &game.spins.ptr[kept.value];
-            setting.seconds = clamped(setting.seconds + DIAL_SECONDS[dial], setting.built / MOST_SPIN_CHANGE, setting.built * MOST_SPIN_CHANGE);
+            setting.seconds = clamped(setting.seconds + CHANGE_SECONDS[change], setting.built / MOST_SPIN_CHANGE, setting.built * MOST_SPIN_CHANGE);
             stepSpins(game);
         }
     }
@@ -166,7 +166,7 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
     BlockSpot control = BlockSpot(game.machine, game.machineCell);
     Maybe!Material there = game.materialAt(control.chunk, control.cell);
     if (!there.exists || !game.isSpinControl(there.value)) {
-        titled(hud, area, "This control is no longer there.", CLOSE_LABEL, closing);
+        titled(hud, area, "This control is no longer there", CLOSE_LABEL, closing);
     } else {
         Box content = titled(hud, area, "Spin control", CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
@@ -174,8 +174,8 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
         hud.row(panel, printed(buffer[], "This cabin turns once every %.1f s.", cast(double) secondsAt(game, control, there.value)), WHITE);
         hud.row(panel, printed(buffer[], "The normal time is %.0f s. Turning faster makes you heavier.", cast(double) game.tables.turnSeconds.ptr[there.value.id]), DIM);
         hud.row(panel, weightText(game, control, buffer[]), WHITE);
-        foreach (dial; 0 .. cast(uint) DIAL_TITLES.length) {
-            buttonRow(hud, panel, DIAL_TITLES[dial], Maybe!UiAction.of(actOn(&turnDial, dial)));
+        foreach (change; 0 .. cast(uint) CHANGE_TITLES.length) {
+            buttonRow(hud, panel, CHANGE_TITLES[change], Maybe!UiAction.of(actOn(&changeSpin, change)));
         }
         hud.closeScroll(panel, content, Column.first);
     }

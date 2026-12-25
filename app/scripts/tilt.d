@@ -1,28 +1,28 @@
 module app.scripts.tilt;
 
 import core.stdc.string : memcmp;
+import app.script : Script, degrees, materialNamed, named;
+import app.scripts.claims : Measure, Topic, claim;
+import walk = app.scripts.walk;
 import base.maybe : Maybe, MaybeIndex;
 import base.units : Length;
 import base.vector3 : Vec3, cross, dot, magnitude, negated, scaled;
 import common.character.controller : Footing, GravityShift, MovementMode, Shift, movedBy, perpendicularTo, shifted, wayTo;
 import common.graph : Graph, NodeId;
 import common.position : Position;
+import common.worldgen.generation : Worldgen;
 import common.worldgen.gravity : Gravity, ensureGravityAt;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite, turnSite;
+import contract.site : Turn;
 import geometry.cube : Cell;
 import geometry.lorentz : Motion, Point;
-import app.script : Script, degrees, materialNamed, named;
-import contract.site : Turn;
 import plugins.crafting.inventory : Stack;
-import app.scripts.claims : Measure, Topic, claim;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.clones : Clone, toggleRecording;
 import plugins.game.keys : Key;
-import common.worldgen.generation : Worldgen;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
-import walk = app.scripts.walk;
 
 enum double TILT_SECONDS = 0.5;
 enum float AGREES = 0.99f;
@@ -239,7 +239,7 @@ void unloadedStone(ref Script world) {
     if (!world.isFailed) {
         NodeId stone = shift.target.node;
         goFarFromStone(world);
-        float apart = world.game.sightingOfPlace(shift.target).distance.value;
+        float apart = world.game.sightingOfPosition(shift.target).distance.value;
         Vec3!float before = pullOf(world);
         waitStoneUnloaded(world, stone);
         world.step();

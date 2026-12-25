@@ -1,5 +1,8 @@
 module app.scripts.climb;
 
+import app.script : Script, StepHook, degrees;
+import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.walk : BLOCKED_SPEED, Motion, SETTLE_SECONDS, checkSpeedLimit, lookBelow, nameOf, trackMotion;
 import base.maybe : Maybe;
 import base.vector3 : magnitude;
 import common.character.controller : Grip;
@@ -8,11 +11,8 @@ import common.position : Position;
 import common.worldgen.gravity : Hold;
 import common.worldgen.structure : nodeToNode;
 import geometry.lorentz : Point;
-import app.script : Script, StepHook, degrees;
-import app.scripts.claims : Measure, Topic, claim;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import app.scripts.walk : BLOCKED_SPEED, Motion, SETTLE_SECONDS, checkSpeedLimit, lookBelow, nameOf, trackMotion;
 
 enum float REACHED_DISTANCE = 0.02f;
 enum float REACHED_RISE = 0.02f;
@@ -51,17 +51,17 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
         float before = world.altitude().value;
         world.step();
         float stepped = world.altitude().value - before;
-        world.release(Key.up, Key.down);
+        world.release(Key.jump, Key.sink);
         if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED && rise > REACHED_RISE && !(stepped > STEPPING_RISE)) {
-            world.hold(Key.up);
+            world.hold(Key.jump);
         } else if (isHolding(world) && rise > REACHED_RISE) {
-            world.hold(Key.up);
+            world.hold(Key.jump);
         } else if (!world.isOnGround() && isHolding(world) && rise < -REACHED_RISE) {
-            world.hold(Key.down);
+            world.hold(Key.sink);
         } else if (!world.isOnGround() && isFloating(world) && rise < -REACHED_RISE) {
-            world.hold(Key.down);
+            world.hold(Key.sink);
         } else if (!world.isOnGround() && isFloating(world) && rise > REACHED_RISE) {
-            world.hold(Key.up);
+            world.hold(Key.jump);
         }
         steps += 1;
         return Approach.going;
@@ -79,7 +79,7 @@ size_t follow(ref Script world, Maybe!size_t last) {
         }
         next = world.routeWaypoint(index);
     }
-    world.release(Key.forward, Key.up);
+    world.release(Key.forward, Key.jump);
     return index - 1;
 }
 
@@ -100,7 +100,7 @@ size_t followStops(ref Script world, const(Position)[] stops) {
             index += 1;
         }
     }
-    world.release(Key.forward, Key.up);
+    world.release(Key.forward, Key.jump);
     return index;
 }
 
@@ -138,15 +138,15 @@ size_t followPath(ref Script world, const(Position)[] path, Ledges ledges = Ledg
             steps = 0;
         } else {
             world.look(waypoint.yaw, degrees(0));
-            world.release(Key.up);
+            world.release(Key.jump);
             if (world.isOnGround() && isJumpDue(world, waypoint, ledges)) {
-                world.hold(Key.up);
+                world.hold(Key.jump);
             }
             world.step();
             steps += 1;
         }
     }
-    world.release(Key.forward, Key.up);
+    world.release(Key.forward, Key.jump);
     return index;
 }
 

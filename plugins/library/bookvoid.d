@@ -3,10 +3,10 @@ module plugins.library.bookvoid;
 import core.stdc.math : sqrt;
 import contract.binding : List;
 import contract.material : Material;
-import contract.site : Rhythm, SitePart, Span;
-import plugins.lattice.lattice : Lamp, emitStar, flights, octagon, paintStar, starOf;
+import contract.site : Cover, Rhythm, SitePart, Span;
+import plugins.lattice.lattice : Lamp, flights, layStar, octagon, starOf;
 import plugins.lattice.weave : probeOpen;
-import plugins.turtle.turtle : Axis, EVERY_HEIGHT, Found, Lie, Turtle, backOf, boxAcross, boxOf, downOf, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, verticalOf;
+import plugins.turtle.turtle : Axis, EVERY_HEIGHT, Found, Lie, Pass, Turtle, at, backOf, boxAcross, boxOf, centered, downOf, layLamp, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, verticalOf;
 
 enum size_t MOST_VOID_CHOICES = 16;
 enum int SHELF_HALF = 2;
@@ -69,8 +69,8 @@ bool isShelfClimbed(ulong edge, ref const VoidTuning tuning) {
 void bookcase(Turtle start, ulong edge, ref const BookVoid books) {
     const(VoidMaterials)* materials = &books.materials;
     int length = start.edgeCells();
-    Span core = Span(-SHELF_HALF, SHELF_HALF - 1);
-    Span inner = Span(1 - SHELF_HALF, SHELF_HALF - 2);
+    Span core = centered(SHELF_HALF);
+    Span inner = centered(SHELF_HALF - 1);
     Span along = Span(0, length - 1);
     start.fill(materials.shelf, boxOf(core, core, along));
     foreach (index, salt; BOOK_SALTS) {
@@ -87,12 +87,21 @@ void bookcase(Turtle start, ulong edge, ref const BookVoid books) {
     }
 }
 
-void shelf(Turtle start, ulong edge, ref const BookVoid books) {
-    const(VoidMaterials)* materials = &books.materials;
-    int length = start.edgeCells();
+void shelf(Turtle start, ulong edge, ref const BookVoid books, Pass pass) {
     Axis up = steeperAxisOf(start);
     int down = downOf(start, up);
-    Span wide = Span(-SHELF_HALF, SHELF_HALF - 1);
+    if (pass == Pass.paint) {
+        paintShelf(start, edge, up, down, books.materials);
+    }
+    Lamp lamp = shelfLampOf(start, edge, up, down, books.tuning);
+    if (lamp.found == Found.some) {
+        layLamp(start, pass, books.materials.lamp, lamp.box, Cover.intoAir, lamp.rhythm);
+    }
+}
+
+void paintShelf(Turtle start, ulong edge, Axis up, int down, ref const VoidMaterials materials) {
+    int length = start.edgeCells();
+    Span wide = centered(SHELF_HALF);
     Span along = Span(0, length - 1);
     Span body = near(down, 1, SHELF_DEPTH);
     start.fill(pickOf(materials.decks, edge, DECK_SALT), boxAcross(up, wide, near(down, 0, 0), along));
@@ -101,18 +110,18 @@ void shelf(Turtle start, ulong edge, ref const BookVoid books) {
         Rhythm row = Rhythm(2 * SHELF_EVERY, 1 + cast(int) index * SHELF_EVERY, SHELF_EVERY - 1);
         start.fill(pickOf(materials.books, edge, salt), boxAcross(up, wide, body, along), row);
     }
-    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(0, 0)));
-    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(length - 1, length - 1)));
-    Lamp lamp = shelfLampOf(start, edge, up, down, books.tuning);
-    if (lamp.found == Found.some) {
-        start.fill(materials.lamp, lamp.box, lamp.rhythm);
-    }
+    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), at(0)));
+    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), at(length - 1)));
+}
+
+bool isShelfLit(ulong edge, ref const VoidTuning tuning) {
+    return roll(edge, LAMP_SALT) < tuning.shelfLampOdds;
 }
 
 Lamp shelfLampOf(Turtle start, ulong edge, Axis up, int down, ref const VoidTuning tuning) {
-    if (roll(edge, LAMP_SALT) < tuning.shelfLampOdds) {
+    if (isShelfLit(edge, tuning)) {
         int middle = start.edgeCells() / 2;
-        return Lamp(Found.some, boxAcross(up, Span(-1, 0), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), Span(middle, middle)), EVERY_HEIGHT);
+        return Lamp(Found.some, boxAcross(up, centered(1), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), at(middle)), EVERY_HEIGHT);
     } else {
         return Lamp.init;
     }
@@ -140,16 +149,17 @@ Shelving shelvingOf(Turtle start, Lie lie, double abyss, ulong edge, ref const V
     }
 }
 
-void shelves(Turtle start, Lie lie, double abyss, ref const BookVoid books) {
-    ulong edge = start.probeHash(SitePart.edge);
+void shelves(Turtle start, ulong edge, Lie lie, double abyss, ref const BookVoid books, Pass pass) {
     final switch (shelvingOf(start, lie, abyss, edge, books.tuning)) {
         case Shelving.none:
             break;
         case Shelving.bookcase:
-            bookcase(start, edge, books);
+            if (pass == Pass.paint) {
+                bookcase(start, edge, books);
+            }
             break;
         case Shelving.shelf:
-            shelf(start, edge, books);
+            shelf(start, edge, books, pass);
             break;
     }
 }
@@ -206,20 +216,13 @@ Lamp bookStarOf(Turtle start, Lie lie, double abyss, ref const BookVoid books) {
     return starOf(start, lie, abyss, books.tuning.starOdds, books.tuning.twinOdds, books.materials.star);
 }
 
-void bookVoid(Turtle start, Lie lie, double abyss, ref const BookVoid books) {
-    if (isShelfLayer(start, lie, books.tuning.shelfLayer)) {
-        shelves(start, lie, abyss, books);
-    }
-    asteroids(start, lie, Band(books.tuning.shelfLayer, abyss), books);
-    paintStar(start, bookStarOf(start, lie, abyss, books));
-}
-
-void bookLamps(Turtle start, Lie lie, double abyss, ref const BookVoid books) {
+void bookVoid(Turtle start, Lie lie, double abyss, ref const BookVoid books, Pass pass) {
     ulong edge = start.probeHash(SitePart.edge);
-    if (roll(edge, LAMP_SALT) < books.tuning.shelfLampOdds && isShelfLayer(start, lie, books.tuning.shelfLayer) && shelvingOf(start, lie, abyss, edge, books.tuning) == Shelving.shelf) {
-        Axis up = steeperAxisOf(start);
-        Lamp lamp = shelfLampOf(start, edge, up, downOf(start, up), books.tuning);
-        start.emit(books.materials.lamp, lamp.box, lamp.rhythm);
+    if ((pass == Pass.paint || isShelfLit(edge, books.tuning)) && isShelfLayer(start, lie, books.tuning.shelfLayer)) {
+        shelves(start, edge, lie, abyss, books, pass);
     }
-    emitStar(start, bookStarOf(start, lie, abyss, books));
+    if (pass == Pass.paint) {
+        asteroids(start, lie, Band(books.tuning.shelfLayer, abyss), books);
+    }
+    layStar(start, bookStarOf(start, lie, abyss, books), pass);
 }

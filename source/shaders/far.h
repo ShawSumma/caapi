@@ -532,7 +532,7 @@ float sphere_apart(vec4 start, vec4 along, float cosh_radius) {
     }
 }
 
-vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
+vec4 shell_toward(vec2 slope, float farthest, out float hit_apart) {
     vec4 start = far_from_world * eye;
     vec4 along = far_from_world * view_ray(slope);
     float apart = sphere_apart(start, along, far_cosh_radius);
@@ -541,7 +541,7 @@ vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
     float footprint = max(far_render_scale * max(length(dFdx(direction)), length(dFdy(direction))), LEAST_RISING);
     float seen = 0.0;
     vec3 color = vec3(0.0);
-    if (far_cosh_radius > 0.0 && apart > 0.0 && is_far_shown(farthest, apart)) {
+    if (apart > 0.0 && is_far_shown(farthest, apart)) {
         Relief ground_relief = relief_of(direction, footprint);
         float radius = acosh(far_cosh_radius);
         float sphere_sinh = sinh(apart);
@@ -573,7 +573,10 @@ vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
 
 vec4 far_behind(vec2 slope, float farthest, vec4 cover) {
     float hit_apart = 0.0;
-    vec4 far = far_toward(slope, farthest, hit_apart);
+    vec4 far = vec4(0.0);
+    if (far_cosh_radius > 0.0) {
+        far = shell_toward(slope, farthest, hit_apart);
+    }
     float shown_apart = 0.0;
     if (far.a > 0.0) {
         shown_apart = hit_apart;

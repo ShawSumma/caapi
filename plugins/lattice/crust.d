@@ -1,11 +1,11 @@
 module plugins.lattice.crust;
 
 import core.stdc.math : fabs;
-import contract.site : Box, SitePart, Span;
+import contract.site : Box, Cover, SitePart, Span;
 import plugins.lattice.boulders : isBoulderAt;
-import plugins.lattice.room : QUARTERS, Rising, Room, groundIn, heightOf, risingAt, roomOf, undersideAt;
-import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_STRAND, Materials, Rule, isFruitAt;
-import plugins.turtle.turtle : Drawing, Turtle, backOf, boxOf, higherOf, isPainter, isWellVertex, lowerOf, mixed, roll;
+import plugins.lattice.room : Rising, Room, groundIn, heightOf, risingAt, roomOf, undersideAt;
+import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_STRAND, Rule, isFruitAt;
+import plugins.turtle.turtle : Drawing, Pass, Turtle, bothEnds, boxOf, eachPaintedQuarter, higherOf, isWellVertex, layLamp, lowerOf, mixed, roll;
 
 enum ulong CRUST_SALT = 0x43525354;
 enum ulong CRUST_PATCH_SALT = 0x43525054;
@@ -106,7 +106,7 @@ bool isRockOverClear(ref const Room room, Column column, int root) {
     return over > ROCK_OVER;
 }
 
-void hangColumn(alias layVine, alias layFruit)(Turtle chunk, Drawing pen, ref const Room room, double[4] ground, Column column, ulong strand, ref const Lattice lattice) {
+void hangColumn(Turtle chunk, Drawing pen, ref const Room room, double[4] ground, Column column, ulong strand, ref const Lattice lattice, Pass pass) {
     int top = 0;
     if (column.sign > 0) {
         top = room.across - 1;
@@ -127,12 +127,14 @@ void hangColumn(alias layVine, alias layFruit)(Turtle chunk, Drawing pen, ref co
             cells += 1;
         }
         if (cells > 0) {
-            layVine(chunk, cellsBetween(column, root + ROCK_OVER * column.sign, root - (cells - 1) * column.sign), lattice.materials);
+            if (pass == Pass.paint) {
+                chunk.fill(lattice.materials.vine, cellsBetween(column, root + ROCK_OVER * column.sign, root - (cells - 1) * column.sign));
+            }
             if (roll(strand, CRUST_BEARING_SALT) < lattice.tuning.crustFruitOdds) {
                 foreach (below; 1 .. cells) {
                     int along = root - below * column.sign;
                     if (isFruitAt(strand, below, cells) && heightOf(room, ground, cellOf(column, along)) < undersideAt(chunk, pen, room, cellOf(column, along)) - FRUIT_CLEAR) {
-                        layFruit(chunk, cellsBetween(column, along, along), lattice.materials);
+                        layLamp(chunk, pass, lattice.materials.fruit, cellsBetween(column, along, along), Cover.intoAir);
                     }
                 }
             }
@@ -140,7 +142,7 @@ void hangColumn(alias layVine, alias layFruit)(Turtle chunk, Drawing pen, ref co
     }
 }
 
-void hangOctant(alias layVine, alias layFruit)(Turtle chunk, ulong seed, ref const Lattice lattice) {
+void hangOctant(Turtle chunk, ulong seed, ref const Lattice lattice, Pass pass) {
     Room room = roomOf(chunk);
     double[4] ground = groundIn(chunk);
     Drawing pen = chunk.openPen();
@@ -151,7 +153,7 @@ void hangOctant(alias layVine, alias layFruit)(Turtle chunk, ulong seed, ref con
             foreach (v; 0 .. room.across) {
                 ulong strand = mixed(seed, CRUST_COLUMN_SALT + cast(ulong)(u * room.across + v));
                 if (roll(strand, CRUST_COLUMN_SALT) < lattice.tuning.crustStrandOdds) {
-                    hangColumn!(layVine, layFruit)(chunk, pen, room, ground, Column(rising.axis, rising.sign, u, v), strand, lattice);
+                    hangColumn(chunk, pen, room, ground, Column(rising.axis, rising.sign, u, v), strand, lattice, pass);
                 }
             }
         }
@@ -167,42 +169,15 @@ bool isCrustPatch(Turtle end, ulong vertex, ref Rule rule) {
     return roll(vertex, CRUST_PATCH_SALT) < rule.lattice.tuning.crustPatchOdds && isNearUnderside(end) && !isWellVertex(end) && !isBoulderAt(end, rule);
 }
 
-void eachCrustStrand(alias layVine, alias layFruit)(Turtle start, ref Rule rule) {
+void crustStrands(Turtle start, ref Rule rule, Pass pass) {
     ulong edge = start.probeHash(SitePart.edge);
-    Turtle[2] ends = [start, backOf(start)];
-    foreach (end; ends) {
+    foreach (end; bothEnds(start)) {
         ulong vertex = end.probeHash(SitePart.vertex);
         if (isCrustPatch(end, vertex, rule)) {
-            Turtle chunk = end;
-            foreach (quarter; 0 .. QUARTERS) {
-                if (isPainter(chunk, edge)) {
-                    hangOctant!(layVine, layFruit)(chunk, mixed(vertex, edge ^ CRUST_SALT), rule.lattice);
-                }
-                chunk = chunk.rollRight();
+            void hangOn(Turtle chunk) {
+                hangOctant(chunk, mixed(vertex, edge ^ CRUST_SALT), rule.lattice, pass);
             }
+            eachPaintedQuarter!hangOn(end, edge);
         }
     }
-}
-
-void paintCrustVine(Turtle chunk, Box box, ref const Materials materials) {
-    chunk.fill(materials.vine, box);
-}
-
-void paintCrustFruit(Turtle chunk, Box box, ref const Materials materials) {
-    chunk.fill(materials.fruit, box);
-}
-
-void skipCrustVine(Turtle chunk, Box box, ref const Materials materials) {
-}
-
-void emitCrustFruit(Turtle chunk, Box box, ref const Materials materials) {
-    chunk.emit(materials.fruit, box);
-}
-
-void crustStrands(Turtle start, ref Rule rule) {
-    eachCrustStrand!(paintCrustVine, paintCrustFruit)(start, rule);
-}
-
-void crustLamps(Turtle start, ref Rule rule) {
-    eachCrustStrand!(skipCrustVine, emitCrustFruit)(start, rule);
 }

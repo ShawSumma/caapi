@@ -18,6 +18,7 @@ struct Drawable {
 struct DrawTransform {
     mat4 transform;
     vec4 reversed;
+    uvec4 lit;
 };
 
 struct DrawCommand {

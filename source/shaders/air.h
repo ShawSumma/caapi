@@ -15,6 +15,10 @@ const float CORNER_SHADE = 0.2;
 const float SEA_STEP = 0.1;
 const float SEA_SLACK = 0.01;
 const float COARSE_SEA_SLACK = 0.07;
+const float SEA_CELL = 0.05;
+const float GROUNDS_BLEND = 2.5;
+const uint LIT_BITS = 8u;
+const uint LIT_PER_WORD = 4u;
 const float OVERLAP_POWER = 4.0;
 const vec3 DARK_LIGHT = vec3(0.12, 0.13, 0.15);
 const float DIM_LIGHT = 0.5;
@@ -141,57 +145,81 @@ float light_beneath(float over, float upward) {
 }
 
 vec3 light_in_deep(uint plane, vec4 point, vec4 outward) {
-    vec4 band = land_deep_bands[plane];
-    float along = minkowski(land_normals[plane], point);
+    vec2 band = lit_bands[plane].zw;
+    float along = minkowski(lit_normals[plane], point);
     float height = asinh(along);
-    float upward = 0.5 + 0.5 * clamp(minkowski(land_normals[plane], outward) / sqrt(1.0 + along * along), -1.0, 1.0);
+    float upward = 0.5 + 0.5 * clamp(minkowski(lit_normals[plane], outward) / sqrt(1.0 + along * along), -1.0, 1.0);
     float above = clamp((band.y - height) / (band.y - band.x), 0.0, 1.0);
     float around = mix(1.0 - above, above, upward);
-    return land_deeps[plane].rgb * mix(light_beneath(height - band.y, upward), mix(DEEP_AROUND, 1.0, around), clamp(band.y - height, 0.0, 1.0));
+    return lit_deeps[plane].rgb * mix(light_beneath(height - band.y, upward), mix(DEEP_AROUND, 1.0, around), clamp(band.y - height, 0.0, 1.0));
 }
 
 vec3 light_from(uint plane, vec4 point, vec4 outward) {
-    vec4 band = land_bands[plane];
-    float along = minkowski(land_normals[plane], point);
+    vec2 band = lit_bands[plane].xy;
+    float along = minkowski(lit_normals[plane], point);
     float height = asinh(along);
-    float upward = 0.5 + 0.5 * clamp(minkowski(land_normals[plane], outward) / sqrt(1.0 + along * along), -1.0, 1.0);
+    float upward = 0.5 + 0.5 * clamp(minkowski(lit_normals[plane], outward) / sqrt(1.0 + along * along), -1.0, 1.0);
     float under = clamp((band.y - height) / (band.y - band.x), 0.0, 1.0);
     float dip = tanh(max(height, 0.0));
     float buried = tanh(min(height - min(band.x, 0.0) + OPEN_DEPTH, 0.0));
     float sky = mix(upward, 1.0, HIGH_SHARE * dip * dip);
     float land = GROUND_SHARE * (1.0 - upward);
-    return land_airs[plane].rgb * (under * (1.0 - buried * buried) * min(sky + land, 1.0) + (1.0 - under) * light_beneath(height - band.y, upward));
+    return lit_airs[plane].rgb * (under * (1.0 - buried * buried) * min(sky + land, 1.0) + (1.0 - under) * light_beneath(height - band.y, upward));
 }
 
-vec3 day_on(vec4 point, vec4 outward) {
-    vec3 sum = vec3(0.0);
-    uint lit = 0u;
-    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
-        if (has_air(plane)) {
-            sum += overlapping(light_from(plane, point, outward));
-            lit += 1u;
-        }
-        if (has_deep(plane)) {
-            sum += overlapping(light_in_deep(plane, point, outward));
-            lit += 1u;
+uint lit_plane(uvec2 lit, uint place) {
+    uint word = lit.x;
+    if (place >= LIT_PER_WORD) {
+        word = lit.y;
+    }
+    return (word >> (LIT_BITS * (place % LIT_PER_WORD))) & LIT_NONE;
+}
+
+float distance_from_ground(uint plane, vec4 point) {
+    return abs(asinh(minkowski(lit_normals[plane], point)));
+}
+
+vec3 day_on(uvec2 lit, vec4 point, vec4 outward) {
+    float nearest = LAND_NONE;
+    for (uint place = 0u; place < LIT_PER_CHUNK; place++) {
+        uint plane = lit_plane(lit, place);
+        if (plane != LIT_NONE) {
+            nearest = min(nearest, distance_from_ground(plane, point));
         }
     }
-    if (lit == 0u) {
+    vec3 sum = vec3(0.0);
+    for (uint place = 0u; place < LIT_PER_CHUNK; place++) {
+        uint plane = lit_plane(lit, place);
+        if (plane != LIT_NONE) {
+            float share = 1.0 - smoothstep(0.0, GROUNDS_BLEND, distance_from_ground(plane, point) - nearest);
+            if (share > 0.0 && lit_bands[plane].y > lit_bands[plane].x) {
+                sum += overlapping(share * light_from(plane, point, outward));
+            }
+            if (share > 0.0 && lit_bands[plane].w > lit_bands[plane].z) {
+                sum += overlapping(share * light_in_deep(plane, point, outward));
+            }
+        }
+    }
+    if (lit_plane(lit, 0u) == LIT_NONE) {
         return vec3(1.0) - DARK_LIGHT;
     } else {
         return overlapped(sum);
     }
 }
 
-vec3 light_on(vec4 point, vec4 outward) {
-    return day_on(point, outward) + dark_light();
+uint water_under(uint plane) {
+    return word_of(land_waters[plane / 4u], plane % 4u);
+}
+
+bool has_sea(uint plane) {
+    return land_normals[plane] != vec4(0.0) && water_under(plane) != 0u;
 }
 
 vec4 sea_normal(vec4 point, vec4 facing) {
     vec4 normal = facing;
     for (uint plane = 0u; plane < LAND_PLANES; plane++) {
         float along = minkowski(land_normals[plane], point);
-        if (land_normals[plane] != vec4(0.0) && abs(asinh(along) - land_bands[plane].z) < SEA_STEP) {
+        if (has_sea(plane) && abs(asinh(along) - land_bands[plane].z) < SEA_STEP) {
             normal = (land_normals[plane] + point * along) / sqrt(1.0 + along * along);
         }
     }
@@ -205,7 +233,17 @@ float over_sea(uint plane, vec4 point) {
 uint sea_plane(vec4 wet, vec4 dry, float slack) {
     uint found = LAND_PLANES;
     for (uint plane = 0u; plane < LAND_PLANES; plane++) {
-        if (land_normals[plane] != vec4(0.0) && over_sea(plane, wet) < slack && over_sea(plane, dry) > -SEA_SLACK) {
+        if (has_sea(plane) && over_sea(plane, wet) < slack && over_sea(plane, dry) > -SEA_SLACK) {
+            found = plane;
+        }
+    }
+    return found;
+}
+
+uint sea_beside(vec4 wet) {
+    uint found = LAND_PLANES;
+    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
+        if (has_sea(plane) && abs(over_sea(plane, wet)) < SEA_CELL) {
             found = plane;
         }
     }
@@ -221,7 +259,7 @@ vec4 laid_on_sea(uint plane, vec4 point) {
 float water_start(vec4 toward) {
     float first = LAND_NONE;
     for (uint plane = 0u; plane < LAND_PLANES; plane++) {
-        if (land_normals[plane] != vec4(0.0)) {
+        if (has_sea(plane)) {
             first = min(first, land_crossing(minkowski(land_normals[plane], eye), minkowski(land_normals[plane], toward), sinh(land_bands[plane].z), 0.0));
         }
     }

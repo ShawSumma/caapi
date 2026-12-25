@@ -48,6 +48,7 @@ immutable string[Route.max + 1] ROUTE_WORDS = [
     Route.inhaled: "inhaled",
     Route.ingested: "swallowed",
 ];
+
 enum string BODY_FULL = "Your body holds too many compounds. Wait for some to clear.";
 
 uint slotFor(ref Array!Compound compounds, Molecule molecule) {
@@ -83,7 +84,7 @@ const(char)[] moleculeName(Molecule molecule, char[] buffer) {
 }
 
 Oxidant oxidantAt(ref const Game game) {
-    if (marksGivenAt(game, game.characterState.position).has(CompoundMark.oxidised)) {
+    if (marksGivenAt(game, game.characterState.position).has(CompoundMark.oxidized)) {
         return Oxidant.sea;
     } else {
         return Oxidant.reagent;
@@ -92,7 +93,7 @@ Oxidant oxidantAt(ref const Game game) {
 
 void mark(ref Game game, Molecule molecule, Flags!CompoundMark marks) {
     Compound* kept = &game.compounds.ptr[compoundIndexOf(game, molecule).value];
-    foreach (step; [CompoundMark.grown, CompoundMark.oxidised, CompoundMark.finished]) {
+    foreach (step; [CompoundMark.grown, CompoundMark.oxidized, CompoundMark.finished]) {
         if (marks.has(step)) {
             kept.marks.set(step);
         }
@@ -107,8 +108,8 @@ void mark(ref Game game, Molecule molecule, Flags!CompoundMark marks) {
 Flags!CompoundMark marksAfter(ref const Game game, Flags!CompoundMark had, Reaction reaction) {
     Flags!CompoundMark marks = had;
     if (reaction == Reaction.oxidize && marks.has(CompoundMark.grown) && oxidantAt(game) == Oxidant.sea) {
-        marks.set(CompoundMark.oxidised);
-    } else if (marks.has(CompoundMark.grown) && marks.has(CompoundMark.oxidised) && !(catalysisAround(game) < 1)) {
+        marks.set(CompoundMark.oxidized);
+    } else if (marks.has(CompoundMark.grown) && marks.has(CompoundMark.oxidized) && !(catalysisAround(game) < 1)) {
         marks.set(CompoundMark.finished);
     }
     return marks;
@@ -354,7 +355,7 @@ void refundSynthesis(ref Game game, ref const Crafting crafting) {
 immutable Work SYNTHESIS = Work(&synthesisName, &synthesisStation, &synthesisTime, &finishSynthesis, &refundSynthesis, &synthesisLabel);
 
 Crafting synthesisOf(ref const Game game, uint synthesis, Molecule molecule, Stack pressed) {
-    return Crafting(Taken.init, game.ruleOf(synthesis).time, synthesis,CraftKind.work, Readiness.pending, 0, Step.last, &SYNTHESIS, molecule.packed, pressed);
+    return Crafting(Taken.init, game.ruleOf(synthesis).time, synthesis, CraftKind.work, Readiness.pending, 0, Step.last, &SYNTHESIS, molecule.packed, pressed);
 }
 
 bool isPressable(ref const Game game, uint slot) {

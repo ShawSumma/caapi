@@ -3,7 +3,7 @@ module plugins.city.plugin;
 import contract.api : entryOf;
 import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import contract.registry : Registry;
-import plugins.city.city : City, KeptTiles, buildingRoom,resolve, world;
+import plugins.city.city : City, KeptTiles, buildingRoom, resolve, world;
 import plugins.grounds.grounds : CITY_KIND;
 
 immutable Dependency[6] NEEDS = [dependencyOn(BASE), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("grounds"), dependencyOn("caves")];

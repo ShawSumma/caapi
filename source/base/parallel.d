@@ -141,7 +141,7 @@ version (Posix) {
     }
 }
 
-enum uint MOST_CORES = 8;
+enum uint MOST_CORES = 16;
 
 version (WebAssembly) {
 } else {

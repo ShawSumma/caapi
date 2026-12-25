@@ -1,8 +1,8 @@
 look look { glow: #f4ecdc, strength: 1.2, glows-from: -8, glows-to: 6 }
 
 area escher-area { title: "Escher", ground: escher:escher }
-area room-area { title: "Escher hall", within -> escher-area }
-area box-area { title: "Hanging hall", within -> escher-area }
+area hall-area { title: "Escher hall", within -> escher-area }
+area hanging-hall-area { title: "Hanging hall", within -> escher-area }
 
 escher-materials materials {
     wall -> base:limestone

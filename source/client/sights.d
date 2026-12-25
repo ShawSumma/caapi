@@ -95,6 +95,21 @@ struct Corners {
     }
 }
 
+Maybe!SiteFrame firstCorner(alias matches)(ref Graph graph, SiteFrame start, size_t most) {
+    Corners corners = Corners.from(graph.view, start);
+    size_t looked = 0;
+    Maybe!SiteFrame found;
+    while (!found.exists && looked < most && corners.hasNext()) {
+        SiteFrame corner = corners.ensureNext(graph.view);
+        looked += 1;
+        if (matches(corner)) {
+            found = Maybe!SiteFrame.of(corner);
+        }
+    }
+    corners.release();
+    return found;
+}
+
 uint sightCount(ref const Graph graph) {
     const(StructureHost)* host = worldHost(graph);
     if (host is null) {
@@ -106,6 +121,15 @@ uint sightCount(ref const Graph graph) {
 
 ref const(Sight) sightAt(ref const Graph graph, uint index) {
     return worldHost(graph).sights.ptr[index].declared;
+}
+
+MaybeIndex!uint sightNamed(ref const Graph graph, const(char)[] title) {
+    uint count = sightCount(graph);
+    uint index = 0;
+    while (index < count && sightAt(graph, index).title != title) {
+        index += 1;
+    }
+    return MaybeIndex!uint.within(index, count);
 }
 
 Maybe!HorosphereForm formOf(ref const Graph graph, KindTag tag) {
@@ -247,17 +271,21 @@ void searchOverGrounds(ref Graph graph, ref const Sight sight, Arrival arrival, 
     corners.release();
 }
 
+bool probeRule(StructureHost* host, ref const KeptSight kept, SiteFrame corner, ref Sighting seen) {
+    host.rules += 1;
+    bool matched = kept.declared.rule(&host.declare.api, siteOf(corner), &seen, kept.data.ptr);
+    host.rules -= 1;
+    host.takeRefusal();
+    return matched;
+}
+
 void searchRule(ref Graph graph, StructureHost* host, ref const KeptSight kept, ref Probed probed) {
     Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
     while (!probed.found.exists && probed.corners < MOST_SOUGHT_CORNERS && corners.hasNext()) {
         SiteFrame corner = corners.ensureNext(graph.view);
         probed.corners += 1;
         Sighting seen;
-        host.rules += 1;
-        bool matched = kept.declared.rule(&host.declare.api,siteOf(corner), &seen, kept.data.ptr);
-        host.rules -= 1;
-        host.takeRefusal();
-        if (matched) {
+        if (probeRule(host, kept, corner, seen)) {
             ensureGrownAlong(graph, seen);
             probed.found = Maybe!Arrived.of(ensureArrived(graph, seen));
         }

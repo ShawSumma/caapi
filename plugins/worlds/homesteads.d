@@ -9,7 +9,7 @@ import contract.tags : RoomTag, tagNamed;
 import box = plugins.box.box;
 import caves = plugins.caves.graph;
 import palace = plugins.palace.palace;
-import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Lie, STORY, Turtle, aroundCorner, backOf, boxOf, cornersOf, higherOf, isWithin, roll, settled, upright;
+import plugins.turtle.turtle : CORNER_WAYS, Cell, FACE_CORNERS, Found, Lie, STORY, Turtle, aroundCorner, at, backOf, boxOf, centered, cornersOf, higherOf, isWithin, laidFlat, probeBuilt, reversed, roll, settled, upright;
 import plugins.worlds.tuning : Land, Worlds;
 
 enum ulong TOWER_SALT = 0x544F_5752;
@@ -31,12 +31,11 @@ enum ulong PALACE_SALT = 0x5041_4C41;
 enum double PALACE_DEEPEST = -4;
 enum double PALACE_HIGHEST = 4;
 enum double PALACE_DOOR_LOWEST = -0.5;
-enum uint GROUND_EDGES = 4;
 enum double TOWER_RAISED = 0.5;
 enum double TOWER_HIGHEST = 2;
 enum double SHELTER_SLACK = 0.5;
 enum uint WATCHTOWER_AREA = tagNamed("worlds:watchtower-area");
-enum uint CROWN_AREA = tagNamed("worlds:crown-area");
+enum uint CROWN_AREA = tagNamed("worlds:tower-ring-area");
 enum uint PALACE_AREA = tagNamed("worlds:palace-area");
 
 enum Homestead : ubyte {
@@ -46,11 +45,11 @@ enum Homestead : ubyte {
 
 Homestead homesteadAt(Turtle post, ref const Land land) {
     ulong hash = post.probeHash(SitePart.vertex);
-    if (land.root.blocked.contains(hash) || caves.isRolledMouth(hash, land.root) || post.probeRising().exists || post.probePort()) {
+    if (caves.isKeptForMouth(hash, land.root)) {
         return Homestead.none;
     } else {
         double relief = post.probeRelief();
-        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !post.probeSown() && !isRisingAt(post.rollLeft().pitchDown())) {
+        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !probeBuilt(post) && !isRisingAt(laidFlat(post))) {
             return Homestead.watchtower;
         } else {
             return Homestead.none;
@@ -64,9 +63,9 @@ void watchtower(Turtle post, ref const Worlds worlds) {
     box.tower(post, top, palette, 0);
     box.buttresses(post, top, palette, 0);
     box.door(post);
-    post.paint(worlds.fixtures.watchLamp, boxOf(Span(-1, 0), Span(-1, 0), Span(top + 1, top + 1)));
-    post.paint(palette.trim, boxOf(Span(box.LOW - 2, box.LOW - 2), Span(2, 2), Span(1, 1)));
-    post.paint(worlds.fixtures.watchLamp, boxOf(Span(box.LOW - 2, box.LOW - 2), Span(2, 2), Span(2, 2)));
+    post.paint(worlds.fixtures.watchLamp, boxOf(centered(1), centered(1), at(top + 1)));
+    post.paint(palette.trim, boxOf(at(box.LOW - 2), at(2), at(1)));
+    post.paint(worlds.fixtures.watchLamp, boxOf(at(box.LOW - 2), at(2), at(2)));
 }
 
 struct Post {
@@ -119,10 +118,9 @@ RoomTag standingRoom(Turtle start, Lie lie, ref const Land land) {
     Upright at = uprightAt(start, lie);
     RoomTag found;
     if (at.found == Found.some) {
-        Turtle corner = at.post.rollLeft().pitchDown();
-        Turtle[GROUND_EDGES] around = aroundCorner(corner);
+        Turtle[CORNER_WAYS] around = aroundCorner(laidFlat(at.post));
         uint index = 0;
-        while (index < GROUND_EDGES && !found.exists) {
+        while (index < CORNER_WAYS && !found.exists) {
             Turtle quarter = around[index];
             Spot spot = upright(quarter).probeSpot();
             int far = quarter.column().high;
@@ -143,21 +141,16 @@ RoomTag standingRoom(Turtle start, Lie lie, ref const Land land) {
 
 bool isKeptClear(Turtle end, ref const Land land) {
     ulong vertex = end.probeHash(SitePart.vertex);
-    if (land.root.blocked.contains(vertex) || caves.isRolledMouth(vertex, land.root) || end.probeRising().exists) {
-        return true;
-    } else {
-        bool port = end.probePort();
-        return port || end.probeSown() || homesteadAt(end.pitchUp(), land) != Homestead.none;
-    }
+    return caves.isKeptForMouth(vertex, land.root) || probeBuilt(end) || homesteadAt(end.pitchUp(), land) != Homestead.none;
 }
 
 bool isStandingAround(Turtle corner, ref const Land land) {
-    Turtle[GROUND_EDGES] around = aroundCorner(corner);
+    Turtle[CORNER_WAYS] around = aroundCorner(corner);
     uint index = 0;
-    while (index < GROUND_EDGES && !isPalaceFace(around[index], land) && !isCrownFace(around[index], land)) {
+    while (index < CORNER_WAYS && !isPalaceFace(around[index], land) && !isCrownFace(around[index], land)) {
         index += 1;
     }
-    return index < GROUND_EDGES;
+    return index < CORNER_WAYS;
 }
 
 bool isClearing(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data) {
@@ -189,12 +182,12 @@ bool isRisingAt(Turtle corner) {
 }
 
 bool isRisingBeside(Turtle corner) {
-    Turtle[GROUND_EDGES] ways = aroundCorner(corner);
+    Turtle[CORNER_WAYS] ways = aroundCorner(corner);
     uint index = 0;
-    while (index < GROUND_EDGES && !ways[index].forward(1).probeRising().exists) {
+    while (index < CORNER_WAYS && !ways[index].forward(1).probeRising().exists) {
         index += 1;
     }
-    return index < GROUND_EDGES;
+    return index < CORNER_WAYS;
 }
 
 bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
@@ -202,9 +195,7 @@ bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
     double relief = corner.probeRelief();
     if (!(relief > footing.lowest && relief < footing.highest)) {
         return false;
-    } else if (land.root.blocked.contains(vertex) || caves.isRolledMouth(vertex, land.root) || corner.probeRising().exists) {
-        return false;
-    } else if (corner.probePort() || corner.probeSown()) {
+    } else if (caves.isKeptForMouth(vertex, land.root) || probeBuilt(corner)) {
         return false;
     } else {
         final switch (footing.homesteads) {
@@ -270,33 +261,33 @@ void crownQuarter(Turtle quarter, box.Palette palette, Material lamp) {
     Span inner = CROWN_INNER;
     quarter.paint(palette.wall, boxOf(outer, outer, Span(0, CROWN_TOP)));
     quarter.paint(Material.none, boxOf(inner, inner, Span(1, CROWN_TOP - 1)));
-    quarter.paint(palette.floor, boxOf(inner, inner, Span(0, 0)));
-    quarter.paint(palette.floor, boxOf(inner, inner, Span(CROWN_DECK, CROWN_DECK)));
+    quarter.paint(palette.floor, boxOf(inner, inner, at(0)));
+    quarter.paint(palette.floor, boxOf(inner, inner, at(CROWN_DECK)));
     foreach (step; 0 .. CROWN_DECK) {
-        Cell at = crownTread(step);
-        quarter.paint(palette.trim, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(step + 1, step + 1)));
+        Cell tread = crownTread(step);
+        quarter.paint(palette.trim, boxOf(at(tread.x), at(tread.y), at(step + 1)));
     }
     foreach (step; CROWN_DECK - CROWN_SIDE .. CROWN_DECK) {
-        Cell at = crownTread(step);
-        quarter.paint(Material.none, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(CROWN_DECK, CROWN_DECK)));
+        Cell tread = crownTread(step);
+        quarter.paint(Material.none, boxOf(at(tread.x), at(tread.y), at(CROWN_DECK)));
     }
-    quarter.paint(Material.none, boxOf(Span(outer.low, outer.low), CROWN_DOOR, Span(1, CROWN_DOOR_HEIGHT)));
+    quarter.paint(Material.none, boxOf(at(outer.low), CROWN_DOOR, Span(1, CROWN_DOOR_HEIGHT)));
     quarter.paint(Material.none, boxOf(CROWN_APPROACH, CROWN_DOOR, Span(1, CROWN_LEVEL_CELLS)));
     Span doorway = Span(CROWN_DECK + 1, CROWN_DECK + CROWN_DOOR_HEIGHT);
-    quarter.paint(Material.none, boxOf(CROWN_DOOR, Span(outer.low, outer.low), doorway));
-    quarter.paint(Material.none, boxOf(Span(outer.low, outer.low), CROWN_DOOR, doorway));
-    quarter.paint(palette.floor, boxOf(Span(outer.low, far), CROWN_WALK, Span(CROWN_DECK, CROWN_DECK)));
-    quarter.paint(palette.floor, boxOf(CROWN_WALK, Span(outer.low, far), Span(CROWN_DECK, CROWN_DECK)));
-    quarter.paint(palette.trim, boxOf(outer, outer, Span(CROWN_TOP, CROWN_TOP)));
+    quarter.paint(Material.none, boxOf(CROWN_DOOR, at(outer.low), doorway));
+    quarter.paint(Material.none, boxOf(at(outer.low), CROWN_DOOR, doorway));
+    quarter.paint(palette.floor, boxOf(Span(outer.low, far), CROWN_WALK, at(CROWN_DECK)));
+    quarter.paint(palette.floor, boxOf(CROWN_WALK, Span(outer.low, far), at(CROWN_DECK)));
+    quarter.paint(palette.trim, boxOf(outer, outer, at(CROWN_TOP)));
     foreach (x; outer.low .. outer.high + 1) {
         foreach (y; outer.low .. outer.high + 1) {
             bool rim = x == outer.low || x == outer.high || y == outer.low || y == outer.high;
             if (rim && (x + y) % 2 == 0) {
-                quarter.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(CROWN_TOP + 1, CROWN_TOP + 1)));
+                quarter.paint(palette.trim, boxOf(at(x), at(y), at(CROWN_TOP + 1)));
             }
         }
     }
-    quarter.paint(lamp, boxOf(Span(inner.high, inner.high), Span(inner.high, inner.high), Span(CROWN_TOP - 1, CROWN_TOP - 1)));
+    quarter.paint(lamp, boxOf(at(inner.high), at(inner.high), at(CROWN_TOP - 1)));
 }
 
 enum Window : ubyte {
@@ -323,7 +314,7 @@ Upright uprightAt(Turtle start, Lie lie) {
     } else if (isLevel(far) && near > edge - SHELTER_SLACK) {
         return Upright(backOf(start), Window.above, Found.some);
     } else if (isLevel(near) && far < SHELTER_SLACK - edge) {
-        return Upright(start.pitchUp().pitchUp(), Window.below, Found.some);
+        return Upright(reversed(start), Window.below, Found.some);
     } else if (isLevel(far) && near < SHELTER_SLACK - edge) {
         return Upright(start.forward(1), Window.below, Found.some);
     } else {
@@ -347,11 +338,21 @@ bool isDoorCorner(Turtle corner) {
     return index == FACE_CORNERS;
 }
 
-void palaceQuarter(Turtle corner, Window window, ref const palace.Materials materials) {
-    palace.Door door = palace.Door.none;
+palace.Door doorAround(Turtle corner) {
+    Turtle[FACE_CORNERS] corners = cornersOf(corner);
     if (isDoorCorner(corner)) {
-        door = palace.Door.here;
+        return palace.Door.here;
+    } else if (isDoorCorner(corners[1])) {
+        return palace.Door.next;
+    } else if (isDoorCorner(corners[FACE_CORNERS - 1])) {
+        return palace.Door.previous;
+    } else {
+        return palace.Door.none;
     }
+}
+
+void palaceQuarter(Turtle corner, Window window, ref const palace.Materials materials) {
+    palace.Door door = doorAround(corner);
     final switch (window) {
         case Window.above:
             palace.upperQuarter(corner, door, higherOf(0, cast(int) floor(corner.probeRelief())), materials);
@@ -377,9 +378,7 @@ void crownAt(Turtle corner, Window window, ref const box.Palettes palettes) {
 void standingAt(Turtle start, Lie lie, ref const Land land) {
     Upright at = uprightAt(start, lie);
     if (at.found == Found.some) {
-        Turtle corner = at.post.rollLeft().pitchDown();
-        Turtle[GROUND_EDGES] around = aroundCorner(corner);
-        foreach (quarter; around) {
+        foreach (quarter; aroundCorner(laidFlat(at.post))) {
             if (isPalaceFace(quarter, land)) {
                 palaceQuarter(quarter, at.window, land.worlds.palace);
             } else if (isCrownFace(quarter, land)) {

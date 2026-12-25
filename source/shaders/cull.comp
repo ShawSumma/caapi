@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "pick.h"
 #include "draw.h"
+#include "air.h"
 
 const uint VERTICES_PER_FACE = 6;
 const uint FRUSTUM_PLANES = 5;
@@ -47,6 +48,31 @@ bool is_in_frustum(vec4 center) {
     return plane == FRUSTUM_PLANES;
 }
 
+uvec4 grounds_lighting(vec4 at) {
+    float reached[LIT_PER_CHUNK];
+    uint found[LIT_PER_CHUNK];
+    for (uint place = 0; place < LIT_PER_CHUNK; place++) {
+        reached[place] = LAND_NONE;
+        found[place] = LIT_NONE;
+    }
+    for (uint index = 0; index < LIT_PLANES && lit_normals[index] != vec4(0.0); index++) {
+        float apart = abs(minkowski(lit_normals[index], at));
+        uint place = LIT_PER_CHUNK;
+        while (place > 0 && reached[place - 1] > apart) {
+            if (place < LIT_PER_CHUNK) {
+                reached[place] = reached[place - 1];
+                found[place] = found[place - 1];
+            }
+            place -= 1;
+        }
+        if (place < LIT_PER_CHUNK) {
+            reached[place] = apart;
+            found[place] = index;
+        }
+    }
+    return uvec4(found[0] | found[1] << 8 | found[2] << 16 | found[3] << 24, found[4] | found[5] << 8 | found[6] << 16 | found[7] << 24, 0, 0);
+}
+
 void main() {
     uint index = gl_GlobalInvocationID.x;
     if (index < drawable_count) {
@@ -63,7 +89,9 @@ void main() {
                 reversed = 1.0;
             }
             transforms[index].reversed = vec4(reversed, float(drawable.detail_start), float(drawable.face_offset), 0.0);
-            if (is_in_frustum(camera_inverse * (node * frame.center))) {
+            vec4 center = node * frame.center;
+            if (is_in_frustum(camera_inverse * center)) {
+                transforms[index].lit = grounds_lighting(center);
                 command = DrawCommand(drawable.face_count * VERTICES_PER_FACE, 1, drawable.face_offset * VERTICES_PER_FACE, index);
                 if (drawable.blended != 0u) {
                     clear_command = command;

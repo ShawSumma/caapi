@@ -61,8 +61,9 @@ build/caapi --help
 - A change meant to leave generation alone leaves `world-digest` alone.
 - Bench times drift within a day. Compare against a build measured the same
   hour, over a few runs.
-- A full test run holds itself to 8 cores (`app/running.d`). Each process runs
-  many tests in turn, each in a `Game` of its own.
+- A full test run starts one process for every two cores (`app/running.d`), and
+  the game uses at most 16 (`MOST_CORES`). Each process runs many tests in turn,
+  each in a `Game` of its own.
 - `pages.yml` builds `:web` on every branch, then publishes the newest page of
   each branch that still exists: `play.html` for the default branch,
   `<branch>.html` for the others.
@@ -106,7 +107,9 @@ build/caapi --help
   forgotten and its work tried again. The main thread searches for risen
   grounds the same way (`settleRising`), so the search leaves no nodes behind.
 - A chunk is made in two parts: `ChunkParams.make` gathers what it depends on,
-  then `generateVoxels` computes from that alone.
+  then `generateVoxels` computes from that alone. The chunks of one node are
+  planned by one worker (`NodeRun`), so its climate ring and trees are made
+  once. A view remembers the planes it carried to a node (`planes`).
 - `ChunkSupply.streamed` generates in the background under a frame budget.
   `ChunkSupply.onDemand` generates synchronously, as tests do until `live()`.
 - `LocalWorld.update` runs in order: join the work left open across the frame,
@@ -116,12 +119,14 @@ build/caapi --help
 - Whenever something is left to load, the time left in a frame goes to it
   (`client/spare.d`): the main thread streams, settles light, or helps a
   worker's job.
-- `TileWork` plans a batch of tiles, then paints it, in the background. The next
-  batch is planned while one is painted, each through its own views, and both
-  are merged once neither runs, since planning reads what a merge writes. A
-  merge is cut into slices of a frame. Tiles that hold a connector go first,
-  being the slowest, and edge tiles are painted several to a task. Dropped
-  tiles are restored in the background too.
+- `TileWork` plans a batch of tiles, then paints it, in the background. Two
+  batches can be open at once (`PaintLane` in `tilelane.d`), so one is painted
+  while the other is merged and the next is planned, each through its own
+  views. Batches are merged in the order they were started, in slices of a
+  frame. A node whose tile is still in the older batch waits for it
+  (`Covering.leans`). Tiles that hold a connector go first, being the slowest,
+  and edge tiles are painted several to a task. Dropped tiles are restored in
+  the background too.
 - The blueprint's tables are held in blocks that never move, and its maps are
   rebuilt a few entries at a time, so growing one never stops a frame.
 - Terrain is laid by blocks of cells. Bounds on a block's climate and planes
@@ -199,7 +204,9 @@ build/caapi --help
   of a risen ground asks `probeLowerTaken` whether anything stands at a vertex
   of the ground under it: a rising, a port, something sown or a clearing.
 - Lamps have tiles of their own (`lampEdges`, `lampKind`, `emitVoid`), which
-  must emit exactly the lamp cells their painter lays (`check-far-lamps`). A
+  must emit exactly the lamp cells their painter lays (`check-far-lamps`). One
+  function does both, given a `Pass`: `layLamp` in `turtle` paints a lamp in the
+  one and emits it in the other. A
   node asks only its own edges' tiles, so a lamp belongs to the tile of an edge
   its cell's node has: the lamp under a landing to the edge below it.
 - `api.room` and room rules say which named place a position is in.
@@ -223,6 +230,12 @@ build/caapi --help
   show overhead as a disc. A band also lights
   what hangs above it from beneath, less with height (`light_beneath`). No rays
   are cast through the cells.
+- A surface is lit by the ground nearest to it, and others join as they come
+  about as near (`day_on`, `GROUNDS_BLEND`), so its light depends on its own
+  place and not on the eye's. Up to 64 grounds are kept (`LandPlanes`,
+  `settleLit`), and each chunk is given the eight nearest to it, in `cull.comp`
+  and in `groundsLighting` for the browser. The sky and the sea read only the
+  eight nearest to the eye (`near`).
 - The light field says how much of that reaches a cell
   (`common/lightfield.d`, `client/lightpass.d`). Each open cell keeps its room
   (distance to the nearest solid, up to `MOST_ROOM`), its share of the sky and
@@ -243,7 +256,8 @@ build/caapi --help
 - Room is measured afresh only where it may have grown, and light only where it
   may have dimmed (`roomLapsed`, `lightLapsed`). Otherwise both only move on
   from what they were. Glow spreads through a chunk only in the channels a
-  border brings more of (`channelsBrought`).
+  border brings more of (`channelsBrought`): a sweep forward, a sweep back, then
+  only the cells that changed (`Spreading`).
 - New chunks are judged on all threads as they arrive (`judgeArrival`). One in
   open air on every side, with no glow beside it, has full room without being
   measured. `light/rocks` checks the light beside the void's rocks, and
@@ -264,15 +278,17 @@ build/caapi --help
   (`meshpass.d`).
 - Chunks are meshed in order of their `Cause`: the player's own edits, which do
   not wait for light, then loading by distance from the camera, then what
-  clones and machines changed (`ranks.d`). `setVoxel` is told the cause. A long
-  queue is sorted again only once the camera has moved, a block was changed or
-  much was added (`isRankDue`), and sorting is outside the pass's own time.
+  clones and machines changed (`ranks.d`). `setVoxel` is told the cause. A chunk
+  keeps its rank until the camera moves, so a pass ranks only what is new
+  (`Ranking`). A chunk that cannot be meshed yet is put off (`putOff`) and
+  comes back when what it lacks arrives.
 - Whatever changes a chunk's cells queues it and its loaded neighbours to mesh
   again, and marks those not loaded to mesh when they return
   (`markAbsentBeside`). A dropped chunk comes back without its laid plants,
   which counts as such a change (`mesh/relaid`).
-- Native passes: voxels, far lamps, clear faces and markers, multisampled;
-  then the far field, then the compose pass, glare and the post pass.
+- Native passes, multisampled: voxels, far lamps and the depth of the water;
+  the far field; the compose pass; the water's sheen, the outline and markers.
+  Then glare and the post pass.
 - Substances can alter the shape of the ground. `Bend` (`common/perception.d`)
   says how far each corner of a block moves, from the heights `DetailSampler`
   (`common/detail.d`) works out. What is drawn, the outline of the block aimed
@@ -285,21 +301,30 @@ build/caapi --help
   smoothly when they are off (`Subpixels`). `subpixels_on` in `voxels.vert`
   counts them along each side of a face: the same both ways, or fitted to the
   sides' lengths so that they come out nearly square.
+- A material's `lettering` is written into its texture with the game's font
+  (`lettering.d`), so a sign is one block. The mesher turns it upright on the
+  sides of the block (`letteringWindow`) and leaves the top and bottom blank.
 - A `faceted` material is drawn as crystal faces inside the block, taking the
   colour of the crystal around them.
 - Water is a `clear` material: absorption along the path in water, a Fresnel
   share of the sky, and its own glow. Its surface is drawn on the sea's own
   level, not on the grid's steps (`sea_plane`, `laid_on_sea`). Other water, such
-  as a river, is drawn a little under the top of its cells (`laid_level`).
-- The `through` attachment holds how much of what lies behind the water comes
-  through it. `compose.frag` adds the sky by that share where no solid is.
+  as a river, is drawn a little under the top of its cells. The mesher marks the
+  corners of a face that lie on the open surface (`surfaceOf`). Every face that
+  shares such a corner lowers it alike, so a body of water stays closed. A wall
+  beside water uses the same marks to tell which part of it is wet
+  (`over_water`).
+- The `through` attachment sums the water each ray crosses: a face it enters by
+  takes its distance away, a face it leaves by or a solid under water adds it.
+  The order of the faces does not matter. `veil.frag` dims what was drawn by
+  that sum, `compose.frag` adds the sky dimmed by it, and then the water's glow
+  and reflection are laid on top (`SHEEN` in `voxels.frag`, `water.h`).
 - Nothing stands in for what is not loaded: far land (`farview.d`,
   `farlands.d`, `land.h`) and far lamps (`farlamps.d`) are off (`STAND_INS`).
 - Lens blocks act on the rays through them (`lens.h`), in every shader that
   draws the world.
 - `shaderchecks.d` reads the GLSL at compile time. The build fails when the
   `Common` block, `face.h`'s layout or a shared constant differs from the D code.
-- `marker.vert` and `client/drawing.d` agree on the figure's constants by hand.
 - The browser rewrites the same GLSL at compile time, from the
   `SHADER_HEADERS` list in `web/renderer.d`.
 
@@ -325,9 +350,12 @@ build/caapi --help
 - `source/client/world.d`: `LocalWorld`, the loaded world around a camera.
 - `streaming.d`, `tasks.d`, `arrivals.d`: background generation.
 - `structures.d`, `declaring.d`: the host behind `Declare` and its calls.
-- `tiles.d`, `tilework.d`, `hosting.d`: the hosts behind `Api` for tiles.
+- `tiles.d`, `tilepaint.d`, `hosting.d`: the hosts behind `Api` for tiles.
+  `tilework.d` and `tilelane.d` run them in batches.
 - `sights.d`, `rooms.d`, `sowing.d`: what a world declares can be found, which
   place a position is in, and structures sown over a ground.
+- `x11.d`, `win32.d`, `cocoa.d`: a window of each platform with the same calls,
+  whose events `window.d` names. `app/session.d` drives all three alike.
 - `source/client/graphics/`: the Vulkan renderer.
 - `source/shaders/`: GLSL for both renderers. `spv/` is written by the build.
 
@@ -379,10 +407,14 @@ world is in the files beside it. A new one needs a subpackage and a
 `preGenerateCommands` line in `dub.sdl`, and an entry in `WORLD_PLUGINS` in
 `web/main.d`.
 
-- `turtle`: a frame on the honeycomb with a pen, and what tiles of different
-  plugins agree on: ports, wells, flights, doorsteps, the six ways from a
-  vertex (`Way`) and the four sides of a box (`Side`). `vectors.d` has the
-  3-vector and the value noise, `lorentz.d` the matrices.
+- `turtle`: a frame on the honeycomb with a pen, spans and moves by name (`at`,
+  `centered`, `reversed`, `laidFlat`), and what tiles of different plugins agree
+  on: ports, wells, flights, doorsteps, the six ways from a
+  vertex (`Way`) and the four sides of a box (`Side`). A doorstep runs out from
+  a door until it meets the ground, or the surface of the sea where that is
+  higher (`doorstepRun`, `overLand`). `vectors.d` has the 3-vector and the value
+  noise, `lorentz.d` the matrices.
+- `tree`: the great tree's trunk, limbs and splits, for `grounds` and `arbor`.
 - `carve`: cells chosen one by one from a rule (`emit`), and `geometry.d`, the
   exact corner columns the backrooms and the vaults are built on.
 - `branching`: the body of a branching plant, for the void and for growth in
@@ -427,8 +459,8 @@ world is in the files beside it. A new one needs a subpackage and a
 - `library`, `vaults`, `arbor`, `palace`, `skies`, `canopy`, `ship`: places.
   The round stair down the library's wells is in `flights.d`, and the void of
   shelves under it in `bookvoid.d`, which `worlds` calls by name. Faces of the
-  library near each other tend to be of one kind (`kindAt`), and floors mix
-  along the border of two (`blend`). Its small rooms are content, among them
+  library near each other tend to be of one kind (`kindAt`), and a wooden sill
+  lies where two floors meet (`sill`). Its small rooms are content, among them
   stock rooms with racks of one biome's blocks. The arbor's
   vines are climbed by a ladder of pads, and its stair stops at the highest deck
   (`isLeadingToDeck`). The canopy's islands stand on trunks from a floor of
@@ -438,7 +470,9 @@ world is in the files beside it. A new one needs a subpackage and a
 - `worlds`: the default world, which puts the rest in one space. It adds
   homesteads, trails, finds, temples and what the cheats can go to. Temples
   stand on the bottom rock, each upright on the slope it is on, and what is
-  offered in one lies in an ordinary chest before its altar. `ruins.d` stands
+  offered in one lies in an ordinary chest before its altar. `templesites.d`
+  finds where they stand, `templedesign.d` shapes them and `temples.d` lays
+  them. `relay.d` is a turtle that remembers its frame against where it began. `ruins.d` stands
   broken halls, towers and rings of columns on the bottom rock, clear of the
   temples, each round a crystal.
 - `babel`, `tower`, `bastion`, `road`, `footpath`, `fixtures`: debug structures.
@@ -450,6 +484,8 @@ world is in the files beside it. A new one needs a subpackage and a
   `app/scripts/`: `TESTS`, `VIEWS`, `FILMS`, `DRIVES`. `Script` is its API.
 - `world.check` fails a test with a message. `world.claim` also states a law
   for `claims` and `wiki`. A law says no more than its condition checks.
+- A view of one kind of bridge or room finds it by a cell that only that kind
+  has (`closeups.d`, `citysides.d`).
 - `ui/fits` measures every screen at every size in `SCREEN_SIZES` for cut text,
   overlaps and semicolons. A new screen goes in it.
 - Any test also fails when a note it posted holds a semicolon (`checkNotes`).
@@ -480,7 +516,8 @@ world is in the files beside it. A new one needs a subpackage and a
 - A loop ends through its condition or by returning. `break` only closes a
   `final switch` case.
 - A search is `while (index < n && !matches(index)) { index += 1; }` and then a
-  comparison of `index` with `n`.
+  comparison of `index` with `n`. `MaybeIndex.within(index, n)` returns one that
+  may have found nothing.
 - When one branch of an `if` returns, the others are `else` and return too.
 - An enum is consumed by `final switch`.
 - A guard is written negated, as in `!(dt.value > 0)`, so NaN lands on the
@@ -505,8 +542,8 @@ world is in the files beside it. A new one needs a subpackage and a
 - `PascalCase` types, `camelCase` functions and fields, `UPPER_SNAKE`
   constants. Words are written out wherever a name is visible outside a
   function.
-- A tunable number is a named `enum` constant with its type, near the top of
-  its module. Tables are `immutable`.
+- A tunable number is a named `enum` constant with its type, at the top of its
+  module or right above the first thing that uses it. Tables are `immutable`.
 - A bound is `MOST_` or `LEAST_`. The helpers are `lowerOf`, `higherOf` and
   `clamped`. A hash salt is `*_SALT`.
 - `xOf`, `xAt`, `xNamed` and `xFor` are lookups.

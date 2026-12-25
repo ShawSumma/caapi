@@ -26,6 +26,7 @@ struct Matrix3 {
 Matrix3 gridJacobian(ref const ChunkLayout layout, Motion!float toCorner) {
     Vec4!float point = (toCorner * Point!float.origin()).v;
     Vec3!float klein = Vec3!float(point.c[0] / point.c[3], point.c[1] / point.c[3], point.c[2] / point.c[3]);
+    Vec3!float slopes = Vec3!float(gridSlope(layout, klein.x), gridSlope(layout, klein.y), gridSlope(layout, klein.z));
     Matrix3 jacobian;
     foreach (bodyAxis; 0 .. 3) {
         float[4] basis = [0, 0, 0, 0];
@@ -33,7 +34,7 @@ Matrix3 gridJacobian(ref const ChunkLayout layout, Motion!float toCorner) {
         Vec4!float direction = toCorner * Vec4!float(basis);
         foreach (gridAxis; 0 .. 3) {
             float kleinRate = (direction.c[gridAxis] - klein[gridAxis] * direction.c[3]) / point.c[3];
-            jacobian[gridAxis][bodyAxis] = gridSlope(layout, klein[gridAxis]) * kleinRate;
+            jacobian[gridAxis][bodyAxis] = slopes[gridAxis] * kleinRate;
         }
     }
     return jacobian;

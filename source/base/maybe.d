@@ -22,6 +22,14 @@ struct MaybeIndex(T) {
         return MaybeIndex(cast(T)(index + 1));
     }
 
+    static MaybeIndex within(T index, size_t count) {
+        if (index < count) {
+            return of(index);
+        } else {
+            return MaybeIndex.init;
+        }
+    }
+
     bool exists() const {
         return bits != 0;
     }

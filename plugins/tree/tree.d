@@ -1,14 +1,17 @@
-module plugins.grounds.tree;
+module plugins.tree.tree;
 
 import core.stdc.math : acosh, ceil, exp, fabs, fmod, sin;
 import contract.api : Api;
 import contract.binding : bound;
 import contract.content : Content;
-import contract.grounds : Risen;
+import contract.grounds : Heights, Risen;
 import contract.material : Material;
-import contract.site : Pen, SitePart;
+import contract.site : Pen;
 import plugins.turtle.lorentz : applied, inverted, minkowski;
-import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, TIME_COLUMN, Turtle, clamped, higherOf, mixed, roll;
+import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, TIME_COLUMN, Turtle, clamped, higherOf, mixed, probeFootHash, roll;
+
+enum string TREE_KIND = "grounds:tree";
+enum Heights TREE_HEIGHTS = Heights(-double.infinity, 1.5);
 
 struct Materials {
     Material bark;
@@ -320,7 +323,7 @@ struct Growth {
 }
 
 Growth growthOf(const(Api)* api, ref const Risen risen, Materials materials) {
-    return Growth(Turtle(api, risen.foot).probeHash(SitePart.vertex), risen.ground, materials);
+    return Growth(probeFootHash(api, risen), risen.ground, materials);
 }
 
 int segmentAbove()(Growth growth, double edge) {

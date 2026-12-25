@@ -1,27 +1,29 @@
 module app.scripts.structure_lattice;
 
+import core.stdc.math : ceil, fabs;
 import app.caves : CaveBand, CaveCell, Ledges, VertexCount, WalkSpread, caveIndexOf, cellFloor, countVertices, standingUnder, walkFrom;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import climb = app.scripts.climb;
+import app.scripts.grounds : MAZE_DECK, POLE_LINE_EDGES, POLE_STEP, ensureMaze, stairPairOn;
 import app.scripts.structure_caves : LEAST_TREAD_TURN, MOST_TREAD_TURN, turnBetween;
 import app.scripts.structure_subway : Stops, standAt;
 import app.scripts.tests : apartOn;
+import walk = app.scripts.walk : Motion;
+import app.voidsites : brokenTop;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Length;
+import client.sights : Corners;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.horospheres : HorosphereId, edgeOf;
-import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
-import app.voidsites : isSeen;
-import core.stdc.math : ceil, fabs;
+import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
 import contract.material : Material;
-import contract.site : SitePart, Turn;
+import contract.site : Turn;
 import plugins.game.keys : Key;
 import plugins.turtle.turtle : WELL_TREADS;
-import walk = app.scripts.walk : Motion;
-import climb = app.scripts.climb;
 
 enum uint MOST_SLIPS = 12;
 enum float GOAL_REACHED = 0.12f;
@@ -30,7 +32,7 @@ enum CaveBand OPEN_BAND = CaveBand(-1000, 1000);
 struct WalkProof {
     size_t waypoints;
     uint slips;
-    float short_ = float.infinity;
+    float left = float.infinity;
 }
 
 size_t reachedIndex(ref Script world, ref const WalkSpread spread, CaveCell goal) {
@@ -82,7 +84,7 @@ WalkProof walkAlong(ref Script world, ref WalkSpread spread, size_t end, CaveBan
         }
     }
     float away = apartOn(world, world.game.characterState.position, (*graph).cellFloor(goal));
-    proof.short_ = away;
+    proof.left = away;
     path.release();
     return proof;
 }
@@ -119,13 +121,13 @@ void structureLatticeConnected(ref Script world) {
         world.claim(Topic.structures, "The lattice is connected where it starts: on foot from spawn a body gets to nearly every vertex near spawn on the level it starts on, goes by the pole stairs to more than a quarter of those a level above or below, and walks on to more than two edges away.", vertices.levelShare() > LEAST_JOINED_LEVEL && vertices.besideShare() > LEAST_JOINED_BESIDE && goal < spread.cells.length, Measure.of("vertices with footing on the starting level within 1.6 units", vertices.levelFooted), Measure.of("reached on foot", vertices.levelReached), Measure.of("a level away", vertices.besideFooted), Measure.of("of those reached", vertices.besideReached), Measure.of("vertices reached at any level", vertices.reached), Measure.of("vertices with footing at any level", vertices.footed));
         if (!world.isFailed) {
             WalkProof proof = walkAlong(world, spread, goal, OPEN_BAND);
-            world.claim(Topic.structures, "A body really walks it: the character gets from spawn to a floor two edges away along the girders and decks, without noclip or flight.", proof.waypoints >= LEAST_PATH_WAYPOINTS && proof.short_ < GOAL_REACHED, Measure.of("waypoints on the first path", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from the goal", proof.short_));
+            world.claim(Topic.structures, "A body really walks it: the character gets from spawn to a floor two edges away along the girders and decks, without noclip or flight.", proof.waypoints >= LEAST_PATH_WAYPOINTS && proof.left < GOAL_REACHED, Measure.of("waypoints on the first path", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from the goal", proof.left));
         }
         spread.release();
     }
 }
 
-immutable string[3] PLATFORMS = ["base:wood-planks", "base:marble", "base:grey-brick"];
+immutable string[3] PLATFORMS = ["base:wood-planks", "base:marble", "base:fired-brick"];
 
 void structureLattice(ref Script world) {
     world.structure("lattice");
@@ -133,9 +135,9 @@ void structureLattice(ref Script world) {
     float standing = world.altitude().value;
     world.check(standing > 0, "standing at altitude %.4f, not below the plane gravity points away from", standing);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] name = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isOneOf(world,world.targetMaterial(), PLATFORMS[]), "standing on %.*s instead of the root platform", cast(int) name.length, name.ptr);
-    world.press(world.timestep.value, Key.up);
+    const(char)[] name = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isOneOf(world, world.targetMaterial(), PLATFORMS[]), "standing on %.*s instead of the root platform", cast(int) name.length, name.ptr);
+    world.press(world.timestep.value, Key.jump);
     world.step();
     world.check(!world.isOnGround(), "jumped off the platform");
     world.check(world.altitude().value > standing, "jumped to %.4f from %.4f, not away from the platform", world.altitude().value, standing);
@@ -202,57 +204,41 @@ bool isNearAny(ref Script world, Position at, const(Position)[] seen) {
 
 void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    Material step = world.game.materialNamed(walk.POLE_STEP);
+    Material step = world.game.materialNamed(POLE_STEP);
     int cells = edgeCells(graph.layout.dimension);
-    SiteFrame[MOST_POLE_VERTICES] sites;
     Position[POLE_FLIGHTS] lines;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
+    Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
+    size_t looked = 0;
     uint flights = 0;
-    Array!ulong seen;
-    while (flights < wanted && next < count && !world.isFailed) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
+    while (flights < wanted && looked < MOST_POLE_VERTICES && corners.hasNext() && !world.isFailed) {
+        SiteFrame site = corners.ensureNext(graph.view);
+        looked += 1;
         Position vertex = walk.ensureVertex(*graph, site);
-        ulong hash = graph.view.ensureSiteHash(site, SitePart.vertex);
-        bool fresh = !isSeen(seen.slice(), hash);
-        if (fresh) {
-            seen.append(hash);
-        }
-        if (fresh && !isNearAny(world, vertex, lines[0 .. flights])) {
+        if (!isNearAny(world, vertex, lines[0 .. flights])) {
             SiteFrame line = graph.view.turnSite(site, along);
-            Maybe!int pair = walk.stairPairOn(world, line, step, cells, first, last);
+            Maybe!int pair = stairPairOn(world, line, step, cells, first, last);
             if (pair.exists) {
                 SiteFrame foot = graph.view.moveToLevel(forwarded(line, pair.value), 0);
                 PoleRead read = readPole(world, foot, step, 1, 2 * cells - 2, cells);
-                world.claim(Topic.structures, "A pole stair in the lattice is one flight over the joint between two edges: read a cell at a time along the pole on both sides of the landing at the joint, the treads go round the pole's wall one step a cell, always the same way round, and each lies over the one a whole turn under it.", read.broken == 0, Measure.of("ground vertex searched", next), Measure.of("first edge of the stair, counted along the line from the ground", pair.value), Measure.of("cells read", read.rows), Measure.of("cells off the flight", read.broken), Measure.of("first off this many cells from the stair's foot", read.firstBroken), Measure.of("joint this many cells from the stair's foot", cells));
+                world.claim(Topic.structures, "A pole stair in the lattice is one flight over the joint between two edges: read a cell at a time along the pole on both sides of the landing at the joint, the treads go round the pole's wall one step a cell, always the same way round, and each lies over the one a whole turn under it.", read.broken == 0, Measure.of("ground vertex searched", looked), Measure.of("first edge of the stair, counted along the line from the ground", pair.value), Measure.of("cells read", read.rows), Measure.of("cells off the flight", read.broken), Measure.of("first off this many cells from the stair's foot", read.firstBroken), Measure.of("joint this many cells from the stair's foot", cells));
                 lines[flights] = vertex;
                 flights += 1;
             }
         }
-        if (fresh && count + 3 <= MOST_POLE_VERTICES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
     }
-    world.check(flights == wanted, "found %u pole stairs of two edges along the lines through %zu of the ground's vertices, not %u", flights, seen.length, wanted);
-    seen.release();
+    corners.release();
+    world.check(flights == wanted, "found %u pole stairs of two edges along the lines through %zu of the ground's vertices, not %u", flights, looked, wanted);
 }
 
 void structureLatticeFlight(ref Script world) {
     world.structure("lattice");
-    checkPoleFlights(world, Turn.pitchUp, 0, walk.POLE_LINE_EDGES - 1, POLE_FLIGHTS);
+    checkPoleFlights(world, Turn.pitchUp, 0, POLE_LINE_EDGES - 1, POLE_FLIGHTS);
 }
 
 enum int VOID_FLIGHT_SPAN = 6;
 enum uint VOID_FLIGHTS = 1;
 
 void structureVoidFlight(ref Script world) {
-    import app.voidsites : brokenTop;
     world.defaultWorld();
     int highest = -1 - cast(int) ceil(brokenTop(world.game.world.graph));
     checkPoleFlights(world, Turn.pitchUp, highest - VOID_FLIGHT_SPAN, highest, VOID_FLIGHTS);
@@ -268,7 +254,7 @@ enum float MAZE_FELL = 0.1f;
 enum double OFF_DECK_SECONDS = 1;
 
 bool isDeckAt(ref Script world, SiteFrame way, int z) {
-    Material deck = world.game.materialNamed(walk.MAZE_DECK);
+    Material deck = world.game.materialNamed(MAZE_DECK);
     world.game.generateWithin(walk.columnPosition(world, way, DECK_ASIDE, 0, z + 0.5f), world.game.blockLength());
     Maybe!Material over = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, 0.5f, z + 0.5f));
     Maybe!Material under = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, -0.5f, z + 0.5f));
@@ -300,23 +286,22 @@ float heightOver(ref Script world, HorosphereId maze) {
 
 void structureMaze(ref Script world) {
     world.defaultWorld();
-    Maybe!HorosphereId maze = walk.ensureMaze(world);
+    Maybe!HorosphereId maze = ensureMaze(world);
     if (!world.isFailed) {
         Maybe!SiteFrame way = ensureMazeWalk(world, maze.value);
         world.check(way.exists, "no walkway of the maze runs two edges on from its foot");
         if (!world.isFailed) {
-            Graph* graph = &world.game.world.graph;
-            standAt(world, walk.ensureOnMaze(*graph, way.value, ColumnSpot(DECK_ASIDE, 0, 0.5f)));
+            standAt(world, walk.columnPosition(world, way.value, DECK_ASIDE, 0, 0.5f));
             float stood = heightOver(world, maze.value);
             bool standing = world.isOnGround() && stood > 0 && stood < MAZE_STANDING;
             world.claim(Topic.structures, "The hanging maze holds a body up: set down on a walkway, it stands on the deck just over the maze's plane.", standing, Measure.of("standing this far over the plane", stood));
             Stops stops;
             float z = MAZE_STOP_EVERY;
             while (z < MAZE_WALK_CELLS) {
-                stops.add(walk.ensureOnMaze(*graph, way.value, ColumnSpot(DECK_ASIDE, 0, z + 0.5f)));
+                stops.add(walk.columnPosition(world, way.value, DECK_ASIDE, 0, z + 0.5f));
                 z += MAZE_STOP_EVERY;
             }
-            stops.add(walk.ensureOnMaze(*graph, way.value, ColumnSpot(DECK_ASIDE, 0, MAZE_WALK_CELLS + 0.5f)));
+            stops.add(walk.columnPosition(world, way.value, DECK_ASIDE, 0, MAZE_WALK_CELLS + 0.5f));
             Motion motion;
             walk.trackMotion(world, &motion);
             float start = world.traveled().value;
@@ -324,11 +309,11 @@ void structureMaze(ref Script world) {
             world.wait(walk.SETTLE_SECONDS);
             world.onStep(StepHook.init);
             float walked = world.traveled().value - start;
-            float edges = walked / graph.view.edgeOf();
+            float edges = walked / world.game.world.graph.view.edgeOf();
             float after = heightOver(world, maze.value);
             Maybe!Material below = walk.lookBelow(world);
-            world.claim(Topic.structures, "The hanging maze's walkways run on along the honeycomb's lines: a body walks along one from beside a vertex to beside the vertex two edges on and never leaves the deck.", reached == stops.count && motion.offGround == 0 && world.isOnGround() && walk.isMaterial(world,below, walk.MAZE_DECK) && after > 0 && after < MAZE_STANDING, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("edges walked", edges), Measure.of("steps off the ground", motion.offGround), Measure.of("over the plane at the end", after));
-            world.look(climb.waypointTo(world, walk.ensureOnMaze(*graph, way.value, ColumnSpot(OFF_DECK_ASIDE, 0, MAZE_WALK_CELLS - MAZE_STOP_EVERY))).yaw, degrees(0));
+            world.claim(Topic.structures, "The hanging maze's walkways run on along the honeycomb's lines: a body walks along one from beside a vertex to beside the vertex two edges on and never leaves the deck.", reached == stops.count && motion.offGround == 0 && world.isOnGround() && walk.isMaterial(world, below, MAZE_DECK) && after > 0 && after < MAZE_STANDING, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("edges walked", edges), Measure.of("steps off the ground", motion.offGround), Measure.of("over the plane at the end", after));
+            world.look(climb.waypointTo(world, walk.columnPosition(world, way.value, OFF_DECK_ASIDE, 0, MAZE_WALK_CELLS - MAZE_STOP_EVERY)).yaw, degrees(0));
             world.press(OFF_DECK_SECONDS, Key.forward);
             world.wait(OFF_DECK_SECONDS);
             float off = heightOver(world, maze.value);

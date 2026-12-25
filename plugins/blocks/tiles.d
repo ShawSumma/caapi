@@ -7,8 +7,8 @@ import contract.site : Site, SitePart, Span;
 import plugins.blocks.blocks : District, FRONT, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, bend, districtAt, inward;
 import plugins.blocks.lots : Planning, TilePlan, planTile;
 import plugins.blocks.river : river;
-import plugins.blocks.subway : Below, Five, at, belowOf, entrancesOf, hasEntrances, subway;
-import plugins.turtle.turtle : FACE_CORNERS, Turtle, boxOf, cornersOf, mixed, roll, upright;
+import plugins.blocks.subway : Below, Five, belowOf, entrancesOf, hasEntrances, subway;
+import plugins.turtle.turtle : FACE_CORNERS, Turtle, at, boxOf, cornersOf, mixed, roll, upright;
 
 enum ulong TREES_SALT = 0x297A2D39;
 enum ulong LAMP_SALT = 0x4C414D50;
@@ -33,8 +33,8 @@ void streetLamp(Turtle tower, int cell, ref const Root root) {
 
 void crossing(Turtle tower, ref const Root root) {
     Span road = inward(tower, 0, ROAD_HALF - 1);
-    foreach (out_; [ROAD_HALF, FRONT]) {
-        Span line = inward(tower, out_, out_);
+    foreach (away; [ROAD_HALF, FRONT]) {
+        Span line = inward(tower, away, away);
         tower.paint(root.materials.marking, boxOf(road, line, at(-1)));
         tower.paint(root.materials.marking, boxOf(line, road, at(-1)));
     }

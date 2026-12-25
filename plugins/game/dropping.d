@@ -6,7 +6,7 @@ import base.vector3 : Vec3, plus, scaled;
 import client.camera : CAMERA_FORWARD;
 import common.position : Position;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.thrown : ThrownMotion, flown;
@@ -70,7 +70,7 @@ void stepDropped(ref Game game, Time dt) {
                     item.motion = ThrownMotion.resting;
                 }
             }
-            if (item.age >= PICKUP_DELAY && !(game.sightingOfPlace(item.position).distance > reach)) {
+            if (item.age >= PICKUP_DELAY && !(game.sightingOfPosition(item.position).distance > reach)) {
                 game.inventory.pourWithin(0, SLOT_COUNT, item.stack);
             }
         }

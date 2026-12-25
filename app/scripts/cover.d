@@ -1,6 +1,10 @@
 module app.scripts.cover;
 
 import core.stdc.math : cosf, fabs, sinf, sqrt, sqrtf;
+import app.script : Script;
+import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.grounds : VALLEY_GROUNDS, Valley, ensureValley;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.numbers : PI;
 import base.units : Length;
@@ -15,12 +19,9 @@ import common.worldgen.climatehere : ensureHorosphereHeight, ensurePlaneHeight;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : ROOT, chunkPointOf;
 import common.worldgen.palette : Palette;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : Motion, Point;
-import contract.material : Material;
-import app.script : Script;
-import app.scripts.claims : Measure, Topic, claim;
-import walk = app.scripts.walk;
 
 enum float GENERATED_REACH = 1.0f;
 enum uint LEAST_PAIRS = 200;
@@ -206,7 +207,7 @@ Maybe!Material exposedAt(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, 
             }
         }
     }
-    if (graph.materials.isOccluding(own) &&ground.has(own) && open && lacking.read == Neighborhood.whole) {
+    if (graph.materials.isOccluding(own) && ground.has(own) && open && lacking.read == Neighborhood.whole) {
         return Maybe!Material.of(own);
     } else {
         return Maybe!Material.init;
@@ -246,8 +247,8 @@ void coverFaces(ref Script world) {
     walk.spawn(world);
     landBends(world);
     world.game.generateWithin(world.game.characterState.position, Length(GENERATED_REACH));
-    Maybe!(walk.Valley) valley = walk.ensureValley(world);
-    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    Maybe!Valley valley = ensureValley(world);
+    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", VALLEY_GROUNDS);
     if (!world.isFailed) {
         world.game.generateWithin(walk.ensureVertex(world.game.world.graph, valley.value.floor), Length(GENERATED_REACH));
         const(Graph)* graph = &world.game.world.graph;

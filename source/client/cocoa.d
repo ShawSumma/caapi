@@ -4,7 +4,7 @@ version (OSX):
 
 import base.maybe : Maybe;
 import bindings.platform : CAMetalLayer;
-import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
+import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, PointerGrab, WindowEvents, WindowSize;
 
 alias id = void*;
 alias SEL = void*;
@@ -209,9 +209,10 @@ struct CocoaWindow {
         objc_autoreleasePoolPop(pool);
     }
 
-    void capturePointer() {
+    PointerGrab capturePointer() {
         CGAssociateMouseAndMouseCursorPosition(0);
         send!void(objc_getClass("NSCursor"), "hide");
+        return PointerGrab.held;
     }
 
     void releasePointer() {

@@ -25,8 +25,9 @@ import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
 import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, heading, labelledButtons, markOf, titled, titledIn, windowOf;
 
 enum uint SENSE_COLUMNS = 44;
+enum string SET_MARK = " *";
 enum Time FINISHING_TIME = Time(1e6f);
-immutable string[SightKind.max + 1] GO_TITLES = [SightKind.place: "Go to a landmark", SightKind.ground: "Go to the nearest landscape", SightKind.sought: "Go to the nearest find"];
+immutable string[SightKind.max + 1] GO_TITLES = [SightKind.place: "Go to a landmark", SightKind.ground: "Go to the landscape nearest to the start", SightKind.sought: "Go to the find nearest to the start"];
 immutable string[MovementMode.max + 1] MODE_TITLES = [MovementMode.walk: "Walking", MovementMode.fly: "Flying", MovementMode.noclip: "Flying through walls"];
 
 enum CheatGroup : ubyte {
@@ -57,7 +58,7 @@ struct CheatScreen {
     CheatGroup group;
 }
 
-immutable CheatScreen[2] CHEAT_SCREENS = [CheatScreen("All items", Screen.catalog, CheatGroup.having), CheatScreen("Senses",Screen.senses, CheatGroup.body)];
+immutable CheatScreen[2] CHEAT_SCREENS = [CheatScreen("All items", Screen.catalog, CheatGroup.having), CheatScreen("Adjust senses", Screen.senses, CheatGroup.body)];
 
 void emptyInventory(ref Game game) {
     game.inventory = Inventory.init;
@@ -203,7 +204,7 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
     buildCheatGroup(hud, game, panel, "Items and progress", CheatGroup.having);
     choiceRows(hud, game, panel, "Movement", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
     buildCheatGroup(hud, game, panel, "Your body", CheatGroup.body);
-    choiceRows(hud, game, panel, "Effects", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
+    choiceRows(hud, game, panel, "Senses", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
     buildSights(hud, game, panel);
     hud.closeScroll(panel, content, Column.first);
 }
@@ -279,11 +280,13 @@ void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup grou
             float dialed = game.dialed[channel].value;
             char[LINE_CAPACITY] valued;
             const(char)[] value = dialText(cast(Channel) channel, felt, valued[]);
-            const(char)[] label = printed(buffer[], "%.*s %.*s", cast(int) dial.label.length, dial.label.ptr, cast(int) value.length, value.ptr);
+            string mark = "";
             uint color = WHITE;
             if (dialed != 0) {
+                mark = SET_MARK;
                 color = GOLD;
             }
+            const(char)[] label = printed(buffer[], "%.*s %.*s%.*s", cast(int) dial.label.length, dial.label.ptr, cast(int) value.length, value.ptr, cast(int) mark.length, mark.ptr);
             RowButton[3] buttons = [RowButton("-", actOn(&dialDown, cast(uint) channel)), RowButton("+", actOn(&dialUp, cast(uint) channel)), RowButton("0", actOn(&dialBack, cast(uint) channel))];
             labelledButtons(hud, panel, label, color, buttons[]);
         }
@@ -297,9 +300,9 @@ bool isOverWorld(Screen screen) {
 void buildSenses(ref Hud hud, ref const Game game, Box area) {
     UiAction back = {kind: UiKind.open, index: Screen.cheats};
     float docked = lowerOf(area.w, hud.columns(SENSE_COLUMNS) + 2 * hud.padding());
-    Box content = titled(hud, Box(area.x, area.y, docked, area.h), "Senses", "Back", back);
+    Box content = titled(hud, Box(area.x, area.y, docked, area.h), "Adjust senses", "Back", back);
     Panel panel = hud.scrollPanel(content, Column.first);
-    hud.row(panel, "Effects on you. Gold ones are set by you.", DIM);
+    hud.row(panel, "What your senses do now. A star marks what you set here.", DIM);
     buttonRow(hud, panel, "Reset all", Maybe!UiAction.of(actOn(&dialAllBack, 0)));
     foreach (group; 0 .. DialGroup.max + 1) {
         groupRows(hud, game, panel, cast(DialGroup) group);

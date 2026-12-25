@@ -4,7 +4,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
 import plugins.crafting.inventory : HOTBAR_SLOTS, PACK_ROWS, Stack;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Action;
 import plugins.game.clones : Clone, LEAST_LOOP_SECONDS, NO_SPOOL_HELD, Tape, canTradeWith, cloneIndexOf, copySpool, deleteClone, heldTape, retimeHeld;
 import plugins.game.game : Game;
@@ -59,7 +59,7 @@ void buildClones(ref Hud hud, ref const Game game, Box area) {
     foreach (clone; game.clones.slice()) {
         char[LINE_CAPACITY] named;
         const(char)[] name = cloneTitle(*clone, named[]);
-        const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, repeats every %u s", cast(int) name.length, name.ptr, game.inBlocks(game.sightingOfPlace((*clone).state.position).distance.value), (*clone).tape.wholeSeconds());
+        const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, repeats every %u s", cast(int) name.length, name.ptr, game.inBlocks(game.sightingOfPosition((*clone).state.position).distance.value), (*clone).tape.wholeSeconds());
         RowButton[2] buttons = [RowButton("Open", actOn(&showClone, (*clone).id)), RowButton("Delete", actOn(&removeClone, (*clone).id))];
         labelledButtons(hud, panel, label, WHITE, buttons[]);
     }

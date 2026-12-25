@@ -6,6 +6,7 @@ import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, de
 import contract.grounds : GroundKind, Heights, HorosphereForm, Sowing;
 import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart, Spot;
+import plugins.backrooms.layout : ARRIVAL, ARRIVAL_TOWARD, Shaft, onFloor;
 import box = plugins.box.box;
 import canopy = plugins.canopy.canopy;
 import caves = plugins.caves.graph;
@@ -18,18 +19,17 @@ import plugins.grounds.grounds : BACKROOMS_TAG, TREE_TAG, WILD_TAG, addKinds, re
 import lattice = plugins.lattice.lattice;
 import hungMaze = plugins.lattice.maze;
 import palace = plugins.palace.palace;
-import plugins.backrooms.layout : ARRIVAL, ARRIVAL_TOWARD, Shaft, onFloor;
 import plugins.ship.lattice : TrunkEnds;
 import plugins.ship.materials : shipOf;
 import plugins.ship.ship : seedShip, trunkEnds;
 import stairs = plugins.staircases.staircases;
-import plugins.turtle.turtle : Found, Hashes, SKY_LOOK, Turtle, cornersOf, facesAround, unitOf;
+import plugins.turtle.turtle : Found, Hashes, Pass, SKY_LOOK, Turtle, cornersOf, facesAround, unitOf;
 import plugins.worlds.escherstairs : escherStaircase, isEscherRoom;
 import plugins.worlds.finds : findsOf;
 import plugins.worlds.homesteads : isClearing, isRisingAt;
 import plugins.worlds.ruins : ruinsOf;
 import plugins.worlds.sights : GroundSights, declareGround, declareGrounds, declareMouth, declareShips, declareSought;
-import plugins.worlds.temples : templesOf;
+import plugins.worlds.templedesign : templesOf;
 import plugins.worlds.tuning : Fixtures, Land, Tuning, Worlds;
 import plugins.worlds.underground : ESCHER_DROP, GroundRules, RisenLibrary, Voids, forcedRoute, sink, undergroundRoom;
 
@@ -118,7 +118,7 @@ Placed landmarks(const(Declare)* declare, Turtle at, ref Clear clear) {
     return placed;
 }
 
-caves.Root mouthsOf(const(Declare)* declare, Turtle at,ref const Clear clear, ref const Placed placed, const(caveTables.Caves)* tables) {
+caves.Root mouthsOf(const(Declare)* declare, Turtle at, ref const Clear clear, ref const Placed placed, const(caveTables.Caves)* tables) {
     caves.Root root;
     root.caves = tables;
     root.blocked = clear.vertices;
@@ -134,31 +134,28 @@ caves.Root mouthsOf(const(Declare)* declare, Turtle at,ref const Clear clear, re
             root.forced.add(beside.surface.frame.probeHash(SitePart.vertex));
             declare.flatten(declare, beside.surface.frame.site);
             if (shown == 0) {
-                declareMouth(declare, beside.surface.frame,"Cave near a landmark");
+                declareMouth(declare, beside.surface.frame, "Cave near a landmark");
                 shown += 1;
             }
         }
     }
     if (entry.found == Found.some) {
-        declareMouth(declare, entry.surface.frame,"Cave near the start");
+        declareMouth(declare, entry.surface.frame, "Cave near the start");
     }
     return root;
 }
 
 void addMaze(const(Declare)* declare, ref const Worlds worlds) {
     hungMaze.Maze maze = hungMaze.Maze(&worlds.lattice);
-    GroundKind kind = {tag: lattice.MAZE_TAG, form: HorosphereForm.hanging, odds: worlds.tuning.mazeOdds, tile: &hungMaze.maze, data: &maze, size: hungMaze.Maze.sizeof, under: WILD_TAG, edgesUnder: worlds.tuning.mazeEdges};
+    GroundKind kind = {tag: lattice.MAZE_TAG, form: HorosphereForm.hanging, odds: worlds.tuning.mazeOdds, tile: &hungMaze.maze!(Pass.paint), data: &maze, size: hungMaze.Maze.sizeof, under: WILD_TAG, edgesUnder: worlds.tuning.mazeEdges};
     declare.horosphere(declare, &kind);
-    declare.lampKind(declare, lattice.MAZE_TAG, &hungMaze.mazeLamps, &maze, hungMaze.Maze.sizeof);
+    declare.lampKind(declare, lattice.MAZE_TAG, &hungMaze.maze!(Pass.lamps),&maze, hungMaze.Maze.sizeof);
     declare.look(declare, lattice.MAZE_TAG, lattice.LOOK);
 }
 
 void addCanopy(const(Declare)* declare, ref const Worlds worlds) {
     Connection climb = Connection.forced(Style.paired, Routing.routed, &worlds.groundTables.city.connector);
-    canopy.Root root = canopy.Root(0, &worlds.canopy);
-    GroundKind kind = {tag: canopy.CANOPY_TAG, form: HorosphereForm.bare, tile: &canopy.face, data: &root, size: canopy.Root.sizeof};
-    declare.horosphere(declare, &kind);
-    declare.tileReach(declare, canopy.CANOPY_TAG, canopy.REACH_ABOVE, canopy.REACH_BELOW);
+    canopy.declareCanopy(declare, canopy.Root(0, &worlds.canopy));
     declare.bears(declare, canopy.CANOPY_TAG, worlds.canopy.tuning.riserShare, canopy.RISER_EDGES);
     declare.foot(declare, canopy.CANOPY_TAG, &footTile, &climb, Connection.sizeof, spreadFor(climb));
     declareGround(declare, "Canopy", canopy.CANOPY_TAG, canopy.ARRIVAL, canopy.ARRIVAL_TOWARD);
@@ -218,7 +215,7 @@ void world(const(Declare)* declare, Site site, const(void)* data) {
 bool mayHoldShip(const(Api)* api, Site vertex, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
     ulong hash = Turtle(api, vertex).probeHash(SitePart.vertex);
-    return !(land.root.blocked.contains(hash) || caves.isRolledMouth(hash, land.root) || unitOf(hash, caveTables.ADIT_SALT) < land.worlds.caves.tuning.aditOdds);
+    return !(caves.isKeptForMouth(hash, land.root) || unitOf(hash, caveTables.ADIT_SALT) < land.worlds.caves.tuning.aditOdds);
 }
 
 Turtle mazeSiteOf(Turtle at) {

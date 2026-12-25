@@ -6,15 +6,15 @@ import contract.binding : bound, settingsOf;
 import contract.content : Content, stateOf;
 import contract.grounds : Below, Risen;
 import contract.material : Material;
-import contract.site : Box, Rhythm, Site, SitePart, Span;
+import contract.site : Box, Cover, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
-import plugins.lattice.boulders : boulderLamps, boulders, isBoulderAt, isInBoulder;
-import plugins.lattice.crust : crustLamps, crustStrands;
+import plugins.lattice.boulders : boulders, isBoulderAt, isInBoulder;
+import plugins.lattice.crust : crustStrands;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.storeys : WaySettings;
-import plugins.lattice.ways : emitWays, isByStoreys, layWays;
+import plugins.lattice.ways : isByStoreys, layWays;
 import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_STRAND, Materials, Place, Region, Regions, Root, Rule, Sides, Stair, Strut, Tuning, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
-import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, WELL_TREADS, along, aroundCorner, backOf, boxAcross, boxOf, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, treadAround, treadRhythm, upright, verticalOf, wayOf, waysFrom, wound;
+import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Pass, Tread, Turtle, WELL_TREADS, along, aroundCorner, at, backOf, boxAcross, boxOf, centered, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, layLamp, lowerOf, mixed, near, reversed, rimBoxes, riseOf, roll, steeperAxisOf, treadAround, treadRhythm, upright, verticalOf, wayOf, waysFrom, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
@@ -198,7 +198,7 @@ int reachOf(ref const End end, ref const Root root, Footing footing) {
 }
 
 void slab(ref const End end, Material floor, Span wide, Span length) {
-    Span thin = Span(-BEAM, BEAM - 1);
+    Span thin = centered(BEAM);
     if (end.vertical == Axis.y) {
         end.frame.fill(floor, boxOf(wide, thin, length));
     } else {
@@ -213,12 +213,12 @@ void platform(ref const End end, ref const Root root, Footing footing) {
     final switch (footing) {
         case Footing.collar:
         case Footing.platform:
-            slab(end, floor, Span(-reach, reach - 1), near(end.sign, 0, reach - 1));
+            slab(end, floor, centered(reach), near(end.sign, 0, reach - 1));
             break;
         case Footing.stairwell:
             slab(end, floor, Span(-reach, -WELL - 1), near(end.sign, 0, reach - 1));
             slab(end, floor, Span(WELL, reach - 1), near(end.sign, 0, reach - 1));
-            slab(end, floor, Span(-WELL, WELL - 1), near(end.sign, WELL, reach - 1));
+            slab(end, floor, centered(WELL), near(end.sign, WELL, reach - 1));
             break;
     }
 }
@@ -244,7 +244,7 @@ Decor decorOf(ulong vertex, ref const Region kind) {
 }
 
 Box lanternBox(int sign) {
-    return boxOf(Span(-2, 1), Span(-2, 1), near(sign, 3, 4));
+    return boxOf(centered(2), centered(2), near(sign, 3, 4));
 }
 
 void decorate(ref const End end, ref const Region kind, ref const Materials materials) {
@@ -255,21 +255,20 @@ void decorate(ref const End end, ref const Region kind, ref const Materials mate
             frame.paint(materials.lantern, lanternBox(sign));
             break;
         case Decor.tree:
-            frame.fill(materials.leaves, boxOf(Span(-4, 3), Span(-4, 3), near(sign, 5, 8)));
-            frame.fill(materials.leaves, boxOf(Span(-2, 1), Span(-2, 1), near(sign, 9, 10)));
+            frame.fill(materials.leaves, boxOf(centered(4), centered(4), near(sign, 5, 8)));
+            frame.fill(materials.leaves, boxOf(centered(2), centered(2), near(sign, 9, 10)));
             break;
         case Decor.hut:
             Span walls = near(sign, 1, 5);
             Span inside = Span(HUT.low + 1, HUT.high - 1);
             frame.paint(materials.hut, boxOf(HUT, HUT, near(sign, 0, 0)));
             frame.paint(Material.none, boxOf(inside, inside, walls));
-            frame.paint(materials.hut, boxOf(HUT, Span(HUT.low, HUT.low), walls));
-            frame.paint(materials.hut, boxOf(HUT, Span(HUT.high, HUT.high), walls));
-            frame.paint(materials.hut, boxOf(Span(HUT.low, HUT.low), inside, walls));
-            frame.paint(materials.hut, boxOf(Span(HUT.high, HUT.high), inside, walls));
+            foreach (box; rimBoxes(HUT, HUT, walls)) {
+                frame.paint(materials.hut, box);
+            }
             foreach (side; [HUT.low, HUT.high]) {
-                frame.paint(Material.none, boxOf(Span(side, side), HUT_DOOR, near(sign, 1, 4)));
-                frame.paint(Material.none, boxOf(HUT_DOOR, Span(side, side), near(sign, 1, 4)));
+                frame.paint(Material.none, boxOf(at(side), HUT_DOOR, near(sign, 1, 4)));
+                frame.paint(Material.none, boxOf(HUT_DOOR, at(side), near(sign, 1, 4)));
             }
             frame.paint(materials.roof, boxOf(Span(HUT.low - 1, HUT.high + 1), Span(HUT.low - 1, HUT.high + 1), near(sign, 6, 6)));
             break;
@@ -305,33 +304,33 @@ void edge(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Memo memo;
     Rule rule = Rule(*cast(const(Root)*) data, Weaving.single, 0, 0, &memo);
     Sides sides = sidesOf(start, rule);
-    layHang(start, rule, sides, Blocked.none);
+    layHang(start, rule, sides, Blocked.none, Pass.paint);
 }
 
 bool isWovenSide(ref const Sides sides) {
     return wovenAt(sides.ends[0]).found == Found.some || wovenAt(sides.ends[1]).found == Found.some;
 }
 
-void hang(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
-    if (isWovenSide(sides) && isHung(start, lie, rule.abyss)) {
-        layHang(start, rule, sides, blockedOf(start, rule));
+void hang(Turtle start, Lie lie, ref Rule rule, ref const Sides sides, Pass pass) {
+    if (isWovenSide(sides) && (pass == Pass.paint || hasLamps(sides, start)) && isHung(start, lie, rule.abyss)) {
+        layHang(start, rule, sides, blockedOf(start, rule), pass);
     }
 }
 
-void layHang(Turtle start, ref Rule rule, ref const Sides sides, Blocked blocked) {
+void layHang(Turtle start, ref Rule rule, ref const Sides sides, Blocked blocked, Pass pass) {
     Ends at = endsOf(start, rule, sides);
     if (at.edge.found == Found.some && isKept(start, at.edge) && blocked == Blocked.none) {
-        layStrut(start, at, rule);
+        layStrut(start, at, rule, pass);
     }
     foreach (index; 0 .. at.ends.length) {
         if (isSlabLaid(blocked, index)) {
-            platformAt(at, index, rule);
+            platformAt(at, index, rule, pass);
         }
     }
 }
 
 bool isSlabKept(ref const End end, ref const Woven woven) {
-    return isKept(end.frame, woven) && isKept(end.frame.pitchUp().pitchUp(), woven);
+    return isKept(end.frame, woven) && isKept(reversed(end.frame), woven);
 }
 
 bool isSlabAt(ref const Ends at, size_t index, ref Rule rule) {
@@ -339,14 +338,23 @@ bool isSlabAt(ref const Ends at, size_t index, ref Rule rule) {
     return at.woven[index].found == Found.some && end.vertical != Axis.z && probeDesignated(end) && isSlabKept(end, at.woven[index]) && isOpenEnd(end, rule);
 }
 
-void platformAt(ref const Ends at, size_t index, ref Rule rule) {
+void platformAt(ref const Ends at, size_t index, ref Rule rule, Pass pass) {
+    void layFruit(ref const End end, int across, int along, int down, int length, ulong strand, ref const Materials materials) {
+        foreach (below; 0 .. length) {
+            if (isFruitAt(strand, below, length)) {
+                layLamp(end.frame, pass, materials.fruit, strandBox(end, across, near(down, BEAM + below, BEAM + below), along), Cover.intoAir);
+            }
+        }
+    }
     if (isSlabAt(at, index, rule)) {
         End end = at.ends[index];
-        platform(end, rule.root, at.footings[index]);
         int reach = reachOf(end, rule.root, at.footings[index]);
         double odds = at.places[index].kind.strandOdds;
-        eachStrand!paintVine(end, at.hash, reach, odds, rule.lattice.materials);
-        eachStrand!paintFruit(end, at.hash, reach, odds, rule.lattice.materials);
+        if (pass == Pass.paint) {
+            platform(end, rule.root, at.footings[index]);
+            eachStrand!paintVine(end, at.hash, reach, odds, rule.lattice.materials);
+        }
+        eachStrand!layFruit(end, at.hash, reach, odds, rule.lattice.materials);
     }
 }
 
@@ -394,14 +402,11 @@ bool isBeaded(ulong edge, double odds) {
     return roll(edge, BEAD_SALT) < odds;
 }
 
-void eachRing(alias lay)(int half, int at, ref const Materials materials) {
-    Span ring = Span(-half - 1, half);
-    Span inner = Span(-half, half - 1);
-    Span level = Span(at, at);
-    lay(materials.ring, boxOf(ring, Span(-half - 1, -half - 1), level));
-    lay(materials.ring, boxOf(ring, Span(half, half), level));
-    lay(materials.ring, boxOf(Span(-half - 1, -half - 1), inner, level));
-    lay(materials.ring, boxOf(Span(half, half), inner, level));
+void eachRing(alias lay)(int half, int level, ref const Materials materials) {
+    Span ring = centered(half + 1);
+    foreach (box; rimBoxes(ring, ring, at(level))) {
+        lay(materials.ring, box);
+    }
 }
 
 void eachStrutLamp(alias lay)(Turtle start, ref const Strut strut, Span span, int beam, ulong edge, ref const Region kind, ref const Materials materials) {
@@ -414,7 +419,7 @@ void eachStrutLamp(alias lay)(Turtle start, ref const Strut strut, Span span, in
         }
         int along = span.low + BEAD_MARGIN;
         while (along <= span.high - BEAD_MARGIN) {
-            lay(materials.bead, boxAcross(strut.axis, Span(-1, -1), near(down, beam, beam), Span(along, along)));
+            lay(materials.bead, boxAcross(strut.axis, at(-1), near(down, beam, beam), at(along)));
             along += BEAD_EVERY;
         }
     }
@@ -422,9 +427,9 @@ void eachStrutLamp(alias lay)(Turtle start, ref const Strut strut, Span span, in
 
 Box strandBox(ref const End end, int across, Span height, int along) {
     if (end.vertical == Axis.y) {
-        return boxOf(Span(across, across), height, Span(along, along));
+        return boxOf(at(across), height, at(along));
     } else {
-        return boxOf(height, Span(across, across), Span(along, along));
+        return boxOf(height, at(across), at(along));
     }
 }
 
@@ -459,22 +464,6 @@ void paintVine(ref const End end, int across, int along, int down, int length, u
     end.frame.fill(materials.vine, strandBox(end, across, near(down, BEAM, BEAM + length - 1), along));
 }
 
-void paintFruit(ref const End end, int across, int along, int down, int length, ulong strand, ref const Materials materials) {
-    foreach (below; 0 .. length) {
-        if (isFruitAt(strand, below, length)) {
-            end.frame.fill(materials.fruit, strandBox(end, across, near(down, BEAM + below, BEAM + below), along));
-        }
-    }
-}
-
-void emitStrand(ref const End end, int across, int along, int down, int length, ulong strand, ref const Materials materials) {
-    foreach (below; 0 .. length) {
-        if (isFruitAt(strand, below, length)) {
-            end.frame.emit(materials.fruit, strandBox(end, across, near(down, BEAM + below, BEAM + below), along));
-        }
-    }
-}
-
 Span strutSpanOf(ref const Ends at, int length) {
     Span span = at.strut.length;
     if (at.strut.axis != Axis.z) {
@@ -501,39 +490,44 @@ bool isDecorated(ref const Ends at, size_t index, ref Rule rule) {
     return at.footings[index] == Footing.platform && at.strut.axis == Axis.z && at.strut.stair == Stair.none && probeUpward(at.ends[index]) && isOpenEnd(at.ends[index], rule);
 }
 
-void layStrut(Turtle start, ref const Ends at, ref Rule rule) {
-    const(Materials)* materials = &rule.lattice.materials;
-    const(Weave)* weave = at.edge.weave;
-    const(Region)* kind = at.places[0].kind;
+void layStrut(Turtle start, ref const Ends laid, ref Rule rule, Pass pass) {
     int length = start.edgeCells();
-    Span cross = Span(-weave.beam, weave.beam - 1);
-    foreach (index, end; at.ends) {
-        if (isDecorated(at, index, rule)) {
-            decorate(end, *kind, *materials);
+    Strut strut = laid.strut;
+    strut.length = strutSpanOf(laid, length);
+    foreach (index; 0 .. laid.ends.length) {
+        if (isDecorated(laid, index, rule)) {
+            layDecor(laid, index, strut.length, length, rule.lattice.materials, pass);
         }
     }
-    Strut strut = at.strut;
-    strut.length = strutSpanOf(at, length);
+    if (pass == Pass.paint) {
+        paintBeams(start, laid, strut, rule.lattice.materials);
+    }
+    void layStrung(Material material, Box box) {
+        layLamp(start, pass, material, box, Cover.intoAir);
+    }
+    eachStrutLamp!layStrung(start, strut, strut.length, laid.edge.weave.beam, laid.hash, *laid.places[0].kind, rule.lattice.materials);
+    if (pass == Pass.paint && strut.stair == Stair.flights) {
+        bool climbs(Turtle way) {
+            return isClimbedAs(way, rule, *laid.edge.weave);
+        }
+        flights!climbs(start, length, laid.edge.weave.beam, rule.lattice.materials.step);
+    }
+}
+
+void paintBeams(Turtle start, ref const Ends laid, Strut strut, ref const Materials materials) {
+    const(Weave)* weave = laid.edge.weave;
+    int length = start.edgeCells();
+    Span cross = centered(weave.beam);
     start.fill(strut.material, boxOf(cross, cross, strut.length));
     if (strut.doubled == Found.some) {
         Span beside = Span(weave.beam + DOUBLE_GAP, 2 * weave.beam + DOUBLE_GAP - 1);
         start.fill(strut.material, boxOf(beside, cross, strut.length));
     }
-    if (!isWellVertex(at.ends[0].frame)) {
-        start.fill(materials.joint, boxOf(cross, cross, Span(0, 0)));
+    if (!isWellVertex(laid.ends[0].frame)) {
+        start.fill(materials.joint, boxOf(cross, cross, at(0)));
     }
-    if (!isWellVertex(at.ends[1].frame)) {
-        start.fill(materials.joint, boxOf(cross, cross, Span(length - 1, length - 1)));
-    }
-    void layLamp(Material material, Box box) {
-        start.fill(material, box);
-    }
-    eachStrutLamp!layLamp(start, strut, strut.length, weave.beam, at.hash, *kind, *materials);
-    if (strut.stair == Stair.flights) {
-        bool climbs(Turtle way) {
-            return isClimbedAs(way, rule, *weave);
-        }
-        flights!climbs(start, length, weave.beam, materials.step);
+    if (!isWellVertex(laid.ends[1].frame)) {
+        start.fill(materials.joint, boxOf(cross, cross, at(length - 1)));
     }
 }
 
@@ -562,38 +556,27 @@ bool hasStrand(ref const Sides sides, Turtle start, ulong edge) {
     return isStranded(start.probeHash(SitePart.vertex), edge, sides.ends[0].kind.strandOdds) || isStranded(start.forward(1).probeHash(SitePart.vertex), edge, sides.ends[1].kind.strandOdds);
 }
 
-void emitLanterns(Turtle start, ref const Ends at, ref Rule rule) {
-    int length = start.edgeCells();
-    Span strut = strutSpanOf(at, length);
-    Span cross = Span(-at.edge.weave.beam, at.edge.weave.beam - 1);
-    foreach (index, end; at.ends) {
-        if (decorOf(end.vertex, *at.places[index].kind) == Decor.lantern && isDecorated(at, index, rule)) {
-            Span along = strut;
-            if (index == 1) {
-                along = Span(strut.low - length, strut.high - length);
-            }
-            emitOutside(end.frame, rule.lattice.materials.lantern, lanternBox(end.sign), cross, along);
-        }
-    }
+bool hasLamps(ref const Sides sides, Turtle start) {
+    ulong edge = start.probeHash(SitePart.edge);
+    return hasLantern(sides, start) || hasStrutLamp(sides, edge) || hasStrand(sides, start, edge);
 }
 
-void hangLamps(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
-    ulong edge = start.probeHash(SitePart.edge);
-    if (isWovenSide(sides) && (hasLantern(sides, start) || hasStrutLamp(sides, edge) || hasStrand(sides, start, edge)) && isHung(start, lie, rule.abyss)) {
-        Blocked blocked = blockedOf(start, rule);
-        Ends at = endsOf(start, rule, sides);
-        if (at.edge.found == Found.some && isKept(start, at.edge) && blocked == Blocked.none) {
-            emitLanterns(start, at, rule);
-            void emitLamp(Material material, Box box) {
-                start.emit(material, box);
+void layDecor(ref const Ends laid, size_t index, Span strut, int length, ref const Materials materials, Pass pass) {
+    End end = laid.ends[index];
+    const(Region)* kind = laid.places[index].kind;
+    final switch (pass) {
+        case Pass.paint:
+            decorate(end, *kind, materials);
+            break;
+        case Pass.lamps:
+            if (decorOf(end.vertex, *kind) == Decor.lantern) {
+                Span along = strut;
+                if (index == 1) {
+                    along = Span(strut.low - length, strut.high - length);
+                }
+                emitOutside(end.frame, materials.lantern, lanternBox(end.sign), centered(laid.edge.weave.beam), along);
             }
-            eachStrutLamp!emitLamp(start, at.strut, strutSpanOf(at, start.edgeCells()), at.edge.weave.beam, edge, *at.places[0].kind, rule.lattice.materials);
-        }
-        foreach (index, end; at.ends) {
-            if (isSlabLaid(blocked, index) && isSlabAt(at, index, rule)) {
-                eachStrand!emitStrand(end, at.hash, reachOf(end, rule.root, at.footings[index]), at.places[index].kind.strandOdds, rule.lattice.materials);
-            }
-        }
+            break;
     }
 }
 
@@ -628,8 +611,8 @@ int cutOf(int half) {
 void octagon(Turtle frame, Material material, int half, Span z) {
     if (half > 0) {
         int cut = cutOf(half);
-        frame.fill(material, boxOf(Span(-half, half - 1), Span(cut - half, half - cut - 1), z));
-        frame.fill(material, boxOf(Span(cut - half, half - cut - 1), Span(-half, half - 1), z));
+        frame.fill(material, boxOf(centered(half), centered(half - cut), z));
+        frame.fill(material, boxOf(centered(half - cut), centered(half), z));
     }
 }
 
@@ -643,11 +626,11 @@ void island(Turtle down, ref const Materials materials) {
         } else if (step < ISLAND_SOIL) {
             material = materials.soil;
         }
-        octagon(down, material, half, Span(top + step, top + step));
+        octagon(down, material, half, at(top + step));
     }
-    down.fill(materials.joint, boxOf(Span(-1, 0), Span(-1, 0), Span(top - ISLAND_TRUNK, top - 1)));
-    down.fill(materials.leaves, boxOf(Span(-3, 2), Span(-3, 2), Span(top - ISLAND_TRUNK - 3, top - ISLAND_TRUNK)));
-    down.fill(materials.leaves, boxOf(Span(-2, 1), Span(-2, 1), Span(top - ISLAND_TRUNK - 4, top - ISLAND_TRUNK - 4)));
+    down.fill(materials.joint, boxOf(centered(1), centered(1), Span(top - ISLAND_TRUNK, top - 1)));
+    down.fill(materials.leaves, boxOf(centered(3), centered(3), Span(top - ISLAND_TRUNK - 3, top - ISLAND_TRUNK)));
+    down.fill(materials.leaves, boxOf(centered(2), centered(2), at(top - ISLAND_TRUNK - 4)));
 }
 
 Turtle downFrom(Turtle frame) {
@@ -664,7 +647,7 @@ bool isDownShared(Turtle start) {
 void bridge(Turtle start, Material planks) {
     Axis up = verticalOf(start);
     int from = ISLAND_RADIUS / 2;
-    start.fill(planks, boxAcross(up, Span(-BRIDGE_HALF, BRIDGE_HALF - 1), near(downOf(start, up), ISLAND_TOP, ISLAND_TOP + 1), Span(from, start.edgeCells() - 1 - from)));
+    start.fill(planks, boxAcross(up, centered(BRIDGE_HALF), near(downOf(start, up), ISLAND_TOP, ISLAND_TOP + 1), Span(from, start.edgeCells() - 1 - from)));
 }
 
 void drift(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
@@ -766,29 +749,23 @@ bool isRingedLimb(Turtle start, ref const Sides sides) {
     return sides.along.found == Found.some && (isLongLimb(start, *sides.along.place.kind) || isRinged(start.probeHash(SitePart.edge), sides.along.place.kind.ringOdds));
 }
 
-void branch(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
-    Limb limb = limbOf(start, lie, rule, sides);
+void branch(Turtle start, Lie lie, ref Rule rule, ref const Sides sides, Pass pass) {
+    bool ringed = isRingedLimb(start, sides);
+    Limb limb;
+    if (pass == Pass.paint || ringed) {
+        limb = limbOf(start, lie, rule, sides);
+    }
     if (limb.found == Found.some) {
         int length = start.edgeCells();
-        Span across = Span(-limb.half, limb.half - 1);
-        start.fill(rule.lattice.materials.limb, boxOf(across, across, Span(0, length - 1)));
-        if (isRingedLimb(start, sides)) {
+        if (pass == Pass.paint) {
+            Span across = centered(limb.half);
+            start.fill(rule.lattice.materials.limb, boxOf(across, across, Span(0, length - 1)));
+        }
+        if (ringed) {
             void layRing(Material material, Box box) {
-                start.fill(material, box);
+                layLamp(start, pass, material, box, Cover.intoAir);
             }
             eachRing!layRing(limb.half, length / 2, rule.lattice.materials);
-        }
-    }
-}
-
-void limbLamps(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
-    if (isRingedLimb(start, sides)) {
-        Limb limb = limbOf(start, lie, rule, sides);
-        if (limb.found == Found.some) {
-            void emitRing(Material material, Box box) {
-                start.emit(material, box);
-            }
-            eachRing!emitRing(limb.half, start.edgeCells() / 2, rule.lattice.materials);
         }
     }
 }
@@ -812,37 +789,30 @@ bool isPoled(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
 
 void eachPoleBead(alias lay)(Turtle start, Material beacon) {
     int length = start.edgeCells();
-    int at = BEAD_MARGIN;
+    int height = BEAD_MARGIN;
     uint turn = 0;
-    while (at <= length - 1 - BEAD_MARGIN) {
-        Span outside = Span(POLE_BEAM, POLE_BEAM);
-        Span inside = Span(-POLE_BEAM - 1, -POLE_BEAM - 1);
-        Span middle = Span(-1, 0);
-        Span level = Span(at, at);
+    while (height <= length - 1 - BEAD_MARGIN) {
+        Span outside = at(POLE_BEAM);
+        Span inside = at(-POLE_BEAM - 1);
+        Span middle = centered(1);
+        Span level = at(height);
         Box[4] sides = [boxOf(outside, middle, level), boxOf(middle, outside, level), boxOf(inside, middle, level), boxOf(middle, inside, level)];
         lay(beacon, sides[turn % sides.length]);
         turn += 1;
-        at += BEAD_EVERY;
+        height += BEAD_EVERY;
     }
 }
 
-void pole(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
+void pole(Turtle start, Lie lie, ref Rule rule, ref const Sides sides, Pass pass) {
     if (isPoled(start, lie, rule, sides)) {
-        Span beam = Span(-POLE_BEAM, POLE_BEAM - 1);
-        start.fill(rule.lattice.materials.pole, boxOf(beam, beam, Span(0, start.edgeCells() - 1)));
+        if (pass == Pass.paint) {
+            Span beam = centered(POLE_BEAM);
+            start.fill(rule.lattice.materials.pole, boxOf(beam, beam, Span(0, start.edgeCells() - 1)));
+        }
         void layBead(Material material, Box box) {
-            start.fill(material, box);
+            layLamp(start, pass, material, box, Cover.intoAir);
         }
         eachPoleBead!layBead(start, rule.lattice.materials.beacon);
-    }
-}
-
-void poleLamps(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
-    if (isPoled(start, lie, rule, sides)) {
-        void emitBead(Material material, Box box) {
-            start.emit(material, box);
-        }
-        eachPoleBead!emitBead(start, rule.lattice.materials.beacon);
     }
 }
 
@@ -858,7 +828,7 @@ Lamp starOf(Turtle start, Lie lie, double abyss, double odds, double twinOdds, M
         if (roll(edge, TWIN_SALT) < twinOdds) {
             twin = 1;
         }
-        return Lamp(Found.some, boxOf(Span(x, x), Span(y, y), Span(z, z + twin)), EVERY_HEIGHT, material);
+        return Lamp(Found.some, boxOf(at(x), at(y), Span(z, z + twin)), EVERY_HEIGHT, material);
     } else {
         return Lamp.init;
     }
@@ -882,15 +852,9 @@ bool isStarBuried(Turtle start, Box box, ref Rule rule) {
     return isInBoulder(start, box.low.x, box.low.y, box.low.z, rule) || isInBoulder(start, box.high.x, box.high.y, box.high.z, rule);
 }
 
-void paintStar(Turtle start, Lamp star) {
+void layStar(Turtle start, Lamp star, Pass pass) {
     if (star.found == Found.some) {
-        start.fill(star.material, star.box, star.rhythm);
-    }
-}
-
-void emitStar(Turtle start, Lamp star) {
-    if (star.found == Found.some) {
-        start.emit(star.material, star.box, star.rhythm);
+        layLamp(start, pass, star.material, star.box, Cover.intoAir, star.rhythm);
     }
 }
 
@@ -902,39 +866,24 @@ bool probeUnderCrust(Turtle start, Lie placed) {
     return probeOpen(start, placed.near) || probeOpen(start.forward(1), placed.far);
 }
 
-void regional(Turtle start, Lie placed, double abyss, ulong ground, const(Lattice)* lattice, Memo* memo) {
+void regional(Turtle start, Lie placed, double abyss, ulong ground, const(Lattice)* lattice, Memo* memo, Pass pass) {
     Rule rule = regionalRule(abyss, ground, lattice, memo);
     if (probeUnderCrust(start, placed)) {
         Sides sides = sidesOf(start, rule);
         Lie lie = lifted(placed, rule, start.edgeCells());
         if (isByStoreys(placed, start.edgeCells(), lattice.wayRules)) {
-            layWays(start, rule);
+            layWays(start, rule, pass);
         }
-        hang(start, lie, rule, sides);
-        drift(start, lie, rule, sides);
-        branch(start, lie, rule, sides);
-        pole(start, lie, rule, sides);
-        paintStar(start, regionalStarOf(start, lie, rule, sides));
-        boulders(start, rule, sides);
-    }
-    crustStrands(start, rule);
-}
-
-void regionalLamps(Turtle start, Lie placed, double abyss, ulong ground, const(Lattice)* lattice, Memo* memo) {
-    Rule rule = regionalRule(abyss, ground, lattice, memo);
-    if (probeUnderCrust(start, placed)) {
-        Sides sides = sidesOf(start, rule);
-        Lie lie = lifted(placed, rule, start.edgeCells());
-        hangLamps(start, lie, rule, sides);
-        limbLamps(start, lie, rule, sides);
-        poleLamps(start, lie, rule, sides);
-        emitStar(start, regionalStarOf(start, lie, rule, sides));
-        boulderLamps(start, rule, sides);
-        if (isByStoreys(placed, start.edgeCells(), lattice.wayRules)) {
-            emitWays(start, rule);
+        hang(start, lie, rule, sides, pass);
+        if (pass == Pass.paint) {
+            drift(start, lie, rule, sides);
         }
+        branch(start, lie, rule, sides, pass);
+        pole(start, lie, rule, sides, pass);
+        layStar(start, regionalStarOf(start, lie, rule, sides), pass);
+        boulders(start, rule, sides, pass);
     }
-    crustLamps(start, rule);
+    crustStrands(start, rule, pass);
 }
 
 void deepen(const(Declare)* declare, KindTag ground, ref const Lattice lattice) {

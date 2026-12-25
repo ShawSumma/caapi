@@ -130,28 +130,40 @@ struct Stroke {
     }
 
     bool isWithin(Vec4!float point, float distance) const {
-        return nearest(point).coshDistance <= coshf(distance + reach());
+        return coshDistanceTo(point) <= coshf(distance + reach());
     }
 
     bool mayBeWithin(Vec4!float point, float distance) const {
-        return nearest(point).coshDistance <= coshf(distance + reach()) + FRAME_SLACK;
+        return coshDistanceTo(point) <= coshf(distance + reach()) + FRAME_SLACK;
     }
 
-    Nearest nearest(Vec4!float point) const {
+    float coshDistanceTo(Vec4!float point) const {
         float a = -point.minkowski(start);
         float b = point.minkowski(along);
         if (b <= 0) {
-            return Nearest(a, 0);
+            return a;
         } else if (b >= a * tanhLength) {
-            return Nearest(a * coshLength - b * sinhLength, length);
+            return a * coshLength - b * sinhLength;
         } else {
-            return Nearest(sqrtf(a * a - b * b), atanhf(b / a));
+            return sqrtf(a * a - b * b);
         }
     }
 
-    float radiusAt(float distance) const {
-        if (length > 0) {
-            return startRadius + (endRadius - startRadius) * distance / length;
+    float lengthTo(Vec4!float point) const {
+        float a = -point.minkowski(start);
+        float b = point.minkowski(along);
+        if (b <= 0) {
+            return 0;
+        } else if (b >= a * tanhLength) {
+            return length;
+        } else {
+            return atanhf(b / a);
+        }
+    }
+
+    float radiusBeside(Vec4!float point) const {
+        if (length > 0 && startRadius != endRadius) {
+            return startRadius + (endRadius - startRadius) * lengthTo(point) / length;
         } else {
             return startRadius;
         }
@@ -166,24 +178,16 @@ struct Stroke {
     }
 
     bool isInTube(Vec4!float point, float roll) const {
-        Nearest found = nearest(point);
-        if (found.coshDistance > coshReach) {
+        float coshDistance = coshDistanceTo(point);
+        if (coshDistance > coshReach) {
             return false;
+        } else if (form != StrokeForm.leafy) {
+            return startRadius == endRadius || coshDistance <= coshf(radiusBeside(point));
         } else {
-            float radius = radiusAt(found.along);
-            if (form != StrokeForm.leafy) {
-                return found.coshDistance <= coshf(radius);
-            } else {
-                float depth = acoshf(higherOf(1.0f, found.coshDistance)) / radius;
-                return depth <= 1 && roll < leafDensity(depth);
-            }
+            float depth = acoshf(higherOf(1.0f, coshDistance)) / radiusBeside(point);
+            return depth <= 1 && roll < leafDensity(depth);
         }
     }
-}
-
-struct Nearest {
-    float coshDistance;
-    float along;
 }
 
 float leafDensity(float depth) {
@@ -231,11 +235,11 @@ struct StrokeWalk {
             StrokeVisit visit = visits.ptr[next];
             next += 1;
             Stroke moved = stroke.moved(visit.motion);
-            if (moved.nearest(Vec4!float.origin()).coshDistance <= within) {
+            if (moved.coshDistanceTo(Vec4!float.origin()) <= within) {
                 reached.append(StrokeReached(view.idAt(visit.slot), visit.motion));
                 foreach (index; 0 .. FACE_COUNT) {
                     Face side = cast(Face) index;
-                    if (moved.nearest(MIRRORED_ORIGINS[index]).coshDistance <= within + FRAME_SLACK) {
+                    if (moved.coshDistanceTo(MIRRORED_ORIGINS[index]) <= within + FRAME_SLACK) {
                         uint beside = view.ensureNeighborSlot(visit.slot, side);
                         if (!isSeen(view.idAt(beside))) {
                             seen.append(view.idAt(beside));

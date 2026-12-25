@@ -3,22 +3,23 @@ module common.view;
 import core.bitop : bsf;
 import core.stdc.stdlib : free;
 import base.array : Array;
-import base.hashmap : HashMap;
+import base.hashmap : HashMap, TABLE_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
 import base.readiness : Readiness;
 import base.slab : Slab;
 import common.graph : ALL_FACES, Graph, NodeId, ParentEntry, ParentList, childId, childParentFaces, farthestFaceBeyond;
 import common.material : Materials;
-import common.worldgen.palette : Palette;
 import common.node : Awaited, ChunkLayout, GROUND_PART;
 import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
 import common.worldgen.burial : ReliefSpan;
 import common.worldgen.climate : CubeClimate, KEPT_RINGS, KeptRing, NodeClimate;
-import common.worldgen.grown : KeptTrees;
 import common.worldgen.generation : ChunkStructure, NodeState, Worldgen, climateFromParents;
+import common.worldgen.grown : KeptTrees;
 import common.worldgen.horospheres : CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
+import common.worldgen.palette : Palette;
+import common.worldgen.plane : Plane;
 import common.worldgen.store : Membership, NodeMark, NodeStructure;
 import common.worldgen.structure : ClaimKey;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, faceBit, mirror;
@@ -69,6 +70,15 @@ struct SlotCorner {
     }
 }
 
+struct PlaneKey {
+    uint slot;
+    HorosphereId horosphere;
+
+    size_t toHash() const {
+        return slot * TABLE_MULTIPLIER ^ horosphere.bits;
+    }
+}
+
 struct RefRange {
     uint start;
     uint count;
@@ -96,6 +106,7 @@ struct GraphView {
     Array!uint statedSlots;
     Array!HorosphereRef refs;
     HashMap!(SlotKey, RefRange) refsOfNodes;
+    HashMap!(PlaneKey, Plane) planes;
     Array!HorosphereId risingFound;
     HashMap!(GroundKey, RisingList) rising;
     HashMap!(SlotCorner, Rise) choices;
@@ -174,6 +185,7 @@ struct GraphView {
         statedSlots.clear();
         refs.clear();
         refsOfNodes.clear();
+        planes.clear();
         risingFound.clear();
         rising.clear();
         choices.clear();
@@ -199,6 +211,7 @@ struct GraphView {
         statedSlots.release();
         refs.release();
         refsOfNodes.release();
+        planes.release();
         risingFound.release();
         rising.release();
         choices.release();
@@ -591,8 +604,9 @@ void applyStates(ref Graph target, ref const GraphView view) {
 
 enum ViewSet : ubyte {
     graph,
-    tiles,
     plans,
+    firstTiles,
+    secondTiles,
 }
 
 enum uint SET_SEERS = MOST_FORESEEING / (ViewSet.max + 1);

@@ -10,8 +10,9 @@ import base.parallel : Executor, ParallelJob, Rank;
 import client.calls : TileCalls;
 import client.hosting : MESSAGE_CAPACITY;
 import client.plugins : Worlds;
+import client.tilelane : Busy, Covering, PaintLane, Progress, TaskOutput, Viewing, isRunning, restart, runOn, viewFor, viewingOf;
 import client.tilepaint : BrushOutput, Burial, Census, FootprintCount, Heft, LineOutput, PlanEnd, PlanResult, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, slotAlong;
-import client.tiles : Busy, PaintTally, TileHost, makeTileHost, paintedAs;
+import client.tiles : TileHost, makeTileHost;
 import common.graph : Exposure, Graph, NodeId, Overlap, Quiet;
 import common.traversal : PAINT_MILLISECONDS;
 import common.view : Foresight, GraphView, ThreadViews, ViewSet;
@@ -31,18 +32,13 @@ enum double LEAST_TASKS_PER_CANDIDATE = 0.25;
 enum double PLAN_MARGIN = 1.5;
 enum double LEAST_PLANNED = 16;
 enum double MERGE_SLICE_MILLISECONDS = 1.0;
-enum size_t EDGES_TOGETHER = 8;
+enum uint LANES = ViewSet.secondTiles - ViewSet.firstTiles + 1;
+
+static assert(LANES == 2);
 
 enum AheadStage : ubyte {
     planning,
     painting,
-}
-
-enum Progress : ubyte {
-    idle,
-    running,
-    done,
-    merging,
 }
 
 enum Asking : ubyte {
@@ -56,86 +52,20 @@ enum Blocking : ubyte {
     deferred,
 }
 
-enum Viewing : ubyte {
-    perWorker,
-    owning,
-}
-
-Viewing viewingOf(Executor executor) {
-    if (executor.workers > 1) {
-        return Viewing.perWorker;
-    } else {
-        return Viewing.owning;
-    }
-}
-
-struct TileGroup {
-    uint start;
-    uint count;
-}
-
-struct TileJob {
+struct PlanJob {
     Graph* graph;
     TileHost** hosts;
-    const(TileTask)* tasks;
-    const(Face)* paths;
     const(uint)* candidates;
-    const(uint)[] order;
-    const(TileGroup)[] groups;
+    Busy* busy;
     Viewing viewing;
     ThreadViews* views;
-
-    GraphView* viewOf(uint worker) {
-        final switch (viewing) {
-            case Viewing.perWorker:
-                return &(*views)[worker];
-            case Viewing.owning:
-                return &graph.view();
-        }
-    }
-}
-
-void runTileGroup(void* context, size_t index, uint worker) {
-    TileJob* job = cast(TileJob*) context;
-    TileGroup group = job.groups[index];
-    foreach (task; job.order[group.start .. group.start + group.count]) {
-        runTileTask(context, task, worker);
-    }
-}
-
-void runTileTask(void* context, size_t index, uint worker) {
-    TileJob* job = cast(TileJob*) context;
-    const(TileTask)* task = &job.tasks[index];
-    double began = nowMilliseconds();
-    TileHost* host = job.hosts[worker];
-    host.run(*job.graph, job.viewOf(worker), *task, job.paths[task.pathStart .. task.pathStart + task.pathLength], cast(uint) index);
-    noteBusy(host.paintBusy, began);
-    TileOutput* output = &host.painter.outputs.ptr[host.painter.outputs.length - 1];
-    PaintTally* tally = &host.tallies[paintedAs(task.span, *output)];
-    tally.tiles += 1;
-    tally.ms += host.paintBusy.endedMs - began;
 }
 
 void planCandidateTask(void* context, size_t index, uint worker) {
-    TileJob* job = cast(TileJob*) context;
+    PlanJob* job = cast(PlanJob*) context;
     double began = nowMilliseconds();
-    job.hosts[worker].planCandidate(*job.graph, job.viewOf(worker), job.candidates[index], cast(uint) index);
-    noteBusy(job.hosts[worker].planBusy, began);
-}
-
-void noteBusy(ref Busy busy, double began) {
-    busy.endedMs = nowMilliseconds();
-    busy.ms += busy.endedMs - began;
-    busy.slowestMs = higherOf(busy.slowestMs, busy.endedMs - began);
-}
-
-Busy* busyOf(TileHost* host, AheadStage stage) {
-    final switch (stage) {
-        case AheadStage.planning:
-            return &host.planBusy;
-        case AheadStage.painting:
-            return &host.paintBusy;
-    }
+    job.hosts[worker].planCandidate(*job.graph, viewFor(job.viewing, *job.graph, *job.views, worker), job.candidates[index], cast(uint) index);
+    job.busy[worker].add(began);
 }
 
 struct AheadTally {
@@ -145,30 +75,42 @@ struct AheadTally {
     double[AheadStage.max + 1] tailMs = 0;
     PhaseTimes[AheadStage.max + 1] slowest;
     ulong[AheadStage.max + 1] items;
-}
+    PhaseTimes merging;
+    PhaseTimes unpainted;
+    double unaskedMs = 0;
+    double plannedMs = 0;
+    double pumpedAt = 0;
 
-struct TaskOutput {
-    uint host;
-    uint output;
+    double add(AheadStage stage, const(Busy)[] busy, double began, size_t done) {
+        double ended = began;
+        double slowestMs = 0;
+        foreach (ref worker; busy) {
+            ended = higherOf(ended, worker.endedMs);
+            slowestMs = higherOf(slowestMs, worker.slowestMs);
+            busyMs[stage] += worker.ms;
+        }
+        foreach (ref worker; busy) {
+            tailMs[stage] += ended - worker.endedMs;
+        }
+        slowest[stage].add(slowestMs);
+        open[stage].add(ended - began);
+        unclaimed[stage].add(nowMilliseconds() - ended);
+        items[stage] += done;
+        return ended;
+    }
 }
 
 struct TileWork {
     Array!(TileHost*) hosts;
-    Array!TileTask tasks;
-    Array!Face paths;
-    Array!TaskOutput outputOf;
+    PaintLane[LANES] lanes;
+    uint leading;
+    Array!TaskOutput planOf;
+    Array!Busy planBusy;
     Array!uint lineIndices;
     Array!uint lineFills;
     Array!uint brushOrder;
-    Array!uint covered;
-    Array!uint coveredNeeds;
     Array!uint planning;
     Array!uint blocked;
-    Array!uint groundTasks;
-    Array!uint edgeTasks;
-    Array!uint order;
-    Array!TileGroup groups;
-    HashMap!(TileKey, uint) taskOf;
     HashMap!(LineEdge, Present) usedEdges;
     Array!NodeId askedSoon;
     Array!NodeId askedFirst;
@@ -179,23 +121,16 @@ struct TileWork {
     size_t firstHead;
     size_t coveringHead;
     size_t restoringHead;
-    size_t mergeHead;
-    size_t mergeCount;
-    size_t mergedWhole;
     ThreadViews planViews;
-    ThreadViews paintViews;
     const(TileCalls)* calls;
-    TileJob planContext;
+    PlanJob planContext;
     ParallelJob planJob;
-    TileJob paintContext;
-    ParallelJob paintJob;
-    Viewing viewing;
-    Progress[AheadStage.max + 1] progress;
+    Progress planProgress;
     AheadTally tally;
-    double[AheadStage.max + 1] stageBegan = 0;
+    double planBegan = 0;
+    double paintingEnded = 0;
     Burial burial;
     Burial planned;
-    Burial painted;
     Maybe!double aheadAllowance;
     double msPerTask = INITIAL_MS_PER_TASK;
     double tasksPerCandidate = INITIAL_TASKS_PER_CANDIDATE;
@@ -210,6 +145,22 @@ struct TileWork {
 
     bool hasFailed() const {
         return failure[0] != 0;
+    }
+
+    PaintLane* openLane() return {
+        if (lanes[leading].isIdle) {
+            return &lanes[leading];
+        } else {
+            return &lanes[LANES - 1 - leading];
+        }
+    }
+
+    ViewSet viewSetOf(const(PaintLane)* lane) const {
+        return cast(ViewSet)(ViewSet.firstTiles + (lane - lanes.ptr));
+    }
+
+    bool isPainting() const {
+        return lanes[0].progress.isRunning || lanes[1].progress.isRunning;
     }
 
     void ensureHosts(uint workers) {
@@ -232,26 +183,26 @@ struct TileWork {
 
     void planTasks(ref Graph target, const(uint)[] candidates, Executor executor, size_t budget, Deadline deadline) {
         ensureHosts(executor.workers);
-        covered.clear();
-        coveredNeeds.clear();
+        PaintLane* lane = openLane();
+        lane.covered.clear();
         planning.clear();
         size_t next = 0;
         uint round = 0;
-        while (!hasFailed && (planning.length > 0 || next < candidates.length) && round < PLAN_ROUNDS && tasks.length < budget && !deadline.hasPassed(nowMilliseconds())) {
-            size_t taken = lowerOf(candidatesFor(budget - tasks.length), candidates.length - next);
+        while (!hasFailed && (planning.length > 0 || next < candidates.length) && round < PLAN_ROUNDS && lane.tasks.length < budget && !deadline.hasPassed(nowMilliseconds())) {
+            size_t taken = lowerOf(candidatesFor(budget - lane.tasks.length), candidates.length - next);
             foreach (slot; candidates[next .. next + taken]) {
                 takeCandidate(target, slot);
             }
             next += taken;
             size_t made = planCandidates(target, executor, deadline);
-            takePlans(target, budget);
+            takePlans(target, *lane, budget);
             planning.clear();
             if (made > 0) {
                 planning.appendAll(blocked.slice());
             }
             round += 1;
         }
-        preparedTiles += cast(uint) tasks.length;
+        preparedTiles += cast(uint) lane.tasks.length;
     }
 
     void learnPace(double start, size_t painted) {
@@ -265,20 +216,7 @@ struct TileWork {
     }
 
     bool isSettled() const {
-        return progress[AheadStage.planning] == Progress.idle && progress[AheadStage.painting] == Progress.idle;
-    }
-
-    bool isRunning() const {
-        return progress[AheadStage.planning] == Progress.running || progress[AheadStage.painting] == Progress.running;
-    }
-
-    ParallelJob* jobOf(AheadStage stage) return {
-        final switch (stage) {
-            case AheadStage.planning:
-                return &planJob;
-            case AheadStage.painting:
-                return &paintJob;
-        }
+        return planProgress == Progress.idle && lanes[0].isIdle && lanes[1].isIdle;
     }
 
     void request(ref Graph target, const(uint)[] candidates, Asking asking) {
@@ -368,70 +306,67 @@ struct TileWork {
         coveringHead = 0;
     }
 
-    void beginStage(AheadStage stage) {
-        progress[stage] = Progress.running;
-        stageBegan[stage] = nowMilliseconds();
-        foreach (host; hosts.slice()) {
-            *busyOf(host, stage) = Busy(0, stageBegan[stage], 0);
+    void harvest(Executor executor) {
+        if (planProgress.isRunning && executor.harvest(&planJob)) {
+            tally.add(AheadStage.planning, planBusy.slice(), planBegan, planning.length);
+            planProgress = Progress.done;
+        }
+        foreach (ref lane; lanes) {
+            if (lane.progress.isRunning && executor.harvest(&lane.job)) {
+                paintingEnded = higherOf(paintingEnded, tally.add(AheadStage.painting, lane.busy.slice(), lane.began, lane.tasks.length));
+                lane.progress = Progress.done;
+            }
         }
     }
 
-    void tallyStage(AheadStage stage, size_t items) {
-        double ended = stageBegan[stage];
-        double slowest = 0;
-        foreach (host; hosts.slice()) {
-            const(Busy)* busy = busyOf(host, stage);
-            ended = higherOf(ended, busy.endedMs);
-            slowest = higherOf(slowest, busy.slowestMs);
-            tally.busyMs[stage] += busy.ms;
+    void awaitAll(Executor executor) {
+        if (planProgress.isRunning) {
+            executor.await(&planJob);
+            planProgress = Progress.done;
         }
-        foreach (host; hosts.slice()) {
-            tally.tailMs[stage] += ended - busyOf(host, stage).endedMs;
-        }
-        tally.slowest[stage].add(slowest);
-        tally.open[stage].add(ended - stageBegan[stage]);
-        tally.unclaimed[stage].add(nowMilliseconds() - ended);
-        tally.items[stage] += items;
-    }
-
-    void harvestStage(Executor executor, AheadStage stage) {
-        if (progress[stage] == Progress.running && executor.harvest(jobOf(stage))) {
-            tallyStage(stage, itemsOf(stage));
-            progress[stage] = Progress.done;
-        }
-    }
-
-    void awaitStage(Executor executor, AheadStage stage) {
-        if (progress[stage] == Progress.running) {
-            executor.await(jobOf(stage));
-            progress[stage] = Progress.done;
+        foreach (ref lane; lanes) {
+            if (lane.progress.isRunning) {
+                executor.await(&lane.job);
+                lane.progress = Progress.done;
+            }
         }
     }
 
     void mergeDone(ref Graph target, Executor executor, Deadline deadline) {
-        if (!isRunning()) {
-            if (progress[AheadStage.painting] != Progress.idle) {
-                finishPainting(target, deadline);
-            }
-            if (progress[AheadStage.painting] == Progress.idle && progress[AheadStage.planning] == Progress.done && !deadline.isOverdue(nowMilliseconds())) {
-                finishPlanning(target, executor);
-            }
+        if (lanes[leading].progress == Progress.done || lanes[leading].progress == Progress.merging) {
+            finishPainting(target, lanes[leading], deadline);
+        }
+        if (openLane().isIdle && planProgress == Progress.done && !deadline.isOverdue(nowMilliseconds())) {
+            finishPlanning(target, *openLane(), executor);
         }
     }
 
+    void tallyWait() {
+        double now = nowMilliseconds();
+        double since = 0;
+        if (tally.pumpedAt > 0) {
+            since = now - tally.pumpedAt;
+        }
+        if (lanes[leading].isIdle && planProgress == Progress.idle) {
+            tally.unaskedMs += since;
+        } else if (lanes[leading].isIdle) {
+            tally.plannedMs += since;
+        }
+        tally.pumpedAt = now;
+    }
+
     void pump(ref Graph target, Executor executor) {
-        harvestStage(executor, AheadStage.planning);
-        harvestStage(executor, AheadStage.painting);
+        tallyWait();
+        harvest(executor);
         mergeDone(target, executor, Deadline.at(nowMilliseconds() + MERGE_SLICE_MILLISECONDS));
-        if (progress[AheadStage.planning] == Progress.idle && progress[AheadStage.painting] != Progress.merging && !hasFailed && target.quiet == Quiet.flowing) {
+        if (planProgress == Progress.idle && !hasFailed && target.quiet == Quiet.flowing) {
             startPlanning(target, executor);
         }
     }
 
     void settle(ref Graph target, Executor executor) {
         while (!isSettled()) {
-            awaitStage(executor, AheadStage.planning);
-            awaitStage(executor, AheadStage.painting);
+            awaitAll(executor);
             mergeDone(target, executor, Deadline.init);
         }
     }
@@ -453,7 +388,7 @@ struct TileWork {
             preparePlanning(target, executor, Deadline.init);
             burial = Burial.judged;
             planJob.rank = Rank.background;
-            beginStage(AheadStage.planning);
+            planProgress = Progress.running;
             executor.start(&planJob);
         }
     }
@@ -467,11 +402,10 @@ struct TileWork {
         }
     }
 
-    void finishPlanning(ref Graph target, Executor executor) {
-        covered.clear();
-        coveredNeeds.clear();
+    void finishPlanning(ref Graph target, ref PaintLane lane, Executor executor) {
+        lane.covered.clear();
         collectPlanning(target);
-        size_t taken = takePlans(target, cast(size_t) TILE_TASK_MOST);
+        size_t taken = takePlans(target, lane, cast(size_t) TILE_TASK_MOST);
         foreach (slot; blocked.slice()) {
             askAgain(target, slot, planned);
         }
@@ -481,64 +415,44 @@ struct TileWork {
             }
         }
         planning.clear();
-        preparedTiles += cast(uint) tasks.length;
-        if (tasks.length > 0 && !hasFailed) {
-            painted = planned;
-            beginTasks(target, executor, Deadline.init);
-            groupTasks();
-            paintContext.order = order.slice();
-            paintContext.groups = groups.slice();
-            paintJob.run = &runTileGroup;
-            paintJob.count = groups.length;
-            paintJob.rank = Rank.background;
-            beginStage(AheadStage.painting);
-            executor.start(&paintJob);
+        preparedTiles += cast(uint) lane.tasks.length;
+        if (lane.tasks.length > 0 && !hasFailed) {
+            bool resuming = !isPainting() && paintingEnded > 0;
+            beginTasks(target, lane, executor, Deadline.init);
+            lane.groupJob();
+            lane.job.rank = Rank.background;
+            lane.progress = Progress.running;
+            if (resuming) {
+                tally.unpainted.add(lane.began - paintingEnded);
+            }
+            executor.start(&lane.job);
         } else {
-            clearTasks();
-            markCovered(target, 0);
+            lane.clearTasks();
+            markCovered(target, lane, 0);
         }
-        progress[AheadStage.planning] = Progress.idle;
+        planProgress = Progress.idle;
     }
 
-    void groupTasks() {
-        order.appendAll(groundTasks.slice());
-        foreach (place; 0 .. order.length) {
-            groups.append(TileGroup(cast(uint) place, 1));
+    void finishPainting(ref Graph target, ref PaintLane lane, Deadline deadline) {
+        double began = nowMilliseconds();
+        if (lane.progress == Progress.done) {
+            beginMerge(target, lane, lane.tasks.length);
+            lane.progress = Progress.merging;
         }
-        size_t place = order.length;
-        order.appendAll(edgeTasks.slice());
-        while (place < order.length) {
-            size_t count = lowerOf(EDGES_TOGETHER, order.length - place);
-            groups.append(TileGroup(cast(uint) place, cast(uint) count));
-            place += count;
-        }
-    }
-
-    size_t itemsOf(AheadStage stage) const {
-        final switch (stage) {
-            case AheadStage.planning:
-                return planning.length;
-            case AheadStage.painting:
-                return tasks.length;
-        }
-    }
-
-    void finishPainting(ref Graph target, Deadline deadline) {
-        if (progress[AheadStage.painting] == Progress.done) {
-            beginMerge(target, tasks.length);
-            progress[AheadStage.painting] = Progress.merging;
-        }
-        mergeTasks(target, Blocking.deferred, deadline);
-        if (isMerged) {
-            clearTasks();
-            markCovered(target, mergedWhole);
-            foreach (index, slot; covered.slice()) {
-                if (coveredNeeds.ptr[index] > mergedWhole) {
-                    askAgain(target, slot, painted);
+        mergeTasks(target, lane, Blocking.deferred, deadline);
+        if (lane.isMerged || hasFailed) {
+            lane.clearTasks();
+            markCovered(target, lane, lane.mergedWhole);
+            foreach (entry; lane.covered.slice()) {
+                if (entry.needs > lane.mergedWhole) {
+                    askAgain(target, entry.slot, entry.burial);
                 }
             }
-            progress[AheadStage.painting] = Progress.idle;
+            lane.progress = Progress.idle;
+            leading = LANES - 1 - leading;
+            lanes[leading].settleLeans(lane.mergedWhole);
         }
+        tally.merging.add(nowMilliseconds() - began);
     }
 
     AheadStart paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
@@ -551,7 +465,7 @@ struct TileWork {
             double start = nowMilliseconds();
             planTasks(target, candidates, executor, taskBudget(allowance), deadline);
             size_t painted = runTasks(target, executor, deadline, Blocking.deferred);
-            markCovered(target, painted);
+            markCovered(target, *openLane(), painted);
             learnPace(start, painted);
         }
         return AheadStart.painting;
@@ -567,7 +481,7 @@ struct TileWork {
             planTasks(target, slots, executor, cast(size_t) TILE_TASK_MOST, deadline);
             burial = Burial.judged;
             size_t painted = runTasks(target, executor, deadline, Blocking.deferred);
-            markCovered(target, painted);
+            markCovered(target, *openLane(), painted);
         }
     }
 
@@ -580,18 +494,19 @@ struct TileWork {
             settle(target, executor);
             Deadline deadline = paintDeadline(nowMilliseconds(), allowance);
             planTasks(target, candidates, executor, taskBudget(allowance), deadline);
-            if (tasks.length > 0 && !hasFailed) {
+            PaintLane* lane = openLane();
+            if (lane.tasks.length > 0 && !hasFailed) {
                 aheadAllowance = Maybe!double.init;
                 if (!allowance.tasks.exists) {
                     aheadAllowance = Maybe!double.of(allowance.milliseconds);
                 }
-                beginTasks(target, executor, Deadline.at(double.infinity));
-                executor.start(&paintJob);
-                progress[AheadStage.painting] = Progress.running;
+                beginTasks(target, *lane, executor, Deadline.at(double.infinity));
+                executor.start(&lane.job);
+                lane.progress = Progress.joining;
                 return AheadStart.painting;
             } else {
-                clearTasks();
-                markCovered(target, 0);
+                lane.clearTasks();
+                markCovered(target, *lane, 0);
                 return AheadStart.none;
             }
         }
@@ -601,22 +516,23 @@ struct TileWork {
         if (isPipelined(target, executor)) {
             pump(target, executor);
             return AheadPass.none;
-        } else if (progress[AheadStage.planning] != Progress.idle || progress[AheadStage.painting] == Progress.merging) {
-            settle(target, executor);
-            return AheadPass.finished;
-        } else if (progress[AheadStage.painting] != Progress.idle) {
-            progress[AheadStage.painting] = Progress.idle;
+        } else if (lanes[leading].progress == Progress.joining) {
+            PaintLane* lane = &lanes[leading];
+            lane.progress = Progress.idle;
             if (!aheadAllowance.exists) {
-                executor.join(&paintJob);
+                executor.join(&lane.job);
             } else if (executor.workers > 1) {
-                executor.joinClaimed(&paintJob);
+                executor.joinClaimed(&lane.job);
             } else {
-                paintJob.deadline = Deadline.at(nowMilliseconds() + aheadAllowance.value);
-                executor.join(&paintJob);
+                lane.job.deadline = Deadline.at(nowMilliseconds() + aheadAllowance.value);
+                executor.join(&lane.job);
             }
-            size_t painted = endTasks(target, paintJob.count, Blocking.deferred);
-            clearTasks();
-            markCovered(target, painted);
+            size_t painted = endTasks(target, *lane, lane.job.count, Blocking.deferred);
+            lane.clearTasks();
+            markCovered(target, *lane, painted);
+            return AheadPass.finished;
+        } else if (!isSettled()) {
+            settle(target, executor);
             return AheadPass.finished;
         } else {
             return AheadPass.none;
@@ -631,43 +547,47 @@ struct TileWork {
         }
     }
 
-    size_t takePlans(ref Graph target, size_t budget) {
-        size_t before = tasks.length;
+    void cover(ref PaintLane lane, Covering entry) {
+        if (entry.needs == 0 && entry.leans > 0) {
+            lanes[leading].covered.append(Covering(entry.slot, entry.burial, entry.leans));
+        } else {
+            lane.covered.append(entry);
+        }
+    }
+
+    size_t takePlans(ref Graph target, ref PaintLane lane, size_t budget) {
+        size_t before = lane.tasks.length;
         blocked.clear();
         size_t index = 0;
-        while (index < planJob.count && tasks.length < budget) {
-            const(TileHost)* host = hosts.ptr[outputOf.ptr[index].host];
-            PlanResult result = host.plan.results.ptr[outputOf.ptr[index].output];
+        while (index < planJob.count && lane.tasks.length < budget) {
+            const(TileHost)* host = hosts.ptr[planOf.ptr[index].host];
+            PlanResult result = host.plan.results.ptr[planOf.ptr[index].output];
             if (result.end == PlanEnd.blocked) {
                 replannedCandidates += 1;
                 blocked.append(planning.ptr[index]);
             } else if (result.end == PlanEnd.buried) {
                 target.bury(planning.ptr[index]);
             } else {
-                uint needs = 0;
+                Covering entry = Covering(planning.ptr[index], planned);
                 foreach (tile; host.plan.tiles.ptr[result.tileStart .. result.tileStart + result.tileCount]) {
-                    MaybeIndex!uint task = addTask(target, tile.key, tile.start, host.plan.paths.ptr[tile.pathStart .. tile.pathStart + tile.pathLength], tile.horosphere, tile.site, tile.segment, tile.span, tile.heft);
-                    if (task.exists) {
-                        needs = higherOf(needs, task.value + 1);
-                    }
+                    addTask(target, lane, entry, TileTask(tile.key, tile.start, 0, 0, MaybeIndex!uint.init, tile.horosphere, tile.site, tile.segment, tile.span), host.plan.paths.ptr[tile.pathStart .. tile.pathStart + tile.pathLength], tile.heft);
                 }
-                covered.append(planning.ptr[index]);
-                coveredNeeds.append(needs);
+                cover(lane, entry);
             }
             index += 1;
         }
         if (index > 0) {
-            tasksPerCandidate = cast(double)(tasks.length - before) / index;
+            tasksPerCandidate = cast(double)(lane.tasks.length - before) / index;
         }
         return index;
     }
 
-    void markCovered(ref Graph target, size_t painted) {
+    void markCovered(ref Graph target, ref const PaintLane lane, size_t painted) {
         if (!hasFailed) {
-            foreach (index, slot; covered.slice()) {
-                if (coveredNeeds.ptr[index] <= painted) {
-                    target.structures.at(slot).marks.set(NodeMark.covered);
-                    target.structures.at(slot).marks.clear(NodeMark.restoring);
+            foreach (entry; lane.covered.slice()) {
+                if (entry.needs <= painted) {
+                    target.structures.at(entry.slot).marks.set(NodeMark.covered);
+                    target.structures.at(entry.slot).marks.clear(NodeMark.restoring);
                 }
             }
         }
@@ -684,25 +604,26 @@ struct TileWork {
             host.plan.clear();
             host.burial = burial;
         }
-        viewing = viewingOf(executor);
-        if (viewing == Viewing.perWorker) {
+        planBegan = nowMilliseconds();
+        planBusy.restart(executor.workers, planBegan);
+        planContext = PlanJob(&target, hosts.ptr, planning.ptr, planBusy.ptr, viewingOf(executor), &planViews);
+        if (planContext.viewing == Viewing.perWorker) {
             planViews.begin(target, ViewSet.plans, executor.workers, Foresight.provisional);
         }
-        planContext = TileJob(&target, hosts.ptr, null, null, planning.ptr, null, null, viewing, &planViews);
         planJob = ParallelJob(&planCandidateTask, &planContext, deadline, planning.length);
     }
 
     size_t collectPlanning(ref Graph target) {
         size_t made = 0;
-        if (viewing == Viewing.perWorker) {
+        if (planContext.viewing == Viewing.perWorker) {
             made = planViews.finish(target);
         }
-        outputOf.resize(planning.length);
+        planOf.resize(planning.length);
         foreach (hostIndex, host; hosts.slice()) {
             foreach (record; host.plan.usedRecords.slice()) {
                 target.structures.blueprint.useTile(record);
             }
-            if (viewing == Viewing.perWorker) {
+            if (planContext.viewing == Viewing.perWorker) {
                 GraphView* seen = &planViews[cast(uint) hostIndex];
                 foreach (ref tile; host.plan.tiles.slice()) {
                     tile.horosphere = madeReal(target, *seen, tile.horosphere);
@@ -717,7 +638,7 @@ struct TileWork {
                 }
             }
             foreach (resultIndex, result; host.plan.results.slice()) {
-                outputOf.ptr[result.candidate] = TaskOutput(cast(uint) hostIndex, cast(uint) resultIndex);
+                planOf.ptr[result.candidate] = TaskOutput(cast(uint) hostIndex, cast(uint) resultIndex);
                 if (result.exposure != Exposure.unjudged && target.nodeAt(planning.ptr[result.candidate]).exposure == Exposure.unjudged) {
                     target.nodeAt(planning.ptr[result.candidate]).exposure = result.exposure;
                 }
@@ -730,62 +651,33 @@ struct TileWork {
         failure = host.failure;
     }
 
-    void clearTasks() {
-        tasks.clear();
-        groundTasks.clear();
-        edgeTasks.clear();
-        order.clear();
-        groups.clear();
-        paths.clear();
-        taskOf.clear();
-    }
-
     bool isKnownBlank(ref const Graph target, TileKey key) const {
         MaybeIndex!uint slot = target.slotOf(key.node);
         return slot.exists && target.structures.at(slot.value).isBlankEdge(key.feature);
     }
 
-    MaybeIndex!uint addTask(ref Graph target, TileKey key, uint start, const(Face)[] path, HorosphereId horosphere, SiteFrame site, int segment, TileSpan span, Heft heft) {
-        const(uint)* queued = taskOf.find(key);
-        const(uint)* known = target.structures.tiledFaces.find(key);
+    void addTask(ref Graph target, ref PaintLane lane, ref Covering entry, TileTask task, const(Face)[] path, Heft heft) {
+        const(uint)* queued = lane.taskOf.find(task.key);
+        const(uint)* ahead = null;
+        if (&lane !is &lanes[leading]) {
+            ahead = lanes[leading].taskOf.find(task.key);
+        }
+        const(uint)* known = target.structures.tiledFaces.find(task.key);
         if (queued !is null) {
-            return MaybeIndex!uint.of(*queued);
-        } else if (span == TileSpan.edge && isKnownBlank(target, key)) {
-            return MaybeIndex!uint.init;
-        } else if (known is null || target.structures.blueprint.tiles[*known].isDropped) {
-            MaybeIndex!uint record;
-            TilePass pass = TilePass.first;
+            entry.needs = higherOf(entry.needs, *queued + 1);
+        } else if (ahead !is null) {
+            entry.leans = higherOf(entry.leans, *ahead + 1);
+        } else if (!(task.span == TileSpan.edge && isKnownBlank(target, task.key)) && (known is null || target.structures.blueprint.tiles[*known].isDropped)) {
             if (known !is null) {
-                record = MaybeIndex!uint.of(*known);
-                target.structures.blueprint.tiles[record.value].horosphere = horosphere;
-                pass = TilePass.restoring;
+                task.record = MaybeIndex!uint.of(*known);
+                target.structures.blueprint.tiles[*known].horosphere = task.horosphere;
+                task.pass = TilePass.restoring;
             }
-            if (horosphere != ROOT) {
-                target.horospheres.horospheres.ptr[horosphere.index].tiles += 1;
-                target.ensureMeasured(horosphere);
+            if (task.horosphere != ROOT) {
+                target.horospheres.horospheres.ptr[task.horosphere.index].tiles += 1;
+                target.ensureMeasured(task.horosphere);
             }
-            uint index = cast(uint) tasks.length;
-            taskOf.insert(key, index);
-            final switch (heft) {
-                case Heft.heavy:
-                    order.append(index);
-                    break;
-                case Heft.light:
-                    final switch (span) {
-                        case TileSpan.ground:
-                            groundTasks.append(index);
-                            break;
-                        case TileSpan.edge:
-                            edgeTasks.append(index);
-                            break;
-                    }
-                    break;
-            }
-            tasks.append(TileTask(key, start, cast(uint) paths.length, cast(uint) path.length, record, horosphere, site, segment, span, pass));
-            paths.appendAll(path);
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
+            entry.needs = higherOf(entry.needs, lane.add(task, path, heft) + 1);
         }
     }
 
@@ -803,8 +695,8 @@ struct TileWork {
         }
     }
 
-    void apply(ref Graph target, ref const TileTask task, ref const TilePainter painter, TileOutput output) {
-        uint face = target.slotAlong(task.start, paths.ptr[task.pathStart .. task.pathStart + task.pathLength]);
+    void apply(ref Graph target, ref const PaintLane lane, ref const TileTask task, ref const TilePainter painter, TileOutput output) {
+        uint face = target.slotAlong(task.start, lane.pathOf(task));
         if (task.span == TileSpan.edge && output.isBlank) {
             target.structures.at(face).blankEdges |= edgeBit(task.key.feature);
         } else {
@@ -814,104 +706,75 @@ struct TileWork {
 
     size_t runTasks(ref Graph target, Executor executor, Deadline deadline, Blocking blocking) {
         assert(isSettled());
+        PaintLane* lane = openLane();
         size_t painted = 0;
-        if (tasks.length > 0 && !hasFailed) {
-            beginTasks(target, executor, deadline);
-            executor.run(&paintJob);
-            painted = endTasks(target, paintJob.count, blocking);
+        if (lane.tasks.length > 0 && !hasFailed) {
+            beginTasks(target, *lane, executor, deadline);
+            executor.run(&lane.job);
+            painted = endTasks(target, *lane, lane.job.count, blocking);
         }
-        clearTasks();
+        lane.clearTasks();
         return painted;
     }
 
-    void beginTasks(ref Graph target, Executor executor, Deadline deadline) {
+    void beginTasks(ref Graph target, ref PaintLane lane, Executor executor, Deadline deadline) {
         ensureHosts(executor.workers);
-        foreach (host; hosts.slice()) {
-            host.painter.clear();
-            host.painter.census = census;
-            host.probes.clear();
-        }
-        viewing = viewingOf(executor);
-        if (viewing == Viewing.perWorker) {
-            paintViews.begin(target, ViewSet.tiles, executor.workers, Foresight.provisional);
-        }
-        paintContext = TileJob(&target, hosts.ptr, tasks.ptr, paths.ptr, null, null, null, viewing, &paintViews);
-        paintJob = ParallelJob(&runTileTask, &paintContext, deadline, tasks.length);
+        lane.prepare(target, hosts.ptr, executor, viewSetOf(&lane), census, deadline);
     }
 
-    size_t endTasks(ref Graph target, size_t painted, Blocking blocking) {
-        beginMerge(target, painted);
-        mergeTasks(target, blocking, Deadline.init);
-        return mergedWhole;
+    size_t endTasks(ref Graph target, ref PaintLane lane, size_t painted, Blocking blocking) {
+        beginMerge(target, lane, painted);
+        mergeTasks(target, lane, blocking, Deadline.init);
+        return lane.mergedWhole;
     }
 
-    bool isMerged() const {
-        return mergeHead == mergeCount || hasFailed;
-    }
-
-    void beginMerge(ref Graph target, size_t painted) {
-        if (viewing == Viewing.perWorker) {
-            paintViews.finish(target);
+    void beginMerge(ref Graph target, ref PaintLane lane, size_t painted) {
+        lane.beginMerge(target, painted);
+        foreach (ref painter; lane.painters.slice()) {
+            footprint.brushes += painter.brushesCounted;
+            footprint.strays += painter.strays;
+            painter.brushesCounted = 0;
+            painter.strays = 0;
         }
-        foreach (host; hosts.slice()) {
-            footprint.brushes += host.painter.brushesCounted;
-            footprint.strays += host.painter.strays;
-            host.painter.brushesCounted = 0;
-            host.painter.strays = 0;
-        }
-        outputOf.resize(painted);
-        foreach (hostIndex, host; hosts.slice()) {
-            foreach (outputIndex, output; host.painter.outputs.slice()) {
-                outputOf.ptr[output.task] = TaskOutput(cast(uint) hostIndex, cast(uint) outputIndex);
-            }
-        }
-        foreach (ref task; tasks.slice()[painted .. $]) {
+        foreach (ref task; lane.tasks.slice()[painted .. $]) {
             if (task.horosphere != ROOT) {
                 target.horospheres.horospheres.ptr[task.horosphere.index].tiles -= 1;
             }
         }
-        mergeHead = 0;
-        mergeCount = painted;
-        mergedWhole = painted;
     }
 
-    void mergeTasks(ref Graph target, Blocking blocking, Deadline deadline) {
-        bool going = !isMerged;
+    void mergeTasks(ref Graph target, ref PaintLane lane, Blocking blocking, Deadline deadline) {
+        bool going = !lane.isMerged && !hasFailed;
         while (going) {
-            size_t index = mergeHead;
-            TileHost* host = hosts.ptr[outputOf.ptr[index].host];
-            TileOutput output = host.painter.outputs.ptr[outputOf.ptr[index].output];
+            size_t index = lane.mergeHead;
+            uint worker = lane.outputOf.ptr[index].host;
+            const(TileTask)* task = &lane.tasks.ptr[index];
+            TileOutput output = lane.painters.ptr[worker].outputs.ptr[lane.outputOf.ptr[index].output];
             if (output.end == TaskEnd.blocked && blocking == Blocking.deferred) {
                 repaintedTiles += 1;
-                mergedWhole = lowerOf(mergedWhole, index);
-                if (tasks.ptr[index].horosphere != ROOT) {
-                    target.horospheres.horospheres.ptr[tasks.ptr[index].horosphere.index].tiles -= 1;
+                lane.mergedWhole = lowerOf(lane.mergedWhole, index);
+                if (task.horosphere != ROOT) {
+                    target.horospheres.horospheres.ptr[task.horosphere.index].tiles -= 1;
                 }
             } else {
                 if (output.end == TaskEnd.blocked) {
-                    output = runHere(target, host, cast(uint) index);
+                    repaintedTiles += 1;
+                    output = *runOn(lane.context, hosts.ptr[worker], cast(uint) index, worker, &target.view());
                 }
                 final switch (output.end) {
                     case TaskEnd.failed:
-                        takeFailure(host);
+                        takeFailure(hosts.ptr[worker]);
                         break;
                     case TaskEnd.painted:
-                        apply(target, tasks.ptr[index], host.painter, output);
+                        apply(target, lane, *task, lane.painters.ptr[worker], output);
                         break;
                     case TaskEnd.blocked:
                         assert(false);
                 }
             }
-            mergeHead += 1;
-            going = !isMerged && !deadline.isOverdue(nowMilliseconds());
+            lane.mergeHead += 1;
+            going = !lane.isMerged && !hasFailed && !deadline.isOverdue(nowMilliseconds());
         }
-    }
-
-    TileOutput runHere(ref Graph target, TileHost* host, uint index) {
-        const(TileTask)* task = &tasks.ptr[index];
-        repaintedTiles += 1;
-        host.run(target, &target.view(), *task, paths.ptr[task.pathStart .. task.pathStart + task.pathLength], index);
-        return host.painter.outputs.ptr[host.painter.outputs.length - 1];
     }
 
     void keep(ref Graph target, ref const TileTask task, uint record, ref const TilePainter painter, TileOutput output) {
@@ -1015,21 +878,16 @@ struct TileWork {
             free(host);
         }
         hosts.release();
-        tasks.release();
-        paths.release();
-        outputOf.release();
+        foreach (ref lane; lanes) {
+            lane.release();
+        }
+        planOf.release();
+        planBusy.release();
         lineIndices.release();
         lineFills.release();
         brushOrder.release();
-        covered.release();
-        coveredNeeds.release();
         planning.release();
         blocked.release();
-        groundTasks.release();
-        edgeTasks.release();
-        order.release();
-        groups.release();
-        taskOf.release();
         usedEdges.release();
         askedSoon.release();
         askedFirst.release();
@@ -1037,6 +895,5 @@ struct TileWork {
         askedRestoring.release();
         asked.release();
         planViews.release();
-        paintViews.release();
     }
 }

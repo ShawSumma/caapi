@@ -168,6 +168,7 @@ ExitStatus checkFarMix(ref const Worlds worlds, FILE* output, ubyte dimension, W
                 } else if (view.isBlocked) {
                     view.forget();
                 }
+                params.release();
             }
             graph.threadViews.finish(graph);
             targets.release();

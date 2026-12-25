@@ -8,7 +8,7 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Rhythm, Site, Span, Spot;
 import contract.tags : KindTag, kindNamed;
-import plugins.turtle.turtle : Tread, Turtle, boxOf, floorMod, higherOf, lawn, middle, treadAround;
+import plugins.turtle.turtle : Tread, Turtle, at, boxOf, centered, floorMod, higherOf, lawn, middle, treadAround;
 
 enum int CORE = 3;
 enum int RING = 5;
@@ -44,14 +44,14 @@ Rhythm fromFloor(int above, int span, int lifted) {
 }
 
 void core(Turtle tower, Span rising, int lifted, ref const Materials materials) {
-    Span wall = Span(-CORE, CORE - 1);
-    Span room = Span(-CORE + 1, CORE - 2);
+    Span wall = centered(CORE);
+    Span room = centered(CORE - 1);
     tower.paint(materials.wall, boxOf(wall, wall, rising));
     tower.paint(materials.band, boxOf(wall, wall, rising), Rhythm(BAND_EVERY, floorMod(BAND_EVERY - 1 - lifted, BAND_EVERY), 1));
     tower.paint(Material.none, boxOf(room, room, rising), fromFloor(1, TREADS - 1, lifted));
-    tower.paint(materials.light, boxOf(Span(-1, 0), Span(-1, 0), rising), fromFloor(-1, 1, lifted));
-    tower.paint(Material.none, boxOf(DOOR, Span(CORE - 1, CORE - 1), rising), fromFloor(1, 3, lifted));
-    Span corner = Span(-CORE + 1, -CORE + 1);
+    tower.paint(materials.light, boxOf(centered(1), centered(1), rising), fromFloor(-1, 1, lifted));
+    tower.paint(Material.none, boxOf(DOOR, at(CORE - 1), rising), fromFloor(1, 3, lifted));
+    Span corner = at(-CORE + 1);
     tower.paint(materials.step, boxOf(corner, corner, rising), fromFloor(1, 1, lifted));
     tower.paint(materials.reading, boxOf(corner, corner, rising), fromFloor(2, 1, lifted));
 }
@@ -78,8 +78,8 @@ void column(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) 
     int lifted = risen.segment * length;
     int plaza = risen.ground - lifted;
     if (plaza >= 0 && plaza < length) {
-        tower.fill(materials.wall, boxOf(Span(-PLAZA, PLAZA - 1), Span(-PLAZA, PLAZA - 1), Span(plaza - FOOTING, plaza - 1)));
-        tower.paint(materials.plaza, boxOf(Span(-PLAZA, PLAZA - 1), Span(-PLAZA, PLAZA - 1), Span(plaza, plaza)));
+        tower.fill(materials.wall, boxOf(centered(PLAZA), centered(PLAZA), Span(plaza - FOOTING, plaza - 1)));
+        tower.paint(materials.plaza, boxOf(centered(PLAZA), centered(PLAZA), at(plaza)));
     }
     if (plaza < length) {
         Span rising = Span(higherOf(0, plaza), length - 1);

@@ -14,7 +14,7 @@ immutable Chunk FRESH_CHUNK = Chunk.init;
 enum Registration : ubyte {
     meshed,
     carried,
-    deferred,
+    putOff,
 }
 
 struct WaitLink {

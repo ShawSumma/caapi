@@ -55,8 +55,6 @@ kind library-materials {
     editor: one -> material
     plate: one -> material
     notice: one -> material
-    letter: one -> material
-    board: one -> material
     trail: one -> material
     fruit: one -> material
     weight: one -> material

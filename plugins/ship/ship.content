@@ -5,8 +5,8 @@ area monu-area { title: "Monu", ground: ship:monu }
 area toxic-area { title: "Toxic moon", ground: ship:toxic }
 area ship-area { title: "Ship" }
 area cabin-area { title: "Ship cabin", within -> ship-area }
-area pivot-area { title: "Ship hinge", within -> ship-area }
-area tether-area { title: "Ship cable", within -> ship-area }
+area hinge-area { title: "Ship hinge", within -> ship-area }
+area cable-area { title: "Ship cable", within -> ship-area }
 area trunk-area { title: "Ship trunk", within -> ship-area }
 
 material hull { color: #606870, grain: 0.03, unbreakable }
@@ -178,11 +178,11 @@ extend group game:waters {
 
 recipe melt-ring-ice { seconds: 1, produces -> base:water { yield: 3 }, consumes -> ring-ice }
 
-goal quest-ring-ice { topic: "Built worlds", title: "Get ring ice", text: "A ring of ice hangs around each tower on Ochre, a moon of the Ship. It is too far away to jump to. Find a way onto one and break a piece off.", broke -> ring-ice, after -> quest-cloud }
+quest quest-ring-ice { topic: "Built worlds", title: "Get ring ice", text: "A ring of ice hangs around each tower on Ochre, a moon of the Ship. It is too far away to jump to. Find a way onto one and break a piece off.", broke -> ring-ice, after -> quest-cloud }
 
-goal quest-cloud { topic: "Built worlds", title: "Get a piece of cloud", text: "The clouds of Ochre, a moon of the Ship, are thick enough to stand on. Climb to one and break a piece off.", broke -> cloud, after -> game:quest-iron-pickaxe }
-goal quest-meteoric-iron { topic: "Built worlds", title: "Mine meteoric iron", text: "It is found in the caves of Monu, a moon of the Ship. You need a copper pickaxe to mine it.", broke -> meteoric-iron, after -> game:quest-iron-pickaxe }
-goal quest-lens { topic: "Built worlds", title: "Cut a lens in an aurora", text: "Auroras hang over Monu, a moon of the Ship. Place an anvil, stand inside an aurora next to it and make a rising lens from 3 glass and 1 iron bar.", made -> rising-lens, after -> game:quest-iron-pickaxe }
+quest quest-cloud { topic: "Built worlds", title: "Get a piece of cloud", text: "The clouds of Ochre, a moon of the Ship, are thick enough to stand on. Climb to one and break a piece off.", broke -> cloud, after -> game:quest-iron-pickaxe }
+quest quest-meteoric-iron { topic: "Built worlds", title: "Mine meteoric iron", text: "It is found in the caves of Monu, a moon of the Ship. You need a copper pickaxe to mine it.", broke -> meteoric-iron, after -> game:quest-iron-pickaxe }
+quest quest-rising-lens { topic: "Built worlds", title: "Cut a lens in an aurora", text: "Auroras hang over Monu, a moon of the Ship. Place an anvil, stand inside an aurora next to it and make a rising lens from 3 glass and 1 iron bar.", made -> rising-lens, after -> game:quest-iron-pickaxe }
 
 recipe wring-cloud { seconds: 1, produces -> base:water, consumes -> cloud { count: 3 } }
 
@@ -226,11 +226,11 @@ ground-dress ochre-ground {
     ripens-key
     air -> [ochre-air ochre-terraces ochre-heights]
     covers -> [
-        base:red-sandstone { relief-above: 1.6 }
+        base:ferric-sandstone { relief-above: 1.6 }
         base:sand { relief-below: 0.05 }
         turf { wetness-above: 0.3 }
         base:clay { wetness-above: -0.05, relief-above: 0.9 }
-        base:red-sand { wetness-below: -0.45 }
+        base:ferric-sand { wetness-below: -0.45 }
     ]
     step -> [
         { at: -4, gives: -1.2 }
@@ -264,7 +264,7 @@ caves-stack ochre-stack {
 caves-theme clay-hollows {
     floor-threshold: 0.45
     patched -> base:clay
-    elsewhere -> base:red-sandstone
+    elsewhere -> base:ferric-sandstone
     ceiling-odds: 0.07
     vein-odds: 0.2
     lit -> base:sunlight
@@ -273,7 +273,7 @@ caves-theme clay-hollows {
 }
 
 caves-formation clay-drips { growing: hanging, material -> base:clay, fewest: 4, most: 4, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
-caves-formation sandstone-stumps { growing: standing, material -> base:red-sandstone, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
+caves-formation sandstone-stumps { growing: standing, material -> base:ferric-sandstone, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
 caves-formation limestone-columns { growing: standing, material -> base:limestone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
 caves-formation dolomite-teeth { growing: hanging, material -> base:dolomite, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 
@@ -307,13 +307,13 @@ recipe smelt-meteoric-iron { seconds: 2, at -> game:furnace-station, produces ->
 
 template aurora-light { grain: 0.02, see-through, passable, glows, break-seconds: 0.7 }
 
-material green-aurora like aurora-light { color: #8ee39a }
-material red-aurora like aurora-light { color: #e58a96 }
-material violet-aurora like aurora-light { color: #a08ce6 }
+material oxygen-aurora like aurora-light { color: #8ee39a }
+material hydrogen-aurora like aurora-light { color: #e58a96 }
+material nitrogen-aurora like aurora-light { color: #a08ce6 }
 
 group auroras {
     label: "aurora"
-    member -> [green-aurora red-aurora violet-aurora]
+    member -> [oxygen-aurora hydrogen-aurora nitrogen-aurora]
 }
 
 insight aurora-light {
@@ -327,9 +327,9 @@ perception-preset falling-cut { sets -> [engine:spectrum-shift { level: -1 } eng
 perception-preset fourth-cut { sets -> [engine:first-eye-red { level: -1 } engine:first-eye-fourth { level: 1 }] }
 template cut { grain: 0.02, see-through, break-seconds: 0.7 }
 
-material rising-lens like cut { color: #dcc896, lens -> rising-cut, turns -> falling-lens, about: "Shifts the colors of what you see through it up, from red toward blue. Use it to turn it into a falling lens." }
-material falling-lens like cut { color: #96bee6, lens -> falling-cut, turns -> rising-lens, about: "Shifts the colors of what you see through it down, from blue toward red. Use it to turn it into a rising lens." }
-material fourth-lens like cut { color: #c8a0dc, lens -> fourth-cut, about: "Shows the 4th color as red in what you see through it. Normal eyes cannot see that color." }
+material rising-lens like cut { color: #dcc896, lens -> rising-cut, turns -> falling-lens, about: "What you see through it looks as if its light had more energy. Use it to turn it into a falling lens." }
+material falling-lens like cut { color: #96bee6, lens -> falling-cut, turns -> rising-lens, about: "What you see through it looks as if its light had less energy. Use it to turn it into a rising lens." }
+material fourth-lens like cut { color: #c8a0dc, lens -> fourth-cut, about: "Shows you the 4th color in what you see through it. It takes the place of the 1st, and plain eyes cannot see it." }
 recipe cut-rising-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> rising-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
 recipe cut-falling-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> falling-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
 recipe cut-fourth-lens { seconds: 4, at -> game:anvil-station, within -> auroras, produces -> fourth-lens, consumes -> [base:glass { count: 3 } base:steel] }
@@ -419,7 +419,7 @@ ground-dress monu-ground {
         mesa-sand { relief-above: 1.9 }
         base:slate { relief-above: 0.9, wetness-above: 0.2 }
         base:basalt { relief-above: 0.6 }
-        base:red-sand { wetness-below: -0.3 }
+        base:ferric-sand { wetness-below: -0.3 }
         base:gravel { wetness-above: 0.3 }
         base:andesite
     ]
@@ -441,8 +441,8 @@ ground-dress monu-ground {
     fold-share: 0.3
 }
 
-material breaker-closed { title: "breaker (closed, red)", color: #b02c26, unbreakable, turns -> breaker-open }
-material breaker-open { title: "breaker (open, white)", color: #e8e8e0, unbreakable, turns -> breaker-closed }
+material breaker-closed { title: "breaker (closed)", color: #b02c26, unbreakable, turns -> breaker-open }
+material breaker-open { title: "breaker (open)", color: #e8e8e0, unbreakable, turns -> breaker-closed }
 material valve-off { title: "valve (shut)", color: #3a3c44, unbreakable, turns -> valve-half }
 material valve-half { title: "valve (half open)", color: #d68a24, unbreakable, turns -> valve-full }
 material valve-full { title: "valve (open)", color: #3e9454, unbreakable, turns -> valve-off }
@@ -465,7 +465,7 @@ template plate { color: #e4e2da, unbreakable, plate }
 material plate-a1 like plate { title: "Breaker A-1" }
 material plate-a3 like plate { title: "Breaker A-3" }
 material plate-b2 like plate { title: "Breaker B-2" }
-material plate-p1 { title: "Pivot breaker P-1", color: #e8c434, unbreakable, plate }
+material plate-p1 { title: "Hinge breaker P-1", color: #e8c434, unbreakable, plate }
 
 material handle-rest { title: "bypass handle (off)", color: #d66e1e, unbreakable, turns -> handle-detent, about: "Hold use to keep it at the notch. It goes back when you let go." }
 material handle-detent { title: "bypass handle (at the notch)", color: #e69a3c, unbreakable, turns -> handle-full, springs -> handle-rest }
@@ -477,11 +477,11 @@ material bus-card { title: "power card", color: #ece6d0, unbreakable, card -> ri
 switching-card ring-a-card {
     title: "No power in ring A"
     step -> [
-        { text: "Open breaker A-1. It turns white.", wants -> breaker-open, plate -> plate-a1 }
+        { text: "Open breaker A-1.", wants -> breaker-open, plate -> plate-a1 }
         { text: "Hold the bypass handle at the notch.", wants -> handle-detent }
-        { text: "While it is held there, close pivot breaker P-1. It turns red.", wants -> breaker-closed, plate -> plate-p1, holding -> handle-detent }
+        { text: "While it is held there, close hinge breaker P-1.", wants -> breaker-closed, plate -> plate-p1, holding -> handle-detent }
         { text: "Push the bypass handle past the notch, all the way.", wants -> handle-full }
-        { text: "Ring B has no power either. Open breaker B-2. It turns white.", wants -> breaker-open, plate -> plate-b2 }
+        { text: "Ring B has no power either. Open breaker B-2.", wants -> breaker-open, plate -> plate-b2 }
     ]
     dark -> dead-lamp
     lit -> base:light-panel
@@ -496,8 +496,8 @@ material lift-card { title: "elevator card", color: #ece6d0, unbreakable, card -
 switching-card lift-brake-card {
     title: "Elevator: the brake is on"
     step -> [
-        { text: "Open breaker A-3. It turns white.", wants -> breaker-open, plate -> plate-a3 }
-        { text: "Close breaker A-3. It turns red and the brake lets go.", wants -> breaker-closed, plate -> plate-a3 }
+        { text: "Open breaker A-3.", wants -> breaker-open, plate -> plate-a3 }
+        { text: "Close breaker A-3. The brake lets go.", wants -> breaker-closed, plate -> plate-a3 }
     ]
     dark -> car-dead
     lit -> car
@@ -524,9 +524,9 @@ ship-materials materials {
     weight-band -> weight-band
     decks -> [base:sandstone base:wood-planks base:basalt]
     furnitures -> [base:birch-wood base:oak-wood base:gabbro]
-    seats -> [base:red-carpet base:red-carpet base:slate]
+    seats -> [base:wool-carpet base:wool-carpet base:slate]
     metals -> [base:steel base:steel base:steel]
-    papers -> [base:limestone base:plaster base:red-sandstone]
+    papers -> [base:limestone base:plaster base:ferric-sandstone]
     door -> door
     breaker-closed -> breaker-closed
     breaker-open -> breaker-open
@@ -534,13 +534,13 @@ ship-materials materials {
     valve-full -> valve-full
     hull -> hull
     deck -> base:concrete
-    rail -> base:grey-brick
+    rail -> base:fired-brick
     lamp -> base:light-panel
     window -> base:glass
-    band -> base:white-brick
+    band -> base:lime-brick
     furniture -> base:wood-planks
     soil -> base:dirt
-    seat -> base:red-carpet
+    seat -> base:wool-carpet
     metal -> base:steel
     paper -> base:plaster
     tank -> base:water
@@ -567,12 +567,12 @@ ship-materials materials {
     haze -> haze
     temple-stone -> base:marble
     temple-flame -> base:sunlight
-    auroras -> [green-aurora red-aurora violet-aurora]
+    auroras -> [oxygen-aurora hydrogen-aurora nitrogen-aurora]
     kick-frame -> kick-frame
     sulfur-crust -> sulfur-crust
     vent-fire -> vent-throat
     vent-bloom -> vent-bloom
     crops -> [base:fern base:flower base:moss base:thornbush]
-    light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:catalog]
+    light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:book-finder]
     middle-shop -> [game:workbench game:furnace game:anvil]
 }

@@ -63,7 +63,7 @@ struct Kinds {
     ubyte[BUILT_OF.length] built;
 
     static Kinds named(ref Game game) {
-        Kinds made = Kinds(game.materialNamed("base:steel").id, game.materialNamed("base:concrete").id, game.materialNamed("base:basalt").id, game.materialNamed("base:wood-planks").id, game.materialNamed("base:marble").id, game.materialNamed("base:grey-brick").id, BoulderMaterials.read(game.loaded), game.loaded.materials.glowing);
+        Kinds made = Kinds(game.materialNamed("base:steel").id, game.materialNamed("base:concrete").id, game.materialNamed("base:basalt").id, game.materialNamed("base:wood-planks").id, game.materialNamed("base:marble").id, game.materialNamed("base:fired-brick").id, BoulderMaterials.read(game.loaded), game.loaded.materials.glowing);
         foreach (bit, name; BUILT_OF) {
             made.built[bit] = game.materialNamed(name).id;
         }

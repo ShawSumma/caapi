@@ -5,8 +5,8 @@ import core.stdc.stdio : FILE, fflush, fprintf, stderr;
 import app.linked : LINKAGE;
 import app.script : Script;
 import app.scripts.claims : Ledger;
-import app.scripts.walk : Beneath, ensureBelowVertex, ensureStart, ensureUnderGround;
-import client.plugins : Worlds;
+import app.scripts.grounds : Beneath, ensureBelowVertex, ensureUnderGround;
+import app.scripts.walk : ensureStart;
 import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import base.array : Array;
 import base.clock : nowMilliseconds;
@@ -16,11 +16,12 @@ import base.numbers : higherOf, lowerOf;
 import base.parallel : ParallelJob, TaskSource, WorkerPool, usableCores;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.tasks : usableWorkers;
 import client.farfield : FarColor, SurfaceColors;
-import client.hosting : cellLengthOf;
 import client.growing : growthProblem;
+import client.hosting : cellLengthOf;
+import client.plugins : Worlds;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import common.color : LUMA;
 import common.graph : Graph;
 import common.material : Materials, isSeeThrough;
@@ -30,8 +31,8 @@ import common.position : Position;
 import common.settings : CHUNK_DIMENSION;
 import common.traversal : NearbyScratch;
 import common.worldgen.generation : Worldgen;
-import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf, directionIndex;
 import contract.material : Material;
+import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf, directionIndex;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
 import geometry.lorentz : Motion, Point;
 import plugins.game.config : ClientConfig;
@@ -390,9 +391,9 @@ struct Solver {
                                 gathered[local * SIDES + side] += rates[axis] * own;
                             }
                             if (cell[axis] == boundaryOf(CHUNK_DIMENSION, ahead[axis].sign)) {
-                                float* out_ = &leaving.ptr[leavingAt(chunk, side, ordinate) + borderIndex(cast(Axis) axis, cell)];
-                                change = higherOf(change, fabsf(own - *out_));
-                                *out_ = own;
+                                float* border = &leaving.ptr[leavingAt(chunk, side, ordinate) + borderIndex(cast(Axis) axis, cell)];
+                                change = higherOf(change, fabsf(own - *border));
+                                *border = own;
                             }
                         }
                     }

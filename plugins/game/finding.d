@@ -10,7 +10,7 @@ import common.worldgen.structure : frameOf;
 import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : Spot;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.marks : keepHome;
@@ -50,7 +50,7 @@ void arriveAt(ref Game game, Position at) {
 }
 
 void face(ref Game game, Position toward) {
-    game.camera.turn(game.yawToward(game.sightingOfPlace(toward).direction), Angle(0));
+    game.camera.turn(game.yawToward(game.sightingOfPosition(toward).direction), Angle(0));
     game.updateView();
 }
 
@@ -110,9 +110,9 @@ bool arriveAtSight(ref Game game, uint index, Arrival arrival) {
             face(game, probed.found.value.toward);
             char[NOTE_CAPACITY] buffer;
             if (probed.corners > 0) {
-                game.write(0, printed(buffer[], "%.*s. It is the nearest one to the start.", cast(int) title.length, title.ptr));
+                game.write(0, printed(buffer[], "%.*s, the one nearest to the start.", cast(int) title.length, title.ptr));
             } else {
-                game.write(0, printed(buffer[], "%.*s", cast(int) title.length, title.ptr));
+                game.write(0, printed(buffer[], "%.*s.", cast(int) title.length, title.ptr));
             }
             return true;
         }

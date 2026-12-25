@@ -10,9 +10,9 @@ import base.stdio : snprintf;
 import base.vector3 : Vec3;
 import client.calls : ClearingCall, RoomCall, TileCall, TileCalls;
 import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, isLeastAround, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf;
-import client.sowing : probeSown;
 import client.plugins : Worlds;
-import client.tilepaint : Burial, CORNER_LINE_LEVELS, Census, FACE_CORNERS, Heft, MeasuredRise, PlanEnd, PlanOutputs, PlanResult, PlannedTile, SPAN_NAMES, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, callFor, faceKey, heftOf, isFootOwner, risenOf, segmentKey, slotAlong, visitTilesAt;
+import client.sowing : probeSown;
+import client.tilepaint : Burial, CORNER_LINE_LEVELS, Census, FACE_CORNERS, Heft, MeasuredRise, PlanEnd, PlanOutputs, PlanResult, PlannedTile, Probe, ProbeKey, SPAN_NAMES, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, callFor, faceKey, heftOf, isFootOwner, risenOf, segmentKey, slotAlong, visitTilesAt;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.node : ChunkLayout;
 import common.position : Position;
@@ -29,29 +29,10 @@ import contract.grounds : Risen, RoomRule, Traced;
 import contract.material : Material;
 import contract.site : Box, ContractRhythm = Rhythm, Cover, Pen, Pull, Repeat, Section, Site, SitePart, Span, Spin, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
-import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face;
+import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum string TILE_CANNOT_PLACE = "a tile cannot place: tiles run in any order, so decide from site:hash";
-
-enum Probe : ubyte {
-    crust,
-    relief,
-    bottom,
-}
-
-enum uint LEVEL_HASH_SHIFT = 16;
-
-struct ProbeKey {
-    Site site;
-    HorosphereId over;
-    Probe probe;
-
-    size_t toHash() const {
-        size_t place = ((cast(size_t) site.node * CORNER_COUNT + site.corner) * FACE_COUNT + site.xSide) * FACE_COUNT + site.ySide;
-        return place ^ (cast(size_t) cast(uint) site.level << LEVEL_HASH_SHIFT) ^ (cast(size_t) over.bits * (Probe.max + 1) + probe);
-    }
-}
 
 enum TileMode : ubyte {
     painting,
@@ -88,16 +69,10 @@ PaintedAs paintedAs(TileSpan span, ref const TileOutput output) {
     }
 }
 
-struct Busy {
-    double ms = 0;
-    double endedMs = 0;
-    double slowestMs = 0;
-}
-
 struct TileHost {
-    TilePainter painter;
+    TilePainter ownPainter;
+    TilePainter* painter;
     PlanOutputs plan;
-    HashMap!(ProbeKey, double) probes;
     Memos memos;
     GraphView* view;
     const(TileCalls)* calls;
@@ -115,8 +90,6 @@ struct TileHost {
     uint askedSlot;
     Point!float asked;
     TaskEnd taskEnd;
-    Busy planBusy;
-    Busy paintBusy;
     PaintTally[PaintedAs.max + 1] tallies;
     char[MESSAGE_CAPACITY] failure = 0;
     const(Worlds)* worlds;
@@ -204,7 +177,7 @@ struct TileHost {
         }
         if (view.isBlocked) {
             view.forget();
-            probes.clear();
+            painter.probes.clear();
             memos.forget();
             taskEnd = TaskEnd.blocked;
             if (!failedBefore) {
@@ -314,7 +287,7 @@ struct TileHost {
 
     TaskEnd emitAt(ref const Graph graph, GraphView* threadView, uint slot, ref HashMap!(TileKey, Present) done) {
         view = threadView;
-        probes.clear();
+        painter.probes.clear();
         visited.clear();
         void onTile(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
             if (done.find(key) is null) {
@@ -325,7 +298,7 @@ struct TileHost {
         TaskEnd end = TaskEnd.painted;
         if (view.isBlocked) {
             view.forget();
-            probes.clear();
+            painter.probes.clear();
             end = TaskEnd.blocked;
         }
         size_t index = 0;
@@ -401,7 +374,7 @@ struct TileHost {
         mode = TileMode.asking;
         askedSlot = slot;
         asked = point;
-        probes.clear();
+        painter.probes.clear();
     }
 
     RoomTag askRoom(RoomRule rule, const(void)* state, void* memo, HorosphereId over, SiteFrame site, int segmentAsked, Spot at) {
@@ -599,12 +572,12 @@ struct TileHost {
 
     double probed(alias probe)(Site site, Probe kind) {
         ProbeKey key = ProbeKey(site, horosphere, kind);
-        const(double)* known = probes.find(key);
+        const(double)* known = painter.probes.find(key);
         if (known !is null) {
             return *known;
         } else {
             double found = probe(*view, site, horosphere);
-            probes.insert(key, found);
+            painter.probes.insert(key, found);
             return found;
         }
     }
@@ -691,11 +664,10 @@ struct TileHost {
     }
 
     void release() {
-        painter.release();
+        ownPainter.release();
         plan.release();
         lamps.release();
         visited.release();
-        probes.release();
         memos.release();
     }
 }
@@ -787,6 +759,7 @@ TileHost* makeTileHost(const(TileCalls)* calls, const(Worlds)* worlds) {
     TileHost* host = cast(TileHost*) calloc(1, TileHost.sizeof);
     *host = TileHost.init;
     host.api = tileApi(host);
+    host.painter = &host.ownPainter;
     host.calls = calls;
     host.running = calls;
     host.worlds = worlds;

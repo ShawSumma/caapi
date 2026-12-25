@@ -5,6 +5,7 @@ import app.script : ONE_SECOND, Script, StepHook, degrees;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : CONTACT_SPEED_FRACTION, HEADINGS, WALL_PUSH_SECONDS;
 import walk = app.scripts.walk : Across, ClimbGoal, Motion;
+import app.scripts.walls : WALL_DISTANCE, buildWall;
 import base.numbers : RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : AngularSpeed;
 import plugins.game.keys : Key;
@@ -41,7 +42,7 @@ void slopeHopping(ref Script world) {
         world.hold(Key.forward);
         foreach (_; 0 .. HOPS) {
             world.wait(SECONDS_BETWEEN_HOPS);
-            world.press(JUMP_PRESS_SECONDS, Key.up);
+            world.press(JUMP_PRESS_SECONDS, Key.jump);
         }
         world.release(Key.forward);
         world.wait(HOP_LANDING_SECONDS);
@@ -149,7 +150,7 @@ void slopeWall(ref Script world) {
         if (heading != 0) {
             world.turn(degrees(90), degrees(0), walk.TURN_SECONDS);
         }
-        walk.buildWall(world, SLOPE_WALL_BLOCKS);
+        buildWall(world, SLOPE_WALL_BLOCKS);
         world.wait(2);
         world.check(world.isOnGround(), "heading %d: back on the ground after building", heading);
         Pushing pushing = Pushing(walk.motionFrom(world), world.horizontalSpeed().value);
@@ -166,6 +167,6 @@ void slopeWall(ref Script world) {
         world.check(pushing.motion.rise <= MOST_RISE_SPEED, "heading %d: rose at %.4f against the wall", heading, pushing.motion.rise);
         walk.checkSpeedLimit(world, pushing.motion);
         world.check(world.isOnGround(), "heading %d: on ground against the wall", heading);
-        world.press(walk.WALL_DISTANCE / walk.SPEED, Key.back);
+        world.press(WALL_DISTANCE / walk.SPEED, Key.back);
     }
 }

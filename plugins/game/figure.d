@@ -5,11 +5,9 @@ import base.numbers : PI, RADIANS_PER_DEGREE, clamped;
 import base.splitmix : SplitMix;
 import base.units : Angle, Length, Speed, Time;
 import base.vector3 : Vec3;
+import client.drawing : OCCLUSION_BITS, OCCLUSION_LEVELS;
 import client.meshing : CORNERS_PER_FACE;
 import contract.flags : Flags;
-
-enum uint OCCLUSION_LEVELS = 3;
-enum uint OCCLUSION_BITS = 2;
 
 enum CornerCell : ubyte {
     edgeB,

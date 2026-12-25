@@ -5,7 +5,7 @@ import contract.site : Rhythm, SitePart, Span;
 import contract.tags : MaybeIndex;
 import plugins.ship.lattice : CabinKind, Keel;
 import plugins.ship.materials : Materials, Trim, trimOf;
-import plugins.turtle.turtle : Turtle, boxOf;
+import plugins.turtle.turtle : Turtle, at, boxOf, negated;
 
 enum Room : ubyte {
     none,
@@ -192,12 +192,12 @@ struct Floor {
 
     void both(Material material, Span x, Span z, int height) {
         put(material, x, z, height);
-        put(material, Span(-x.high - 1, -x.low - 1), z, height);
+        put(material, negated(x), z, height);
     }
 
     void bothRows(Material material, Span x, Span z, int height, int pitch, int run) {
         row(material, x, z, height, pitch, run);
-        row(material, Span(-x.high - 1, -x.low - 1), z, height, pitch, run);
+        row(material, negated(x), z, height, pitch, run);
     }
 
     void panel(Material material, Span x, Span y, Span z) {
@@ -209,8 +209,8 @@ void endWalls(Floor room, ref const Materials materials) {
     Span column = room.site.column();
     int last = room.site.edgeCells() - 1;
     foreach (z; [0, last]) {
-        room.put(materials.hull, Span(column.low + 1, -AISLE - 1), Span(z, z), FULL);
-        room.put(materials.hull, Span(AISLE, column.high - 1), Span(z, z), FULL);
+        room.put(materials.hull, Span(column.low + 1, -AISLE - 1), at(z), FULL);
+        room.put(materials.hull, Span(AISLE, column.high - 1), at(z), FULL);
     }
 }
 
@@ -225,45 +225,45 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
         case Room.observation:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(5, 6), Span(5, 12), LOW, 7, 1);
-            room.panel(materials.stackConsole, Span(5, 5), Span(TALL, TALL), Span(5, 5));
+            room.panel(materials.stackConsole, at(5), at(TALL), at(5));
             room.put(room.trim.furniture, Span(4, 7), Span(15, 17), LOW);
-            room.both(room.trim.furniture, Span(3, wall), Span(21, 21), FULL);
+            room.both(room.trim.furniture, Span(3, wall), at(21), FULL);
             room.put(room.trim.metal, Span(-wall - 1, -wall), Span(2, 4), TALL);
-            room.panel(materials.window, Span(site.column().low, site.column().low), Span(1, FULL), inner);
+            room.panel(materials.window, at(site.column().low), Span(1, FULL), inner);
             break;
         case Room.relay:
             endWalls(room, materials);
-            room.row(room.trim.metal, Span(wall, wall), Span(4, 19), LOW, 5, 2);
-            room.row(room.trim.seat, Span(wall - 2, wall - 2), Span(4, 19), LOW, 5, 1);
-            room.put(room.trim.furniture, Span(-wall - 1, -wall - 1), Span(8, 15), FULL);
-            room.panel(materials.window, Span(3, 4), Span(0, 0), Span(2, 3));
+            room.row(room.trim.metal, at(wall), Span(4, 19), LOW, 5, 2);
+            room.row(room.trim.seat, at(wall - 2), Span(4, 19), LOW, 5, 1);
+            room.put(room.trim.furniture, at(-wall - 1), Span(8, 15), FULL);
+            room.panel(materials.window, Span(3, 4), at(0), Span(2, 3));
             break;
         case Room.postings:
             endWalls(room, materials);
-            room.put(room.trim.furniture, Span(4, 4), Span(4, 19), LOW);
-            room.panel(room.trim.paper, Span(wall, wall), Span(2, 2), Span(8, 15));
+            room.put(room.trim.furniture, at(4), Span(4, 19), LOW);
+            room.panel(room.trim.paper, at(wall), at(2), Span(8, 15));
             break;
         case Room.commons:
             endWalls(room, materials);
             room.both(room.trim.furniture, Span(5, 6), Span(4, 19), LOW);
-            room.bothRows(room.trim.seat, Span(8, 8), Span(4, 19), LOW, 2, 1);
-            room.panel(room.trim.paper, Span(wall, wall), Span(2, 3), Span(6, 17));
+            room.bothRows(room.trim.seat, at(8), Span(4, 19), LOW, 2, 1);
+            room.panel(room.trim.paper, at(wall), Span(2, 3), Span(6, 17));
             break;
         case Room.clinic:
             endWalls(room, materials);
-            room.row(room.trim.seat, Span(4, 4), Span(4, 17), LOW, 2, 1);
-            room.row(room.trim.seat, Span(7, 7), Span(4, 17), LOW, 2, 1);
-            room.put(room.trim.furniture, Span(4, 6), Span(20, 20), LOW);
-            room.put(materials.hull, Span(-6, -6), inner, FULL);
-            room.put(Material.none, Span(-6, -6), Span(6, 7), FULL);
+            room.row(room.trim.seat, at(4), Span(4, 17), LOW, 2, 1);
+            room.row(room.trim.seat, at(7), Span(4, 17), LOW, 2, 1);
+            room.put(room.trim.furniture, Span(4, 6), at(20), LOW);
+            room.put(materials.hull, at(-6), inner, FULL);
+            room.put(Material.none, at(-6), Span(6, 7), FULL);
             room.row(room.trim.paper, Span(-wall - 1, -wall), Span(3, 18), LOW, 6, 4);
             break;
         case Room.galley:
             endWalls(room, materials);
-            room.both(room.trim.furniture, Span(wall, wall), inner, LOW);
-            room.row(room.trim.metal, Span(-wall - 1, -wall - 1), Span(5, 18), TALL, 6, 2);
+            room.both(room.trim.furniture, at(wall), inner, LOW);
+            room.row(room.trim.metal, at(-wall - 1), Span(5, 18), TALL, 6, 2);
             room.put(room.trim.furniture, Span(4, 6), Span(8, 15), LOW);
-            room.row(room.trim.seat, Span(3, 3), Span(8, 15), LOW, 2, 1);
+            room.row(room.trim.seat, at(3), Span(8, 15), LOW, 2, 1);
             break;
         case Room.laundry:
             endWalls(room, materials);
@@ -274,31 +274,31 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             endWalls(room, materials);
             room.bothRows(room.trim.furniture, Span(4, 8), Span(6, 18), LOW, 4, 1);
             room.bothRows(room.trim.seat, Span(4, 8), Span(4, 16), LOW, 4, 1);
-            room.both(materials.hull, Span(3, wall), Span(21, 21), TALL);
+            room.both(materials.hull, Span(3, wall), at(21), TALL);
             break;
         case Room.portCommon:
             endWalls(room, materials);
-            room.panel(materials.window, Span(site.column().low, site.column().low), Span(1, FULL), inner);
+            room.panel(materials.window, at(site.column().low), Span(1, FULL), inner);
             room.row(room.trim.seat, Span(5, 6), Span(4, 19), LOW, 5, 3);
-            room.panel(room.trim.paper, Span(wall, wall), Span(2, 2), Span(2, 3));
+            room.panel(room.trim.paper, at(wall), at(2), Span(2, 3));
             break;
         case Room.trainer:
             endWalls(room, materials);
-            room.put(room.trim.seat, Span(5, 5), Span(8, 8), LOW);
-            room.put(room.trim.metal, Span(7, 7), Span(8, 8), LOW);
-            room.put(room.trim.seat, Span(5, 5), Span(14, 14), LOW);
-            room.put(materials.window, Span(7, 7), Span(8, 8), TALL);
-            room.put(materials.window, Span(7, 7), Span(14, 14), TALL);
+            room.put(room.trim.seat, at(5), at(8), LOW);
+            room.put(room.trim.metal, at(7), at(8), LOW);
+            room.put(room.trim.seat, at(5), at(14), LOW);
+            room.put(materials.window, at(7), at(8), TALL);
+            room.put(materials.window, at(7), at(14), TALL);
             break;
         case Room.allocation:
             endWalls(room, materials);
             room.row(room.trim.furniture, Span(5, 7), Span(5, 17), LOW, 6, 2);
-            room.row(room.trim.furniture, Span(-wall - 1, -wall - 1), inner, FULL, 3, 2);
+            room.row(room.trim.furniture, at(-wall - 1), inner, FULL, 3, 2);
             break;
         case Room.medicalBay:
             endWalls(room, materials);
             room.bothRows(room.trim.paper, Span(wall - 3, wall), Span(4, 19), LOW, 6, 2);
-            room.both(room.trim.metal, Span(wall, wall), Span(21, 21), TALL);
+            room.both(room.trim.metal, at(wall), at(21), TALL);
             break;
         case Room.stores:
             endWalls(room, materials);
@@ -307,39 +307,39 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             break;
         case Room.ringCommon:
             endWalls(room, materials);
-            room.bothRows(room.trim.seat, Span(4, 4), Span(3, 20), LOW, 2, 1);
-            room.bothRows(room.trim.seat, Span(7, 7), Span(3, 20), LOW, 2, 1);
+            room.bothRows(room.trim.seat, at(4), Span(3, 20), LOW, 2, 1);
+            room.bothRows(room.trim.seat, at(7), Span(3, 20), LOW, 2, 1);
             break;
         case Room.flightDeck:
             endWalls(room, materials);
-            room.both(room.trim.metal, Span(3, 8), Span(20, 20), LOW);
-            room.both(room.trim.seat, Span(5, 5), Span(18, 18), LOW);
-            room.panel(materials.window, Span(site.column().low, site.column().low), Span(2, 2), inner);
-            room.panel(materials.window, Span(site.column().high, site.column().high), Span(2, 2), inner);
+            room.both(room.trim.metal, Span(3, 8), at(20), LOW);
+            room.both(room.trim.seat, at(5), at(18), LOW);
+            room.panel(materials.window, at(site.column().low), at(2), inner);
+            room.panel(materials.window, at(site.column().high), at(2), inner);
             break;
         case Room.lavatory:
             endWalls(room, materials);
-            room.row(room.trim.paper, Span(wall, wall), Span(4, 8), LOW, 4, 1);
-            room.put(room.trim.seat, Span(4, 4), Span(12, 20), FULL);
-            room.row(room.trim.metal, Span(wall, wall), Span(13, 19), FULL, 4, 1);
-            room.put(room.trim.paper, Span(-wall - 1, -wall - 1), Span(11, 12), LOW);
-            room.panel(materials.window, Span(-wall - 1, -wall - 1), Span(2, 3), Span(11, 12));
+            room.row(room.trim.paper, at(wall), Span(4, 8), LOW, 4, 1);
+            room.put(room.trim.seat, at(4), Span(12, 20), FULL);
+            room.row(room.trim.metal, at(wall), Span(13, 19), FULL, 4, 1);
+            room.put(room.trim.paper, at(-wall - 1), Span(11, 12), LOW);
+            room.panel(materials.window, at(-wall - 1), Span(2, 3), Span(11, 12));
             Material valve = materials.valveFull;
             if (site.probeHash(SitePart.edge) % VALVE_LEFT_HALF == 0) {
                 valve = materials.valveHalf;
             }
-            room.panel(valve, Span(wall, wall), Span(VALVE_HEIGHT, VALVE_HEIGHT), Span(VALVE_ALONG, VALVE_ALONG));
+            room.panel(valve, at(wall), at(VALVE_HEIGHT), at(VALVE_ALONG));
             break;
         case Room.busRoom:
             endWalls(room, materials);
-            room.panel(room.trim.metal, Span(wall, wall), Span(1, FULL), Span(CARD_ALONG - 1, PANEL_LAST));
+            room.panel(room.trim.metal, at(wall), Span(1, FULL), Span(CARD_ALONG - 1, PANEL_LAST));
             foreach (breaker; 0 .. BREAKERS) {
                 Material form = materials.breakerClosed;
                 if (breaker == PIVOT_FEED) {
                     form = materials.breakerOpen;
                 }
                 int along = PANEL_FIRST + 1 + breaker * BREAKERS_APART;
-                room.panel(form, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(along, along));
+                room.panel(form, at(wall), at(BREAKER_HEIGHT), at(along));
             }
             Material first = materials.plateA1;
             if (site.probeHash(SitePart.edge) % RENUMBERED_ONE_IN == 0) {
@@ -348,56 +348,56 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             Material[BREAKERS] plates = [first, materials.plateB2, materials.plateP1];
             foreach (breaker, plate; plates) {
                 int along = PANEL_FIRST + 1 + cast(int) breaker * BREAKERS_APART;
-                room.panel(plate, Span(wall, wall), Span(PLATE_HEIGHT, PLATE_HEIGHT), Span(along, along));
+                room.panel(plate, at(wall), at(PLATE_HEIGHT), at(along));
             }
-            room.panel(materials.handleRest, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(HANDLE_ALONG, HANDLE_ALONG));
-            room.panel(materials.busCard, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(CARD_ALONG, CARD_ALONG));
-            room.panel(spinControl, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(CARD_ALONG - 1, CARD_ALONG - 1));
-            room.panel(materials.deadLamp, Span(wall, wall), Span(1, 1), Span(PANEL_FIRST + 1, PANEL_LAST - 1));
+            room.panel(materials.handleRest, at(wall), at(BREAKER_HEIGHT), at(HANDLE_ALONG));
+            room.panel(materials.busCard, at(wall), at(BREAKER_HEIGHT), at(CARD_ALONG));
+            room.panel(spinControl, at(wall), at(BREAKER_HEIGHT), at(CARD_ALONG - 1));
+            room.panel(materials.deadLamp, at(wall), at(1), Span(PANEL_FIRST + 1, PANEL_LAST - 1));
             break;
         case Room.council:
             endWalls(room, materials);
             room.put(room.trim.furniture, Span(5, 7), Span(4, 19), LOW);
-            room.row(room.trim.metal, Span(4, 4), Span(4, 19), LOW, 2, 1);
-            room.row(room.trim.metal, Span(8, 8), Span(4, 19), LOW, 2, 1);
+            room.row(room.trim.metal, at(4), Span(4, 19), LOW, 2, 1);
+            room.row(room.trim.metal, at(8), Span(4, 19), LOW, 2, 1);
             break;
         case Room.noticeBoard:
             endWalls(room, materials);
-            room.panel(room.trim.paper, Span(wall, wall), Span(2, 3), Span(5, 14));
-            room.panel(materials.band, Span(wall, wall), Span(1, 3), Span(18, 20));
-            room.row(room.trim.seat, Span(-wall - 1, -wall - 1), Span(4, 19), LOW, 4, 3);
+            room.panel(room.trim.paper, at(wall), Span(2, 3), Span(5, 14));
+            room.panel(materials.band, at(wall), Span(1, 3), Span(18, 20));
+            room.row(room.trim.seat, at(-wall - 1), Span(4, 19), LOW, 4, 3);
             break;
         case Room.greensRacks:
             endWalls(room, materials);
-            foreach (x; [Span(wall, wall), Span(-wall - 1, -wall - 1)]) {
+            foreach (x; [at(wall), at(-wall - 1)]) {
                 room.put(materials.soil, x, inner, LOW);
                 Material crop = materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count];
-                room.panel(crop, x, Span(2, 2), inner);
+                room.panel(crop, x, at(2), inner);
                 room.row(room.trim.metal, x, inner, FULL, 7, 1);
             }
             break;
         case Room.machineShop:
             endWalls(room, materials);
             room.row(room.trim.metal, Span(4, 7), Span(4, 19), LOW, 5, 2);
-            room.row(room.trim.metal, Span(4, 4), Span(4, 19), TALL, 5, 1);
-            room.panel(room.trim.paper, Span(-wall - 1, -wall - 1), Span(1, 3), Span(6, 17));
+            room.row(room.trim.metal, at(4), Span(4, 19), TALL, 5, 1);
+            room.panel(room.trim.paper, at(-wall - 1), Span(1, 3), Span(6, 17));
             break;
         case Room.pumpHall:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(5, 7), Span(5, 19), TALL, 10, 4);
-            room.panel(room.trim.metal, Span(6, 6), Span(FULL, FULL), inner);
-            room.panel(room.trim.metal, Span(-7, -7), Span(FULL, FULL), inner);
+            room.panel(room.trim.metal, at(6), at(FULL), inner);
+            room.panel(room.trim.metal, at(-7), at(FULL), inner);
             break;
         case Room.archiveOffice:
             endWalls(room, materials);
             room.row(room.trim.furniture, Span(5, 7), Span(7, 17), LOW, 8, 2);
-            room.row(materials.window, Span(6, 6), Span(7, 17), TALL, 8, 1);
-            room.row(room.trim.furniture, Span(-wall - 1, -wall - 1), inner, FULL, 2, 1);
+            room.row(materials.window, at(6), Span(7, 17), TALL, 8, 1);
+            room.row(room.trim.furniture, at(-wall - 1), inner, FULL, 2, 1);
             break;
         case Room.readingRoom:
             endWalls(room, materials);
-            room.bothRows(room.trim.furniture, Span(wall, wall), Span(3, 20), FULL, 3, 2);
-            room.bothRows(materials.window, Span(wall - 1, wall - 1), Span(3, 20), FULL, 3, 2);
+            room.bothRows(room.trim.furniture, at(wall), Span(3, 20), FULL, 3, 2);
+            room.bothRows(materials.window, at(wall - 1), Span(3, 20), FULL, 3, 2);
             room.put(room.trim.furniture, Span(4, 6), Span(9, 14), LOW);
             break;
         case Room.deepStorage:
@@ -407,18 +407,18 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             break;
         case Room.anchorGallery:
             endWalls(room, materials);
-            room.panel(materials.lamp, Span(wall, wall), Span(2, 3), Span(9, 14));
+            room.panel(materials.lamp, at(wall), Span(2, 3), Span(9, 14));
             room.bothRows(room.trim.metal, Span(5, 6), Span(4, 19), LOW, 6, 4);
             break;
         case Room.assemblyTrack:
-            room.panel(materials.track, Span(-wall - 1, -wall - 1), Span(0, 0), Span(0, site.edgeCells() - 1));
-            room.panel(materials.track, Span(wall, wall), Span(0, 0), Span(0, site.edgeCells() - 1));
-            room.row(room.trim.seat, Span(-wall - 1, -wall - 1), inner, LOW, 8, 1);
+            room.panel(materials.track, at(-wall - 1), at(0), Span(0, site.edgeCells() - 1));
+            room.panel(materials.track, at(wall), at(0), Span(0, site.edgeCells() - 1));
+            room.row(room.trim.seat, at(-wall - 1), inner, LOW, 8, 1);
             break;
         case Room.gym:
             endWalls(room, materials);
             room.bothRows(room.trim.seat, Span(4, 7), Span(3, 20), LOW, 6, 2);
-            room.bothRows(room.trim.metal, Span(wall, wall), Span(3, 20), FULL, 4, 1);
+            room.bothRows(room.trim.metal, at(wall), Span(3, 20), FULL, 4, 1);
             break;
         case Room.waterReclaim:
             endWalls(room, materials);
@@ -426,51 +426,50 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
                 room.both(materials.window, Span(4, wall), z, TALL);
                 room.both(materials.tank, Span(5, wall - 1), Span(z.low + 1, z.high - 1), TALL);
             }
-            room.panel(room.trim.metal, Span(6, 6), Span(FULL, FULL), inner);
+            room.panel(room.trim.metal, at(6), at(FULL), inner);
             break;
         case Room.gallery:
-            room.put(materials.rail, Span(AISLE, AISLE), whole, LOW);
-            room.row(room.trim.seat, Span(-wall - 1, -wall - 1), inner, LOW, 4, 2);
-            room.row(materials.soil, Span(-wall + 1, -wall + 1), inner, LOW, 4, 1);
+            room.put(materials.rail, at(AISLE), whole, LOW);
+            room.row(room.trim.seat, at(-wall - 1), inner, LOW, 4, 2);
+            room.row(materials.soil, at(-wall + 1), inner, LOW, 4, 1);
             break;
         case Room.arboretum:
             openAbove(room, wall, whole);
-            site.paint(materials.soil, boxOf(Span(AISLE + 2, wall), Span(floor, floor), whole));
-            site.paint(materials.tank, boxOf(Span(AISLE + 2, AISLE + 2), Span(floor, floor), whole));
-            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], Span(AISLE + 3, AISLE + 3), whole, LOW, 3, 1);
+            site.paint(materials.soil, boxOf(Span(AISLE + 2, wall), at(floor), whole));
+            site.paint(materials.tank, boxOf(at(AISLE + 2), at(floor), whole));
+            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], at(AISLE + 3), whole, LOW, 3, 1);
             grove(room, wall - 2, Span(wall - 2 - GROVE_CROWN, wall), GROVE_TREES[], site.probeHash(SitePart.edge), materials);
-            room.panel(materials.sunlight, Span(AISLE + 3, wall), Span(2 * ROOM_HEIGHT + 1, 2 * ROOM_HEIGHT + 1), Span(GROVE_LAMP, GROVE_LAMP));
+            room.panel(materials.sunlight, Span(AISLE + 3, wall), at(2 * ROOM_HEIGHT + 1), at(GROVE_LAMP));
             break;
         case Room.promenade:
             openAbove(room, wall, whole);
             foreach (front; 0 .. FRONTS) {
-                int at = FRONT_FROM + front * FRONT_PITCH;
-                Span shop = Span(at, at + FRONT_WIDTH - 1);
-                room.put(room.trim.furniture, Span(wall - 2, wall - 2), shop, LOW);
-                room.put(room.trim.paper, Span(wall, wall), shop, TALL + ROOM_HEIGHT);
-                room.panel(materials.lamp, Span(wall - 1, wall - 1), Span(TALL + ROOM_HEIGHT, TALL + ROOM_HEIGHT), shop);
+                int from = FRONT_FROM + front * FRONT_PITCH;
+                Span shop = Span(from, from + FRONT_WIDTH - 1);
+                room.put(room.trim.furniture, at(wall - 2), shop, LOW);
+                room.put(room.trim.paper, at(wall), shop, TALL + ROOM_HEIGHT);
+                room.panel(materials.lamp, at(wall - 1), at(TALL + ROOM_HEIGHT), shop);
             }
-            room.row(room.trim.seat, Span(AISLE + 2, AISLE + 2), whole, LOW, 6, 2);
-            site.paint(materials.soil, boxOf(Span(AISLE + 3, AISLE + 3), Span(floor, floor), whole));
-            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], Span(AISLE + 3, AISLE + 3), whole, LOW, 3, 1);
+            room.row(room.trim.seat, at(AISLE + 2), whole, LOW, 6, 2);
+            site.paint(materials.soil, boxOf(at(AISLE + 3), at(floor), whole));
+            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], at(AISLE + 3), whole, LOW, 3, 1);
             grove(room, AISLE + 3, Span(AISLE + 2, AISLE + 4), STREET_TREES[], site.probeHash(SitePart.edge), materials);
-            room.panel(materials.sunlight, Span(AISLE + 2, AISLE + 4), Span(2 * ROOM_HEIGHT + 1, 2 * ROOM_HEIGHT + 1), Span(GROVE_LAMP, GROVE_LAMP));
+            room.panel(materials.sunlight, Span(AISLE + 2, AISLE + 4), at(2 * ROOM_HEIGHT + 1), at(GROVE_LAMP));
             break;
         case Room.lounge:
             endWalls(room, materials);
-            room.panel(materials.window, Span(site.column().high, site.column().high), Span(1, FULL), inner);
-            room.row(room.trim.seat, Span(wall - 2, wall - 2), inner, LOW, 3, 2);
-            room.row(room.trim.furniture, Span(wall - 4, wall - 4), inner, LOW, 6, 1);
+            room.panel(materials.window, at(site.column().high), Span(1, FULL), inner);
+            room.row(room.trim.seat, at(wall - 2), inner, LOW, 3, 2);
+            room.row(room.trim.furniture, at(wall - 4), inner, LOW, 6, 1);
             room.row(room.trim.seat, Span(-wall - 1, -wall), inner, LOW, 5, 3);
             break;
         case Room.foundry:
             endWalls(room, materials);
             foreach (index, piece; materials.middleShop.items[0 .. materials.middleShop.count]) {
-                int at = FRONT_FROM + cast(int) index * FRONT_PITCH;
-                room.put(piece, Span(wall, wall), Span(at, at), LOW);
+                room.put(piece, at(wall), at(FRONT_FROM + cast(int) index * FRONT_PITCH), LOW);
             }
             room.row(room.trim.metal, Span(-wall - 1, -wall + 1), inner, LOW, 5, 3);
-            room.panel(materials.lamp, Span(wall, wall), Span(FULL, FULL), inner);
+            room.panel(materials.lamp, at(wall), at(FULL), inner);
             break;
     }
 }
@@ -487,14 +486,14 @@ immutable int[4] STREET_TREES = [3, 8, 16, 21];
 static assert(STREET_TREES[1] + GROVE_CROWN < GROVE_LAMP && STREET_TREES[2] - GROVE_CROWN > GROVE_LAMP);
 
 void openAbove(Floor room, int wall, Span whole) {
-    room.site.paint(Material.none, boxOf(Span(AISLE + 1, wall), Span(room.floor + ROOM_HEIGHT + 1, room.floor + ROOM_HEIGHT + 1), whole));
+    room.site.paint(Material.none, boxOf(Span(AISLE + 1, wall), at(room.floor + ROOM_HEIGHT + 1), whole));
 }
 
 void grove(Floor room, int x, Span crown, const(int)[] alongs, ulong hash, ref const Materials materials) {
     foreach (index, along; alongs) {
         int trunk = GROVE_TRUNK - cast(int)((hash >> index) % 2);
-        room.site.paint(materials.groveWood, boxOf(Span(x, x), Span(room.floor + 1, room.floor + trunk), Span(along, along)));
+        room.site.paint(materials.groveWood, boxOf(at(x), Span(room.floor + 1, room.floor + trunk), at(along)));
         room.site.paint(materials.groveLeaves, boxOf(crown, Span(room.floor + trunk, room.floor + trunk + 1), Span(along - GROVE_CROWN, along + GROVE_CROWN)));
-        room.site.paint(materials.groveWood, boxOf(Span(x, x), Span(room.floor + trunk, room.floor + trunk), Span(along, along)));
+        room.site.paint(materials.groveWood, boxOf(at(x), at(room.floor + trunk), at(along)));
     }
 }

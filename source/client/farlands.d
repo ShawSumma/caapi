@@ -18,7 +18,7 @@ import common.worldgen.climate : Climate, CoverRoll, NodeClimate, dressedOpenAt,
 import common.worldgen.climatestats : ClimateSpread, drawnClimate, residualBound, surfaceOf;
 import common.worldgen.climatehere : ensureBottomAt, ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.gravity : lookOfGround;
-import common.worldgen.horospheres : Fill, Ground, GroundKey, Grounds, HorosphereId, ROOT, bottomOf, ensureGrounds, groundsIn, undersideMaterial, undersideOf;
+import common.worldgen.horospheres : Fill, Ground, GroundKey, Grounds, HorosphereId, HorosphereStage, ROOT, bottomOf, ensureGrounds, ensurePlaneIn, groundsIn, undersideMaterial, undersideOf;
 import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette;
 import common.worldgen.plane : Plane, PlaneMeasure, footOn;
 import contract.material : Material;
@@ -27,6 +27,10 @@ import geometry.honeycomb : FACE_DISTANCE;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum uint MOST_LAND_PLANES = 8;
+enum uint MOST_LIT_PLANES = 64;
+enum uint LIT_PER_CHUNK = 8;
+enum uint LIT_NONE = 255;
+static assert(MOST_LIT_PLANES <= LIT_NONE);
 enum double PLANE_HEIGHT_SLACK = 0.5;
 enum uint MOST_LAND_SEEDS = 16;
 enum uint LAND_GENERATIONS = 2;
@@ -52,20 +56,28 @@ struct LandUniforms {
     uint mapRings;
     uint mapAzimuths;
     float mapStep = 0;
+    float[4][MOST_LIT_PLANES] litNormals = 0;
+    float[4][MOST_LIT_PLANES] litAirs = 0;
+    float[4][MOST_LIT_PLANES] litDeeps = 0;
+    float[4][MOST_LIT_PLANES] litBands = 0;
 }
 
 static assert(LandUniforms.maps.offsetof % (4 * float.sizeof) == 0 && LandUniforms.sizeof % (4 * float.sizeof) == 0);
+static assert(LandUniforms.litNormals.offsetof % (4 * float.sizeof) == 0);
 
 struct LandPlane {
     Vec4!double normal;
     HorosphereId ground;
-    Maybe!NodeId from;
 }
 
 struct LandPlanes {
-    LandPlane[MOST_LAND_PLANES] planes;
+    LandPlane[MOST_LIT_PLANES] planes;
     Vec4!double eye;
     uint count;
+
+    const(LandPlane)[] near() const return {
+        return planes[0 .. lowerOf(count, MOST_LAND_PLANES)];
+    }
 }
 
 Vec4!double unitPoint(Vec4!double point) {
@@ -98,16 +110,16 @@ bool hasPlaneOf(ref const LandPlanes planes, HorosphereId ground) {
     return found;
 }
 
-void addPlane(ref LandPlanes planes, Plane surface, Motion!double toNearby, HorosphereId ground, Maybe!NodeId from) {
+void addPlane(ref LandPlanes planes, Plane surface, Motion!double toNearby, HorosphereId ground) {
     PlaneMeasure measured = surface.measure();
     if (!(fabs(PlaneMeasure(toNearby * measured.normal, measured.logScale, measured.scale).distanceAt(planes.eye)) > planeReach())) {
-        LandPlane made = LandPlane(toNearby * surface.unitNormal(), ground, from);
-        if (planes.count < MOST_LAND_PLANES) {
+        LandPlane made = LandPlane(toNearby * surface.unitNormal(), ground);
+        if (planes.count < MOST_LIT_PLANES) {
             planes.planes[planes.count] = made;
             planes.count += 1;
         } else {
             uint farthest = firstGroundOf(planes);
-            foreach (index; farthest + 1 .. MOST_LAND_PLANES) {
+            foreach (index; farthest + 1 .. MOST_LIT_PLANES) {
                 if (isNearer(planes.planes[farthest], planes.planes[index], planes.eye)) {
                     farthest = index;
                 }
@@ -123,7 +135,7 @@ void sortGrounds(ref LandPlanes planes) {
     uint first = firstGroundOf(planes);
     foreach (index; first + 1 .. planes.count) {
         uint at = index;
-        while (at > first && planes.planes[at - 1].ground.bits > planes.planes[at].ground.bits) {
+        while (at > first && isNearer(planes.planes[at], planes.planes[at - 1], planes.eye)) {
             LandPlane moved = planes.planes[at - 1];
             planes.planes[at - 1] = planes.planes[at];
             planes.planes[at] = moved;
@@ -132,17 +144,30 @@ void sortGrounds(ref LandPlanes planes) {
     }
 }
 
-void addGroundPlanes(ref const Graph graph, uint slot, Grounds grounds, Motion!double toNearby, ref LandPlanes planes) {
+bool isLighting(ref const Graph graph, HorosphereId ground) {
+    return ground != ROOT && !graph.horospheres.isUpright(ground) && !graph.horospheres.isHanging(ground);
+}
+
+void addGroundPlanes(ref const Graph graph, Grounds grounds, Motion!double toNearby, ref LandPlanes planes) {
     foreach (ref ground; grounds.items[0 .. grounds.count]) {
-        if (ground.horosphere != ROOT && !graph.horospheres.isUpright(ground.horosphere) && !graph.horospheres.isHanging(ground.horosphere) && !hasPlaneOf(planes, ground.horosphere)) {
-            addPlane(planes, ground.surface, toNearby, ground.horosphere, Maybe!NodeId.of(graph.idAt(slot)));
+        if (isLighting(graph, ground.horosphere) && !hasPlaneOf(planes, ground.horosphere)) {
+            addPlane(planes, ground.surface, toNearby, ground.horosphere);
         }
     }
 }
 
 void addKnownGroundPlanes(ref const Graph graph, uint slot, Motion!double toNearby, ref LandPlanes planes) {
     if (graph.nodeAt(slot).hasState && graph.horospheres.hasHorospheresAt(slot)) {
-        addGroundPlanes(graph, slot, graph.groundsIn(slot), toNearby, planes);
+        addGroundPlanes(graph, graph.groundsIn(slot), toNearby, planes);
+    }
+}
+
+void carryPlanes(ref LocalWorld world, ref const LandPlanes before, Motion!double toNearby, ref LandPlanes planes) {
+    uint slot = world.graph.slotOf(world.cameraPosition.node).value;
+    foreach (ref plane; before.planes[0 .. before.count]) {
+        if (plane.ground != ROOT && world.graph.horospheres.horosphere(plane.ground).stage != HorosphereStage.free && isLighting(world.graph, plane.ground) && !hasPlaneOf(planes, plane.ground)) {
+            addPlane(planes, world.graph.view.ensurePlaneIn(plane.ground, slot), toNearby, plane.ground);
+        }
     }
 }
 
@@ -156,9 +181,9 @@ LandPlanes landPlanesAt(ref LocalWorld world, Position eye, Motion!double toNear
     LandPlanes planes;
     planes.eye = eyeIn(eye, toNearby);
     if (!world.graph.structures.blueprint.shell.exists && world.graph.nodeAt(slot).hasState) {
-        addPlane(planes, world.graph.stateAt(slot).surface, toNearby, ROOT, Maybe!NodeId.of(world.graph.idAt(slot)));
+        addPlane(planes, world.graph.stateAt(slot).surface, toNearby, ROOT);
     }
-    addGroundPlanes(world.graph, slot, grounds, toNearby, planes);
+    addGroundPlanes(world.graph, grounds, toNearby, planes);
     return planes;
 }
 
@@ -317,7 +342,7 @@ void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUnifor
     float[MOST_LAND_PLANES] deepApart = float.infinity;
     float[MOST_LAND_PLANES] fallenOut = 0;
     float nearest = float.infinity;
-    foreach (index, ref plane; planes.planes[0 .. planes.count]) {
+    foreach (index, ref plane; planes.near()) {
         Air air = airOver(world.graph, plane.ground);
         Air deep = deepAirUnder(world.graph, plane.ground);
         float height = world.graph.view.ensurePlaneHeight(plane.ground, world.cameraPosition);
@@ -341,7 +366,7 @@ void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUnifor
         made.bands[index][2] = seaOver(world.graph, plane.ground);
         made.waters[index] = waterUnder(world.graph, plane.ground);
     }
-    foreach (index; 0 .. planes.count) {
+    foreach (index; 0 .. planes.near().length) {
         if (apart[index] < float.infinity) {
             made.bands[index][3] = skyShare(apart[index], nearest);
         }
@@ -351,9 +376,33 @@ void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUnifor
     }
 }
 
-ulong planesKeyOf(ref const LandPlanes planes) {
-    ulong made = SplitMix(planes.count + 1).next();
+void settleLit(ref const Graph graph, ref const LandPlanes planes, ref LandUniforms made) {
+    uint lit = 0;
     foreach (ref plane; planes.planes[0 .. planes.count]) {
+        Air air = airOver(graph, plane.ground);
+        Air deep = deepAirUnder(graph, plane.ground);
+        if (air.isGlowing() || deep.isGlowing()) {
+            foreach (part; 0 .. 4) {
+                made.litNormals[lit][part] = cast(float) plane.normal.c[part];
+            }
+            if (air.isGlowing()) {
+                made.litAirs[lit][0 .. 3] = air.glow[];
+                made.litBands[lit][0] = air.low;
+                made.litBands[lit][1] = air.high;
+            }
+            if (deep.isGlowing()) {
+                made.litDeeps[lit][0 .. 3] = deep.glow[];
+                made.litBands[lit][2] = deep.low;
+                made.litBands[lit][3] = deep.high;
+            }
+            lit += 1;
+        }
+    }
+}
+
+ulong planesKeyOf(ref const LandPlanes planes) {
+    ulong made = SplitMix(planes.near().length + 1).next();
+    foreach (ref plane; planes.near()) {
         made = SplitMix(made ^ plane.ground.bits).next();
     }
     return made;
@@ -476,8 +525,8 @@ struct FarLands {
     }
 
     void settleUnder(ref LocalWorld world, ref const LandPlanes planes, ref const SurfaceColors surfaces, ref LandUniforms made) {
-        foreach (index, ref plane; planes.planes[0 .. planes.count]) {
-            float height = world.graph.view.ensurePlaneHeight(plane.ground, world.cameraPosition);
+        foreach (index, ref plane; planes.near()) {
+            float height =world.graph.view.ensurePlaneHeight(plane.ground, world.cameraPosition);
             if (height < 0) {
                 float underside = world.graph.view.ensureUndersideAt(plane.ground, world.cameraPosition);
                 float bottom = world.graph.view.ensureBottomAt(plane.ground, world.cameraPosition);
@@ -501,8 +550,8 @@ struct FarLands {
         seeds.clear();
         wanted = 0;
         if (planes.count > 0) {
-            uint quota = MOST_LAND_SEEDS / planes.count;
-            foreach (ref plane; planes.planes[0 .. planes.count]) {
+            uint quota = MOST_LAND_SEEDS / cast(uint) planes.near().length;
+            foreach (ref plane; planes.near()) {
                 wanted += quota;
                 chooseSeeds(world, plane, planes.eye, quota, surfaces);
             }
@@ -571,7 +620,7 @@ struct FarLands {
 
     LandUniforms laid(ref const LandPlanes planes) const {
         LandUniforms made;
-        foreach (index, ref plane; planes.planes[0 .. planes.count]) {
+        foreach (index, ref plane; planes.near()) {
             foreach (part; 0 .. 4) {
                 made.normals[index][part] = cast(float) plane.normal.c[part];
             }

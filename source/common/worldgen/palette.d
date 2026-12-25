@@ -319,6 +319,14 @@ float canopyOver(ref const Palette palette, MaybeIndex!ubyte dress) {
     }
 }
 
+float seaLevelBy(ref const Palette palette, MaybeIndex!ubyte dress) {
+    if (dress.exists) {
+        return palette.dresses.ptr[dress.value].seaLevel;
+    } else {
+        return palette.shape.waterLevel;
+    }
+}
+
 float shapedBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strata) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].shapedAt(relief, strata);

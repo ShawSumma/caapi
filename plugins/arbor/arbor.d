@@ -9,9 +9,9 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Site, Span, Spot;
 import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
-import plugins.grounds.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, TreeMaterials = Materials, Trunk, branch, growthOf, isGrownAt, planned, segment, siteDistance, treeOf;
+import plugins.tree.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, TreeMaterials = Materials, Trunk, branch, growthOf, isGrownAt, planned, segment, siteDistance, treeOf;
 import plugins.turtle.lorentz : minkowski;
-import plugins.turtle.turtle : Drawing, Offset, QUARTER_TURN, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, mixed, onWedge, ringRows, roll, signedKleinOf, treadSpan, wedgeRows;
+import plugins.turtle.turtle : Drawing, Offset, QUARTER_TURN, Recent, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, at, boxOf, floorMod, higherOf, lawn, mixed, onWedge, recentIn, ringRows, roll, signedKleinOf, treadSpan, wedgeRows;
 
 enum double TREAD_IN = TRUNK_RADIUS - 1;
 enum double ROOM_IN = TRUNK_RADIUS + 1.5;
@@ -81,18 +81,14 @@ void climb(Turtle tower, int bottom, int ground, int treadsHere, ref const Mater
 void deck(Turtle tower, ref const Materials materials) {
     Rows floor = ringRows(tower.column(), TREAD_IN, DECK_OUT);
     Rows rail = ringRows(tower.column(), RAIL_IN, DECK_OUT);
-    tower.fillRows(materials.deck, floor, Span(0, 0));
-    tower.fillRows(materials.post, rail, Span(1, 1));
+    tower.fillRows(materials.deck, floor, at(0));
+    tower.fillRows(materials.post, rail, at(1));
     foreach (lantern; 0 .. TURN_TREADS / LANTERN_EVERY) {
-        Offset at = onWedge(lantern * LANTERN_EVERY, RAIL_IN);
-        int x = cast(int) at.x;
-        int y = cast(int) at.y;
-        tower.fill(materials.lantern, boxOf(Span(x, x), Span(y, y), Span(2, LANTERN_HEIGHT)));
+        Offset post = onWedge(lantern * LANTERN_EVERY, RAIL_IN);
+        tower.fill(materials.lantern, boxOf(at(cast(int) post.x), at(cast(int) post.y), Span(2, LANTERN_HEIGHT)));
     }
     Offset bench = onWedge(BENCH_TREAD, RAIL_IN);
-    int benchX = cast(int) bench.x;
-    int benchY = cast(int) bench.y;
-    tower.paint(materials.bench, boxOf(Span(benchX, benchX), Span(benchY, benchY), Span(1, 1)));
+    tower.paint(materials.bench, boxOf(at(cast(int) bench.x), at(cast(int) bench.y), at(1)));
 }
 
 enum ulong HUT_SALT = 0x48555453;
@@ -114,15 +110,14 @@ bool isHutAt()(Growth growth, int segment) {
 }
 
 void hut(Turtle tower, ref const Materials materials) {
-    Hut at = DECK_HUT;
-    Span xs = Span(at.x - HUT_HALF, at.x + HUT_HALF);
-    Span ys = Span(at.y - HUT_HALF, at.y + HUT_HALF);
+    Span xs = Span(DECK_HUT.x - HUT_HALF, DECK_HUT.x + HUT_HALF);
+    Span ys = Span(DECK_HUT.y - HUT_HALF, DECK_HUT.y + HUT_HALF);
     Span walls = Span(1, HUT_WALLS);
-    tower.paint(materials.deck, boxOf(xs, ys, Span(0, 0)));
+    tower.paint(materials.deck, boxOf(xs, ys, at(0)));
     tower.paint(materials.hut, boxOf(xs, ys, walls));
     tower.paint(Material.none, boxOf(Span(xs.low + 1, xs.high - 1), Span(ys.low + 1, ys.high - 1), walls));
-    tower.paint(Material.none, boxOf(Span(at.doorX, at.doorX), Span(at.doorY, at.doorY), Span(1, DOOR_HEIGHT)));
-    tower.paint(materials.roof, boxOf(xs, ys, Span(HUT_WALLS + 1, HUT_WALLS + 1)));
+    tower.paint(Material.none, boxOf(at(DECK_HUT.doorX), at(DECK_HUT.doorY), Span(1, DOOR_HEIGHT)));
+    tower.paint(materials.roof, boxOf(xs, ys, at(HUT_WALLS + 1)));
 }
 
 enum ulong VINE_SALT = 0x56494E45;
@@ -137,10 +132,8 @@ void vines(Turtle tower, Growth growth, int segment, Material stem) {
     foreach (vine; 0 .. DECK_VINES) {
         int slot = cast(int)(mixed(deckHash, VINE_SALT + vine) % TURN_TREADS);
         int length = LEAST_VINE + cast(int)(roll(deckHash, VINE_LENGTH_SALT + vine) * (MOST_VINE - LEAST_VINE + 1));
-        Offset at = onWedge(slot, VINE_OUT);
-        int x = cast(int) at.x;
-        int y = cast(int) at.y;
-        tower.fill(stem, boxOf(Span(x, x), Span(y, y), Span(-length, -1)));
+        Offset hung = onWedge(slot, VINE_OUT);
+        tower.fill(stem, boxOf(at(cast(int) hung.x), at(cast(int) hung.y), Span(-length, -1)));
     }
 }
 
@@ -349,11 +342,7 @@ struct KeptPlan {
     double whole;
 }
 
-struct KeptPlans {
-    KeptPlan[KEPT_PLANS] items;
-    uint count;
-    uint next;
-}
+alias KeptPlans = Recent!(KeptPlan, KEPT_PLANS);
 
 Trunk trunkOf(ref const Traced traced) {
     if (traced.tile is &tile) {
@@ -361,10 +350,6 @@ Trunk trunkOf(ref const Traced traced) {
     } else {
         return Trunk.bare;
     }
-}
-
-bool isKept(ref const KeptPlan kept, Growth growth, int segment, Trunk trunk) {
-    return kept.tree == growth.tree && kept.segment == segment && kept.trunk == trunk;
 }
 
 double nearOf(ref const Reach reach, double cell) {
@@ -387,14 +372,14 @@ void measureNear(ref KeptPlan kept, double cell) {
 }
 
 const(KeptPlan)* planOf(Turtle tower, Growth growth, int segment, Trunk trunk, double cell, ref KeptPlans keptPlans) {
-    uint index = 0;
-    while (index < keptPlans.count && !isKept(keptPlans.items[index], growth, segment, trunk)) {
-        index += 1;
+    bool isSame(ref const KeptPlan kept) {
+        return kept.tree == growth.tree && kept.segment == segment && kept.trunk == trunk;
     }
-    if (index < keptPlans.count) {
-        return &keptPlans.items[index];
+    const(KeptPlan)* known = recentIn!isSame(keptPlans);
+    if (known !is null) {
+        return known;
     } else {
-        KeptPlan* made = &keptPlans.items[keptPlans.next];
+        KeptPlan* made = keptPlans.take();
         made.tree = growth.tree;
         made.segment = segment;
         made.trunk = trunk;
@@ -409,10 +394,6 @@ const(KeptPlan)* planOf(Turtle tower, Growth growth, int segment, Trunk trunk, d
                 break;
         }
         measureNear(*made, cell);
-        keptPlans.next = (keptPlans.next + 1) % KEPT_PLANS;
-        if (keptPlans.count < KEPT_PLANS) {
-            keptPlans.count += 1;
-        }
         return made;
     }
 }

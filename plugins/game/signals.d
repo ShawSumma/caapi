@@ -286,7 +286,7 @@ void checkParts(ref Game game) {
             if (shown.exists && game.tables.turning.restingForm(shown.value) != block.shown) {
                 block.shown = game.tables.turning.restingForm(shown.value);
                 block.part = partAt(game, block.at, shown.value);
-                readLines(game,*block);
+                readLines(game, *block);
                 game.signals.wired = false;
             }
             index += 1;
@@ -796,7 +796,7 @@ void keepLine(ref Game game, uint line, Label text) {
     if (found !is null) {
         SignalBlock* block = &game.signals.blocks.ptr[*found];
         block.text[line] = text;
-        readLines(game,*block);
+        readLines(game, *block);
     }
 }
 
@@ -869,7 +869,7 @@ void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             if (block.part > SignalPart.max) {
                 block.part = SignalPart.none;
             }
-            readLines(game,block);
+            readLines(game, block);
             game.signals.blockAt.insert(block.at, cast(uint) game.signals.blocks.length);
             game.signals.blocks.append(block);
         } else {

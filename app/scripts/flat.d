@@ -6,6 +6,7 @@ import app.script : Script, StepHook, degrees, insightNamed, materialNamed, name
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, CHARRING, CONTACT_SPEED_FRACTION, HEADINGS, IDEAL_RISE, Jump, LEAST_FREE_FRACTION, LEAST_RISE_FRACTION, LEAST_WALKED_FRACTION, MINING_SLACK_SECONDS, MOST_RISE_FRACTION, PLANKS_RECIPE, STATION_SLOT, WALL_PUSH_SECONDS, WORKBENCH_STATION, jumpHook, secondsOf;
 import walk = app.scripts.walk : ClimbGoal, Motion;
+import app.scripts.walls : BUILD_LAYERS, GROUND, WALL_DISTANCE, WALL_HALF_WIDTH, buildCorner, buildStep, buildWall;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, isNan;
 import base.readiness : Readiness;
@@ -14,11 +15,12 @@ import base.vector3 : Vec3, magnitude, scaled;
 import common.character.controller : Kick, MovementMode;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
-import geometry.lorentz : Point, Shift = Motion;
 import contract.material : Material;
+import geometry.lorentz : Point, Shift = Motion;
 import plugins.crafting.crafting : Recipe;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, itemCount, itemOf;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.chipping : chipTimeWith;
 import plugins.game.clones : Clone, toggleRecording;
@@ -26,7 +28,6 @@ import plugins.game.crafts : canQueue, cancelCraft, craft, craftSeveral, planOf;
 import plugins.game.dropping : DropAmount, dropHeld;
 import plugins.game.game : Mineable, RouteWaypoint;
 import plugins.game.gliding : canGlide;
-import plugins.game.beacons : sightingOfPlace;
 import plugins.game.keys : Key;
 import plugins.game.mining : tierOf;
 import plugins.game.notes : NoteKind;
@@ -50,12 +51,12 @@ void shakeHook(ref Script world, void* context) {
 void flatCorner(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    walk.buildCorner(world, CORNER_BLOCKS);
+    buildCorner(world, CORNER_BLOCKS);
     walk.checkStanding(world, "back on the floor");
-    double cornerYaw = atan2(walk.WALL_HALF_WIDTH, walk.WALL_DISTANCE) / RADIANS_PER_DEGREE;
+    double cornerYaw = atan2(WALL_HALF_WIDTH, WALL_DISTANCE) / RADIANS_PER_DEGREE;
     world.look(degrees(cornerYaw), degrees(0));
     world.hold(Key.forward);
-    world.wait(sqrt(walk.WALL_DISTANCE * walk.WALL_DISTANCE + walk.WALL_HALF_WIDTH * walk.WALL_HALF_WIDTH) / walk.SPEED + ARRIVAL_MARGIN_SECONDS);
+    world.wait(sqrt(WALL_DISTANCE * WALL_DISTANCE + WALL_HALF_WIDTH * WALL_HALF_WIDTH) / walk.SPEED + ARRIVAL_MARGIN_SECONDS);
     float start = world.traveled().value;
     float shake = 0;
     world.onStep(StepHook(&shakeHook, &shake));
@@ -86,7 +87,7 @@ struct Fall {
 
 void riseTo(ref Script world, float altitude) {
     world.mode(MovementMode.fly);
-    world.press((altitude - world.altitude().value) / walk.FLY_SPEED, Key.up);
+    world.press((altitude - world.altitude().value) / walk.FLY_SPEED, Key.jump);
     world.step();
 }
 
@@ -127,7 +128,7 @@ enum double THROUGH_SECONDS = 2;
 enum double FREE_SECONDS = 1;
 
 bool isWall(ref Script world, Maybe!Material target) {
-    return walk.isMaterial(world,target, walk.BUILD_LAYERS[0].material) || walk.isMaterial(world,target, walk.BUILD_LAYERS[1].material);
+    return walk.isMaterial(world, target, BUILD_LAYERS[0].material) || walk.isMaterial(world, target, BUILD_LAYERS[1].material);
 }
 
 void clearAhead(ref Script world, double pitch, const(char)* what) {
@@ -138,7 +139,7 @@ void clearAhead(ref Script world, double pitch, const(char)* what) {
         world.check(broke, "broke the %s block of the hole", what);
         breaks += 1;
     }
-    const(char)[] facing = walk.nameOf(world,world.targetMaterial());
+    const(char)[] facing = walk.nameOf(world, world.targetMaterial());
     world.check(breaks > 0 && !isWall(world, world.targetMaterial()), "cleared the %s of the hole in %u breaks, facing %.*s", what, breaks, cast(int) facing.length, facing.ptr);
     world.look(degrees(0), degrees(-pitch));
 }
@@ -146,7 +147,7 @@ void clearAhead(ref Script world, double pitch, const(char)* what) {
 void flatHole(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    walk.buildWall(world, HOLE_BLOCKS);
+    buildWall(world, HOLE_BLOCKS);
     walk.checkStanding(world, "back on the floor");
     clearAhead(world, 0, "upper half");
     clearAhead(world, LOWER_BLOCK_DEGREES, "lower half");
@@ -169,7 +170,7 @@ void flatJump(ref Script world) {
     float standing = world.altitude().value;
     Jump jump = Jump(standing, 0);
     world.onStep(StepHook(&jumpHook, &jump));
-    world.press(0.1, Key.up);
+    world.press(0.1, Key.jump);
     world.wait(1.5);
     world.onStep(StepHook.init);
     float rise = jump.apex - standing;
@@ -205,10 +206,10 @@ void flatMining(ref Script world) {
     double needed = world.game.breakTimeOf(ground.block).value;
     world.hold(Key.mine);
     world.wait(needed / 2);
-    world.claim(Topic.blocks, "Half way through its break time a block is still whole and shows mining progress.", world.game.inventory.countOf(ground) == 0 && world.game.miningShare().value > 0.3f, Measure.of("break time (seconds)",needed), Measure.of("progress shown", world.game.miningShare().value));
+    world.claim(Topic.blocks, "Half way through its break time a block is still whole and shows mining progress.", world.game.inventory.countOf(ground) == 0 && world.game.miningShare().value > 0.3f, Measure.of("break time (seconds)", needed), Measure.of("progress shown", world.game.miningShare().value));
     world.wait(needed / 2 + MINING_SLACK_SECONDS);
     world.release(Key.mine);
-    world.claim(Topic.blocks, "Holding mine on a block for its break time breaks it and puts it in the inventory.", world.game.inventory.countOf(ground) == 1, Measure.of("break time (seconds)",needed), Measure.of("held after", world.game.inventory.countOf(ground)));
+    world.claim(Topic.blocks, "Holding mine on a block for its break time breaks it and puts it in the inventory.", world.game.inventory.countOf(ground) == 1, Measure.of("break time (seconds)", needed), Measure.of("held after", world.game.inventory.countOf(ground)));
 }
 
 enum uint SANDSTONE_SLOT = 6;
@@ -219,7 +220,7 @@ void flatTiers(ref Script world) {
     walk.spawn(world);
     world.material(SANDSTONE_SLOT);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), SANDSTONE), "could not place the sandstone");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), SANDSTONE), "could not place the sandstone");
     world.game.inventory = Inventory.init;
     double needed = world.game.breakTimeOf(world.game.materialNamed(SANDSTONE)).value;
     world.hold(Key.mine);
@@ -256,11 +257,11 @@ void flatSieve(ref Script world) {
     world.game.inventory.slots[STATION_SLOT] = Stack(world.game.named(SIEVE), 1);
     world.material(STATION_SLOT + 1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), SIEVE), "could not place the sieve");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), SIEVE), "could not place the sieve");
     world.interact();
     world.check(world.game.screen == Screen.station && world.game.workstation == world.game.stationNamed(SIEVE_STATION), "using the sieve did not open it");
     bool queued = world.game.craft(world.game.recipeNamed("game:sieve-copper")) && world.game.craft(world.game.recipeNamed("game:sieve-deep-iron"));
-    world.wait(secondsOf(world,"game:sieve-copper") + secondsOf(world,"game:sieve-deep-iron") + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, "game:sieve-copper") + secondsOf(world, "game:sieve-deep-iron") + MINING_SLACK_SECONDS);
     uint copper = world.game.inventory.countOf(world.game.named("base:copper-ore"));
     uint iron = world.game.inventory.countOf(world.game.named("base:iron-ore"));
     world.claim(Topic.crafting, "Ore comes from the stone around the player: a sieve turns nine of an ore's host rock into one of that ore, and nine of the deepest rocks into two iron.", queued && copper == 1 && iron == 2, Measure.of("marble sieved", SIEVED_ROCK), Measure.of("copper ore", copper), Measure.of("gabbro sieved", SIEVED_ROCK), Measure.of("iron ore", iron));
@@ -298,7 +299,7 @@ void flatCrafting(ref Script world) {
     uint spare = wood * sawing.yield - boards;
     world.game.store(Stack(world.game.named("base:birch-wood"), wood));
     world.claim(Topic.crafting, "Queuing a recipe also queues, ahead of it, the recipes that make its missing ingredients.", world.game.craft(world.game.recipeNamed(WORKBENCH_RECIPE)) && world.game.crafts.length == wood + 1, Measure.of("wood held", wood), Measure.of("planks a workbench takes", boards), Measure.of("steps queued for a workbench", world.game.crafts.length));
-    double total = wood * secondsOf(world,PLANKS_RECIPE) + secondsOf(world,WORKBENCH_RECIPE);
+    double total = wood * secondsOf(world, PLANKS_RECIPE) + secondsOf(world, WORKBENCH_RECIPE);
     world.wait(total + MINING_SLACK_SECONDS);
     Item planks = world.game.named("base:wood-planks");
     world.check(world.game.inventory.countOf(world.game.named("game:workbench")) == 1 && world.game.inventory.countOf(planks) == spare && world.game.crafts.length == 0, "%u wood made %u workbenches and left %u planks", wood, world.game.inventory.countOf(world.game.named("game:workbench")), world.game.inventory.countOf(planks));
@@ -310,16 +311,16 @@ void flatCrafting(ref Script world) {
     world.claim(Topic.crafting, "Cancelling a craft that has started gives back exactly the ingredients it took.", world.game.inventory.countOf(world.game.named("base:spruce-wood")) == 1 && world.game.inventory.countOf(world.game.named("base:oak-wood")) == 0 && world.game.crafts.length == 0, Measure.of("spruce wood back", world.game.inventory.countOf(world.game.named("base:spruce-wood"))), Measure.of("oak wood back", world.game.inventory.countOf(world.game.named("base:oak-wood"))));
     world.check(world.game.craft(world.game.recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2, "%u spare planks and a wood queued %zu steps for a wooden pickaxe, not planks and the pickaxe", spare, world.game.crafts.length);
     world.check(!world.game.craft(world.game.recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2 && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.missingIngredients, "a second wooden pickaxe was queued with nothing left to make it from");
-    world.wait(secondsOf(world,PLANKS_RECIPE) + secondsOf(world,WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, PLANKS_RECIPE) + secondsOf(world, WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
     world.claim(Topic.crafting, "Work for a station waits while the player has used no station of that kind nearby.", world.game.inventory.countOf(world.game.named(WOODEN_PICKAXE)) == 0 && world.game.crafts.length == 1, Measure.of("crafts still waiting", world.game.crafts.length));
     world.check(world.game.inventory.spend(world.game.named("game:workbench"), 1), "the workbench left the inventory");
     world.game.inventory.slots[STATION_SLOT] = Stack(world.game.named("game:workbench"), 1);
     world.material(STATION_SLOT + 1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), "game:workbench"), "could not place the workbench");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), "game:workbench"), "could not place the workbench");
     world.interact();
     world.check(world.game.screen == Screen.station && world.game.workstation == world.game.stationNamed(WORKBENCH_STATION), "using the workbench did not open it");
-    world.wait(secondsOf(world,WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
     world.claim(Topic.crafting, "Once the player has placed and used the station, the work that waited for it is done, and a pickaxe made there is an item in the inventory.", world.game.inventory.countOf(world.game.named(WOODEN_PICKAXE)) == 1 && world.game.crafts.length == 0, Measure.of("crafts still waiting", world.game.crafts.length));
 }
 
@@ -364,7 +365,7 @@ void flatQueue(ref Script world) {
     }
     world.claim(Topic.crafting, "Queuing a craft takes its ingredients out of the inventory at once.", queued == QUEUED_BATCHES && world.game.inventory.countOf(wood) == 0, Measure.of("batches queued", queued), Measure.of("wood left in the inventory", world.game.inventory.countOf(wood)));
     world.claim(Topic.crafting, "A craft whose ingredients are missing is not queued.", !world.game.craft(world.game.recipeNamed(PLANKS_RECIPE)) && world.game.crafts.length == QUEUED_BATCHES, Measure.of("crafts queued", world.game.crafts.length));
-    world.wait(QUEUED_BATCHES * secondsOf(world,PLANKS_RECIPE) + MINING_SLACK_SECONDS);
+    world.wait(QUEUED_BATCHES * secondsOf(world, PLANKS_RECIPE) + MINING_SLACK_SECONDS);
     world.claim(Topic.crafting, "The crafting queue has no size: every batch queued is made.", world.game.crafts.length == 0 && world.game.inventory.countOf(planks) == QUEUED_BATCHES * yield, Measure.of("batches queued", QUEUED_BATCHES), Measure.of("planks made", world.game.inventory.countOf(planks)), Measure.of("predicted", QUEUED_BATCHES * yield));
 }
 
@@ -438,13 +439,13 @@ void flatLearning(ref Script world) {
     uint sifting = world.game.insightNamed(SIFTING).id;
     world.game.store(Stack(world.game.named("base:dirt"), world.game.crafting.recipes.ptr[world.game.recipeNamed(SIFT_SAND_RECIPE)].needs[0].count));
     world.claim(Topic.learning, "No recipe waits on an insight: what an insight describes can be made before it is noticed.", !world.game.noticed.has(sifting) && world.game.planOf(world.game.recipeNamed(SIFT_SAND_RECIPE)).shortfall.count == 0, Measure.of("insight not yet noticed", SIFTING), Measure.of("recipe", SIFT_SAND_RECIPE));
-    world.check(walk.isMaterial(world,world.targetMaterial(), "base:dirt") && world.breakBlock(), "could not break the dirt ground");
-    world.claim(Topic.learning, "Breaking the right block is noticed, and the journal keeps what was noticed.", world.game.noticed.has(sifting) && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.learned, Measure.of("block broken", walk.GROUND), Measure.of("insight", SIFTING));
+    world.check(walk.isMaterial(world, world.targetMaterial(), "base:dirt") && world.breakBlock(), "could not break the dirt ground");
+    world.claim(Topic.learning, "Breaking the right block is noticed, and the journal keeps what was noticed.", world.game.noticed.has(sifting) && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.learned, Measure.of("block broken", GROUND), Measure.of("insight", SIFTING));
     world.game.rules = Rules.creative;
     world.game.inventory = Inventory.init;
     world.game.store(Stack(world.game.named("base:sand"), world.game.crafting.recipes.ptr[world.game.recipeNamed(GLASS_RECIPE)].needs[0].count));
     world.check(world.game.craft(world.game.recipeNamed(GLASS_RECIPE)), "could not queue glass");
-    world.wait(secondsOf(world,GLASS_RECIPE) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, GLASS_RECIPE) + MINING_SLACK_SECONDS);
     world.claim(Topic.learning, "Finishing work at a station can teach an insight.", world.game.noticed.has(world.game.insightNamed(CHARRING).id), Measure.of("recipe worked", GLASS_RECIPE), Measure.of("insight", CHARRING));
 }
 
@@ -564,7 +565,7 @@ void flatChipping(ref Script world) {
 }
 
 enum string CHEST = "game:chest";
-enum string CHEST_FILLING = "base:grey-brick";
+enum string CHEST_FILLING = "base:fired-brick";
 
 void flatChest(ref Script world) {
     world.plane(degrees(0));
@@ -630,7 +631,7 @@ void flatStair(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     walk.checkStanding(world, "before building");
-    walk.buildStep(world);
+    buildStep(world);
     float standing = world.altitude().value;
     Motion motion;
     walk.trackMotion(world, &motion);
@@ -664,7 +665,7 @@ void stepoverHook(ref Script world, void* context) {
 void flatStepover(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    walk.buildStep(world);
+    buildStep(world);
     float standing = world.altitude().value;
     Stepover over = Stepover(walk.motionFrom(world), 0, world.traveled().value);
     world.onStep(StepHook(&stepoverHook, &over));
@@ -705,7 +706,7 @@ void flatTimestep(ref Script world) {
     walk.spawn(world);
     walk.checkStanding(world, "before the drop");
     world.mode(MovementMode.fly);
-    world.press(DROP_HEIGHT / walk.FLY_SPEED, Key.up);
+    world.press(DROP_HEIGHT / walk.FLY_SPEED, Key.jump);
     world.step();
     world.mode(MovementMode.walk);
     world.step(DROP_STEP);
@@ -714,7 +715,7 @@ void flatTimestep(ref Script world) {
     float inLongSteps = walkFromRest(world, LONG_STEP);
     world.claim(Topic.movement, "Walking covers the same distance whether time advances in long steps or in short ones.", fabs(inLongSteps - inShortSteps) <= WALK_TOLERANCE, Measure.of("walked in long steps", inLongSteps), Measure.of("long step (seconds)", LONG_STEP.value), Measure.of("walked in short steps", inShortSteps), Measure.of("short step (seconds)", world.timestep.value));
     walk.checkStanding(world, "after walking in long steps");
-    walk.buildStep(world);
+    buildStep(world);
     float standing = world.altitude().value;
     walk.climbForward(world, TIMESTEP_CLIMB_SECONDS, CLIMB_STEP, ClimbGoal.ontoStep, standing);
     world.wait(walk.SETTLE_SECONDS);
@@ -739,7 +740,7 @@ void flatWalk(ref Script world) {
         walk.checkStanding(world, "after a heading");
         world.turn(degrees(90), degrees(0), 0.5);
     }
-    world.press(LEG_SECONDS, Key.forward, Key.up);
+    world.press(LEG_SECONDS, Key.forward, Key.jump);
     world.wait(1);
     world.onStep(StepHook.init);
     walk.checkSpeedLimit(world, motion);
@@ -755,7 +756,7 @@ void flatWall(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     walk.checkStanding(world, "before building");
-    walk.buildWall(world, WALL_BLOCKS);
+    buildWall(world, WALL_BLOCKS);
     world.wait(2);
     walk.checkStanding(world, "back on the floor");
     float standing = world.altitude().value;
@@ -832,7 +833,7 @@ void flatNear(ref Script world) {
             if (fabs(found - apart) < NEAR_AGREES && !isNan(waypoint.yaw.value)) {
                 waypoints += 1;
             }
-            if (fabs(world.game.sightingOfPlace(there).distance.value - apart) < NEAR_AGREES) {
+            if (fabs(world.game.sightingOfPosition(there).distance.value - apart) < NEAR_AGREES) {
                 sightings += 1;
             }
         }

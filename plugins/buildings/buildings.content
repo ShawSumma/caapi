@@ -1,7 +1,7 @@
 building-materials materials {
     window -> base:glass
     pad -> base:concrete
-    marking -> base:white-brick
+    marking -> base:lime-brick
     tank-leg -> base:steel
     tank -> base:wood-planks
     lawn -> base:grass
@@ -15,30 +15,30 @@ building-materials materials {
 
 template cloth { grain: 0.05, break-seconds: 0.4, icon: stone }
 
-material red-awning like cloth { color: #a8322c, title: "red awning", about: "Cloth that keeps the rain off a shop window." }
-material green-awning like cloth { color: #3f6b48, title: "green awning", about: "Cloth that keeps the rain off a shop window." }
-material cream-awning like cloth { color: #e6d6b0, title: "cream awning", about: "Cloth that keeps the rain off a shop window." }
+material felt-awning like cloth { color: #a8322c, title: "felt awning", about: "Cloth that keeps the rain off a shop window." }
+material fern-awning like cloth { color: #3f6b48, title: "fern awning", about: "Cloth that keeps the rain off a shop window." }
+material canvas-awning like cloth { color: #e6d6b0, title: "canvas awning", about: "Cloth that keeps the rain off a shop window." }
 
 group awnings {
     label: "awning"
-    member -> [red-awning green-awning cream-awning]
+    member -> [felt-awning fern-awning canvas-awning]
 }
 
-recipe unpick-awning { seconds: 1, at -> game:workbench-station, produces -> base:red-carpet, consumes -> awnings { count: 3 } }
+recipe unpick-awning { seconds: 1, at -> game:workbench-station, produces -> base:wool-carpet, consumes -> awnings { count: 3 } }
 recipe hang-awning-cloth { seconds: 1, at -> game:workbench-station, produces -> base:wallpaper { yield: 3 }, consumes -> [awnings { count: 3 } base:plaster] }
-recipe sew-red-awning { seconds: 1, at -> game:workbench-station, produces -> red-awning { yield: 3 }, consumes -> [base:red-carpet base:wood-planks] }
-recipe sew-green-awning { seconds: 1, at -> game:workbench-station, produces -> green-awning { yield: 3 }, consumes -> [base:red-carpet base:fern] }
-recipe sew-cream-awning { seconds: 1, at -> game:workbench-station, produces -> cream-awning { yield: 3 }, consumes -> [base:red-carpet base:plaster] }
+recipe sew-felt-awning { seconds: 1, at -> game:workbench-station, produces -> felt-awning { yield: 3 }, consumes -> [base:wool-carpet base:wood-planks] }
+recipe sew-fern-awning { seconds: 1, at -> game:workbench-station, produces -> fern-awning { yield: 3 }, consumes -> [base:wool-carpet base:fern] }
+recipe sew-canvas-awning { seconds: 1, at -> game:workbench-station, produces -> canvas-awning { yield: 3 }, consumes -> [base:wool-carpet base:plaster] }
 
 table building-shop [counter -> goods -> others -> awning ->] {
-    grocer [base:wood-planks base:oak-leaves base:mushroom-cap green-awning]
-    florist [base:birch-wood base:petals base:flower-stem green-awning]
-    bookshop [base:oak-wood base:red-sandstone base:slate red-awning]
-    butcher [base:marble base:clay base:white-brick red-awning]
-    hardware [base:steel base:gravel base:steel cream-awning]
-    tailor [base:cherry-wood base:red-carpet base:carpet red-awning]
-    tea-room [base:maple-wood base:maple-wood base:plaster cream-awning]
-    pharmacy [base:plaster base:ice base:white-brick green-awning]
+    grocer [base:wood-planks base:oak-leaves base:mushroom-cap fern-awning]
+    florist [base:birch-wood base:petals base:flower-stem fern-awning]
+    bookshop [base:oak-wood base:ferric-sandstone base:slate felt-awning]
+    butcher [base:marble base:clay base:lime-brick felt-awning]
+    hardware [base:steel base:gravel base:steel canvas-awning]
+    tailor [base:cherry-wood base:wool-carpet base:carpet felt-awning]
+    tea-room [base:maple-wood base:maple-wood base:plaster canvas-awning]
+    pharmacy [base:plaster base:ice base:lime-brick fern-awning]
 }
 
 table building-type [form: stories: story: halves-percent: quarters-percent: yard-percent: roof -> palettes ->] {
@@ -53,8 +53,8 @@ table building-type [form: stories: story: halves-percent: quarters-percent: yar
 }
 
 table building-palette [wall -> trim -> floor -> roof -> band ->] {
-    brownstone-1 [base:red-sandstone base:sandstone base:wood-planks _ _]
-    brownstone-2 [base:red-sandstone base:limestone base:wood-planks _ _]
+    brownstone-1 [base:ferric-sandstone base:sandstone base:wood-planks _ _]
+    brownstone-2 [base:ferric-sandstone base:limestone base:wood-planks _ _]
     brownstone-3 [base:shale base:limestone base:wood-planks _ _]
     brownstone-4 [base:clay base:sandstone base:wood-planks _ _]
     brownstone-5 [base:spruce-wood base:diorite base:wood-planks _ _]
@@ -64,7 +64,7 @@ table building-palette [wall -> trim -> floor -> roof -> band ->] {
     civic-4 [base:granite base:marble base:marble base:slate _]
     deco-1 [base:limestone base:steel base:concrete _ _]
     deco-2 [base:sandstone base:marble base:concrete _ _]
-    deco-3 [base:white-brick base:steel base:concrete _ _]
+    deco-3 [base:lime-brick base:steel base:concrete _ _]
     deco-4 [base:diorite base:granite base:concrete _ _]
     deco-5 [base:dolomite base:slate base:concrete _ _]
     glass-1 [base:glass base:steel base:concrete _ base:concrete]
@@ -72,21 +72,21 @@ table building-palette [wall -> trim -> floor -> roof -> band ->] {
     glass-3 [base:glass base:steel base:marble _ base:steel]
     glass-4 [base:glass base:gabbro base:concrete _ base:gabbro]
     modern-1 [base:concrete base:steel base:concrete _ _]
-    modern-2 [base:white-brick base:glass base:marble _ _]
+    modern-2 [base:lime-brick base:glass base:marble _ _]
     modern-3 [base:diorite base:steel base:concrete _ _]
     modern-4 [base:gabbro base:glass base:concrete _ _]
-    rowhouse-1 [base:white-brick base:spruce-wood base:wood-planks base:slate _]
-    rowhouse-2 [base:wood-planks base:white-brick base:wood-planks base:red-sandstone _]
+    rowhouse-1 [base:lime-brick base:spruce-wood base:wood-planks base:slate _]
+    rowhouse-2 [base:wood-planks base:lime-brick base:wood-planks base:ferric-sandstone _]
     rowhouse-3 [base:birch-wood base:spruce-wood base:wood-planks base:shale _]
     rowhouse-4 [base:sandstone base:clay base:wood-planks base:clay _]
-    rowhouse-5 [base:limestone base:grey-brick base:wood-planks base:slate _]
-    tenement-1 [base:grey-brick base:white-brick base:wood-planks _ _]
-    tenement-2 [base:white-brick base:grey-brick base:wood-planks _ _]
-    tenement-3 [base:red-sandstone base:white-brick base:wood-planks _ _]
+    rowhouse-5 [base:limestone base:fired-brick base:wood-planks base:slate _]
+    tenement-1 [base:fired-brick base:lime-brick base:wood-planks _ _]
+    tenement-2 [base:lime-brick base:fired-brick base:wood-planks _ _]
+    tenement-3 [base:ferric-sandstone base:lime-brick base:wood-planks _ _]
     tenement-4 [base:clay base:limestone base:wood-planks _ _]
     tenement-5 [base:andesite base:sandstone base:wood-planks _ _]
-    warehouse-1 [base:red-sandstone base:grey-brick base:concrete _ _]
-    warehouse-2 [base:grey-brick base:steel base:concrete _ _]
+    warehouse-1 [base:ferric-sandstone base:fired-brick base:concrete _ _]
+    warehouse-2 [base:fired-brick base:steel base:concrete _ _]
     warehouse-3 [base:concrete base:steel base:concrete _ _]
     warehouse-4 [base:clay base:basalt base:wood-planks _ _]
 }

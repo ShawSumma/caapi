@@ -1,52 +1,53 @@
 module app.scripts.temples;
 
 import core.stdc.math : acos, atan2f, sqrt;
+import app.script : Script, StepHook, degrees, materialNamed, named, recipeNamed;
+import app.scripts.caves : faceToward;
+import app.scripts.claims : Measure, Topic, Trip, claim, link, passage;
+import claims = app.scripts.claims;
+import climb = app.scripts.climb;
+import app.scripts.mapkeys : clickAt, keysTo, pressKey, spotActing;
+import app.scripts.savecopies : loadsBack;
+import app.scripts.staircases : Climbing, bodyHook;
+import app.scripts.tests : MENU_HEIGHT, MENU_WIDTH, largestDifference;
+import walk = app.scripts.walk;
 import base.array : Array;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : PI, lowerOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot, magnitude;
 import client.growing : worldHost;
-import client.sights : Corners, sightAt, sightCount;
+import client.sights : Corners, probeRule, sightNamed;
 import client.structures : KeptSight, StructureHost;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.horospheres : ROOT, edgeOf;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, frameOf, moveToLevel, nodeToNode, rootSite, siteOf, sitePlacement, turnSite;
-import geometry.lorentz : Motion, Point;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, frameOf, moveToLevel, nodeToNode, rootSite, sitePlacement, turnSite;
 import contract.material : Material;
 import contract.sights : Sighting;
 import contract.site : Turn;
-import plugins.worlds.temples : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
-import plugins.turtle.vectors : Vec;
-import plugins.game.game : Game, RouteWaypoint;
-import plugins.game.ui : Act, Click, Screen, UiAction, UiKind;
-import plugins.game.keys : Key;
-import plugins.game.mining : highestMiningTier, requiredTierOf;
-import base.numbers : PI, lowerOf;
-import app.script : Script, StepHook, degrees, materialNamed, named, recipeNamed;
+import geometry.cube : Cell;
+import geometry.lorentz : Motion, Point;
 import plugins.crafting.crafting : Product;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.game.altars : NO_MARKS, NO_VOTIVE, goToMark;
-import plugins.game.areas : Arrival, MapPlace = Place, PlaceKind;
+import plugins.game.areas : MapPlace = Place, PlaceKind, Travel;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : craft;
+import plugins.game.game : Game, RouteWaypoint;
 import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls, ENTER_KEY, ESCAPE_KEY;
+import plugins.game.keys : Key;
+import plugins.game.marks : toggleMark;
+import plugins.game.mining : highestMiningTier, requiredTierOf;
 import plugins.game.save : Writer, writeGame;
 import plugins.game.storage : chestAt, openChest, openedChest;
-import plugins.game.marks : toggleMark;
-import geometry.cube : Cell;
-import app.scripts.areas : clickAt, keysTo, loadsBack, pressKey;
-import app.scripts.claims : Measure, Topic, Way, claim, link, passage;
-import claims = app.scripts.claims;
-import app.scripts.tests : MENU_HEIGHT, MENU_WIDTH, largestDifference;
-import app.scripts.staircases : Climbing, bodyHook;
-import app.scripts.caves : faceToward;
-import climb = app.scripts.climb;
-import walk = app.scripts.walk;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.turtle.vectors : Vec;
+import plugins.worlds.templedesign : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
 
 enum string TEMPLE_SIGHT = "Temple on the bottom rock";
 enum uint MOST_TEMPLE_CORNERS = 6561;
@@ -56,19 +57,6 @@ struct Seen {
     int front = 1;
     Layout layout;
     uint corners;
-}
-
-Maybe!uint templeSight(ref const Graph graph) {
-    uint index = 0;
-    uint count = sightCount(graph);
-    while (index < count && sightAt(graph, index).title != TEMPLE_SIGHT) {
-        index += 1;
-    }
-    if (index < count) {
-        return Maybe!uint.of(index);
-    } else {
-        return Maybe!uint.init;
-    }
 }
 
 int cellsOf(ref const Graph graph) {
@@ -92,7 +80,7 @@ Seen seenOf(ref Graph graph, ref const Sighting sighting, uint corners) {
 
 void templesNear(ref Script world, size_t most, ref Array!Seen found) {
     Graph* graph = &world.game.world.graph;
-    Maybe!uint index = templeSight(*graph);
+    MaybeIndex!uint index = sightNamed(*graph, TEMPLE_SIGHT);
     world.check(index.exists, "no plugin declares %s", TEMPLE_SIGHT.ptr);
     if (index.exists) {
         StructureHost* host = worldHost(*graph);
@@ -104,11 +92,7 @@ void templesNear(ref Script world, size_t most, ref Array!Seen found) {
             SiteFrame corner = corners.ensureNext(graph.view);
             looked += 1;
             Sighting seen;
-            host.rules += 1;
-            bool matched = kept.declared.rule(&host.declare.api,siteOf(corner), &seen, kept.data.ptr);
-            host.rules -= 1;
-            host.takeRefusal();
-            if (matched) {
+            if (probeRule(host, *kept, corner, seen)) {
                 found.append(seenOf(*graph, seen, looked));
             }
         }
@@ -524,7 +508,7 @@ void countTemple(ref Script world, ref const Seen seen, ref Census census) {
     foreach (i; 0 .. layout.across - 1) {
         foreach (off; 1 .. 3) {
             census.flames += 1;
-            if (walk.isMaterial(world,walk.generatedAt(world, positionOf(world.game.world.graph, seen, cellSpot(columnX(*layout, i) + off, layout.shaftY, SHAFT - 1))), FLAME)) {
+            if (walk.isMaterial(world, walk.generatedAt(world, positionOf(world.game.world.graph, seen, cellSpot(columnX(*layout, i) + off, layout.shaftY, SHAFT - 1))), FLAME)) {
                 census.lit += 1;
             }
         }
@@ -543,7 +527,7 @@ void templeCensus(ref Script world) {
     if (found.length > 0) {
         corners = found.ptr[found.length - 1].corners;
     }
-    world.claim(Topic.structures, "The temples on the bottom rock near spawn stand whole and square to the block grid: every column is one block thick from its base to its top with open air on its four sides, carries the entablature and the cornice, and its capital reaches out over each side that faces no neighbouring column and leaves open air toward each neighbour; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.", census.temples > 0 && census.plumb == census.columns && census.capitals == census.columns && census.roofed == census.columns && census.open == census.treads && census.founded == census.corners && census.lit == census.flames, Measure.of("temples", census.temples), Measure.of("ground corners searched", corners), Measure.of("columns sampled", census.columns), Measure.of("under the entablature and cornice", census.roofed), Measure.of("one block thick and free on four sides", census.plumb), Measure.of("with a capital over each open side and air toward each neighbour", census.capitals), Measure.of("tread edges sampled", census.treads), Measure.of("open above", census.open), Measure.of("corners of the lowest step", census.corners), Measure.of("on stone", census.founded), Measure.of("flames between front columns sampled", census.flames), Measure.of("lit", census.lit));
+    world.claim(Topic.structures, "The temples on the bottom rock near spawn stand whole and square to the block grid: every column is one block thick from its base to its top with open air on its four sides, carries the entablature and the cornice, and its capital reaches out over each side that faces no neighboring column and leaves open air toward each neighbor; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.", census.temples > 0 && census.plumb == census.columns && census.capitals == census.columns && census.roofed == census.columns && census.open == census.treads && census.founded == census.corners && census.lit == census.flames, Measure.of("temples", census.temples), Measure.of("ground corners searched", corners), Measure.of("columns sampled", census.columns), Measure.of("under the entablature and cornice", census.roofed), Measure.of("one block thick and free on four sides", census.plumb), Measure.of("with a capital over each open side and air toward each neighbor", census.capitals), Measure.of("tread edges sampled", census.treads), Measure.of("open above", census.open), Measure.of("corners of the lowest step", census.corners), Measure.of("on stone", census.founded), Measure.of("flames between front columns sampled", census.flames), Measure.of("lit", census.lit));
     found.release();
 }
 
@@ -558,7 +542,7 @@ bool isAltarTaken(ref Script world, ref const Seen seen, const(char)[] tool) {
     uint before = world.game.inventory.countOf(world.game.named("worlds:altar"));
     double started = world.time.value;
     world.hold(Key.mine);
-    while (!world.isFailed && world.time.value - started < MINING_SECONDS && walk.isMaterial(world,world.targetMaterial(), "worlds:altar")) {
+    while (!world.isFailed && world.time.value - started < MINING_SECONDS && walk.isMaterial(world, world.targetMaterial(), "worlds:altar")) {
         world.step();
     }
     world.release(Key.mine);
@@ -727,16 +711,6 @@ bool isOffering(ref Script world) {
     return world.game.screen == Screen.map && world.game.offering.exists;
 }
 
-Maybe!Box spotActing(ref const Hud hud, Act act, uint index) {
-    Maybe!Box found;
-    foreach (ref spot; hud.hotspots.slice()) {
-        if (spot.action.kind == UiKind.act && spot.action.act is act && spot.action.index == index) {
-            found = Maybe!Box.of(spot.box);
-        }
-    }
-    return found;
-}
-
 void templeVotives(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
@@ -748,7 +722,7 @@ void templeVotives(ref Script world) {
         Position chest = offeringOf(*graph, seen);
         world.game.generateWithin(chest, Length(cast(float)(ALTAR_LOAD_CELLS * cellLengthOf(*graph))));
         Maybe!BlockSpot spot = spotAt(world.game, chest);
-        if (spot.exists && walk.isMaterial(world,world.game.materialAt(spot.value.chunk, spot.value.cell), OFFERING_CHEST)) {
+        if (spot.exists && walk.isMaterial(world, world.game.materialAt(spot.value.chunk, spot.value.cell), OFFERING_CHEST)) {
             chests += 1;
             world.game.machine = spot.value.chunk;
             world.game.machineCell = spot.value.cell;
@@ -799,7 +773,7 @@ void votiveRules(ref Script world) {
         loadTemple(world, seen);
         standAtAltar(world, seen);
         Position atAltar = world.game.characterState.position;
-        bool aimed = walk.isMaterial(world,world.targetMaterial(), ALTAR);
+        bool aimed = walk.isMaterial(world, world.targetMaterial(), ALTAR);
         world.interact();
         bool told = world.game.screen == Screen.none && lastNote(world.game) == NO_VOTIVE;
         world.game.store(Stack(world.game.tables.roles.votiveItem, VOTIVES_GIVEN));
@@ -815,7 +789,7 @@ void votiveRules(ref Script world) {
         atAltar = world.game.characterState.position;
         world.look(degrees(HALF_TURN), degrees(LOOK_DOWN));
         world.step();
-        const(char)[] floor = walk.nameOf(world,world.targetMaterial());
+        const(char)[] floor = walk.nameOf(world, world.targetMaterial());
         world.interact();
         bool idle = floor != ALTAR && world.targetMaterial().exists && world.game.screen == Screen.none && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar);
         world.claim(Topic.navigation, "Away from an altar a votive does nothing: held and used on a temple's floor, it stays where it is and nothing opens.", idle, Measure.of("used on", floor), Measure.of("votives", votives(world)));
@@ -848,14 +822,14 @@ void votiveRules(ref Script world) {
             seen = nearestTemple(world).value;
             loadTemple(world, seen);
             standAtAltar(world, seen);
-            size_t links = world.game.areas.crossings.length;
+            size_t crossings = world.game.areas.crossings.length;
             world.interact();
             pressKey(world, controls, ENTER_KEY);
             bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[0].at);
-            bool spent = votives(world) == VOTIVES_GIVEN - 1 && world.game.screen == Screen.none && world.game.areas.arrival == Arrival.placed;
+            bool spent = votives(world) == VOTIVES_GIVEN - 1 && world.game.screen == Screen.none && world.game.areas.travel == Travel.placed;
             world.wait(MARK_SETTLE_SECONDS);
             bool placeThere = world.game.areas.current.leaf() == world.game.marks.ptr[0].area;
-            world.claim(Topic.navigation, "Chosen with Enter at a temple's altar, a mark takes the body there and one votive is spent: the body stands in the mark's node at the mark's frame, the map is closed, the place there is the mark's own, and no walked link is added, since the body was put there.", there && spent && placeThere && world.game.areas.crossings.length == links, Measure.of("at the mark", there), Measure.of("votives left", votives(world)), Measure.of("in the mark's place", placeThere), Measure.of("links added", world.game.areas.crossings.length - links));
+            world.claim(Topic.navigation, "Chosen with Enter at a temple's altar, a mark takes the body there and one votive is spent: the body stands in the mark's node at the mark's frame, the map is closed, the place there is the mark's own, and no crossing is added, since the body was put there.", there && spent && placeThere && world.game.areas.crossings.length == crossings, Measure.of("at the mark", there), Measure.of("votives left", votives(world)), Measure.of("in the mark's place", placeThere), Measure.of("crossings added", world.game.areas.crossings.length - crossings));
             builtAltar(world, controls);
         }
     }
@@ -875,7 +849,7 @@ void builtAltar(ref Script world, ref Controls controls) {
         world.step();
         bool placed = world.placeBlock();
         world.step();
-        bool aimed = walk.isMaterial(world,world.targetMaterial(), ALTAR);
+        bool aimed = walk.isMaterial(world, world.targetMaterial(), ALTAR);
         world.interact();
         bool offered = isOffering(world);
         MapPlace home = MapPlace(0, PlaceKind.mark);
@@ -911,7 +885,7 @@ void votiveEarned(ref Script world) {
         Graph* graph = &world.game.world.graph;
         TempleWalk walked = walkTemple(world, seen);
         aimAt(world, blockNear(world, offeringOf(*graph, seen), OFFERING_CHEST));
-        const(char)[] seenFirst = walk.nameOf(world,world.targetMaterial());
+        const(char)[] seenFirst = walk.nameOf(world, world.targetMaterial());
         bool opened = world.interact() && openedChest(world.game).exists;
         if (opened) {
             uint chest = openedChest(world.game).value;
@@ -927,13 +901,13 @@ void votiveEarned(ref Script world) {
         }
         uint taken = votives(world);
         aimAt(world, blockNear(world, altarOf(*graph, seen), ALTAR));
-        const(char)[] seenNext = walk.nameOf(world,world.targetMaterial());
+        const(char)[] seenNext = walk.nameOf(world, world.targetMaterial());
         Controls controls = Controls.make(world.game.linkage.extras);
         world.interact();
         pressKey(world, controls, ENTER_KEY);
         bool home = isSamePlace(world.game.characterState.position, world.game.marks.ptr[0].at);
         world.claim(Topic.navigation, "In survival a votive is earned on the bottom rock and takes the body home: with the start of Worlds marked, a body walks from the bottom rock onto a temple's court, up its steps and through its door to the chest before the altar, opens it, takes the votive, lays it on the altar and stands at its mark, the votive spent.", walked.reached == ROUTE_STOPS && opened && taken == 1 && home && votives(world) == 0, Measure.of("stops reached of eleven", walked.reached), Measure.of("looked at first", seenFirst), Measure.of("chest opened", opened), Measure.of("votives taken", taken), Measure.of("looked at next", seenNext), Measure.of("last said", lastNote(world.game)), Measure.of("at the mark", home), Measure.of("votives left", votives(world)));
-        world.passage(claims.Place.bottomTemple, claims.Place.worldStart, Way.votive, home);
+        world.passage(claims.Place.bottomTemple, claims.Place.worldStart, Trip.votive, home);
     }
 }
 
@@ -954,7 +928,7 @@ void castVotive(ref Script world) {
     world.step();
     bool placed = world.placeBlock();
     world.step();
-    bool aimed = walk.isMaterial(world,world.targetMaterial(), LAB);
+    bool aimed = walk.isMaterial(world, world.targetMaterial(), LAB);
     world.interact();
     bool used = world.game.screen == Screen.station;
     world.game.closeScreen();

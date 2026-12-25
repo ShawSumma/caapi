@@ -7,9 +7,11 @@ import base.stdio : printed;
 import client.growing : WorldStep, growthProblem;
 import client.hosting : MESSAGE_CAPACITY;
 import client.structures : StructureProblem;
+import client.texels : Subpixels;
 import common.node : BlockShape;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
+import plugins.game.config : ClientConfig;
 import plugins.game.game : Game;
 import plugins.game.input : Request;
 import plugins.game.names : NAME_CAPACITY, shownName;
@@ -110,6 +112,11 @@ struct WorldFlow {
 
     bool isInWorld() const {
         return place == Standing.inWorld;
+    }
+
+    void useConfig(ref const ClientConfig config, ref Subpixels shown) {
+        shown = config.subpixels;
+        newShape = config.blockShape;
     }
 
     bool isSaveDue(double now) const {

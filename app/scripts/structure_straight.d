@@ -1,14 +1,19 @@
 module app.scripts.structure_straight;
 
+import core.stdc.math : asinh, cosh, fabs, sinh;
 import app.script : Script, degrees;
 import app.scripts.claims : Measure, Topic, claim;
+import climb = app.scripts.climb;
 import app.scripts.structure_climb : STRAIGHT_SCENE;
 import app.scripts.tests : apartOn;
+import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot, magnitude, minus, plus, scaled;
+import client.growing : tileCallsOf;
+import client.tilepaint : TileSpan, visitTilesAt;
 import common.character.controller : movedBy;
 import common.graph : Graph, NodeId;
 import common.material : has;
@@ -21,22 +26,15 @@ import common.worldgen.horospheres : CornerKey, Horosphere, HorosphereId, Horosp
 import common.worldgen.store : TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : ColumnChunk, SiteFrame, forwarded, isOnTouch, nodeToNode, pathBetween;
-import client.growing : tileCallsOf;
-import client.tilepaint : TileSpan, visitTilesAt;
-import core.stdc.math : asinh, cosh, fabs, sinh;
-import geometry.cube : Cell;
-import geometry.honeycomb : Face;
-import geometry.lorentz : Moved = Motion;
-import geometry.lorentz : Point, Shift = Motion, Vec4;
 import contract.material : Material;
 import contract.site : Cover;
+import geometry.cube : Cell;
+import geometry.honeycomb : Face;
+import geometry.lorentz : Moved = Motion, Point, Vec4;
 import plugins.connector.flight : FLOOR_DOWN, FLOOR_LEVEL, FLOOR_RADIUS;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import staircases = app.scripts.staircases;
-import walk = app.scripts.walk;
-import climb = app.scripts.climb;
 
 enum double FLIGHT_DOORSTEP = 4;
 enum float FLIGHT_STOP_LIFT = 1;
@@ -301,7 +299,7 @@ void straightWorlds(ref Script world) {
             stops.release();
         }
     }
-    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights && sunk == 0,Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("doors under water", sunk), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("stuck flight", stuckFlight), Measure.of("stuck before stop", stuckStop), Measure.of("of stops", stuckOf), Measure.of("blocks away", stuckAway), Measure.of("blocks up", stuckRise));
+    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights && sunk == 0, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("doors under water", sunk), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("stuck flight", stuckFlight), Measure.of("stuck before stop", stuckStop), Measure.of("of stops", stuckOf), Measure.of("blocks away", stuckAway), Measure.of("blocks up", stuckRise));
 }
 
 struct Painter {

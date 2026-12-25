@@ -2,10 +2,11 @@ module client.graphics.voxels.textures;
 
 import core.stdc.stdlib : free, malloc;
 import base.numbers : higherOf;
+import client.lettering : Lettering;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
-import common.material : Materials, materialCount;
+import common.material : Materials, has, materialCount;
 import contract.material : Material;
 
 static assert(MARK_JOINS == WINDOWS_PER_SIDE);
@@ -42,9 +43,16 @@ size_t textureBytes(ref const Materials materials) {
 
 void fillFirstMip(ref const Materials materials, ubyte[] pixels) {
     size_t layerBytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
+    Lettering lettering;
     foreach (layer; 0 .. materials.textureLayers()) {
-        materials.fillLayer(Material(cast(ubyte)(layer + 1)), pixels[layer * layerBytes .. (layer + 1) * layerBytes]);
+        Material material = Material(cast(ubyte)(layer + 1));
+        ubyte[] texels = pixels[layer * layerBytes .. (layer + 1) * layerBytes];
+        materials.fillLayer(material, texels);
+        if (materials.lettered.has(material)) {
+            lettering.write(materials.letterings.ptr[material.id], materials.inks.ptr[material.id], texels);
+        }
     }
+    lettering.release();
 }
 
 void downsample(uint layers, const(ubyte)[] from, ubyte[] to, uint side) {

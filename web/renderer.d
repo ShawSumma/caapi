@@ -1,6 +1,6 @@
 module web.renderer;
 
-import core.stdc.math : lround;
+import core.stdc.math : fabsf, lround;
 import core.stdc.stdlib : free;
 import base.array : Array, grownCapacity;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
@@ -10,6 +10,7 @@ import base.parallel : Help;
 import base.units : Speed, Time;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
 import client.farlamps : FarLamp, FarLampPush;
+import client.farlands : LIT_NONE, LIT_PER_CHUNK, LandUniforms, MOST_LIT_PLANES;
 import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.matrices : determinant, matrixMultiply, transformed;
@@ -37,6 +38,7 @@ enum uint UNIFORM_BLOCK_BYTES = 16384;
 
 enum string NATIVE_VERSION_LINE = "#version 450";
 enum string WEB_VERSION_LINE = "#version 300 es";
+enum string SHEEN_LINE = "\n#define SHEEN";
 enum string INCLUDE_START = "#include \"";
 
 struct ShaderHeader {
@@ -44,8 +46,9 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[16] SHADER_HEADERS = [
+immutable ShaderHeader[17] SHADER_HEADERS = [
     ShaderHeader("air.h", import("air.h")),
+    ShaderHeader("water.h", import("water.h")),
     ShaderHeader("land.h", import("land.h")),
     ShaderHeader("far.h", import("far.h")),
     ShaderHeader("dither.h", import("dither.h")),
@@ -96,6 +99,10 @@ string webShader()(string source) {
     return WEB_VERSION_LINE ~ expanded(source[NATIVE_VERSION_LINE.length .. $]);
 }
 
+string sheenShader()(string source) {
+    return WEB_VERSION_LINE ~ SHEEN_LINE ~ expanded(source[NATIVE_VERSION_LINE.length .. $]);
+}
+
 enum Program : uint {
     voxels,
     highlight,
@@ -107,6 +114,8 @@ enum Program : uint {
     post,
     farLamp,
     glare,
+    veil,
+    sheen,
 }
 
 struct ProgramSource {
@@ -125,6 +134,8 @@ immutable ProgramSource[Program.max + 1] PROGRAM_SOURCES = [
     Program.post: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("post.frag"))),
     Program.farLamp: ProgramSource(webShader(import("farlamp.vert")), webShader(import("farlamp.frag"))),
     Program.glare: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("glare.frag"))),
+    Program.veil: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("veil.frag"))),
+    Program.sheen: ProgramSource(webShader(import("voxels.vert")), sheenShader(import("voxels.frag"))),
 ];
 
 static assert(CommonUniforms.sizeof <= UNIFORM_BLOCK_BYTES);
@@ -135,9 +146,38 @@ struct VisibleChunk {
     uint vertexCount;
     float reversed;
     uint detailStart;
+    uint[LIT_WORDS] lit;
 }
 
-static assert(VisibleChunk.sizeof == 20 * float.sizeof);
+enum uint LIT_WORDS = LIT_PER_CHUNK / uint.sizeof;
+static assert(VisibleChunk.sizeof == 22 * float.sizeof);
+
+uint[LIT_WORDS] groundsLighting(ref const LandUniforms lands, Vec4!float at) {
+    float[LIT_PER_CHUNK] reached = float.infinity;
+    ubyte[LIT_PER_CHUNK] found = LIT_NONE;
+    uint index = 0;
+    while (index < MOST_LIT_PLANES && Vec4!float(lands.litNormals[index]).dot(Vec4!float(lands.litNormals[index])) > 0) {
+        float apart = fabsf(Vec4!float(lands.litNormals[index]).minkowski(at));
+        uint place = LIT_PER_CHUNK;
+        while (place > 0 && reached[place - 1] > apart) {
+            if (place < LIT_PER_CHUNK) {
+                reached[place] = reached[place - 1];
+                found[place] = found[place - 1];
+            }
+            place -= 1;
+        }
+        if (place < LIT_PER_CHUNK) {
+            reached[place] = apart;
+            found[place] = cast(ubyte) index;
+        }
+        index += 1;
+    }
+    uint[LIT_WORDS] made;
+    foreach (place, plane; found) {
+        made[place / uint.sizeof] |= cast(uint) plane << (8 * (place % uint.sizeof));
+    }
+    return made;
+}
 
 extern (C) nothrow @nogc {
     void web_gl_program(uint program, const(char)* vertex, uint vertexLength, const(char)* fragment, uint fragmentLength);
@@ -148,6 +188,7 @@ extern (C) nothrow @nogc {
     void web_gl_upload_details(uint offset, uint count, const(FaceDetail)* details);
     void web_gl_begin(const(CommonUniforms)* uniforms, uint bytes);
     void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed, uint clearPass);
+    void web_gl_compose();
     void web_gl_highlight(const(HighlightTarget)* target);
     void web_gl_marker(const(Marker)* marker, uint count);
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, const(PostSettings)* settings);
@@ -250,7 +291,7 @@ struct WebMeshes {
                     if (chunks.at(drawableChunks.ptr[drawable]).marks.has(ChunkMark.blended)) {
                         blendedAt.append(cast(uint) visible.length);
                     }
-                    visible.append(VisibleChunk(transform, record.faceOffset * VERTICES_PER_FACE, record.faceCount * VERTICES_PER_FACE, reversed, record.detailStart));
+                    visible.append(VisibleChunk(transform, record.faceOffset * VERTICES_PER_FACE, record.faceCount * VERTICES_PER_FACE, reversed, record.detailStart, groundsLighting(uniforms.lands, center)));
                 }
             }
         }
@@ -371,6 +412,7 @@ struct WebRenderer {
             web_gl_far_lamp_draw(cast(uint) far.lamps.lamps.length, &lampPush);
         }
         web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.absorbing);
+        web_gl_compose();
         web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.reflecting);
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {

@@ -496,10 +496,10 @@ struct Renderer {
         VkClearValue[3] clears;
         clears[0].color.float32 = [0, 0, 0, CLEAR_GLOW];
         clears[1].depthStencil.depth = CLEAR_DEPTH;
-        clears[2].color.float32 = [1, 1, 1, 1];
+        clears[2].color.float32 = [0, 0, 0, 0];
         beginPass(commands, swapchain.renderPass, swapchain.sceneFramebuffer, swapchain.sceneExtent, clears[]);
         if (scene == Scene.world) {
-            recordScene(commands, target);
+            recordScene(commands);
         }
         timer.mark(commands, SCENE_END_STAMP);
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
@@ -510,6 +510,10 @@ struct Renderer {
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
         if (scene == Scene.world) {
             compose.draw(commands, voxels.commonSet, landMap.set);
+        }
+        vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
+        if (scene == Scene.world) {
+            recordSurfaces(commands, target);
         }
         timer.mark(commands, COMPOSE_END_STAMP);
         vkCmdEndRenderPass(commands);
@@ -551,10 +555,13 @@ struct Renderer {
         }
     }
 
-    void recordScene(VkCommandBuffer commands, Maybe!HighlightTarget target) {
+    void recordScene(VkCommandBuffer commands) {
         recordVoxels(commands, voxels.pipeline, ClearPass.solid, meshes.commands.buffer);
         farLampPipeline.draw(commands, voxels.commonSet);
         recordVoxels(commands, voxels.absorbPipeline, ClearPass.absorbing, meshes.clearCommands.buffer);
+    }
+
+    void recordSurfaces(VkCommandBuffer commands, Maybe!HighlightTarget target) {
         recordVoxels(commands, voxels.sheenPipeline, ClearPass.reflecting, meshes.clearCommands.buffer);
         if (target.exists) {
             highlight.draw(commands, voxels.commonSet, target.value);

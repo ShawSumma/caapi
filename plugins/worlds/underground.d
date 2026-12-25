@@ -1,12 +1,13 @@
 module plugins.worlds.underground;
 
-import core.stdc.math : ceil, fabs, floor;
+import core.stdc.math : ceil, fabs;
 import contract.api : Api, Declare, dataOf;
 import contract.binding : List, Named, Text;
 import contract.grounds : LookBelow = Below, Risen, Thickness;
 import contract.material : Material;
-import contract.site : Box, Site, SitePart, Span;
+import contract.site : Cover, Site, SitePart, Span;
 import contract.tags : KindTag, RoomTag, tagNamed;
+import plugins.backrooms.rooms : SHAFT;
 import blocks = plugins.blocks.blocks;
 import plugins.blocks.subway : subwayRoomAt;
 import caves = plugins.caves.graph;
@@ -20,18 +21,17 @@ import lattice = plugins.lattice.lattice;
 import plugins.lattice.maze : hangMaze;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.weave : Rule;
-import plugins.backrooms.rooms : SHAFT;
-import plugins.turtle.turtle : Found, Lie, MouthAbove, Turtle, UPRIGHT_ELEVATION, WellSegment, backOf, boxOf, flightAt, isTrunkLevel, isTrunkMouth, lieOf, mouthAbove, nearEndOf, upwardFrom, wellSegmentOf;
+import plugins.turtle.turtle : Depth, Found, Lie, MouthAbove, Pass, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, flightAt, isTrunkLevel, isTrunkMouth, laidFlat, layLamp, lieOf, mouthAbove, nearEndOf, reversed, upwardFrom, wellSegmentOf, wholeDepthOf;
 import plugins.worlds.finds : findRoomOf, finds;
 import plugins.worlds.homesteads : SHELTER_SLACK, homesteadRoom, shelterAlong, standingAt;
 import plugins.worlds.ruins : isInRuin, ruins;
 import plugins.worlds.temples : isInTemple, temples;
 import plugins.worlds.trails : trailAlong;
-import plugins.worlds.tuning : Fixtures, Land, Pass, Tuning, Worlds;
+import plugins.worlds.tuning : Fixtures, Land, Tuning, Worlds;
 
 enum int POST_HEIGHT = 2;
-enum Span MARK_ACROSS = Span(-caveTables.LANDING_HALF, -caveTables.LANDING_HALF);
-enum Span POST_ALONG = Span(caveTables.LANDING_HALF - 1, caveTables.LANDING_HALF - 1);
+enum Span MARK_ACROSS = at(-caveTables.LANDING_HALF);
+enum Span POST_ALONG = at(caveTables.LANDING_HALF - 1);
 enum uint ESCHER_DROP = 3;
 enum Span DROP_HOLE = Span(-SHAFT - 1, SHAFT);
 enum uint MOST_ROUTE_TRIES = 300;
@@ -210,7 +210,7 @@ struct Below {
 Below belowOf(Turtle start, Lie lie) {
     double edge = start.edgeCells();
     if (fabs(lie.far - lie.near + edge) < SHELTER_SLACK) {
-        return belowPost(start.pitchUp().pitchUp(), lie.near, edge);
+        return belowPost(reversed(start), lie.near, edge);
     } else if (fabs(lie.near - lie.far + edge) < SHELTER_SLACK) {
         return belowPost(start.forward(1), lie.far, edge);
     } else {
@@ -219,10 +219,9 @@ Below belowOf(Turtle start, Lie lie) {
 }
 
 Below belowPost(Turtle post, double height, double edge) {
-    double levels = -height / edge;
-    int depth = cast(int) floor(levels + 0.5);
-    if (depth >= 0 && fabs(levels - depth) * edge < SHELTER_SLACK) {
-        return Below(post.forward(depth).rollLeft().pitchDown(), post.rollLeft().pitchDown(), depth, Found.some);
+    Depth depth = wholeDepthOf(height, edge, SHELTER_SLACK);
+    if (depth.found == Found.some && depth.edges >= 0) {
+        return Below(laidFlat(post.forward(depth.edges)), laidFlat(post), depth.edges, Found.some);
     } else {
         return Below.init;
     }
@@ -238,13 +237,11 @@ void findsBelow(Turtle start, Lie lie, ref const Land land, ref const Risen rise
 }
 
 bool isUnderWell(Turtle end, double height, KindTag stacks) {
-    double edge = end.edgeCells();
-    double levels = -height / edge;
-    int depth = cast(int) floor(levels + 0.5);
-    if (depth > 0 && fabs(levels - depth) * edge < SHELTER_SLACK) {
+    Depth depth = wholeDepthOf(height, end.edgeCells(), SHELTER_SLACK);
+    if (depth.found == Found.some && depth.edges > 0) {
         Turtle post = upwardFrom(end);
-        Turtle top = post.forward(depth);
-        return post.openPen().rise() > UPRIGHT_ELEVATION && fabs(top.openPen().height()) < SHELTER_SLACK && top.rollLeft().pitchDown().probeRising() == stacks;
+        Turtle top = post.forward(depth.edges);
+        return post.openPen().rise() > UPRIGHT_ELEVATION && fabs(top.openPen().height()) < SHELTER_SLACK && laidFlat(top).probeRising() == stacks;
     } else {
         return false;
     }
@@ -279,7 +276,7 @@ Turtle dropColumnFrom(Turtle at, ref const Risen risen) {
     if (risen.tag == escher.ESCHER_TAG) {
         return up;
     } else {
-        return up.pitchUp().pitchUp();
+        return reversed(up);
     }
 }
 
@@ -298,25 +295,17 @@ void trunkMark(Turtle start, Lie lie, Pass pass, ref const Fixtures fixtures) {
     if (segment.found == Found.some && isTrunkMouth(segment.mouth) && isTrunkLevel(segment.mouth, segment.above + 1)) {
         Turtle top = flightAt(segment.mouth).frame.forward(segment.above);
         int over = top.edgeCells() - 2;
-        Box lamp = boxOf(MARK_ACROSS, MARK_ACROSS, Span(over, over));
-        final switch (pass) {
-            case Pass.paint:
-                top.paint(fixtures.watchLamp, lamp);
-                break;
-            case Pass.lamps:
-                top.emit(fixtures.watchLamp, lamp);
-                break;
-        }
+        layLamp(top, pass, fixtures.watchLamp, boxOf(MARK_ACROSS, MARK_ACROSS, at(over)), Cover.over);
     }
 }
 
 void mouthMark(Turtle start, Lie lie, ref const Fixtures fixtures) {
     MouthAbove mouth = mouthAbove(start, lie);
     if (mouth.found == Found.some && isTrunkMouth(mouth.up)) {
-        Turtle up = flightAt(mouth.up.pitchUp().pitchUp()).frame.pitchUp().pitchUp();
+        Turtle up = reversed(flightAt(reversed(mouth.up)).frame);
         int top = cast(int) ceil(mouth.up.probeRelief()) + POST_HEIGHT;
         up.paint(fixtures.cairn, boxOf(MARK_ACROSS, POST_ALONG, Span(0, top - 1)));
-        up.paint(fixtures.watchLamp, boxOf(MARK_ACROSS, POST_ALONG, Span(top, top)));
+        up.paint(fixtures.watchLamp, boxOf(MARK_ACROSS, POST_ALONG, at(top)));
     }
 }
 

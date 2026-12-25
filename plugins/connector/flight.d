@@ -165,8 +165,8 @@ Drawing tiltedAside(Drawing axis, double tilt, double away) {
     return axis.turn(-QUARTER_TURN, 0).turn(0, tilt).forward(away).turn(0, -tilt).turn(QUARTER_TURN, 0);
 }
 
-Drawing laneAt(Drawing centre, double aside, double down) {
-    return tiltedAside(besideAxis(centre, 1, down), QUARTER_TURN, aside);
+Drawing laneAt(Drawing center, double aside, double down) {
+    return tiltedAside(besideAxis(center, 1, down), QUARTER_TURN, aside);
 }
 
 Drawing towardOf(Drawing from, Drawing to) {
@@ -436,7 +436,7 @@ struct Grounding {
         }
     }
 
-    Drawing centreAt(Station station) const {
+    Drawing centerAt(Station station) const {
         return besideAxis(floorAt(station), -1, FLOOR_LEVEL);
     }
 
@@ -477,12 +477,12 @@ struct Sweep {
     Grounding ground;
 
     void add(Station station, Lay lay) {
-        pieces[count] = Piece(ground.centreAt(station), lay);
+        pieces[count] = Piece(ground.centerAt(station), lay);
         count += 1;
     }
 
     Stride strideTo(Station station) const {
-        Drawing at = ground.centreAt(station);
+        Drawing at = ground.centerAt(station);
         if (!ground.isWithinReach(at) || ground.isBlockedAt(at)) {
             return Stride(Stepping.blocked);
         } else {
@@ -496,7 +496,7 @@ struct Sweep {
     }
 
     Stepping levellingTo(Station station) const {
-        Drawing at = ground.centreAt(station);
+        Drawing at = ground.centerAt(station);
         double most = MOST_STEPS;
         if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < -most) {
             return Stepping.blocked;
@@ -518,7 +518,7 @@ struct Sweep {
             piece += 1;
         }
         piece = 0;
-        while (stepping == Stepping.open && (piece < LANDING_PIECES || (piece < MOST_LANDING_PIECES && !isDoorAt(ground.centreAt(going))))) {
+        while (stepping == Stepping.open && (piece < LANDING_PIECES || (piece < MOST_LANDING_PIECES && !isDoorAt(ground.centerAt(going))))) {
             if (recording == Recording.kept) {
                 add(going, Lay.landing);
             }
@@ -537,7 +537,7 @@ struct Sweep {
             return false;
         } else {
             Landing probe = landFrom(station, Recording.probed);
-            Drawing door = ground.centreAt(probe.door);
+            Drawing door = ground.centerAt(probe.door);
             return probe.stepping == Stepping.open && floorOverLand(door) <= gap && ground.isNearerOwn(door) && isDoorAt(door);
         }
     }
@@ -551,7 +551,7 @@ struct Sweep {
             going = onward(going, 0, FLIGHT_STEP * ground.cell);
         }
         uint piece = LANDING_PIECES;
-        while (piece <= MOST_LANDING_PIECES && !isLowDoor(ground.centreAt(going), gap)) {
+        while (piece <= MOST_LANDING_PIECES && !isLowDoor(ground.centerAt(going), gap)) {
             going = onward(going, 0, FLIGHT_STEP * ground.cell);
             piece += 1;
         }

@@ -1,7 +1,7 @@
 module client.farlamps;
 
 import core.stdc.math : acosf, asinf, asinhf, coshf, sinh, sinhf, sqrtf;
-import core.stdc.stdlib : calloc, free;
+import core.stdc.stdlib : free;
 import base.array : Array;
 import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap, Present;
@@ -15,7 +15,7 @@ import client.growing : lampCallsOf, tileCallsOf, worldHost;
 import client.hosting : cellLengthOf;
 import client.texels : CHANNEL_MOST;
 import client.tilepaint : TaskEnd;
-import client.tiles : TileHost, TileMode, tileApi;
+import client.tiles : TileHost, TileMode, makeTileHost;
 import client.world : LocalWorld, Rider;
 import common.color : SRGB_LINEAR_SLOPE;
 import common.graph : Graph, NodeId;
@@ -177,12 +177,8 @@ LampAgreement agreementWithin(ref const FarLamps far, ref LocalWorld world, floa
 }
 
 TileHost* lampHost(ref const Graph graph) {
-    TileHost* host = cast(TileHost*) calloc(1, TileHost.sizeof);
-    *host = TileHost.init;
-    host.api = tileApi(host);
-    host.calls = tileCallsOf(graph);
+    TileHost* host = makeTileHost(tileCallsOf(graph), worldHost(graph).worlds);
     host.running = lampCallsOf(graph);
-    host.worlds = worldHost(graph).worlds;
     host.mode = TileMode.emitting;
     return host;
 }

@@ -9,7 +9,7 @@ canopy-materials materials {
     trunk -> base:jungle-wood
     leaves -> base:oak-leaves
     hut -> base:birch-wood
-    roof -> base:red-sandstone
+    roof -> base:ferric-sandstone
     bridge -> base:spruce-wood
     vine -> base:hangvine
 }

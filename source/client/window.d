@@ -17,8 +17,18 @@ enum KeyAction : ubyte {
     repeated,
 }
 
+enum PointerGrab : ubyte {
+    freed,
+    held,
+}
+
+enum WindowLife : ubyte {
+    closed,
+    opened,
+}
+
 struct KeyEvent {
-    string name;
+    const(char)[] name;
     KeyAction action;
 }
 

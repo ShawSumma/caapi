@@ -9,8 +9,8 @@ import contract.tags : KindTag;
 import plugins.carve.carve : Cell3, Choice, Slab, Triad, emit, isOwnedBy, slabAt, triadAt, upwardOf;
 import plugins.caves.caves : Cut, Relief, Scene, SpaceGrid, choiceAt, cutOf, cutSpaceOf, floorDressed, levelAcross, nearestStep, reliefAround, sceneAt, surfaceAt, underDressed;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
-import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, LINING_SIDES, LOOK, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, Caves, wellUnder;
-import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, backOf, boxOf, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, lieOf, mouthAbove, negated, settled, treadAround, treadRhythm, unitOf, wellSegmentOf, wellTreadAt, wound;
+import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, LOOK, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, wellUnder;
+import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, lieOf, mouthAbove, negated, reversed, rimBoxes, settled, treadAround, treadRhythm, unitOf, wellSegmentOf, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, noiseAt, plus;
 
 void paintEnd(Turtle frame, Way own, ref Bed bed) {
@@ -44,9 +44,6 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
         Turtle start = Turtle(api, site);
         paintEnd(start, Way.zPlus, bed);
         paintEnd(start.forward(1), Way.zMinus, bed);
-    }
-    if (bed.mouth != Mouth.none) {
-        Turtle start = Turtle(api, site);
         Lie lie = lieOf(start);
         Well kind = wellUnder(bed.materials, risen.tag);
         Found sunk = well(start, lie, kind, bed);
@@ -199,7 +196,7 @@ void drain(Turtle start, Lie lie, ref Bed bed, Material stair) {
                 if (isStairDrain(hash, bed)) {
                     stairDown(Flight(top, Winding.straight), 0, stair, WellShape.spiral);
                 } else {
-                    Span chute = Span(-CHUTE_HALF, CHUTE_HALF - 1);
+                    Span chute = centered(CHUTE_HALF);
                     top.paint(Material.none, boxOf(chute, chute, Span(0, cast(int) edge - DRAIN_SHORT)));
                 }
                 landing(top, stair, Onward.ends);
@@ -262,19 +259,17 @@ void trunk(Turtle mouth, int above, ref const Well kind, ref Bed bed) {
 }
 
 void landing(Turtle top, Material stair, Onward onward) {
-    int last = top.edgeCells() - 1;
-    Span level = Span(last, last);
-    Span deck = Span(-LANDING_HALF, LANDING_HALF - 1);
+    Span level = at(top.edgeCells() - 1);
+    Span deck = centered(LANDING_HALF);
     final switch (onward) {
         case Onward.ends:
             top.paint(stair, boxOf(deck, deck, level));
             break;
         case Onward.continues:
-            Span port = Span(-PORT, PORT - 1);
-            top.paint(stair, boxOf(Span(-LANDING_HALF, -PORT - 1), deck, level));
-            top.paint(stair, boxOf(Span(PORT, LANDING_HALF - 1), deck, level));
-            top.paint(stair, boxOf(port, Span(-LANDING_HALF, -PORT - 1), level));
-            top.paint(stair, boxOf(port, Span(PORT, LANDING_HALF - 1), level));
+            Span port = centered(PORT);
+            foreach (box; boxesAround(deck, deck, port, port, level)) {
+                top.paint(stair, box);
+            }
             break;
     }
 }
@@ -285,7 +280,7 @@ void wellMouth(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
         Turtle up = mouth.up;
         int ground = cast(int) ceil(up.probeRelief());
         Turtle column = settled(up);
-        Span port = Span(-PORT, PORT - 1);
+        Span port = centered(PORT);
         column.paint(Material.none, boxOf(port, port, Span(0, ground + WELL_ROOM)));
         lining(column, kind, Span(0, ground - 1));
         stairUp(up, ground, kind, bed);
@@ -293,14 +288,14 @@ void wellMouth(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
 }
 
 void stairUp(Turtle up, int ground, ref const Well kind, ref Bed bed) {
-    Turtle mouth = up.pitchUp().pitchUp();
+    Turtle mouth = reversed(up);
     Flight flight = flightAt(mouth);
     WellShape shape = shapeOf(mouth, bed);
     Material stair = stairOf(kind, shape, bed);
-    Turtle turned = flight.frame.pitchUp().pitchUp();
+    Turtle turned = reversed(flight.frame);
     foreach (height; 1 .. ground + 1) {
         Tread tread = wound(treadOf(shape, -height), flight.winding);
-        turned.paint(stair, boxOf(tread.x, negated(tread.y), Span(height - 1, height - 1)));
+        turned.paint(stair, boxOf(tread.x, negated(tread.y), at(height - 1)));
     }
     if (ground > 0 && shape == WellShape.spiral) {
         turned.paint(stair, boxOf(NEWEL, NEWEL, Span(0, ground - 1)));
@@ -357,11 +352,9 @@ Span liningOf(ref const Well kind, ref Bed bed, int above, int edge) {
 
 void lining(Turtle top, ref const Well kind, Span z) {
     if (z.low <= z.high) {
-        Span across = Span(-PORT - 1, PORT);
-        foreach (side; LINING_SIDES) {
-            Span wall = Span(side, side);
-            top.replace(kind.lining, boxOf(wall, across, z));
-            top.replace(kind.lining, boxOf(across, wall, z));
+        Span across = centered(PORT + 1);
+        foreach (box; rimBoxes(across, across, z)) {
+            top.replace(kind.lining, box);
         }
     }
 }
@@ -370,7 +363,7 @@ void stairDown(Flight flight, int above, Material stair, WellShape shape) {
     Turtle top = flight.frame.forward(above);
     int edge = top.edgeCells();
     int descended = above * edge;
-    Span port = Span(-PORT, PORT - 1);
+    Span port = centered(PORT);
     Span whole = Span(0, edge - 1);
     top.paint(Material.none, boxOf(port, port, whole));
     if (shape == WellShape.spiral) {

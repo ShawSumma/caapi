@@ -11,11 +11,12 @@ import caves = plugins.caves.graph;
 import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
-import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, middle, upright;
+import plugins.turtle.turtle : CORNER_WAYS, Found, Turtle, aroundCorner, higherOf, middle, reversed, upright;
 import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, housedUnder;
-import plugins.worlds.homesteads : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
+import plugins.worlds.homesteads : Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
 import plugins.worlds.ruins : isRuinVertex, overRock;
-import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
+import plugins.worlds.templedesign : altarSpotOf, standOf;
+import plugins.worlds.temples : Placed, columnSpotOf, placedUnder;
 import plugins.worlds.trails : isMouthAt;
 import plugins.worlds.tuning : Land, Worlds;
 
@@ -133,7 +134,7 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
             path = onwardFrom(path, edge);
         }
         Turtle down = path.pitchDown();
-        *seen = doorSighting(down.forward(LANDINGS).pitchUp().pitchUp());
+        *seen = doorSighting(reversed(down.forward(LANDINGS)));
         seen.legs[0] = Leg(down.site, LANDINGS);
         seen.legCount = 1;
         return true;
@@ -142,25 +143,21 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 
 void declareShips(const(Declare)* declare) {
     seek(declare, "Ship entrance", &probeShipDoor);
-    seek(declare, "First hinge of the Ship", &probeShipPivot);
+    seek(declare, "Ship hinge", &probeShipPivot);
     CabinKind light = CabinKind.light;
     CabinKind heavy = CabinKind.heavy;
-    seek(declare, "Ochre (moon)", &probeMoon, light);
-    seek(declare, "Monu (moon)", &probeMoon, heavy);
-}
-
-Turtle[GROUND_EDGES] quartersAt(Turtle vertex) {
-    return aroundCorner(vertex);
+    seek(declare, "Ochre", &probeMoon, light);
+    seek(declare, "Monu", &probeMoon, heavy);
 }
 
 bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
-    Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
+    Turtle[CORNER_WAYS] around = aroundCorner(Turtle(api, site));
     uint index = 0;
-    while (index < GROUND_EDGES && !(isPalaceFace(around[index], *land) && isDoorCorner(around[index]))) {
+    while (index < CORNER_WAYS && !(isPalaceFace(around[index], *land) && isDoorCorner(around[index]))) {
         index += 1;
     }
-    if (index < GROUND_EDGES) {
+    if (index < CORNER_WAYS) {
         float height = cast(float) higherOf(0.0, floor(around[index].probeRelief())) + SIGHT_LIFT;
         *seen = Sighting(upright(around[index]).site, Spot(DOOR_MIDDLE, -DOOR_AHEAD, height), Spot(DOOR_MIDDLE, 0, height));
         return true;
@@ -171,12 +168,12 @@ bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) 
 
 bool probeCrown(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
-    Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
+    Turtle[CORNER_WAYS] around = aroundCorner(Turtle(api, site));
     uint index = 0;
-    while (index < GROUND_EDGES && !(!isPalaceFace(around[index], *land) && isCrownFace(around[index], *land))) {
+    while (index < CORNER_WAYS && !(!isPalaceFace(around[index], *land) && isCrownFace(around[index], *land))) {
         index += 1;
     }
-    if (index < GROUND_EDGES) {
+    if (index < CORNER_WAYS) {
         float height = groundCells(around[index]);
         *seen = Sighting(upright(around[index]).site, Spot(BESIDE_CROWN, BESIDE_CROWN, height), Spot(CROWN_MIDDLE, CROWN_MIDDLE, height + 2 * SIGHT_LIFT));
         return true;
@@ -227,9 +224,9 @@ bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
         Spot stand = Spot(2.5f, 0.5f, floorCell);
         Spot toward = Spot(0, 0, floorCell);
         if (wanted == Find.geode) {
-            float centre = housed.placed.top + FIND_ABOVE - GEODE_RADIUS;
-            stand = Spot(0.5f, 0.5f, centre);
-            toward = Spot(GEODE_RADIUS, 0.5f, centre);
+            float center = housed.placed.top + FIND_ABOVE - GEODE_RADIUS;
+            stand = Spot(0.5f, 0.5f, center);
+            toward = Spot(GEODE_RADIUS, 0.5f, center);
         }
         *seen = Sighting(upright(vertex).site, stand, toward);
         return true;

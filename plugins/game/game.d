@@ -7,6 +7,7 @@ import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.readiness : Readiness;
+import base.stdio : printed;
 import base.units : Acceleration, Angle, AngularSpeed, Blocks, Length, Rate, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, plus, rejectAlong, scaled;
 import client.arrivals : generateNow;
@@ -48,7 +49,7 @@ import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
-import plugins.game.areas : Areas, Arrival, closedMap, openedMap;
+import plugins.game.areas : Areas, Travel, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Extra, Rules;
@@ -429,7 +430,7 @@ struct Game {
     @(Lasts.world) Ride ride;
     @(Lasts.run) IdSet owned;
     @(Lasts.run) Noticed noticed;
-    @(Lasts.run) IdSet goalsDone;
+    @(Lasts.run) IdSet questsDone;
     @(Lasts.run) Bits beenCraftable;
     uint nextCraftable;
     @(Lasts.run) MaybeIndex!uint followed;
@@ -705,7 +706,7 @@ struct Game {
 
     void standAs(CharacterState placed) {
         characterState = placed;
-        areas.arrival = Arrival.placed;
+        areas.travel = Travel.placed;
         resetView();
         resetCompass();
     }
@@ -1017,9 +1018,9 @@ struct Game {
                     clones.ptr[found.value].name = done.text;
                 }
                 break;
-            case NameOwner.cardMark:
+            case NameOwner.cardNote:
                 if (done.id < cardStates.length) {
-                    cardStates.ptr[done.id].mark = done.text;
+                    cardStates.ptr[done.id].note = done.text;
                 }
                 break;
             case NameOwner.search:
@@ -1343,8 +1344,9 @@ struct Game {
         if (!rumor.exists) {
             return false;
         } else if (noticed.has(rumor.value.id)) {
-            Note made = {kind: NoteKind.told, label: crafting.insights.ptr[rumor.value.id].title};
-            post(made);
+            char[NOTE_CAPACITY] buffer;
+            const(char)[] title = crafting.insights.ptr[rumor.value.id].title;
+            write(0, printed(buffer[], "Already in your journal: %.*s.", cast(int) title.length, title.ptr));
             return true;
         } else {
             learn(rumor.value);
@@ -1538,7 +1540,7 @@ struct Game {
         recordFrame(this, input.yaw + turnedAside.yaw, input.pitch + turnedAside.pitch, input.held, dt);
         turnedAside = Turned.init;
         float moveX = axisValue(input.held, Key.right) - axisValue(input.held, Key.left);
-        float moveY = axisValue(input.held, Key.up) - axisValue(input.held, Key.down);
+        float moveY = axisValue(input.held, Key.jump) - axisValue(input.held, Key.sink);
         float moveZ = axisValue(input.held, Key.back) - axisValue(input.held, Key.forward);
         foreach (extension; linkage.extensions) {
             extension.step(this, dt);
@@ -1636,7 +1638,7 @@ struct Game {
     }
 
     Jump jumpFrom(Flags!Key held) const {
-        if (held.has(Key.up) && !lastHeld.has(Key.up)) {
+        if (held.has(Key.jump) && !lastHeld.has(Key.jump)) {
             return Jump.pressed;
         } else {
             return Jump.none;

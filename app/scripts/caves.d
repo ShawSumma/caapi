@@ -1,14 +1,22 @@
 module app.scripts.caves;
 
 import core.stdc.math : atan2f, coshf, fabs, log, sinhf, sqrt, sqrtf;
+import app.bouldercensus : FoundBoulder, searchBoulders;
+import app.script : Script, degrees, materialNamed, named;
+import climb = app.scripts.climb;
+import app.scripts.grounds : BENEATH_EDGES, Beneath, ensureUnderGround;
+import app.scripts.views : AIM_ASIDE, aimAt, noclip;
+import walk = app.scripts.walk : SETTLE_SECONDS, ensureVertex;
+import app.voidregions : Sought, placeOfKind;
+import app.voidsites : seedUnderSpawn;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : PRECISE_PI, higherOf;
+import base.units : Length;
+import base.vector3 : Vec3, scaled;
 import client.farfield : SurfaceColors;
 import client.farlands : FarLands, LandPlanes, LandUniforms, landPlanesAt;
 import client.world : LocalWorld;
-import base.numbers : HALF_TURN, higherOf;
-import base.units : Length;
-import base.vector3 : Vec3, scaled;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.node : ChunkSlot, ChunkState;
@@ -17,19 +25,12 @@ import common.worldgen.climatehere : ensureBottomAt, ensurePlaneHeight, ensureUn
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.structure : SiteFrame, nodeToNode, sitePlacement;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import contract.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import app.script : Script, degrees, materialNamed, named;
-import app.bouldercensus : FoundBoulder, searchBoulders;
-import app.voidregions : Sought, placeOfKind;
-import app.voidsites : seedUnderSpawn;
-import app.scripts.views : AIM_ASIDE, aimAt, noclip;
-import climb = app.scripts.climb;
-import walk = app.scripts.walk : SETTLE_SECONDS, ensureVertex;
 
 enum uint MOST_FLOOR_TRIES = 256;
 
@@ -104,7 +105,7 @@ void cavesRim(ref Script view) {
     view.enterRoute();
     view.look(view.needWaypoint(2).yaw, degrees(0));
     view.mode(MovementMode.noclip);
-    noclip(view, CAVES_RIM_RISE, Key.up);
+    noclip(view, CAVES_RIM_RISE, Key.jump);
     noclip(view, CAVES_RIM_BACK, Key.back);
     view.look(degrees(0), degrees(40));
     view.step();
@@ -115,7 +116,7 @@ void mouthView(string kind, float rise, float back, double pitch)(ref Script vie
     view.enterRoute();
     view.look(view.needWaypoint(2).yaw, degrees(0));
     view.mode(MovementMode.noclip);
-    noclip(view, rise, Key.up);
+    noclip(view, rise, Key.jump);
     noclip(view, back, Key.back);
     view.look(degrees(0), degrees(pitch));
     view.step();
@@ -138,7 +139,7 @@ void cavesGlow(ref Script view) {
     view.live();
     view.enterRoute(CAVES_DEEP_STOP);
     view.mode(MovementMode.noclip);
-    noclip(view, GLOW_DEPTH, Key.down);
+    noclip(view, GLOW_DEPTH, Key.sink);
     view.wait(CAVES_LOAD_SECONDS);
     view.look(degrees(0), degrees(-CAVES_PITCH_RESET));
     view.look(degrees(0), degrees(CAVES_PITCH_RESET / 2));
@@ -159,7 +160,7 @@ void cavesCrystal(ref Script view) {
     view.structure("caves");
     view.enterRoute(CAVES_DEEP_STOP);
     view.mode(MovementMode.noclip);
-    noclip(view, CRYSTAL_DEPTH, Key.down);
+    noclip(view, CRYSTAL_DEPTH, Key.sink);
     view.game.generateWithin(Position.origin(), Length(CAVES_FOUND_REACH));
     Maybe!Position beam = openFloorOf(view, view.game.materialNamed("caves:selenite"), CAVES_RISE, CRYSTAL_ROOM);
     view.check(beam.exists, "no selenite among the first %u found has %.2f of open room in front of it", MOST_FLOOR_TRIES, CRYSTAL_ROOM);
@@ -175,14 +176,14 @@ void foundIn(string name, string wanted, float depth, float rise, float back, do
     view.live();
     view.mode(MovementMode.noclip);
     if (depth > 0) {
-        noclip(view, depth, Key.down);
+        noclip(view, depth, Key.sink);
     }
     view.wait(CAVES_LOAD_SECONDS);
     Maybe!Position found = firstOf(view, view.game.materialNamed(wanted));
     view.check(found.exists, "found no %s among %u loaded nodes of %s", wanted.ptr, view.game.world.graph.slotCount, name.ptr);
     if (found.exists) {
         view.game.placeAt(view.game.world.graph.ensureNormalized(found.value), Length(0));
-        noclip(view, rise, Key.up);
+        noclip(view, rise, Key.jump);
         noclip(view, back, Key.back);
         view.look(degrees(0), degrees(pitch));
     }
@@ -260,7 +261,7 @@ void underUp(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
     view.mode(MovementMode.noclip);
-    noclip(view, UNDER_UP_DROP, Key.down);
+    noclip(view, UNDER_UP_DROP, Key.sink);
     view.look(degrees(0), degrees(UNDER_UP_PITCH));
     view.step();
 }
@@ -271,7 +272,7 @@ enum double VOID_PITCH = -20;
 void voidBelow(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
-    noclip(view, VOID_DEPTH, Key.down);
+    noclip(view, VOID_DEPTH, Key.sink);
     view.look(degrees(0), degrees(VOID_PITCH));
     view.step();
 }
@@ -283,7 +284,7 @@ void underCave(float depth)(ref Script view) {
     view.defaultWorld();
     view.live();
     view.mode(MovementMode.noclip);
-    noclip(view, depth, Key.down);
+    noclip(view, depth, Key.sink);
     view.wait(CAVES_LOAD_SECONDS);
     view.look(degrees(0), degrees(-CAVES_PITCH_RESET));
     view.look(degrees(0), degrees(CAVES_PITCH_RESET / 2));
@@ -313,7 +314,7 @@ void lampDark(ref Script view) {
 void underSpawn(float depth, float back = 0, double pitch = 0)(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
-    noclip(view, depth, Key.down);
+    noclip(view, depth, Key.sink);
     view.look(degrees(UNDER_SPAWN_YAW), degrees(pitch));
     if (back > 0) {
         noclip(view, back, Key.back);
@@ -330,7 +331,7 @@ enum double ISLAND_PITCH = 30;
 void islandFound(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
-    noclip(view, ISLAND_FALL_DEPTH, Key.down);
+    noclip(view, ISLAND_FALL_DEPTH, Key.sink);
     view.game.generateWithin(view.game.characterState.position, Length(CAVES_FOUND_REACH));
     Maybe!Position turf = openFloorOf(view, view.game.materialNamed("base:grass"), ISLAND_LIFT, ISLAND_BACK);
     view.check(turf.exists, "no island turf with open room in front among %u loaded nodes %.1f under spawn", view.game.world.graph.slotCount, ISLAND_FALL_DEPTH);
@@ -346,7 +347,7 @@ void descendBelowUnderside(ref Script view, float edges) {
     Position here = view.game.characterState.position;
     float edge = graph.view.edgeOf();
     float depth = graph.view.ensureUndersideAt(ROOT, here) + edges * edge;
-    noclip(view, graph.view.ensurePlaneHeight(ROOT, here) + depth, Key.down);
+    noclip(view, graph.view.ensurePlaneHeight(ROOT, here) + depth, Key.sink);
 }
 
 enum float ROCK_OVER = 3;
@@ -389,7 +390,7 @@ void farRock(ref Script world) {
     float bottom = graph.view.ensureBottomAt(ROOT, start);
     world.check(bottom < float.infinity, "no bottom rock lies under the start");
     if (!world.isFailed) {
-        noclip(world, graph.view.ensurePlaneHeight(ROOT, start) + bottom - ROCK_OVER, Key.down);
+        noclip(world, graph.view.ensurePlaneHeight(ROOT, start) + bottom - ROCK_OVER, Key.sink);
         world.live();
         world.wait(SETTLE_SECONDS);
         LocalWorld* local = &world.game.world;
@@ -438,23 +439,23 @@ Maybe!Position largestBoulder(ref Script view, size_t among, ref float reach) {
     Graph* graph = &view.game.world.graph;
     Array!FoundBoulder found;
     searchBoulders(view, among, found);
-    Maybe!Position centre;
+    Maybe!Position center;
     size_t most = 0;
     foreach (ref boulder; found.slice()) {
         if (boulder.shape.cells > most) {
             most = boulder.shape.cells;
             reach = cast(float) boulder.shape.reach;
-            Point!float middle = sitePlacement(boulder.vertex, graph.layout) * Point!float(boulder.centre.as!float());
-            centre = Maybe!Position.of((*graph).ensureNormalized(Position(graph.idAt(boulder.vertex.node), Motion!float.shiftTo(middle))));
+            Point!float middle = sitePlacement(boulder.vertex, graph.layout) * Point!float(boulder.center.as!float());
+            center = Maybe!Position.of((*graph).ensureNormalized(Position(graph.idAt(boulder.vertex.node), Motion!float.shiftTo(middle))));
         }
     }
     found.release();
-    return centre;
+    return center;
 }
 
 void faceToward(ref Script view, Position target) {
     RouteWaypoint toward = climb.waypointTo(view, target);
-    view.look(toward.yaw, degrees(atan2f(-toward.rise.value, toward.horizontal.value) * 180 / HALF_TURN));
+    view.look(toward.yaw, degrees(atan2f(-toward.rise.value, toward.horizontal.value) * 180 / PRECISE_PI));
 }
 
 enum string BOULDER_LAMP = "base:light-panel";
@@ -462,15 +463,15 @@ immutable double[3] BOULDER_LAMP_YAWS = [30, 150, 270];
 enum double BOULDER_LAMP_RISE = -35;
 enum float BOULDER_LAMP_OUT = 0.12f;
 
-void lightBoulder(ref Script view, Position centre, float reach) {
+void lightBoulder(ref Script view, Position center, float reach) {
     view.game.inventory.slots[0] = Stack(view.game.named(BOULDER_LAMP), cast(uint) BOULDER_LAMP_YAWS.length);
     view.material(1);
     foreach (yaw; BOULDER_LAMP_YAWS) {
-        view.game.placeAt(centre, Length(0));
+        view.game.placeAt(center, Length(0));
         view.look(degrees(yaw), degrees(BOULDER_LAMP_RISE));
         noclip(view, reach + BOULDER_LAMP_OUT, Key.back);
         view.look(degrees(0), degrees(-BOULDER_LAMP_RISE));
-        faceToward(view, centre);
+        faceToward(view, center);
         view.step();
         view.placeBlock();
         view.step();
@@ -502,16 +503,16 @@ void voidGrowth(string material, double yaw, double rise, float back)(ref Script
 void voidRock(double yaw, double rise, float away = 0)(ref Script view) {
     view.defaultWorld();
     float reach = 0;
-    Maybe!Position centre = largestBoulder(view, VIEW_BOULDERS, reach);
-    view.check(centre.exists, "no boulder among the vertices nearest the open void under spawn holds one of the %zu wanted", VIEW_BOULDERS);
-    if (centre.exists) {
+    Maybe!Position center = largestBoulder(view, VIEW_BOULDERS, reach);
+    view.check(center.exists, "no boulder among the vertices nearest the open void under spawn holds one of the %zu wanted", VIEW_BOULDERS);
+    if (center.exists) {
         view.mode(MovementMode.noclip);
-        lightBoulder(view, centre.value, reach);
-        view.game.placeAt(centre.value, Length(0));
+        lightBoulder(view, center.value, reach);
+        view.game.placeAt(center.value, Length(0));
         view.look(degrees(yaw), degrees(rise));
         noclip(view, higherOf(BOULDER_VIEW_REACHES * reach, higherOf(LEAST_BOULDER_VIEW, away)), Key.back);
         view.look(degrees(0), degrees(-rise));
-        faceToward(view, centre.value);
+        faceToward(view, center.value);
     }
     view.step();
 }
@@ -519,16 +520,16 @@ void voidRock(double yaw, double rise, float away = 0)(ref Script view) {
 enum float WINDOW_RISE = 0.6f;
 enum double WINDOW_PITCH = -70;
 enum double UNDERSIDE_PITCH = -15;
-enum double STOREY_PITCH = 50;
+enum double STORY_PITCH = 50;
 
 void underWindow(float rise, double pitch)(ref Script view) {
     view.defaultWorld();
-    Maybe!Position window = walk.ensureUnderGround(view, walk.Beneath.open);
-    view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    Maybe!Position window = ensureUnderGround(view, Beneath.open);
+    view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", BENEATH_EDGES);
     if (window.exists) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(window.value, Length(0));
-        noclip(view, rise, Key.up);
+        noclip(view, rise, Key.jump);
         view.look(degrees(0), degrees(pitch));
     }
     view.step();
@@ -566,8 +567,8 @@ Position alongFrom(ref Graph graph, Position lamp, Position toward, float apart)
 
 void lampBack(float back)(ref Script view) {
     view.defaultWorld();
-    Maybe!Position window = walk.ensureUnderGround(view, walk.Beneath.open);
-    view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    Maybe!Position window = ensureUnderGround(view, Beneath.open);
+    view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", BENEATH_EDGES);
     if (window.exists) {
         Maybe!Position lamp;
         foreach (block; VOID_LAMPS) {
@@ -597,11 +598,11 @@ void cavesAlong(size_t stop, size_t toward, double pitch)(ref Script view) {
 
 enum float CAVES_FOUND_REACH = 2.8f;
 
-void cavesFound(string wanted, float depth, double pitch, Key shift = Key.up, float shifted = CAVES_RISE, float back = CAVES_BACK)(ref Script view) {
+void cavesFound(string wanted, float depth, double pitch, Key shift = Key.jump, float shifted = CAVES_RISE, float back = CAVES_BACK)(ref Script view) {
     view.structure("caves");
     view.enterRoute(CAVES_DEEP_STOP);
     view.mode(MovementMode.noclip);
-    noclip(view, depth, Key.down);
+    noclip(view, depth, Key.sink);
     view.game.generateWithin(Position.origin(), Length(CAVES_FOUND_REACH));
     Maybe!Position found = firstOf(view, view.game.materialNamed(wanted));
     view.check(found.exists, "found no %s among %u loaded nodes %.1f down", wanted.ptr, view.game.world.graph.slotCount, depth);

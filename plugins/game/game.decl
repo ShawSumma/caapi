@@ -123,7 +123,7 @@ kind guide-page {
     section: one -> guide-section
 }
 
-kind goal {
+kind quest {
     title: text
     text: text
     made: optional -> item
@@ -133,8 +133,8 @@ kind goal {
     cloned: flag "met when a recording becomes a clone"
     used: optional -> material "met when a block of it is used"
     tagged: flag "met when the tag reader reads a block"
-    topic: text = "First steps" "the system of the wiki it is a quest in"
-    after: many -> goal "the goals met before it is offered"
+    topic: text = "First steps" "the system of the wiki it is in"
+    after: many -> quest "the quests done before it is offered"
 }
 
 extend upgrade {

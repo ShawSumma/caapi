@@ -65,7 +65,7 @@ Maybe!Placement openBeside(ref Script world, Placement from) {
 enum float BOARD_AWAY = 0.28f;
 enum uint BOARD_SIDE = 9;
 enum double BOARD_SECONDS = 1.75;
-immutable string[5] BOARD_WIRES = ["game:red-wire", "game:yellow-wire", "game:green-wire", "game:blue-wire", "game:violet-wire"];
+immutable string[5] BOARD_WIRES = ["game:thin-wire", "game:double-wire", "game:thick-wire", "game:dotted-wire", "game:cored-wire"];
 immutable string[7] BOARD_LINE = ["game:chest", "game:pipe-inlet", "game:pipe", "game:pipe", "game:iron-pipe", "game:pipe-outlet", "game:chest"];
 
 Placement steppedBy(ref Script world, Placement from, uint side, uint steps) {

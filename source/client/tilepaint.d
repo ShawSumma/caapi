@@ -1,6 +1,7 @@
 module client.tilepaint;
 
 import base.array : Array;
+import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import client.calls : TileCall, TileCalls;
 import client.hosting : isLeastAround;
@@ -17,7 +18,7 @@ import common.worldgen.strokes : PlacedStroke, Stroke, StrokeForm, StrokeReached
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, seedTouch, sideAxis, siteOf, turnSite, walkTouch;
 import contract.grounds : Risen, Rising;
 import contract.material : Material;
-import contract.site : Cover, Pull, SitePart, Span, Turn;
+import contract.site : Cover, Pull, Site, SitePart, Span, Turn;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, cornerToNode;
 import geometry.lorentz : Point;
 
@@ -135,7 +136,27 @@ struct TileOutput {
     }
 }
 
+enum Probe : ubyte {
+    crust,
+    relief,
+    bottom,
+}
+
+enum uint LEVEL_HASH_SHIFT = 16;
+
+struct ProbeKey {
+    Site site;
+    HorosphereId over;
+    Probe probe;
+
+    size_t toHash() const {
+        size_t place = ((cast(size_t) site.node * CORNER_COUNT + site.corner) * FACE_COUNT + site.xSide) * FACE_COUNT + site.ySide;
+        return place ^ (cast(size_t) cast(uint) site.level << LEVEL_HASH_SHIFT) ^ (cast(size_t) over.bits * (Probe.max + 1) + probe);
+    }
+}
+
 struct TilePainter {
+    HashMap!(ProbeKey, double) probes;
     Array!SiteLine known;
     Array!LineOutput lines;
     Array!BrushOutput brushes;
@@ -397,6 +418,7 @@ struct TilePainter {
     }
 
     void release() {
+        probes.release();
         known.release();
         lines.release();
         brushes.release();

@@ -386,24 +386,81 @@ bool isNarrowing(ref const ChunkLight room, ref const Besides beside, ubyte dime
     return narrowing;
 }
 
-void spread(ubyte* field, ref const ChunkLight room, ubyte dimension, ptrdiff_t up) {
-    bool moved = true;
-    while (moved) {
-        moved = false;
-        void brighten(size_t index, size_t inPadded) {
-            ubyte brought = broughtTo(field + inPadded, dimension + 2, up);
-            if (brought > field[inPadded] && roomIn(room.airAt(index)) != 0) {
-                field[inPadded] = brought;
-                moved = true;
+enum Openness : ubyte {
+    closed,
+    open,
+}
+
+struct Spreading {
+    Openness* open;
+    Array!uint brightened;
+
+    void setup(ubyte dimension) {
+        open = cast(Openness*) malloc(paddedCellCount(dimension));
+        open[0 .. paddedCellCount(dimension)] = Openness.closed;
+    }
+
+    void release() {
+        free(open);
+        open = null;
+        brightened.release();
+    }
+
+    void enter(ref const ChunkLight room, ubyte dimension) {
+        void mark(size_t index, size_t inPadded) {
+            if (roomIn(room.airAt(index)) != 0) {
+                open[inPadded] = Openness.open;
+            } else {
+                open[inPadded] = Openness.closed;
             }
         }
-        eachCell!brighten(dimension);
-        eachCellBack!brighten(dimension);
+        eachCell!mark(dimension);
+    }
+
+    bool brighten(ubyte* field, size_t inPadded, size_t side, ptrdiff_t up) {
+        if (open[inPadded] == Openness.closed) {
+            return false;
+        } else {
+            ubyte brought = broughtTo(field + inPadded, side, up);
+            if (brought > field[inPadded]) {
+                field[inPadded] = brought;
+                return true;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    void spread(ubyte* field, ubyte dimension, ptrdiff_t up) {
+        size_t side = dimension + 2;
+        ptrdiff_t[DIRECTIONS.length] steps = [1, -1, side, -side, side * side, -side * side];
+        void sweep(size_t index, size_t inPadded) {
+            brighten(field, inPadded, side, up);
+        }
+        void sweepBack(size_t index, size_t inPadded) {
+            if (brighten(field, inPadded, side, up)) {
+                brightened.append(cast(uint) inPadded);
+            }
+        }
+        brightened.clear();
+        eachCell!sweep(dimension);
+        eachCellBack!sweepBack(dimension);
+        size_t next = 0;
+        while (next < brightened.length) {
+            uint from = brightened.ptr[next];
+            foreach (step; steps) {
+                if (brighten(field, from + step, side, up)) {
+                    brightened.append(cast(uint)(from + step));
+                }
+            }
+            next += 1;
+        }
     }
 }
 
 struct LightWorker {
     ubyte*[LEVEL_FIELDS] levels;
+    Spreading spreading;
     ushort* airDraft;
     ushort* glowDraft;
     Array!LightMade made;
@@ -416,6 +473,7 @@ struct LightWorker {
         foreach (ref field; levels) {
             field = cast(ubyte*) malloc(paddedCellCount(dimension));
         }
+        spreading.setup(dimension);
         airDraft = cast(ushort*) malloc(cellCount(dimension) * ushort.sizeof);
         glowDraft = cast(ushort*) malloc(cellCount(dimension) * ushort.sizeof);
     }
@@ -425,6 +483,7 @@ struct LightWorker {
             free(field);
             field = null;
         }
+        spreading.release();
         free(airDraft);
         free(glowDraft);
         airDraft = null;
@@ -578,7 +637,8 @@ struct LightWorker {
         }
         ptrdiff_t up = cast(ptrdiff_t) paddedIndex(dimension, graph.stepUpIn(slot)) - cast(ptrdiff_t) paddedIndex(dimension, Vec3!int(0, 0, 0));
         if (lapsed || isGaining(sky, *before, dimension, up)) {
-            spread(sky, *before, dimension, up);
+            spreading.enter(*before, dimension);
+            spreading.spread(sky, dimension, up);
             return true;
         } else {
             return false;
@@ -586,26 +646,29 @@ struct LightWorker {
     }
 
     bool spreadGlow(ref const Graph graph, ChunkSlot slot, ref const Besides beside, ref const Emissions emissions, bool lapsed) {
-        uint spreading = (1u << GLOW_CHANNELS) - 1;
+        uint brought = (1u << GLOW_CHANNELS) - 1;
         if (!lapsed) {
-            spreading = channelsBrought(*graph.chunks.lightAt(slot), beside, graph.layout.dimension, slot.corner);
+            brought = channelsBrought(*graph.chunks.lightAt(slot), beside, graph.layout.dimension, slot.corner);
         }
-        if (spreading != 0) {
-            spreadChannels(graph, slot, beside, emissions, lapsed, spreading);
+        if (brought != 0) {
+            spreadChannels(graph, slot, beside, emissions, lapsed, brought);
         }
-        return spreading != 0;
+        return brought != 0;
     }
 
-    void spreadChannels(ref const Graph graph, ChunkSlot slot, ref const Besides beside, ref const Emissions emissions, bool lapsed, uint spreading) {
+    void spreadChannels(ref const Graph graph, ChunkSlot slot, ref const Besides beside, ref const Emissions emissions, bool lapsed, uint brought) {
         ubyte dimension = graph.layout.dimension;
         const(Chunk)* chunk = graph.chunks.at(slot);
         const(ChunkLight)* before = graph.chunks.lightAt(slot);
+        spreading.enter(*before, dimension);
         foreach (channel; 0 .. GLOW_CHANNELS) {
             ubyte* field = levels[GLOW_FIELD + channel];
+            ubyte brightest = 0;
             memset(field, 0, paddedCellCount(dimension));
             if (lapsed && chunk.isGlowing) {
                 void emit(size_t index, size_t inPadded) {
                     field[inPadded] = emissions[chunk.voxels.at(index).id][channel];
+                    brightest = higherOf(brightest, field[inPadded]);
                 }
                 eachCell!emit(dimension);
             } else if (!lapsed) {
@@ -614,16 +677,20 @@ struct LightWorker {
                 }
                 eachCell!load(dimension);
             }
-            if ((spreading & (1u << channel)) != 0) {
+            if ((brought & (1u << channel)) != 0) {
                 foreach (side, direction; DIRECTIONS) {
                     void border(Vec3!int past) {
-                        field[paddedIndex(dimension, past)] = cast(ubyte) glowIn(beside.sides[side].glowAt(indexIn(dimension, acrossBorder(dimension, slot.corner, past, direction))), channel);
+                        ubyte level = cast(ubyte) glowIn(beside.sides[side].glowAt(indexIn(dimension, acrossBorder(dimension, slot.corner, past, direction))), channel);
+                        field[paddedIndex(dimension, past)] = level;
+                        brightest = higherOf(brightest, level);
                     }
                     if (beside.sides[side].isGlowing()) {
                         eachPast!border(dimension, direction);
                     }
                 }
-                spread(field, *before, dimension, 0);
+                if (brightest > 1) {
+                    spreading.spread(field, dimension, 0);
+                }
             }
         }
     }

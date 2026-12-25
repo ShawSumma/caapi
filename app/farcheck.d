@@ -394,9 +394,18 @@ Frame frameOf(ref const LocalWorld world, uint width, uint height) {
     return Frame(width, height, halfTall, halfTall * width / height);
 }
 
-Maybe!double sampledLuminance(const(ubyte)[] pixels, Frame frame, double column, double row) {
-    double x = column - 0.5;
-    double y = row - 0.5;
+struct PixelSpot {
+    double column;
+    double row;
+}
+
+PixelSpot pixelOf(T)(Frame frame, Vec4!T seen) {
+    return PixelSpot((seen.c[0] / -seen.c[2] / frame.halfWide + 1) / 2 * frame.width, (1 - seen.c[1] / -seen.c[2] / frame.halfTall) / 2 * frame.height);
+}
+
+Maybe!double sampledLuminance(const(ubyte)[] pixels, Frame frame, PixelSpot spot) {
+    double x = spot.column - 0.5;
+    double y = spot.row - 0.5;
     if (!(x >= 0) || !(y >= 0) || !(x < frame.width - 1) || !(y < frame.height - 1)) {
         return Maybe!double.init;
     } else {
@@ -472,9 +481,7 @@ void addShimmer(ref Shimmer shimmer, const(ubyte)[] zones, Frame frame, const(ub
                 Vec4!double seen = afterToBefore * local;
                 Maybe!double previous;
                 if (seen.c[2] < 0) {
-                    double columnBefore = (seen.c[0] / -seen.c[2] / frame.halfWide + 1) / 2 * frame.width;
-                    double rowBefore = (1 - seen.c[1] / -seen.c[2] / frame.halfTall) / 2 * frame.height;
-                    previous = sampledLuminance(before, frame, columnBefore, rowBefore);
+                    previous = sampledLuminance(before, frame, pixelOf(frame, seen));
                 }
                 if (previous.exists) {
                     double now = luminanceAt(after, pixel);
@@ -503,9 +510,7 @@ Maybe!double seenThrough(const(ubyte)[] pixels, Frame frame, Motion!double toThe
     local.c[3] = 0;
     Vec4!double seen = toThen * local;
     if (seen.c[2] < 0) {
-        double column = (seen.c[0] / -seen.c[2] / frame.halfWide + 1) / 2 * frame.width;
-        double row = (1 - seen.c[1] / -seen.c[2] / frame.halfTall) / 2 * frame.height;
-        return sampledLuminance(pixels, frame, column, row);
+        return sampledLuminance(pixels, frame, pixelOf(frame, seen));
     } else {
         return Maybe!double.init;
     }

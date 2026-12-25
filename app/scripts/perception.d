@@ -1,8 +1,10 @@
 module app.scripts.perception;
 
+import core.stdc.math : coshf, fabs, fabsf, floor, sqrtf;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : IDEAL_RISE, Jump, LEAST_RISE_FRACTION, LEAST_WALKED_FRACTION, MOST_RISE_FRACTION, jumpHook;
+import walk = app.scripts.walk;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe;
@@ -24,15 +26,13 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
 import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
-import core.stdc.math : coshf, fabs, fabsf, floor, sqrtf;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
-import contract.material : Material;
+import plugins.game.keys : Key;
 import plugins.game.oresight : SIGHT_REFRESH, oreMaterials;
 import plugins.game.senses : dial, feelAgain, undial;
 import plugins.game.ui : DialTurn;
-import plugins.game.keys : Key;
-import walk = app.scripts.walk;
 
 enum float EYE_AGREES = 1e-4f;
 enum uint TURNS_TO_ONE = 10;
@@ -369,7 +369,7 @@ void sightOre(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     world.mode(MovementMode.noclip);
-    world.press(ORE_DIVE / walk.NOCLIP_SPEED, Key.down);
+    world.press(ORE_DIVE / walk.NOCLIP_SPEED, Key.sink);
     Maybe!Position vein = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(SOUGHT_ORE), ORE_RINGS);
     world.check(vein.exists, "no sulfur lies within %u hops under spawn", ORE_RINGS);
     if (!world.isFailed) {
@@ -404,7 +404,7 @@ void perceptionBody(ref Script world) {
     float standing = world.altitude().value;
     Jump jump = Jump(standing, 0);
     world.onStep(StepHook(&jumpHook, &jump));
-    world.press(0.1, Key.up);
+    world.press(0.1, Key.jump);
     world.wait(1.5);
     world.onStep(StepHook.init);
     float rise = jump.apex - standing;

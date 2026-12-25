@@ -5,14 +5,13 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
-import base.units : Time;
 import contract.sights : SightKind;
 import plugins.game.bindings : Bound, Extra, RULES_TITLES, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, choicesOf, shareOf, valueAtShare;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RED, WHITE;
 import plugins.game.input : Controls, keyLabel;
-import plugins.game.names : NAME_CAPACITY, shownName;
+import plugins.game.names : NAME_CAPACITY, shownName, spanText;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, FOLDED_SIGN, RowButton, UNFOLDED_SIGN, actOn, choiceGrid, heading, labelledButtons, markOf, titled, titledAmong, window;
 import plugins.game.worldmenu : Deleting, MOST_CHOICES, MenuStage, PickKind, SaveEntry, SaveState, Saving, Unfolded, WorldPick;
@@ -24,8 +23,6 @@ enum uint SLIDER_ROWS = 2;
 enum uint WORLDS_FIRST_ROW = 1;
 enum uint NEW_WORLD_FIRST_ROW = 2;
 enum float LIST_SHARE = 0.45f;
-enum float SECONDS_PER_MINUTE = 60;
-enum float SECONDS_PER_HOUR = 3600;
 enum string WORLD_START = "Start of the world";
 enum string PLAY_LABEL = "Play";
 enum string DELETE_LABEL = "Delete";
@@ -49,17 +46,6 @@ const(char)[] pickTitle(ref const Game game, WorldPick pick) {
     }
 }
 
-const(char)[] durationText(Time played, char[] buffer) {
-    float seconds = played.value;
-    if (seconds < SECONDS_PER_MINUTE) {
-        return printed(buffer, "%.0f s", cast(double) seconds);
-    } else if (seconds < SECONDS_PER_HOUR) {
-        return printed(buffer, "%.0f min", cast(double)(seconds / SECONDS_PER_MINUTE));
-    } else {
-        return printed(buffer, "%.1f h", cast(double)(seconds / SECONDS_PER_HOUR));
-    }
-}
-
 const(char)[] saveLabel(ref const Game game, uint index, char[] buffer) {
     const(SaveEntry)* entry = &game.worlds.saves.ptr[index];
     char[NAME_CAPACITY] named;
@@ -69,7 +55,7 @@ const(char)[] saveLabel(ref const Game game, uint index, char[] buffer) {
             return printed(buffer, "%.*s: made with another version of the game", cast(int) name.length, name.ptr);
         case SaveState.playable:
             char[NAME_CAPACITY] played;
-            const(char)[] duration = durationText(entry.time, played[]);
+            const(char)[] duration = spanText(entry.time, played[]);
             string mode = RULES_TITLES[entry.rules];
             string here = "";
             if (game.worlds.current == MaybeIndex!uint.of(index)) {

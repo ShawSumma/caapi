@@ -242,6 +242,7 @@ void printTileCounts(FILE* report, ref const LocalWorld world) {
         string name = ENUM_NAMES!AheadStage[stage];
         fprintf(report, "  %.*s ahead: %u jobs of %.0f items, open %.0fms in all (worst %.1fms), done and not yet taken %.0fms, thread time %.0fms; threads done with a job before its last item ended waited %.0fms in all, the slowest item of a job avg %.2fms worst %.1fms\n", cast(int) name.length, name.ptr, ahead.open[stage].count, cast(double) ahead.items[stage] / higherOf(ahead.open[stage].count, 1u), ahead.open[stage].totalMs, ahead.open[stage].worstMs, ahead.unclaimed[stage].totalMs, ahead.busyMs[stage], ahead.tailMs[stage], ahead.slowest[stage].averageMs(), ahead.slowest[stage].worstMs);
     }
+    fprintf(report, "  between painting jobs: %.0fms in all with no job open (avg %.2fms, worst %.1fms), of which %.0fms with nothing asked for and %.0fms only planning; merging on the main thread %.0fms in %u slices\n", ahead.unpainted.totalMs, ahead.unpainted.averageMs(), ahead.unpainted.worstMs, ahead.unaskedMs, ahead.plannedMs, ahead.merging.totalMs, ahead.merging.count);
     fprintf(report, "  painting on all threads:");
     foreach (kind, tally; paintTallies(world.graph)) {
         string name = ENUM_NAMES!PaintedAs[kind];

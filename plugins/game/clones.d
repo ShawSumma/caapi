@@ -26,18 +26,18 @@ import geometry.honeycomb : cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, Wears, isAmong, wearsOf;
 import plugins.crafting.items : Item, ItemKind, placedBlock;
-import plugins.game.beacons : Beacon, sightingOfPlace;
+import plugins.game.around : BlockSpot;
+import plugins.game.beacons : Beacon, sightingOfPosition;
 import plugins.game.bindings : Rules;
+import plugins.game.chipping : chipStep;
 import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
-import plugins.game.guide : noticeCloned;
 import plugins.game.game : Game, Mineable, Mining, STATION_REACH, System, levelMoveOf;
+import plugins.game.guide : noticeCloned;
 import plugins.game.keys : Key, axisValue;
 import plugins.game.mining : tierOf;
 import plugins.game.naming : Label;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
-import plugins.game.chipping : chipStep;
-import plugins.game.around : BlockSpot;
 import plugins.game.signals : isSpoolPlaying;
 import plugins.game.tags : Placer;
 
@@ -523,10 +523,10 @@ Stepped stepClone(ref Game game, ref Clone clone) {
     CloneFrame at = clone.tape.frames.ptr[clone.frame];
     clone.camera.turn(-at.yaw, -at.pitch);
     float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
-    float moveY = axisValue(at.held, Key.up) - axisValue(at.held, Key.down);
+    float moveY = axisValue(at.held, Key.jump) - axisValue(at.held, Key.sink);
     float moveZ = axisValue(at.held, Key.back) - axisValue(at.held, Key.forward);
     Jump jump = Jump.none;
-    if (at.held.has(Key.up) && !clone.lastHeld.has(Key.up)) {
+    if (at.held.has(Key.jump) && !clone.lastHeld.has(Key.jump)) {
         jump = Jump.pressed;
     }
     Stepped stepped = game.runBody(clone.state, clone.tape.body, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf(clone.inventory)), at.dt);
@@ -688,7 +688,7 @@ void releaseClones(ref Game game) {
 }
 
 bool canTradeWith(ref const Game game, ref const Clone clone) {
-    return game.world.graph.slotOf(clone.state.position.node).exists && (game.rules == Rules.creative || !(game.sightingOfPlace(clone.state.position).distance > STATION_REACH));
+    return game.world.graph.slotOf(clone.state.position.node).exists && (game.rules == Rules.creative || !(game.sightingOfPosition(clone.state.position).distance > STATION_REACH));
 }
 
 MaybeIndex!uint cloneInView(ref const Game game, float nearest) {

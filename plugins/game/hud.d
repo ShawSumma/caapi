@@ -8,10 +8,10 @@ import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Ratio;
-import common.material : ByteColor;
-import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import client.drawing : HudVertex, MOST_VERTICES, Marker, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
+import common.material : ByteColor;
+import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import plugins.crafting.crafting : Product, Recipe, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf;
@@ -22,7 +22,7 @@ import plugins.game.config : ClientConfig;
 import plugins.game.crafts : CraftKind, Crafting;
 import plugins.game.disk : DiskPoint, DiskReach, buildPoincareDisk;
 import plugins.game.game : Game, MOST_NOTES;
-import plugins.game.guide : GuideShown, buildGoalPanel;
+import plugins.game.guide : GuideShown, buildQuestPanel;
 import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
 import plugins.game.input : CAP_CLOSES, CAP_OPENS, Controls, keyCap;
 import plugins.game.names : NAME_CAPACITY, itemName, rewardTitle;
@@ -189,7 +189,7 @@ void craftIcon(ref Hud hud, ref const Game game, Box box, ref const Crafting cra
     }
 }
 
-const(char)[] placeTitle(ref const Game game, uint index, char[] buffer) {
+const(char)[] goalTitle(ref const Game game, uint index, char[] buffer) {
     if (index == 0) {
         return "Home";
     } else if (game.marks.ptr[index - 1].name.length > 0) {
@@ -293,8 +293,8 @@ enum Pointing : ubyte {
 enum uint COLUMN_COUNT = Column.max + 1;
 enum uint WHEEL_ROWS = 3;
 enum float ZOOM_STEP = 1.2f;
-enum float LEAST_ZOOM = 0.3f;
-enum float MOST_ZOOM = 2;
+enum float LEAST_MAP_ZOOM = 0.3f;
+enum float MOST_MAP_ZOOM = 2;
 
 struct Scrolled {
     Box box = Box(0, 0, 0, 0);
@@ -313,10 +313,10 @@ struct Panning {
         float to = from;
         final switch (direction) {
             case Cycle.back:
-                to = lowerOf(from * ZOOM_STEP, MOST_ZOOM);
+                to = lowerOf(from * ZOOM_STEP, MOST_MAP_ZOOM);
                 break;
             case Cycle.ahead:
-                to = higherOf(from / ZOOM_STEP, LEAST_ZOOM);
+                to = higherOf(from / ZOOM_STEP, LEAST_MAP_ZOOM);
                 break;
         }
         float acrossFromMiddle = at.x - box.x - box.w / 2;
@@ -348,20 +348,20 @@ struct Overruns {
 
     void cut(const(char)[] line) {
         if (cuts == 0) {
-            kept(first, line);
+            copyLine(first, line);
         }
         cuts += 1;
     }
 
     void punctuate(const(char)[] line) {
         if (semicolons == 0) {
-            kept(punctuated, line);
+            copyLine(punctuated, line);
         }
         semicolons += 1;
     }
 }
 
-void kept(ref char[LINE_CAPACITY] into, const(char)[] line) {
+void copyLine(ref char[LINE_CAPACITY] into, const(char)[] line) {
     size_t length = lowerOf(line.length, into.length - 1);
     memcpy(into.ptr, line.ptr, length);
     into[length] = 0;
@@ -855,7 +855,7 @@ struct Hud {
             buildEffects(this, game);
             buildTarget(this, game, controls);
             buildRecording(this, game, controls);
-            buildGoalPanel(this, game, controls);
+            buildQuestPanel(this, game, controls);
             buildToast(this, game);
             buildCrafting(this, game);
             buildNotes(this, game, MOST_NOTES);
@@ -991,4 +991,3 @@ ScreenPoint onArc(ScreenPoint center, float radius, uint segment) {
     float angle = segment * 2 * PI / CIRCLE_SEGMENTS;
     return ScreenPoint(center.x + sinf(angle) * radius, center.y - cosf(angle) * radius);
 }
-

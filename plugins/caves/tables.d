@@ -7,7 +7,7 @@ import contract.material : Material;
 import contract.site : Span;
 import contract.tags : KindTag;
 import plugins.carve.carve : Choice, MOST_ROW;
-import plugins.turtle.turtle : Found, MOST_WELL_EDGES, PORT, WELL_HIGHEST, Way, between, unitOf;
+import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, unitOf;
 import plugins.turtle.vectors : Vec;
 
 enum string NAME = "caves";
@@ -298,7 +298,6 @@ immutable Vec[9] GULLY_STOPS = [Vec(-9.5, 3.5, 0), Vec(-4.5, 3.5, 0), Vec(0.5, 3
 enum Vec ADIT_DOOR = Vec(-9.5, 1.5, 0);
 enum Vec LANDING_STOP = Vec(-7.5, 2, 0);
 enum Vec CENTRE_STOP = Vec(0, 2, 0);
-immutable int[2] LINING_SIDES = [-PORT - 1, PORT];
 static assert(MOST_WELL_EDGES == cast(int) MOST_DEPTH);
 static assert(WELL_HIGHEST == MOUTH_HIGH);
 

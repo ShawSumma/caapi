@@ -232,7 +232,7 @@ Place placeOf(ref const Space space, Point p, uint quarter) {
     Folded foot = foldedOf(space, a * scale, b * scale, scale, quarter);
     double fromX = -acrossOf(space, foot.x, foot.t);
     double fromY = -acrossOf(space, foot.y, foot.t);
-    double centre = (foot.t - k * foot.x - k * foot.y) / sqrt(1 - 2 * k * k);
+    double center = (foot.t - k * foot.x - k * foot.y) / sqrt(1 - 2 * k * k);
     Place place;
     place.sides[0] = Side(signedGrid(space, foot.x), startOf(alongOf(space, fromY), foot.flips % 2 == 1), foot.edgeA);
     place.sides[1] = Side(signedGrid(space, foot.y), startOf(alongOf(space, fromX), foot.flips % 2 == 0), foot.edgeB);
@@ -247,7 +247,7 @@ Place placeOf(ref const Space space, Point p, uint quarter) {
     place.level = layerOf(space, p);
     place.u = signedGrid(space, fromX);
     place.v = signedGrid(space, fromY);
-    place.radius = signedGrid(space, sqrt(higherOf(centre * centre - 1, 0.0)));
+    place.radius = signedGrid(space, sqrt(higherOf(center * center - 1, 0.0)));
     return place;
 }
 

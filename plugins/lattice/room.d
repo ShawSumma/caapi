@@ -5,13 +5,12 @@ import contract.site : Pen;
 import plugins.turtle.lorentz : applied, boostTo, inverted, minkowski, pointAt;
 import plugins.turtle.turtle : Drawing, Turtle;
 
-enum uint QUARTERS = 4;
 enum size_t MOST_CELLS_ACROSS = ubyte.max;
 enum double SLOPE_STEP = 1e-4;
 enum double BOULDER_MARGIN_CELLS = 1;
 
 struct Room {
-    double[MOST_CELLS_ACROSS] centres;
+    double[MOST_CELLS_ACROSS] centers;
     double[MOST_CELLS_ACROSS] slopes;
     int across;
     double reach;
@@ -29,7 +28,7 @@ Room roomOf(Turtle chunk) {
     Room room;
     room.across = chunk.edgeCells() / 2;
     foreach (cell; 0 .. room.across) {
-        room.centres[cell] = chunk.gridKlein(cell + 0.5);
+        room.centers[cell] = chunk.gridKlein(cell + 0.5);
         room.slopes[cell] = (chunk.gridKlein(cell + 0.5 + SLOPE_STEP) - chunk.gridKlein(cell + 0.5 - SLOPE_STEP)) / (2 * SLOPE_STEP);
     }
     room.edge = chunk.edgeLength();
@@ -46,9 +45,9 @@ double[4] groundIn(Turtle chunk) {
 
 double kleinOf(ref const Room room, int cell) {
     if (cell < 0) {
-        return -room.centres[-1 - cell];
+        return -room.centers[-1 - cell];
     } else {
-        return room.centres[cell];
+        return room.centers[cell];
     }
 }
 
@@ -65,14 +64,14 @@ double[4] cellPointOf(ref const Room room, int[3] cell) {
 }
 
 Rising risingAt(ref const Room room, double[4] ground, int[3] cell) {
-    double[3] centre = [kleinOf(room, cell[0]), kleinOf(room, cell[1]), kleinOf(room, cell[2])];
-    double[4] point = pointAt(centre[0], centre[1], centre[2]);
+    double[3] center = [kleinOf(room, cell[0]), kleinOf(room, cell[1]), kleinOf(room, cell[2])];
+    double[4] point = pointAt(center[0], center[1], center[2]);
     double along = minkowski(ground, point);
     Rising rising = Rising(0, 1);
     double steepest = 0;
     double second = 0;
     foreach (axis; 0 .. 3) {
-        double kleinRate = (ground[axis] + along * point[axis] - centre[axis] * (ground[3] + along * point[3])) / point[3];
+        double kleinRate = (ground[axis] + along * point[axis] - center[axis] * (ground[3] + along * point[3])) / point[3];
         double change = kleinRate / slopeOf(room, cell[axis]);
         if (axis == 0 || fabs(change) > steepest) {
             second = steepest;

@@ -1,10 +1,11 @@
 module common.worldgen.grown;
 
 import core.stdc.math : asinh, cos, cosh, fabs, sin, sinh, tanh;
+import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : HALF_TURN, higherOf;
+import base.numbers : PRECISE_PI, higherOf;
 import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
@@ -12,7 +13,6 @@ import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, CubeClimate, ensureCubeClimate, reliefSlack;
 import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, chunkPointOf, ensureGrounds;
-import core.stdc.stdlib : calloc;
 import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, Palette, highestBy, lowestBy;
 import common.worldgen.plane : Plane, cubePoint, footOn;
 import common.worldgen.store : isCleared;
@@ -37,22 +37,13 @@ enum double LIMB_TILT = 0.96;
 enum double LOWEST_LIMB_SHARE = 0.55;
 enum double LIMB_CROWN_SHARE = 0.75;
 enum double GOLDEN_TURN = 2.399963;
-enum double FULL_TURN = 2 * HALF_TURN;
+enum double FULL_TURN = 2 * PRECISE_PI;
 enum uint CAP_RIBS = 6;
 enum double CAP_RIB_GIRTH = 1.3;
 enum double CAP_DROOP = 1.75;
 enum uint FRONDS = 6;
 enum double FROND_TILT = 0.7;
 enum double FROND_GIRTH = 1.6;
-
-struct Grown {
-    Stroke[MOST_GROWN_STROKES] strokes;
-    uint count;
-
-    const(Stroke)[] slice() const return {
-        return strokes[0 .. count];
-    }
-}
 
 struct NodeTrees {
     NodeId node;
@@ -339,17 +330,16 @@ Maybe!ulong grownPlantAt(ref GraphView view, uint slot, Vec4!float point) {
     return plant;
 }
 
-Grown grownNear(ref GraphView view, uint slot, Corner chunk, ref const Grounds grounds, ref const CubeClimate climate) {
-    Grown grown;
+Array!Stroke grownNear(ref GraphView view, uint slot, Corner chunk, ref const Grounds grounds, ref const CubeClimate climate) {
+    Array!Stroke grown;
     double cell = view.cellLengthOf();
     Vec4!float center = cubeCenter(chunk).v;
     foreach (ref ground; grounds.items[0 .. grounds.count]) {
         if (isAmongTrees(ground, chunk, climate, cell, view.palette)) {
             const(NodeTrees)* trees = ensureNodeTrees(view, slot, ground, cell);
             foreach (ref stroke; trees.strokes[0 .. trees.count]) {
-                if (grown.count < MOST_GROWN_STROKES && stroke.isWithin(center, CUBE_RADIUS)) {
-                    grown.strokes[grown.count] = stroke;
-                    grown.count += 1;
+                if (grown.length < MOST_GROWN_STROKES && stroke.isWithin(center, CUBE_RADIUS)) {
+                    grown.append(stroke);
                 }
             }
         }

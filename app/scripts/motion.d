@@ -5,6 +5,7 @@ import app.script : Script, degrees, insightNamed, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : sightTitled;
 import walk = app.scripts.walk;
+import app.scripts.walls : buildWall;
 import base.maybe : Maybe;
 import base.units : Length;
 import base.vector3 : Vec3, cross, dot, magnitude, plus, rejectAlong, scaled;
@@ -14,12 +15,12 @@ import common.character.controller : MovementMode, Mover, PlaneSet, SkinRule, cl
 import common.character.features : Features;
 import common.character.sweep : ContactPlane;
 import common.graph : Graph;
-import common.settings : CharacterConfig;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
+import common.settings : CharacterConfig;
+import contract.tags : KindTag, tagNamed;
 import geometry.cube : Cell;
 import geometry.lorentz : Shift = Motion;
-import contract.tags : KindTag, tagNamed;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.game.around : BlockSpot, spotAt;
@@ -57,11 +58,11 @@ void kickWall(ref Script world) {
 
 float kickedAway(ref Script world) {
     world.press(KICK_WALK_SECONDS, Key.forward);
-    world.press(KICK_RISE_SECONDS, Key.up);
+    world.press(KICK_RISE_SECONDS, Key.jump);
     world.wait(KICK_AFTER_SECONDS);
     Vec3!float facing = world.game.levelMove(0, -1);
     float before = world.game.characterState.velocity.dot(facing);
-    world.press(KICK_AFTER_SECONDS, Key.up);
+    world.press(KICK_AFTER_SECONDS, Key.jump);
     float after = world.game.characterState.velocity.dot(facing);
     return before - after;
 }
@@ -77,10 +78,10 @@ void wallKick(ref Script world) {
     world.wait(walk.LANDING_SECONDS);
     world.press(KICK_WALK_SECONDS, Key.forward);
     world.hold(Key.forward);
-    world.press(KICK_RISE_SECONDS, Key.up);
+    world.press(KICK_RISE_SECONDS, Key.jump);
     world.wait(KICK_AFTER_SECONDS);
     Vec3!float into = world.game.levelMove(0, -1);
-    world.press(KICK_AFTER_SECONDS, Key.up);
+    world.press(KICK_AFTER_SECONDS, Key.jump);
     float away = -world.game.characterState.velocity.dot(into);
     world.release(Key.forward);
     world.claim(Topic.movement, "The glider never pushes a body off a wall it is walking into: with a movement key held, jumping again beside the wall leaves it at the wall to climb.", away < jump / 10, Measure.of("speed away from the wall with a movement key held", away), Measure.of("with none held", kicked));
@@ -121,7 +122,7 @@ float viewDistance(ref Script world) {
 void moveDolly(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    walk.buildWall(world, DOLLY_WALL_BLOCKS);
+    buildWall(world, DOLLY_WALL_BLOCKS);
     world.game.inventory = Inventory.init;
     world.game.store(Stack(world.game.tables.roles.lensItem, 1));
     world.look(degrees(0), degrees(0));
@@ -169,12 +170,12 @@ void glideEnding(ref Script world) {
     Insight monu = world.game.insightNamed("ship:monu-landfall");
     world.wait(1);
     world.check(!world.game.noticed.has(ochre.id) && !world.game.noticed.has(monu.id), "a landfall was learned at the start");
-    checkMoon(world, "Ochre (moon)", "ship:ochre");
+    checkMoon(world, "Ochre", "ship:ochre");
     if (!world.isFailed) {
         landOn(world);
         bool first = world.game.noticed.has(ochre.id);
         uint early = world.game.inventory.countOf(world.game.tables.roles.gliderItem);
-        checkMoon(world, "Monu (moon)", "ship:monu");
+        checkMoon(world, "Monu", "ship:monu");
         if (!world.isFailed) {
             landOn(world);
             uint gliders = world.game.inventory.countOf(world.game.tables.roles.gliderItem);

@@ -6,7 +6,7 @@ import core.stdc.string : memset;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : MaybeIndex;
-import base.numbers : RADIANS_PER_DEGREE, clamped;
+import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf;
 import base.splitmix : SplitMix, unitOf;
 import base.vector3 : Vec3;
 import client.calls : PortCall, TileCalls;
@@ -19,7 +19,7 @@ import common.worldgen.climate : Climate, Land, coverOf, ensureCubeClimate, soil
 import common.worldgen.climatehere : ensureBottomAt, ensureClimateHere, ensureUndersideAt;
 import common.worldgen.gravity : columnGravityShare, columnUp;
 import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, Horosphere, HorosphereId, ROOT, Rise, chunkPointOf, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
-import common.worldgen.palette : GroundDress, Palette, shapedBy;
+import common.worldgen.palette : GroundDress, Palette, seaLevelBy, shapedBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.strokes : BoxSection, StrokeForm;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
@@ -615,6 +615,7 @@ PenGround penGroundOf(ref GraphView view, PenFrame pen) {
 struct LandTop {
     Climate shaped;
     Climate top;
+    float surface = 0;
 }
 
 LandTop landTopAt(ref GraphView view, uint slot, Point!float point, ref const Ground ground) {
@@ -623,7 +624,7 @@ LandTop landTopAt(ref GraphView view, uint slot, Point!float point, ref const Gr
     Land land = view.ensureCubeClimate(slot, inChunk.corner).landAt(inChunk.coords);
     Climate shaped = land.climate.shaped(*palette, ground.dress);
     float surface = shapedBy(*palette, ground.dress, land.climate.relief + palette.shape.groundRoughness * land.roughness, land.climate.strata);
-    return LandTop(shaped, shaped.withRelief(surface).shiftedBy(land.shift, *palette));
+    return LandTop(shaped, shaped.withRelief(surface).shiftedBy(land.shift, *palette), surface);
 }
 
 double clearanceBelow(ref GraphView view, PenFrame pen) {
@@ -679,7 +680,7 @@ double overLand(ref GraphView view, PenFrame pen) {
     const(Ground)* ground = &under.grounds.items[nearestGroundOf(under.grounds, under.point)];
     double over = ground.surface.distanceTo(under.point);
     if (view.horospheres.fillOf(ground.horosphere) == Fill.terrain) {
-        over -= landTopAt(view, under.slot, under.point, *ground).top.relief;
+        over -= higherOf(landTopAt(view, under.slot, under.point, *ground).surface, seaLevelBy(view.palette(), ground.dress));
     }
     return over / cellLengthOf(view.layout);
 }

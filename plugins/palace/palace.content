@@ -1,12 +1,12 @@
 palace-materials materials {
     stone -> base:limestone
     floor -> base:marble
-    tread -> base:white-brick
+    tread -> base:lime-brick
     window -> base:glass
     ceiling -> base:plaster
     rod -> base:steel
     lamp -> base:light-panel
-    carpet -> base:red-carpet
+    carpet -> base:wool-carpet
     water -> base:water
     lawn -> base:grass
 }

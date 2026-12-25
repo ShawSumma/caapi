@@ -3,13 +3,13 @@ module plugins.game.switching;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
+import client.world : Placement;
 import common.content.graph : ContentGraph, targetOf;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, joined, materialOfNode;
 import common.node : ChunkId;
-import geometry.cube : DIRECTIONS;
-import client.world : Placement;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
+import geometry.cube : DIRECTIONS;
 import plugins.game.around : BlockSearch, BlockSpot, NearBlock, coordsOfBlock, searchAround;
 import plugins.game.game : Game, Held;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
@@ -47,7 +47,7 @@ struct CardState {
     ChunkId chunk;
     uint cell;
     uint done;
-    Label mark;
+    Label note;
 }
 
 struct Switching {
@@ -266,16 +266,16 @@ void followCards(ref Game game, BlockSpot turned) {
     cards.release();
 }
 
-void markSleeve(ref Game game, uint index) {
+void writeCardNote(ref Game game, uint index) {
     uint state = ensureState(game, BlockSpot(game.machine, game.machineCell));
-    game.startNaming(NameOwner.cardMark, state, game.cardStates.ptr[state].mark);
+    game.startNaming(NameOwner.cardNote, state, game.cardStates.ptr[state].note);
 }
 
 void buildCard(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Maybe!Material held = game.materialAt(game.machine, game.machineCell);
     if (!held.exists || !game.tables.switching.isCard(held.value)) {
-        titled(hud, area, "This card is no longer there.", CLOSE_LABEL, closing);
+        titled(hud, area, "This card is no longer there", CLOSE_LABEL, closing);
     } else {
         const(SwitchingCard)* card = game.tables.switching.cardOf(held.value);
         Box content = titled(hud, area, card.title, CLOSE_LABEL, closing);
@@ -299,15 +299,15 @@ void buildCard(ref Hud hud, ref const Game game, Box area) {
             hud.row(panel, "This section has power now.", CYAN);
         }
         MaybeIndex!uint state = stateOf(game, at);
-        if (state.exists && isNaming(game, NameOwner.cardMark, state.value)) {
+        if (state.exists && isNaming(game, NameOwner.cardNote, state.value)) {
             char[LINE_CAPACITY] typing;
             hud.row(panel, typedName(game, typing[]), WHITE);
-        } else if (state.exists && game.cardStates.ptr[state.value].mark.length > 0) {
+        } else if (state.exists && game.cardStates.ptr[state.value].note.length > 0) {
             char[LINE_CAPACITY] buffer;
-            const(char)[] mark = game.cardStates.ptr[state.value].mark.slice();
-            hud.row(panel, printed(buffer[], "Note: %.*s", cast(int) mark.length, mark.ptr), WHITE);
+            const(char)[] note = game.cardStates.ptr[state.value].note.slice();
+            hud.row(panel, printed(buffer[], "Note: %.*s", cast(int) note.length, note.ptr), WHITE);
         }
-        buttonRow(hud, panel, "Write a note on the card", Maybe!UiAction.of(actOn(&markSleeve, 0)));
+        buttonRow(hud, panel, "Write a note on the card", Maybe!UiAction.of(actOn(&writeCardNote, 0)));
         hud.closeScroll(panel, content, Column.first);
     }
 }

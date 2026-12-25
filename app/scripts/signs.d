@@ -1,1 +1,0 @@
-module app.scripts.signs;

@@ -4,10 +4,10 @@ area mobius-area { title: "Mobius walkway", within -> escher:escher-area }
 
 staircases-materials materials {
     stone -> base:limestone
-    tread -> base:white-brick
+    tread -> base:lime-brick
     glass -> base:glass
     water -> base:water
-    wire -> game:red-wire
+    wire -> game:thin-wire
     lever -> game:lever
     signal-lamp -> game:signal-lamp
     deck -> base:wood-planks

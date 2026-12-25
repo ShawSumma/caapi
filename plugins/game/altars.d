@@ -10,7 +10,7 @@ import contract.material : Material;
 import plugins.game.areas : Place;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
-import plugins.game.hud : LINE_CAPACITY, placeTitle;
+import plugins.game.hud : LINE_CAPACITY, goalTitle;
 import plugins.game.mapgraph : markPlace;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.ui : Screen;
@@ -52,7 +52,7 @@ void goToMark(ref Game game, uint index) {
 bool travelToMark(ref Game game, uint index) {
     char[LINE_CAPACITY] named;
     char[NOTE_CAPACITY] buffer;
-    const(char)[] title = placeTitle(game, index + 1, named[]);
+    const(char)[] title = goalTitle(game, index + 1, named[]);
     if (!isAltarStanding(game, game.offering.value)) {
         tell(game, ALTAR_GONE);
         return false;

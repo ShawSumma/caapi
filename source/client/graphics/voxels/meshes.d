@@ -21,6 +21,7 @@ enum uint INITIAL_NODE_CAPACITY = 2 ^^ 16;
 struct DrawTransform {
     float[MATRIX_FLOATS] transform;
     Vec4!float reversed;
+    uint[4] lit;
 }
 
 enum Replaced : ubyte {

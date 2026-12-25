@@ -28,7 +28,7 @@ struct Label {
 enum NameOwner : ubyte {
     mark,
     clone,
-    cardMark,
+    cardNote,
     search,
     program,
 }

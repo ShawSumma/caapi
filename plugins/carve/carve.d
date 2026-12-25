@@ -3,7 +3,7 @@ module plugins.carve.carve;
 import core.stdc.math : asin, sin;
 import contract.material : Material;
 import contract.site : SitePart, Span;
-import plugins.turtle.turtle : Drawing, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, WAYS, WAY_COUNT, Way, along, boxOf, opposite;
+import plugins.turtle.turtle : Drawing, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, WAYS, WAY_COUNT, Way, along, at, boxOf, isNeverBlank, opposite, reversed;
 import plugins.turtle.vectors : Vec, combined, dot, normalized;
 
 enum uint MOST_ROW = 24;
@@ -47,7 +47,7 @@ Turtle unturned(Turtle frame, Way way) {
         case Way.zPlus:
             return frame;
         case Way.zMinus:
-            return frame.pitchUp().pitchUp();
+            return reversed(frame);
         case Way.xPlus:
             return frame.left();
         case Way.xMinus:
@@ -301,7 +301,7 @@ struct Closing {
             beside.add(grown);
             cursor += 1;
         } else {
-            beside.add(Block(run.x, Span(run.y, run.y), run.zLow, run.choice));
+            beside.add(Block(run.x, at(run.y), run.zLow, run.choice));
         }
     }
 
@@ -341,10 +341,6 @@ struct Closing {
                 break;
         }
     }
-}
-
-bool isNeverBlank(int y, int z) {
-    return false;
 }
 
 void emit(alias choose, alias isBlankRow = isNeverBlank)(Slab slab) {

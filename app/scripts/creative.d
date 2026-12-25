@@ -163,7 +163,7 @@ void creativeVisits(ref Script world) {
     world.live();
     world.game.rules = Rules.creative;
     world.game.toggleMark();
-    fillBody(world, world.game.materialNamed("base:grey-brick"));
+    fillBody(world, world.game.materialNamed("base:fired-brick"));
     bool filled = world.game.isBodyInside(world.game.character.solid);
     uint visits = 0;
     uint open = 0;

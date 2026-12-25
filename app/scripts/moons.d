@@ -1,7 +1,16 @@
 module app.scripts.moons;
 
 import core.stdc.math : exp, fabs, tanhf;
+import app.script : Script, StepHook, degrees, insightNamed, materialNamed, named, stationNamed, synthesisNamed;
+import app.scripts.claims : Measure, Topic, claim, link;
+import app.scripts.machines : put;
+import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA, MOON_SEA_LANDING_SECONDS, MOON_SEA_LIFT, MOON_SEA_RINGS, MoonWalker, OCHRE_LANDING_SECONDS, ontoMoonUnder, walkMoon;
+import app.scripts.ship : BusRoom, SHIP_BUS_RISE, busBlock, busRoomOf;
+import app.scripts.tests : AHEAD_DEGREES, MINING_SLACK_SECONDS, PRESS_DOSE, SHIP_HEAVY, SHIP_LIGHT, STATION_SLOT, ShipFoot, heldAt, middleArmBeyond, otherTrunkUp, trunkUpFrom, turnAt;
+import walk = app.scripts.walk;
+import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.names : textFor;
 import base.numbers : higherOf, lowerOf;
 import base.readiness : Readiness;
 import base.units : Angle, Length, Ratio, Time;
@@ -11,60 +20,51 @@ import client.world : Placement;
 import common.character.controller : movedBy;
 import common.graph : Graph;
 import common.material : nameHashOf;
-import plugins.pharmacology.state : pharmacy;
 import common.position : Position;
+import common.raycast.graph : GraphCastHit;
+import common.worldgen.climatehere : ensureHorosphereHeight, ensurePlaneHeight;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite, turnSite;
-import geometry.cube : DIRECTIONS;
 import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : Turn;
-import plugins.crafting.inventory : Stack;
-import plugins.game.air : Air, airOver, enclosedOver, openShare, tideOver, tidedOver;
+import geometry.cube : DIRECTIONS;
+import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
+import plugins.crafting.items : Item, ItemKind;
+import plugins.game.air : Air, airAround, airOver, enclosedOver, openShare, paceAt, tideOver, tidedOver;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.beacons : Beacon, sightingOf, sightingOfPlace;
+import plugins.game.beacons : Beacon, sightingOf, sightingOfPosition;
+import plugins.game.bindings : Rules;
 import plugins.game.game : Held;
 import plugins.game.gliding : ZOOM_REACH, glideReach, glideReachIn;
 import plugins.game.keys : Key;
 import plugins.game.needle : trimCompass;
-import plugins.game.spinning : Dial, isSpinControl, turnDial;
+import plugins.game.spinning : SpinChange, changeSpin, isSpinControl;
+import plugins.game.ui : Screen;
 import plugins.game.weighing : weightAt;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, mark, pressLiving, synthesize;
+import plugins.pharmacology.genome : Genome, enzymesOf;
 import plugins.pharmacology.grounds : CompoundMark;
 import plugins.pharmacology.harvest : isFittedTo, livingReadingAt;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.living : GROWN_SECONDS, blockPosition;
+import plugins.pharmacology.metabolism : Enzyme, productOf;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, fragmentAt, propertyBit, withFragment;
 import plugins.pharmacology.organism : Dose, HYDRATION_PER_DRINK, Organism;
 import plugins.pharmacology.sowing : BASE_BREEDING_MUTATION, RADIATION_BREEDING_MUTATION;
-import plugins.pharmacology.state : LivingReading, Ripeness, compounds, organism, pharma;
+import plugins.pharmacology.state : LivingReading, Ripeness, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.synthesis : Ladder, Oxidant, Reaction, Synthesis, SynthesisRule, ladderOf, rungOf, synthesisBy, synthesized, synthesizedWith;
 import plugins.pharmacology.wild : cellGenes, irradiated, speciesGenes;
-import app.script : Script, StepHook, degrees, insightNamed, materialNamed, named, stationNamed, synthesisNamed;
-import app.scripts.claims : Measure, Topic, claim, link;
-import app.scripts.machines : put;
-import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA, MOON_SEA_LANDING_SECONDS, MOON_SEA_LIFT, MOON_SEA_RINGS, MoonWalker, OCHRE_LANDING_SECONDS, ontoMoonUnder, walkMoon;
-import app.scripts.ship : BusRoom, SHIP_BUS_RISE, busBlock, busRoomOf;
-import app.scripts.tests : AHEAD_DEGREES, MINING_SLACK_SECONDS, PRESS_DOSE, SHIP_HEAVY, SHIP_LIGHT, STATION_SLOT, ShipFoot, heldAt, middleArmBeyond, otherTrunkUp, trunkUpFrom, turnAt;
-import base.names : textFor;
-import common.raycast.graph : GraphCastHit;
-import common.worldgen.climatehere : ensureHorosphereHeight, ensurePlaneHeight;
-import common.worldgen.gravity : ensureGravityAt;
-import plugins.crafting.inventory : Inventory, SLOT_COUNT;
-import plugins.crafting.items : Item, ItemKind;
-import plugins.game.air : airAround, paceAt;
-import plugins.game.bindings : Rules;
-import plugins.game.ui : Screen;
-import walk = app.scripts.walk;
 
 enum double MOONS_PITCH = 60;
 enum float MOONS_SLACK = 1e-3f;
 enum uint RIG_RAIL = 12;
 enum double RIG_RIDE_SECONDS = 1;
 
-Position centreOf(ref Script world, BlockSpot spot) {
+Position centerOf(ref Script world, BlockSpot spot) {
     return blockPosition(world.game, spot.chunk, spot.cell);
 }
 
@@ -97,7 +97,7 @@ Maybe!Placement levelAhead(ref Script world, Placement from) {
 }
 
 void standOver(ref Script world, BlockSpot block) {
-    world.game.placeAt(centreOf(world, block), world.game.bodyExtent() + world.game.blockLength());
+    world.game.placeAt(centerOf(world, block), world.game.bodyExtent() + world.game.blockLength());
     world.wait(walk.SETTLE_SECONDS);
 }
 
@@ -146,7 +146,7 @@ void car(ref Script world) {
             world.wait(RIG_RIDE_SECONDS);
             world.release(Key.use);
             world.onStep(StepHook.init);
-            float carried = world.game.sightingOfPlace(from).distance.value / world.game.blockLength().value;
+            float carried = world.game.sightingOfPosition(from).distance.value / world.game.blockLength().value;
             bool arrived = heldAt(world, end) == world.game.materialNamed("ship:launch-car") && heldAt(world, start) == world.game.materialNamed("ship:car-rail");
             world.claim(Topic.movement, "A car carries the body that stands on it along its rail toward where the body looks, only while use is held, and stops in the rail's last cell.", boarded && waited && arrived && carried > RIG_RAIL - 2, Measure.of("cells of rail", RIG_RAIL), Measure.of("blocks the body was carried", carried));
             world.claim(Topic.movement, "Where the rail ends the body goes on at the speed the car had.", fastest > world.game.character.walkSpeed.value, Measure.of("fastest the body went after the car stopped", fastest), Measure.of("walking speed", world.game.character.walkSpeed.value));
@@ -192,7 +192,7 @@ float rideUp(ref Script world, BlockSpot under) {
     world.wait(LIFT_RIDE_SECONDS);
     world.release(Key.use);
     world.look(degrees(0), degrees(-LIFT_LOOK_UP));
-    return world.game.sightingOfPlace(from).distance.value / world.game.blockLength().value;
+    return world.game.sightingOfPosition(from).distance.value / world.game.blockLength().value;
 }
 
 void lift(ref Script world) {
@@ -234,9 +234,9 @@ void spin(ref Script world) {
         world.game.machine = control.chunk;
         world.game.machineCell = control.cell;
         foreach (_; 0 .. SPIN_COARSE_TURNS) {
-            turnDial(world.game, Dial.faster);
+            changeSpin(world.game, SpinChange.faster);
         }
-        turnDial(world.game, Dial.slightlyFaster);
+        changeSpin(world.game, SpinChange.slightlyFaster);
         world.step();
         float seconds = BUILT_SECONDS - SPIN_COARSE_TURNS - 0.1f;
         float predicted = built * BUILT_SECONDS * BUILT_SECONDS / (seconds * seconds);
@@ -245,7 +245,6 @@ void spin(ref Script world) {
         world.link(Topic.gravity, Topic.plants, "No cabin as built is within a tenth of Monu's weight, so nothing bred in one sets seed there; a cabin spun up to 1.9 is, and a strain bred in it does.", isFittedTo(Heft.of(set), Heft.of(MONU_WEIGHT)) && !isFittedTo(Heft.of(HEAVY_CABIN_WEIGHT), Heft.of(MONU_WEIGHT)) && !isFittedTo(Heft.of(built), Heft.of(MONU_WEIGHT)), Measure.of("weight of the heaviest cabin as built", HEAVY_CABIN_WEIGHT), Measure.of("weight the control was set to", set), Measure.of("Monu's weight", MONU_WEIGHT));
     }
 }
-
 
 float hydrationFrom(ref Script world, const(char)[] drink) {
     organism(world.game).hydrated = Time(0);
@@ -367,7 +366,7 @@ void vault(ref Script world) {
     Maybe!Placement cell = world.game.world.placementTarget();
     world.check(cell.exists, "there is no open cell ahead to wall in");
     if (!world.isFailed) {
-        Position inside = centreOf(world, spotOf(world.game, cell.value));
+        Position inside = centerOf(world, spotOf(world.game, cell.value));
         float open = openShare(world.game, inside);
         uint walled = 0;
         foreach (direction; DIRECTIONS) {
@@ -380,10 +379,6 @@ void vault(ref Script world) {
         world.link(Topic.structures, Topic.plants, "A cell walled on every side with Monu's iron lets no radiation in, so nothing bred or grown in it is mutated by the sky; the same cell in the open takes all of it.", walled == DIRECTIONS.length && fabs(open - 1) < MOONS_SLACK && !(closed > 0), Measure.of("share of the sky's radiation in the open", open), Measure.of("walls of iron set", walled), Measure.of("share inside them", closed));
     }
 }
-
-import base.array : Array;
-import plugins.pharmacology.genome : Genome, enzymesOf;
-import plugins.pharmacology.metabolism : Enzyme, productOf;
 
 enum double VAPOR_SECONDS = 20;
 enum float VAPOR_BREATHED = 1;
@@ -398,7 +393,7 @@ uint starterEnzymeCount(ref const Script world) {
     return count;
 }
 
-float harmAfter(ref const Script world, Molecule breathed,Maybe!Molecule beside, double seconds) {
+float harmAfter(ref const Script world, Molecule breathed, Maybe!Molecule beside, double seconds) {
     Organism body = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
     body.dose(Dose(breathed, Ratio(VAPOR_BREATHED), Route.inhaled));
     if (beside.exists) {
@@ -418,7 +413,7 @@ void vapor(ref Script world) {
         Molecule carried = world.game.pharmacy.starter.breathed.value;
         float direct = organism(world.game).dangerOf(world.game.pharmacy.starter.vapor.value, Ratio(1)).value;
         float asBreathed = organism(world.game).dangerOf(carried, Ratio(1)).value;
-        float alone = harmAfter(world, carried,Maybe!Molecule.init, VAPOR_SECONDS);
+        float alone = harmAfter(world, carried, Maybe!Molecule.init, VAPOR_SECONDS);
         float least = alone;
         Array!Enzyme enzymes;
         Genome starter = world.game.pharmacy.starter.genome;
@@ -516,7 +511,7 @@ enum string PRESS_BLOCK = "pharmacology:press";
 enum string COLUMN_BLOCK = "pharmacology:column";
 enum string RUN_COLUMN = "pharmacology:run-column";
 
-Maybe!Molecule seaOxidised(ref const Script world, Molecule molecule) {
+Maybe!Molecule seaOxidized(ref const Script world, Molecule molecule) {
     Synthesis oxidize = Synthesis(cast(ubyte) world.game.pharmacy.syntheses.synthesisBy(Reaction.oxidize).value);
     Maybe!Molecule plain = world.game.pharmacy.syntheses.synthesized(molecule, oxidize);
     Maybe!Molecule sea = world.game.pharmacy.syntheses.synthesizedWith(molecule, oxidize, Oxidant.sea);
@@ -548,8 +543,8 @@ bool isLabWork(ref const Script world, Synthesis synthesis, Molecule molecule) {
 }
 
 bool isThreeMoonStrain(ref const Script world, Material species, Lineage genes) {
-    Maybe!Molecule oxidised = seaOxidised(world, world.game.pharmacy.habits.mixtureOf(species, genes).molecules[0]);
-    return oxidised.exists && labWorkOn(world, oxidised.value).exists;
+    Maybe!Molecule oxidized = seaOxidized(world, world.game.pharmacy.habits.mixtureOf(species, genes).molecules[0]);
+    return oxidized.exists && labWorkOn(world, oxidized.value).exists;
 }
 
 Maybe!Lineage threeMoonStrain(ref Script world, Material species) {
@@ -586,7 +581,7 @@ uint marksOn(ref Script world, Molecule molecule) {
     MaybeIndex!uint held = compoundIndexOf(world.game, molecule);
     uint count = 0;
     if (held.exists) {
-        foreach (step; [CompoundMark.grown, CompoundMark.oxidised, CompoundMark.finished]) {
+        foreach (step; [CompoundMark.grown, CompoundMark.oxidized, CompoundMark.finished]) {
             if (compounds(world.game).ptr[held.value].marks.has(step)) {
                 count += 1;
             }
@@ -598,7 +593,7 @@ uint marksOn(ref Script world, Molecule molecule) {
 bool openedStation(ref Script world, string block) {
     world.game.inventory.slots[STATION_SLOT] = Stack(world.game.named(block), 1);
     world.material(STATION_SLOT + 1);
-    bool placed = world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), block) && world.interact() && world.game.screen == Screen.station;
+    bool placed = world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), block) && world.interact() && world.game.screen == Screen.station;
     world.game.closeScreen();
     return placed;
 }
@@ -637,7 +632,7 @@ Harvest growOnOchre(ref Script world, Stack strain) {
         if (world.placeBlock()) {
             world.step();
             Maybe!GraphCastHit hit = world.game.world.castCenterRay();
-            if (hit.exists && walk.isMaterial(world,world.targetMaterial(), STRAIN_SPECIES)) {
+            if (hit.exists && walk.isMaterial(world, world.targetMaterial(), STRAIN_SPECIES)) {
                 spot = Maybe!BlockSpot.of(spotOf(world.game, Placement(hit.value.chunk, hit.value.voxelCoords)));
             }
         }
@@ -647,7 +642,7 @@ Harvest growOnOchre(ref Script world, Stack strain) {
         }
     }
     if (made.planted == STRAIN_PLANTS) {
-        made.seconds = GROWN_SECONDS.value / paceAt(world.game, centreOf(world, plants[0]));
+        made.seconds = GROWN_SECONDS.value / paceAt(world.game, centerOf(world, plants[0]));
         world.wait(made.seconds + RIPENING_SLACK);
         foreach (plant; plants) {
             Maybe!LivingReading reading = livingReadingAt(world.game, plant.chunk, plant.cell, world.game.materialNamed(STRAIN_SPECIES));
@@ -681,14 +676,14 @@ void threeMoonJourney(ref Script world) {
         world.wait(OCHRE_LANDING_SECONDS);
         genes = threeMoonStrain(world, world.game.materialNamed(STRAIN_SPECIES));
     }
-    world.check(genes.exists, "no strain of %s found among %u places makes a compound that Monu's sea oxidises and a lab works again", STRAIN_SPECIES.ptr, MOST_STRAIN_PLACES);
+    world.check(genes.exists, "no strain of %s found among %u places makes a compound that Monu's sea oxidizes and a lab works again", STRAIN_SPECIES.ptr, MOST_STRAIN_PLACES);
     if (!world.isFailed) {
         Item species = world.game.named(STRAIN_SPECIES);
         Molecule grown = world.game.pharmacy.habits.mixtureOf(world.game.materialNamed(STRAIN_SPECIES), genes.value).molecules[0];
-        Molecule oxidised = seaOxidised(world, grown).value;
+        Molecule oxidized = seaOxidized(world, grown).value;
         Synthesis oxidize = Synthesis(cast(ubyte) world.game.pharmacy.syntheses.synthesisBy(Reaction.oxidize).value);
-        Synthesis worked = Synthesis(cast(ubyte) labWorkOn(world, oxidised).value);
-        Molecule finished = world.game.pharmacy.syntheses.synthesized(oxidised, worked).value;
+        Synthesis worked = Synthesis(cast(ubyte) labWorkOn(world, oxidized).value);
+        Molecule finished = world.game.pharmacy.syntheses.synthesized(oxidized, worked).value;
         Heft here = Heft.of(world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength);
         Harvest harvest = growOnOchre(world, Stack.ofLiving(species, STRAIN_PLANTS, genes.value, here));
         world.check(harvest.planted == STRAIN_PLANTS && harvest.ripe == STRAIN_PLANTS && harvest.broken == STRAIN_PLANTS, "on the Ochre %u of %u plants were set, %u ripened and %u were broken", harvest.planted, STRAIN_PLANTS, harvest.ripe, harvest.broken);
@@ -713,7 +708,7 @@ void threeMoonJourney(ref Script world) {
             shore = walk.ensureNearest(world, monu.at, world.game.materialNamed(MOON_SEA), MOON_SEA_RINGS);
         }
         world.check(shore.exists, "found no sea on the Monu within %u hops of its trunk", MOON_SEA_RINGS);
-        bool oxidising = false;
+        bool oxidizing = false;
         if (!world.isFailed) {
             float over = world.game.world.graph.view.ensurePlaneHeight(monu.moon, shore.value);
             float level = world.game.loaded.palette.dresses.ptr[world.game.world.graph.horospheres.dressOf(monu.moon).value].seaLevel;
@@ -724,11 +719,11 @@ void threeMoonJourney(ref Script world) {
             }
             world.wait(MOON_SEA_LANDING_SECONDS);
             world.game.store(Stack(world.game.pharmacy.syntheses.rules.ptr[oxidize.id].reagent, 1));
-            oxidising = labWorked(world, grown, oxidize);
+            oxidizing = labWorked(world, grown, oxidize);
         }
-        uint afterMonu = marksOn(world, oxidised);
+        uint afterMonu = marksOn(world, oxidized);
         bool earlyMonu = isNoticed(world);
-        world.check(oxidising && afterMonu == 2, "beside the Monu's sea the oxidation %s and its product carries %u marks", textFor(oxidising, "ran", "did not run"), afterMonu);
+        world.check(oxidizing && afterMonu == 2, "beside the Monu's sea the oxidation %s and its product carries %u marks", textFor(oxidizing, "ran", "did not run"), afterMonu);
         MoonWalker toxic;
         if (!world.isFailed) {
             toxic = ontoMoonUnder(world, trunkUpFrom(world, middleArmBeyond(world, ShipFoot.scene)));
@@ -740,10 +735,10 @@ void threeMoonJourney(ref Script world) {
             world.game.placeAt(toxic.at, Length(0));
             world.wait(walk.LANDING_SECONDS);
             catalysis = airAround(world.game).catalysis;
-            finishing = labWorked(world, oxidised, worked);
+            finishing = labWorked(world, oxidized, worked);
         }
         uint afterToxic = marksOn(world, finished);
-        world.claim(Topic.chemistry, "The three-moon compound is made in play: a strain harvested ripe on an Ochre gives extract marked as grown there, oxidised at a lab beside a Monu's sea it is marked again, and worked once more at a lab in the toxic moon's air it carries all three marks; the insight is noticed with the last step and not before.", harvest.ripe == STRAIN_PLANTS && afterOchre == 1 && !earlyOchre && oxidising && afterMonu == 2 && !earlyMonu && finishing && afterToxic == 3 && isNoticed(world), Measure.of("seconds the strain took to ripen on the Ochre", harvest.seconds), Measure.of("marks after the Ochre", afterOchre), Measure.of("after the Monu's sea", afterMonu), Measure.of("after the toxic moon", afterToxic), Measure.of("catalysis of the toxic moon's air", catalysis), Measure.of("noticed before the last step", earlyOchre || earlyMonu));
+        world.claim(Topic.chemistry, "The three-moon compound is made in play: a strain harvested ripe on an Ochre gives extract marked as grown there, oxidized at a lab beside a Monu's sea it is marked again, and worked once more at a lab in the toxic moon's air it carries all three marks; the insight is noticed with the last step and not before.", harvest.ripe == STRAIN_PLANTS && afterOchre == 1 && !earlyOchre && oxidizing && afterMonu == 2 && !earlyMonu && finishing && afterToxic == 3 && isNoticed(world), Measure.of("seconds the strain took to ripen on the Ochre", harvest.seconds), Measure.of("marks after the Ochre", afterOchre), Measure.of("after the Monu's sea", afterMonu), Measure.of("after the toxic moon", afterToxic), Measure.of("catalysis of the toxic moon's air", catalysis), Measure.of("noticed before the last step", earlyOchre || earlyMonu));
         uint reagents = world.game.inventory.countOf(world.game.pharmacy.syntheses.rules.ptr[worked.id].reagent);
         world.link(Topic.air, Topic.chemistry, "The last step of the three-moon compound takes no reagent: in the toxic moon's air the lab works it with none in hand.", finishing && reagents == 0 && world.game.pharmacy.syntheses.rules.ptr[worked.id].reagent.kind != ItemKind.nothing && catalysis >= 1, Measure.of("reaction worked last", world.game.pharmacy.syntheses.rules.ptr[worked.id].name), Measure.of("its reagent held", reagents), Measure.of("catalysis of the air", catalysis));
     }
@@ -767,7 +762,7 @@ void threeMoons(ref Script world) {
         keepCompound(world.game, compound, 0, 1);
         Flags!CompoundMark two;
         two.set(CompoundMark.grown);
-        two.set(CompoundMark.oxidised);
+        two.set(CompoundMark.oxidized);
         mark(world.game, compound, two);
         bool early = world.game.noticed.has(world.game.insightNamed("ship:three-moon-compound").id);
         Flags!CompoundMark last;

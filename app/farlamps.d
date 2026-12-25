@@ -2,6 +2,12 @@ module app.farlamps;
 
 import core.stdc.math : cos, sin, sinh, sqrt;
 import core.stdc.stdio : FILE, fflush, fprintf, stderr;
+import app.linked : LINKAGE;
+import app.script : Script;
+import app.scripts.claims : Ledger;
+import app.scripts.grounds : Beneath, ensureBelowVertex, ensureUnderGround;
+import app.scripts.walk : ensureStart;
+import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import base.array : Array;
 import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap, Present;
@@ -9,18 +15,13 @@ import base.maybe : Maybe;
 import base.numbers : PI, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
-import app.linked : LINKAGE;
-import app.script : Script;
-import app.scripts.claims : Ledger;
-import client.plugins : Worlds;
-import app.scripts.walk : Beneath, ensureBelowVertex, ensureStart, ensureUnderGround;
-import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import client.arguments : ExitStatus, exitStatus;
-import client.tasks : usableWorkers;
 import client.farlamps : CellKey, MOST_BATCH_VIEW_NODES, cellKeyOf, emitNodes, lampHost, releaseHost;
 import client.growing : growthProblem;
 import client.hosting : cellLengthOf;
+import client.plugins : Worlds;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import client.tilepaint : TaskEnd;
 import client.tiles : LampCell, TileHost;
 import common.graph : Graph, NodeId;
@@ -29,8 +30,8 @@ import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, NearbyScratch;
 import common.view : Foresight, GraphView, ViewNode, ViewSet;
-import common.worldgen.generation : Worldgen;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : ChunkPoint, ROOT, chunkPointOf, edgeOf;
 import common.worldgen.store : TileKey;
 import common.worldgen.structure : SiteFrame;
@@ -329,7 +330,7 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
     }
     fprintf(output, "%u chunks generated in %.0f ms\n", pass.generated, generating);
     fprintf(output, "lamp tiles run %zu in %.0f ms, cells emitted %zu (outside any chunk cell %u), blocked %u\n", countOf(done), emitting, host.lamps.length, outside, blocked);
-    fprintf(output, "left out as not in the void, lying over the root ground's underside: glowing cells generated %u, lamp cells emitted %u; cells whose centre does not map back to them %u\n", crusted, crustedLamps, unmapped);
+    fprintf(output, "left out as not in the void, lying over the root ground's underside: glowing cells generated %u, lamp cells emitted %u; cells whose center does not map back to them %u\n", crusted, crustedLamps, unmapped);
     fprintf(output, "glowing cells generated %zu, emitted in the sampled nodes %zu: matched %u missing %u extra %u (of which in air %u)\n", countOf(generated), countOf(emitted), count.matched, count.missing, count.extra, count.extraInAir);
     foreach (id; 0 .. MOST_MATERIALS) {
         if (count.missingOf[id] > 0) {

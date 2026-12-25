@@ -10,9 +10,10 @@ import base.vector3 : Vec3;
 import client.marks : MARK_SIDES, columnOfJoins;
 import common.graph : Graph;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
-import common.material : MOST_CLEAR_MATERIALS, Materials, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
-import common.neighbors : CellHop, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, hopCell, indexIn, isInside, isOutside, materialNear;
+import common.material : MOST_CLEAR_MATERIALS, Materials, NOT_CLEAR, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
+import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, outsideAxes;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
+import common.worldgen.gravity : stepUpIn;
 import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, HONEYCOMB, faces;
@@ -38,6 +39,15 @@ enum uint HIGH_MASKS = 1 << AXIS_COUNT;
 enum uint SEEN_BITS = 32;
 enum uint COARSE_BIT = 1 << 4;
 enum uint WATER_SHIFT = 5;
+enum uint SURFACE_SHIFT = 8;
+enum uint RISE_SHIFT = SURFACE_SHIFT + CORNERS_PER_FACE;
+enum uint RISE_BIT = 1 << (RISE_SHIFT + 2);
+enum uint LETTERED_BIT = 1 << (RISE_SHIFT + 3);
+static assert(LETTERED_BIT < 1 << WINDOW_SHIFT);
+enum uint LETTERS_SWAPPED = 1 << 0;
+enum uint LETTERS_TURNED_ACROSS = 1 << 1;
+enum uint LETTERS_TURNED_DOWN = 1 << 2;
+enum uint LETTERS_BLANK = 1 << 3;
 static assert(MOST_CLEAR_MATERIALS < 1 << (COORD_BITS - WATER_SHIFT));
 enum uint CLOSED_BITS = 2;
 enum uint MOST_CLOSED = (1 << CLOSED_BITS) - 1;
@@ -281,6 +291,9 @@ struct ChunkCells {
     ulong seed;
     Level level;
     Lacking* lacking;
+    Vec3!int rise;
+    ulong[HIGH_MASKS] spices;
+    uint spicesKnown;
 
     ulong spicesAround(Vec3!int at) {
         uint low = 0;
@@ -289,6 +302,14 @@ struct ChunkCells {
                 low |= 1u << axis;
             }
         }
+        if ((spicesKnown & (1u << low)) == 0) {
+            spices[low] = spicesBeside(low);
+            spicesKnown |= 1u << low;
+        }
+        return spices[low];
+    }
+
+    ulong spicesBeside(uint low) {
         ulong made = 0;
         foreach (subset; 0 .. HIGH_MASKS) {
             if ((subset & low) == subset) {
@@ -357,6 +378,74 @@ struct ChunkCells {
             axis += 1;
         }
         return classes[materialBeside(cell, axis).id] == CellClass.plain;
+    }
+
+    Material materialAround(Vec3!int cell) {
+        if (outsideAxes(dimension, cell) < 2) {
+            return padded[paddedIndex(dimension, cell)];
+        } else {
+            Maybe!DeepCell found = (*graph).deepCell(chunk, cell, 0, *lacking);
+            if (found.exists) {
+                return graph.chunks.at(found.value.chunk).voxels.at(indexIn(dimension, found.value.cell));
+            } else {
+                return Material.none;
+            }
+        }
+    }
+
+    size_t riseAxis() const {
+        size_t axis = 0;
+        while (axis < AXIS_COUNT && rise[axis] == 0) {
+            axis += 1;
+        }
+        return axis;
+    }
+
+    bool isOnSurface(Vec3!int vertex, Material water) {
+        size_t upward = riseAxis();
+        size_t across = (upward + 1) % AXIS_COUNT;
+        size_t along = (upward + 2) % AXIS_COUNT;
+        uint wetAbove = 0;
+        uint openOver = 0;
+        foreach (quarter; 0 .. 4) {
+            Vec3!int over = vertex;
+            over[across] -= quarter & 1;
+            over[along] -= quarter >> 1;
+            Vec3!int under = over;
+            if (rise[upward] > 0) {
+                under[upward] -= 1;
+            } else {
+                over[upward] -= 1;
+            }
+            Material above = materialAround(over);
+            if (above == water) {
+                wetAbove += 1;
+            } else if (classes[above.id] != CellClass.plain && materialAround(under) == water) {
+                openOver += 1;
+            }
+        }
+        return wetAbove == 0 && openOver > 0;
+    }
+
+    uint surfaceOf(Vec3!int voxel, size_t axis, Material water) {
+        size_t upward = riseAxis();
+        if (upward == AXIS_COUNT) {
+            return 0;
+        } else {
+            uint made = cast(uint) upward << RISE_SHIFT;
+            if (rise[upward] > 0) {
+                made |= RISE_BIT;
+            }
+            foreach (corner; 0 .. CORNERS_PER_FACE) {
+                Vec3!int vertex = voxel;
+                vertex[(axis + 1) % AXIS_COUNT] += cast(int)(corner & 1);
+                vertex[(axis + 2) % AXIS_COUNT] += cast(int)(corner >> 1);
+                if (isOnSurface(vertex, water)) {
+                    made |= 1u << (SURFACE_SHIFT + corner);
+                }
+            }
+            return made;
+        }
     }
 
     CellLevels levelsAt(Vec3!int cell) const {
@@ -465,6 +554,32 @@ struct ChunkCells {
         return window / WINDOWS_PER_SIDE * WINDOWS_PER_SIDE + columnOfJoins(joined);
     }
 
+    uint letteringWindow(size_t axis, Facing facing) const {
+        size_t upward = riseAxis();
+        if (upward == AXIS_COUNT || upward == axis) {
+            return LETTERS_BLANK;
+        } else {
+            uint made = 0;
+            int rightward = rise[upward];
+            if (facing == Facing.outward) {
+                rightward = -rightward;
+            }
+            if (axis != (upward + 1) % AXIS_COUNT) {
+                rightward = -rightward;
+            }
+            if (upward == (axis + 1) % AXIS_COUNT) {
+                made |= LETTERS_SWAPPED;
+            }
+            if (rightward < 0) {
+                made |= LETTERS_TURNED_ACROSS;
+            }
+            if (rise[upward] > 0) {
+                made |= LETTERS_TURNED_DOWN;
+            }
+            return made;
+        }
+    }
+
     uint extractQuads(Quad* quads, ref uint[SEEN_WORDS] seen) {
         uint count = 0;
         void add(Vec3!int voxel, size_t axis, Facing facing, size_t index, size_t step) {
@@ -475,10 +590,20 @@ struct ChunkCells {
                 solid[axis] -= 1 - solidSideStep(facing);
                 window = markWindow(window, solid, axis, material);
             }
+            if (graph.materials.lettered.has(material)) {
+                window = letteringWindow(axis, facing);
+            }
             seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
-            quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, graph.materials.waterOf(material, besideMaterial(index, step, facing)));
+            uint water = graph.materials.waterOf(material, besideMaterial(index, step, facing));
+            quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, water);
+            if (graph.materials.lettered.has(material)) {
+                quads[count].materialWindow |= LETTERED_BIT;
+            }
             if (level == Level.fine) {
                 lightFace(quads[count], voxel, axis, facing);
+            }
+            if (level == Level.fine && water != NOT_CLEAR) {
+                quads[count].materialWindow |= surfaceOf(voxel, axis, graph.materials.clearList.ptr[water - 1]);
             }
             count += 1;
         }
@@ -624,7 +749,7 @@ struct Mesher {
         if (uniform) {
             stride = graph.layout.dimension;
         }
-        ChunkCells fine = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed, Level.fine, &lacking);
+        ChunkCells fine = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed, Level.fine, &lacking, graph.stepUpIn(chunk));
         final switch (level) {
             case Level.fine:
                 made = quads[0 .. fine.extractQuads(quads, seen)];

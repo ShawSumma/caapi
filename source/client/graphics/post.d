@@ -22,6 +22,10 @@ enum uint GLARE_INPUT_BINDING = 0;
 enum uint GLARE_DEPENDENCIES = 2;
 enum uint PRESENTING_COMPOSITE_DEPENDENCIES = 3;
 enum uint OFFSCREEN_COMPOSITE_DEPENDENCIES = 4;
+enum double GRADE_CONTRAST = 0.15;
+enum double VIGNETTE_STRENGTH = 0.22;
+enum double VIGNETTE_FROM = 0.4;
+enum double VIGNETTE_TO = 0.85;
 
 enum History : ubyte {
     fresh,

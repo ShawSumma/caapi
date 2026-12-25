@@ -3,6 +3,7 @@ module app.scripts.structure_tree;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.structure_library : CATALOG_LIFT, ENDLESS_SPOTS;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
@@ -11,7 +12,6 @@ import plugins.game.keys : Key;
 import plugins.game.screens : isAddedShown;
 import plugins.pharmacology.bench : mutationOddsAt;
 import plugins.pharmacology.panels : buildBench;
-import walk = app.scripts.walk;
 
 enum float ARBOR_DECK_UP = 3.2f;
 enum uint ARBOR_RINGS = 3;
@@ -86,7 +86,7 @@ void structureTreetrunk(ref Script world) {
     world.mode(MovementMode.noclip);
     approachBark(world);
     while (!world.isFailed && world.altitude().value < TOP_ALTITUDE) {
-        world.press(TRUNK_CLIMB / walk.NOCLIP_SPEED, Key.up);
+        world.press(TRUNK_CLIMB / walk.NOCLIP_SPEED, Key.jump);
         approachBark(world);
     }
     world.claim(Topic.structures, "A tree near the start of Worlds holds its trunk all the way up: rising beside it, bark or leaves are in reach at every step to more than three units up.", !world.isFailed, Measure.of("risen to", world.altitude().value));

@@ -11,7 +11,7 @@ import common.graph : Graph;
 import common.neighbors : isInside;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
+import common.worldgen.generation : GeneratedVoxels, MaterialPass, generatedAt;
 import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.palette : Palette, isGroundForPlant;
@@ -366,9 +366,7 @@ void layPlanted(ref Game game, ChunkId chunk) {
 }
 
 Material generatedMaterialAt(ref Game game, ChunkId chunk, uint cell) {
-    ChunkParams params = ChunkParams.make(game.world.graph.view, game.world.graph.slotOf(chunk.node).value, chunk.corner);
-    params.materials = MaterialPass.resolving;
-    GeneratedVoxels generated = params.generateVoxels();
+    GeneratedVoxels generated = generatedAt(game.world.graph.view, game.world.graph.slotOf(chunk.node).value, chunk.corner, MaterialPass.resolving);
     Material made = generated.voxels.at(cell);
     generated.voxels.release();
     return made;

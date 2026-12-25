@@ -387,7 +387,7 @@ void meshGrain(ref Script world) {
         Maybe!Cell beside = emptyBesideSolid(*graph, home);
         world.check(beside.exists, "the chunk the body stands in has no empty cell beside a solid one");
         if (beside.exists) {
-            world.game.world.setVoxel(spot.value.chunk, beside.value, world.game.materialNamed("base:grey-brick"));
+            world.game.world.setVoxel(spot.value.chunk, beside.value, world.game.materialNamed("base:fired-brick"));
             kept = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
             world.game.world.setVoxel(spot.value.chunk, beside.value, Material.none);
             restored = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
@@ -470,9 +470,8 @@ void dropChunk(ref Graph graph, ChunkSlot slot) {
 void restoreChunk(ref Graph graph, ChunkSlot slot) {
     import client.arrivals : populateChunk;
     import client.tasks : GenKind;
-    import common.worldgen.generation : ChunkParams;
-    ChunkParams params = ChunkParams.make(graph.view, slot.slot, slot.corner);
-    graph.populateChunk(slot, params.generateVoxels(), GenKind.restoring);
+    import common.worldgen.generation : generatedAt;
+    graph.populateChunk(slot, generatedAt(graph.view, slot.slot, slot.corner), GenKind.restoring);
 }
 
 void meshRelaid(ref Script world) {
@@ -501,7 +500,7 @@ void meshRelaid(ref Script world) {
             restoreChunk(*graph, beside.value);
             world.check(graph.chunks.at(beside.value).isQueued, "a chunk restored after its neighbour lost its laid plants was not queued to mesh again");
             dropChunk(*graph, beside.value);
-            world.game.world.layVoxel(laid, Cell(0, 0, 0), world.game.materialNamed("base:grey-brick"));
+            world.game.world.layVoxel(laid, Cell(0, 0, 0), world.game.materialNamed("base:fired-brick"));
             restoreChunk(*graph, beside.value);
             world.check(graph.chunks.at(beside.value).isQueued, "a chunk restored after a block was laid in its neighbour was not queued to mesh again");
         }
@@ -578,7 +577,7 @@ void meshRestored(ref Script world) {
     import client.arrivals : generateNow, populateChunk;
     import client.tasks : GenKind;
     import common.neighbors : chunkNeighborSlot;
-    import common.worldgen.generation : ChunkParams;
+    import common.worldgen.generation : generatedAt;
     world.defaultWorld();
     walk.spawn(world);
     Graph* graph = &world.game.world.graph;
@@ -605,8 +604,7 @@ void meshRestored(ref Script world) {
             world.check(graph.chunks.at(restored).state == ChunkState.generating, "a fresh neighbour arriving did not restore the dropped chunk beside it");
             if (!world.isFailed) {
                 graph.chunks.existing(restored).unmarkQueued();
-                ChunkParams params = ChunkParams.make(graph.view, restored.slot, restored.corner);
-                (*graph).populateChunk(restored, params.generateVoxels(), GenKind.restoring);
+                (*graph).populateChunk(restored, generatedAt(graph.view, restored.slot, restored.corner), GenKind.restoring);
                 world.check(graph.chunks.at(restored).isQueued, "a chunk restored because a fresh neighbour arrived while it was dropped was not queued to mesh again, so it would keep faces it hid toward the missing neighbour");
             }
         }

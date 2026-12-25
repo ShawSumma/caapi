@@ -47,10 +47,6 @@ const float LEAST_NORM = 1e-30;
 
 STAGE_LINK(0) flat out vec3 lamp_light;
 
-uint water_under(uint plane) {
-    return land_waters[plane / 4u][plane % 4u];
-}
-
 float water_crossed(uint plane, vec4 at, float apart) {
     float level = sinh(land_bands[plane].z);
     float over = minkowski(land_normals[plane], eye);

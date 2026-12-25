@@ -11,7 +11,7 @@ import common.edits : ChunkEdits, applyEdits;
 import common.graph : Graph;
 import common.neighbors : awaitedChunk, chunkNeighborSlot, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Glow, Level, Materials, glowOf;
-import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
+import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass, generatedAt;
 import geometry.cube : DIRECTIONS;
 
 enum size_t LEAST_TIMED_ARRIVALS = 64;
@@ -282,6 +282,7 @@ void generateNow(ref Graph graph, ChunkSlot chunk) {
         ChunkParams params = ChunkParams.make(graph.view, chunk.slot, chunk.corner);
         graph.chunks.writable(chunk).predicted = params.predictOccupancy();
         graph.populateChunk(chunk, params.generateVoxels(), GenKind.fresh);
+        params.release();
     }
 }
 
@@ -299,9 +300,7 @@ void resolveIfExposed(ref Graph graph, ChunkSlot chunk) {
 }
 
 void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
-    ChunkParams params = ChunkParams.make(graph.view, chunk.slot, chunk.corner);
-    params.materials = MaterialPass.resolving;
-    GeneratedVoxels generated = params.generateVoxels();
+    GeneratedVoxels generated = generatedAt(graph.view, chunk.slot, chunk.corner, MaterialPass.resolving);
     Chunk* target = graph.chunks.existing(chunk);
     target.releaseVoxels();
     generated.materials = Materials.resolved;

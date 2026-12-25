@@ -21,14 +21,13 @@ const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
 const float SOLID_OVERLAP = 0.001;
 const float WATER_DROP = 0.12;
-const float WATER_TOP_FACING = 0.9;
 
 STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) flat out float glowing;
 STAGE_LINK(2) flat out vec4 sight_seed;
 STAGE_LINK(3) out vec2 face_uv;
 STAGE_LINK(4) flat out vec3 grain_tile;
-STAGE_LINK(5) out vec3 recolor;
+STAGE_LINK(5) out vec4 recolor;
 STAGE_LINK(6) centroid out vec4 world_point;
 STAGE_LINK(7) flat out float clearing;
 STAGE_LINK(8) flat out uint exposed;
@@ -123,27 +122,19 @@ vec3 cube_of(uvec3 grid) {
     return cube_at(vec3(grid));
 }
 
-bool is_water_top(vec4 at, vec4 outward) {
-    float steepest = 0.0;
-    float nearest = LAND_NONE;
-    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
-        float along = minkowski(land_normals[plane], at);
-        if (land_normals[plane] != vec4(0.0) && abs(along) < nearest) {
-            nearest = abs(along);
-            steepest = minkowski(land_normals[plane], outward) / sqrt(1.0 + along * along);
-        }
+vec4 on_hyperboloid(vec4 point) {
+    return point / sqrt(max(-minkowski(point, point), LEAST_LEAD));
+}
+
+float over_water(vec4 at, vec4 wet, bool on_surface) {
+    uint sea = sea_beside(wet);
+    if (sea < LAND_PLANES) {
+        return over_sea(sea, at) / SEA_CELL;
+    } else if (on_surface) {
+        return WATER_DROP;
+    } else {
+        return WATER_DROP - 1.0;
     }
-    return steepest > WATER_TOP_FACING;
-}
-
-vec4 unit_column(vec4 column) {
-    return column / cube_scale;
-}
-
-vec4 laid_level(vec4 base, float klein, vec4 at) {
-    float along = minkowski(base, at);
-    float level = klein / sqrt(1.0 - klein * klein);
-    return (at - base * along) * sqrt((1.0 + level * level) / (1.0 + along * along)) + base * level;
 }
 
 float edge_length(vec3 middle, vec3 edge) {
@@ -164,20 +155,28 @@ vec2 subpixels_on(uvec3 low, uvec3 across, uvec3 along) {
     }
 }
 
-void main() {
-    uint vertex_index = uint(VERTEX_INDEX);
-    Face face = load_face(vertex_index / VERTICES_PER_FACE);
+bool is_unseen(uint material) {
+    return ((unseen_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) != 0u;
+}
+
+bool is_in_other_pass(uint material) {
+    uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);
+    return (((clear_word >> (material % BITS_PER_WORD)) & 1u) != 0u) != (clear_pass != CLEAR_SOLID);
+}
+
+void show_face(Face face, uint material, uint vertex_index) {
     DrawTransform draw = load_draw();
     uint code = face_code(face);
     uint axis = code & AXIS_MASK;
     uvec2 corner = face_corner(vertex_index % VERTICES_PER_FACE, ((code & REVERSED_BIT) != 0u) != (draw.reversed.x != 0.0));
-    uint material = face_material(face);
     uvec3 grid = face_position(face);
     vec4 beyond = draw.transform * vec4(cube_of(grid + step_along(axis) * face_size(face)), 1.0);
     vec2 on_layer = vec2(corner);
     uint window = face_window(face);
     grain_tile = vec3(subpixels_on(grid, step_along((axis + 1u) % 3u) * face_size(face), step_along((axis + 2u) % 3u) * face_size(face)), float(window));
-    if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
+    if (is_lettered(face)) {
+        on_layer = letters_at(window, corner, draw.reversed.x == 0.0);
+    } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
         on_layer = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     }
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
@@ -190,13 +189,13 @@ void main() {
     }
     vec3 within = cube_at(reached);
     vec4 placed = vec4(within, 1.0);
-    recolor = vec3(0.0);
+    recolor = vec4(0.0);
     if (detail_shown > 0.0 && draw.reversed.y > 0.5) {
         uint detail_face = uint(draw.reversed.y) - 1u + (vertex_index / VERTICES_PER_FACE - uint(draw.reversed.z));
         CornerDetail detail = load_corner_detail(detail_face, corner.x | corner.y << 1u);
         float apart = distance_from_eye(draw.transform * placed);
         placed += detail.normal * (faded(apart, shape_distance) * clamp(dot(shape_bands.xyz, detail.shapes), -shape_bands.w, shape_bands.w));
-        recolor = detail.colors * patch_bands.xyz * faded(apart, patch_bands.w);
+        recolor.rgb = detail.colors * patch_bands.xyz * faded(apart, patch_bands.w);
     }
     vec4 point = draw.transform * placed;
     world_point = point;
@@ -211,57 +210,65 @@ void main() {
     if ((code & REVERSED_BIT) != 0u) {
         outside = -outside;
     }
-    vec4 at = point / sqrt(max(-minkowski(point, point), LEAST_LEAD));
+    vec4 at = on_hyperboloid(point);
     vec4 lit_normal = face_normal * outside;
-    if (clear_pass != CLEAR_SOLID) {
+    uint place = corner.x | corner.y << 1u;
+    if (water != 0u) {
         vec3 middle = vec3(face_position(face)) + 0.5 * float(face_size(face)) * vec3(step_along((axis + 1u) % 3u) + step_along((axis + 2u) % 3u));
         vec3 half_step = 0.5 * float(face_size(face)) * vec3(step_along(axis));
         vec4 before = draw.transform * vec4(cube_at(middle - half_step), 1.0);
         vec4 after = draw.transform * vec4(cube_at(middle + half_step), 1.0);
-        float slack = SEA_SLACK;
-        if (is_coarse_face(face)) {
-            slack = COARSE_SEA_SLACK;
-        }
-        uint sea = sea_plane(after, before, slack);
+        vec4 open = before;
         if ((code & REVERSED_BIT) != 0u) {
-            sea = sea_plane(before, after, slack);
+            open = after;
         }
-        if (sea < LAND_PLANES) {
-            water_side = sign(sinh(land_bands[sea].z) - minkowski(land_normals[sea], eye));
-            at = laid_on_sea(sea, at);
-            point = at;
-            world_point = at;
-        } else if (is_water_top(at, lit_normal)) {
-            vec4 base = unit_column(column_of(draw.transform, axis));
-            float level = float(face_position(face)[axis]) + WATER_DROP;
-            if ((code & REVERSED_BIT) != 0u) {
-                level -= 2.0 * WATER_DROP;
+        if (clear_pass == CLEAR_SOLID) {
+            recolor.w = over_water(at, open, is_on_surface(face, place));
+        } else {
+            float slack = SEA_SLACK;
+            if (is_coarse_face(face)) {
+                slack = COARSE_SEA_SLACK;
             }
-            at = laid_level(base, cube_scale * cube_at(vec3(level)).x, at);
-            point = at;
-            world_point = at;
+            uint sea = sea_plane(after, before, slack);
+            if ((code & REVERSED_BIT) != 0u) {
+                sea = sea_plane(before, after, slack);
+            }
+            if (sea < LAND_PLANES) {
+                water_side = sign(sinh(land_bands[sea].z) - minkowski(land_normals[sea], eye));
+                at = laid_on_sea(sea, at);
+                point = at;
+                world_point = at;
+            } else if (is_on_surface(face, place)) {
+                at = on_hyperboloid(draw.transform * vec4(cube_at(reached - WATER_DROP * face_rise(face)), 1.0));
+                point = at;
+                world_point = at;
+            }
+            lit_normal = sea_normal(at, lit_normal);
         }
-        lit_normal = sea_normal(at, lit_normal);
     }
     across_face = direction_at(at, column_of(draw.transform, (axis + 1u) % 3u));
     along_face = direction_at(at, column_of(draw.transform, (axis + 2u) % 3u));
-    vec3 day = day_on(at, lit_normal);
+    vec3 day = day_on(draw.lit.xy, at, lit_normal);
     exposed = 0u;
     if (is_coarse_face(face)) {
         exposed = face.exposed;
         light = day + dark_light();
     } else {
-        uint place = corner.x | corner.y << 1u;
         light = day * face_sky(face, place) + face_glow(face, place) + dark_light();
         light *= 1.0 - CORNER_SHADE * float(face_closed(face, place));
     }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     clearing = float(clear_pass);
-    uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);
-    bool other_pass = (((clear_word >> (material % BITS_PER_WORD)) & 1u) != 0u) != (clear_pass != CLEAR_SOLID);
-    if (other_pass || ((unseen_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) != 0u) {
+    place_clip(projection * warped(flattened(camera_inverse * point)));
+}
+
+void main() {
+    uint vertex_index = uint(VERTEX_INDEX);
+    Face face = load_face(vertex_index / VERTICES_PER_FACE);
+    uint material = face_material(face);
+    if (is_in_other_pass(material) || is_unseen(material)) {
         place_clip(UNSEEN_CLIP);
     } else {
-        place_clip(projection * warped(flattened(camera_inverse * point)));
+        show_face(face, material, vertex_index);
     }
 }

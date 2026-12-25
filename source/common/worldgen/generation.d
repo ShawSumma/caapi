@@ -15,7 +15,7 @@ import common.node : BlockShape, ChunkLayout, Materials, Occupancy, Voxels, cell
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : CHANNELS, Channel, Climate, ClimateSpan, CoverShift, CubeBox, CubeClimate, LandWeights, NodeClimate, dressedAt, dressedOpenAt, ensureCubeClimate, groundAt, openAt, underAt, uniformRock;
-import common.worldgen.grown : Grown, MOST_GROWN_STROKES, grownNear;
+import common.worldgen.grown : grownNear;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, MOST_GROUNDS, bottomAt, crustAt, ensureGrounds, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : GroundDress, Palette, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, shapedBy, treeAt, treeOf;
@@ -33,6 +33,11 @@ import geometry.lorentz : Mat4, Motion, Point, Vec4;
 enum Cladding : ubyte {
     climate,
     dress,
+}
+
+enum StrokeSource : ubyte {
+    drawn,
+    grown,
 }
 
 enum WorldgenKind : ubyte {
@@ -245,12 +250,17 @@ struct ChunkParams {
     Corner chunk;
     Membership standing;
     MaterialPass materials;
-    Grown grown;
+    Array!Stroke grown;
+    Array!CubeClimate walls;
     const(WorldShell)* shell;
     Motion!double toAnchor;
-    CubeClimate[AXIS_COUNT] walls;
     const(Palette)* kept;
     Growth[MOST_GROUNDS] growth;
+
+    void release() {
+        grown.release();
+        walls.release();
+    }
 
     ref const(Palette) palette() const return {
         return *kept;
@@ -271,33 +281,30 @@ struct ChunkParams {
     }
 
     static ChunkParams made(ref GraphView view, uint slot, Corner chunk, ChunkStructure structure) {
-        NodeState state = view.ensureState(slot);
-        CubeClimate climate = view.ensureCubeClimate(slot, chunk);
-        Grounds grounds = view.ensureGrounds(slot);
-        ChunkParams params = ChunkParams(
-            structure.building,
-            strokesNear(strokesIn(structure.building), chunk),
-            view.idAt(slot).spice(),
-            grounds,
-            climate,
-            state.reference,
-            tanf(view.worldgen.groundTiltRadians()),
-            1.0f / cosf(view.worldgen.groundTiltRadians()),
-            view.layout,
-            chunk,
-            structure.standing,
-            MaterialPass.deferring,
-            grownNear(view, slot, chunk, grounds, climate),
-        );
+        ChunkParams params;
+        params.building = structure.building;
+        params.strokes = strokesNear(strokesIn(structure.building), chunk);
+        params.nodeSpice = view.idAt(slot).spice();
+        params.reference = view.ensureState(slot).reference;
+        params.climate = view.ensureCubeClimate(slot, chunk);
+        params.grounds = view.ensureGrounds(slot);
+        params.slopeTangent = tanf(view.worldgen.groundTiltRadians());
+        params.slopeSecant = 1.0f / cosf(view.worldgen.groundTiltRadians());
+        params.layout = view.layout;
+        params.chunk = chunk;
+        params.standing = structure.standing;
+        params.materials = MaterialPass.deferring;
+        params.grown = grownNear(view, slot, chunk, params.grounds, params.climate);
         params.kept = &view.palette();
-        foreach (index; 0 .. grounds.count) {
-            if (params.isWooded(index) && view.isCleared(slot, chunk, grounds.items[index].horosphere)) {
+        foreach (index; 0 .. params.grounds.count) {
+            if (params.isWooded(index) && view.isCleared(slot, chunk, params.grounds.items[index].horosphere)) {
                 params.growth[index] = Growth.cleared;
             }
         }
         if (params.isAnyWalled()) {
+            params.walls.reserve(AXIS_COUNT);
             foreach (axis; 0 .. AXIS_COUNT) {
-                params.walls[axis] = view.ensureCubeClimate(slot, chunk.across[axis]);
+                params.walls.append(view.ensureCubeClimate(slot, chunk.across[axis]));
             }
         }
         if (view.blueprint.shell.exists) {
@@ -465,7 +472,7 @@ struct ChunkParams {
     }
 
     bool hasNoFeatures() const {
-        return !hasStructure && strokes.length == 0 && grown.count == 0 && shell is null;
+        return !hasStructure && strokes.length == 0 && grown.length == 0 && shell is null;
     }
 
     bool isProvenClear() const {
@@ -497,7 +504,7 @@ struct ChunkParams {
     }
 
     GeneratedVoxels generateVoxels(Yield yield = Yield.init) const {
-        TerrainGenerator generator = TerrainGenerator(Voxels.filled(Material.none), this, SplitMix(nodeSpice ^ chunk), yield);
+        TerrainGenerator generator = TerrainGenerator(Voxels.filled(Material.none), &this, SplitMix(nodeSpice ^ chunk), yield);
         foreach (index; 0 .. grounds.count) {
             final switch (ground(index).fill) {
                 case Fill.none:
@@ -532,6 +539,14 @@ struct ChunkParams {
         generator.lands.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
     }
+}
+
+GeneratedVoxels generatedAt(ref GraphView view, uint slot, Corner chunk, MaterialPass materials = MaterialPass.deferring) {
+    ChunkParams params = ChunkParams.make(view, slot, chunk);
+    params.materials = materials;
+    GeneratedVoxels generated = params.generateVoxels();
+    params.release();
+    return generated;
 }
 
 Material grownAt(const(Stroke)[] near, Vec4!float point, float roll) {
@@ -677,7 +692,7 @@ struct PlaneFlat {
 
 struct TerrainGenerator {
     Voxels voxels;
-    ChunkParams params;
+    const(ChunkParams)* params;
     SplitMix rng;
     Yield yield;
     Materials materials;
@@ -783,9 +798,9 @@ struct TerrainGenerator {
         SinhRange range = flat.within(box);
         if (!(range.low > sinhClear)) {
             static if (cladding == Cladding.climate) {
-                CertainRock certain = CertainRock.of(params, ground, span);
+                CertainRock certain = CertainRock.of(*params, ground, span);
             } else {
-                CertainRock certain = CertainRock.of(params, ground, params.climate.span());
+                CertainRock certain = CertainRock.of(*params, ground, params.climate.span());
             }
             Maybe!Material whole;
             if (rivals == 0) {
@@ -909,7 +924,7 @@ struct TerrainGenerator {
             Vec3!uint inside = cell;
             inside[axis] = cast(uint)(2 * params.dimension - 1 - moved);
             Vec3!uint wall = params.chunk.axisMaps[axis].apply(inside);
-            return landWith(ground, params.walls[axis], wallsToNode[axis], centerOf(wall.x, wall.y, wall.z));
+            return landWith(ground, params.walls.slice()[axis], wallsToNode[axis], centerOf(wall.x, wall.y, wall.z));
         }
     }
 
@@ -1035,9 +1050,43 @@ struct TerrainGenerator {
     }
 
     void generateStrokes(StrokeLayer layer) {
+        layStrokes!(StrokeSource.drawn)(params.strokes, layer);
+    }
+
+    void generateGrown() {
+        if (materials != Materials.deferred) {
+            layStrokes!(StrokeSource.grown)(params.grown.slice(), StrokeLayer.underStructure);
+        }
+    }
+
+    void layDrawnCell(size_t index, Vec3!float cube, const(Stroke)[] near) {
+        Vec4!float point = cubePoint(toNode, cube).v;
+        Material existing = voxels.at(index);
+        Material material = existing;
+        float roll = cellRoll(index);
+        foreach (ref stroke; near) {
+            if ((!isIntoAir(stroke.form) || material == Material.none) && stroke.holds(point, roll)) {
+                material = stroke.material;
+            }
+        }
+        if (material != existing) {
+            voxels.toDense(params.dimension)[index] = material;
+        }
+    }
+
+    void layGrownCell(size_t index, Vec3!float cube, const(Stroke)[] near) {
+        if (voxels.at(index) == Material.none) {
+            Material material = grownAt(near, cubePoint(toNode, cube).v, cellRoll(index));
+            if (material != Material.none) {
+                voxels.toDense(params.dimension)[index] = material;
+            }
+        }
+    }
+
+    void layStrokes(StrokeSource source)(const(Stroke)[] strokes, StrokeLayer layer) {
         Array!Stroke near;
         Vec4!float center = cubeCenter(params.chunk).v;
-        foreach (stroke; params.strokes) {
+        foreach (ref stroke; strokes) {
             if (layerOf(stroke.form) == layer && stroke.isWithin(center, CUBE_RADIUS)) {
                 near.append(stroke);
             }
@@ -1072,18 +1121,10 @@ struct TerrainGenerator {
                             foreach (x; low.x .. high.x) {
                                 foreach (y; low.y .. high.y) {
                                     foreach (z; low.z .. high.z) {
-                                        Vec4!float point = cubePoint(toNode, centerOf(x, y, z)).v;
-                                        size_t index = cellIndex(dimension, x, y, z);
-                                        Material existing = voxels.at(index);
-                                        Material material = existing;
-                                        float roll = cellRoll(index);
-                                        foreach (ref stroke; local.slice()) {
-                                            if ((!isIntoAir(stroke.form) || material == Material.none) && stroke.holds(point, roll)) {
-                                                material = stroke.material;
-                                            }
-                                        }
-                                        if (material != existing) {
-                                            voxels.toDense(dimension)[index] = material;
+                                        static if (source == StrokeSource.drawn) {
+                                            layDrawnCell(cellIndex(dimension, x, y, z), centerOf(x, y, z), local.slice());
+                                        } else {
+                                            layGrownCell(cellIndex(dimension, x, y, z), centerOf(x, y, z), local.slice());
                                         }
                                     }
                                 }
@@ -1096,36 +1137,6 @@ struct TerrainGenerator {
             local.release();
         }
         near.release();
-    }
-
-    void generateGrown() {
-        Stroke[MOST_GROWN_STROKES] near = void;
-        uint count = 0;
-        Vec4!float center = cubeCenter(params.chunk).v;
-        foreach (ref stroke; params.grown.slice()) {
-            if (stroke.isWithin(center, CUBE_RADIUS)) {
-                near[count] = stroke;
-                count += 1;
-            }
-        }
-        if (count > 0 && materials != Materials.deferred) {
-            ubyte dimension = params.dimension;
-            prepareCells();
-            foreach (x; 0 .. dimension) {
-                foreach (y; 0 .. dimension) {
-                    foreach (z; 0 .. dimension) {
-                        size_t index = cellIndex(dimension, x, y, z);
-                        if (voxels.at(index) == Material.none) {
-                            Material material = grownAt(near[0 .. count], cubePoint(toNode, centerOf(x, y, z)).v, cellRoll(index));
-                            if (material != Material.none) {
-                                voxels.toDense(dimension)[index] = material;
-                            }
-                        }
-                    }
-                }
-                yield.now();
-            }
-        }
     }
 
     ulong chunkSeed(ulong salt) const {

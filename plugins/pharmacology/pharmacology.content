@@ -1,6 +1,6 @@
 extend material [
     base:oak-leaves base:birch-leaves base:spruce-leaves base:jungle-leaves base:acacia-leaves base:cherry-leaves base:maple-leaves base:willow-leaves
-    base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass
+    base:grass base:lush-grass base:coarse-grass base:dry-grass base:mud-grass base:cave-grass
     base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:cherry-wood base:maple-wood base:mushroom-stem base:flower-stem
 ] { living }
 
@@ -39,12 +39,11 @@ material bench {
     about: "Crosses 2 plants, or adds a plant's enzyme to your own body."
 }
 
-material catalog {
+material book-finder {
     color: #784632
     grain: 0.06
     icon: station
     fills -> catalog-role
-    title: "book finder"
     about: "Draw a compound to find which library shelf has the book about it."
 }
 
@@ -148,7 +147,7 @@ group rubble { label: "gravel or lava", member -> [base:gravel base:lava] }
 
 group hanging-ground {
     label: "rock, brick or timber overhead"
-    member -> [base:limestone base:dolomite base:shale base:slate base:sandstone base:red-sandstone base:marble base:granite base:diorite base:andesite base:gabbro base:basalt base:olivine base:iron-ore base:copper-ore base:sulfur base:wood-planks base:grey-brick base:white-brick base:concrete]
+    member -> [base:limestone base:dolomite base:shale base:slate base:sandstone base:ferric-sandstone base:marble base:granite base:diorite base:andesite base:gabbro base:basalt base:olivine base:iron-ore base:copper-ore base:sulfur base:wood-planks base:fired-brick base:lime-brick base:concrete]
 }
 group oxidants { label: "sulfur", member -> base:sulfur }
 
@@ -159,7 +158,7 @@ group strange-stones {
 
 insight strangeness {
     title: "Hidden stones"
-    notice: "At a lab, the stones that you see only with altered sight can be made into charged pieces and bulky pieces."
+    notice: "At a lab, the stones that only a sense shows can be made into charged pieces and bulky pieces."
     noticed: breaking { broken -> strange-stones }
 }
 
@@ -177,48 +176,47 @@ insight pulping {
 
 insight seen-mist {
     title: "Mist stones"
-    notice: "While your mist body signal is high, pale stones appear where there was air. You can stand on them. They are gone again when the signal falls."
+    notice: "While your mist body signal is high, your mist sense is on and mist stones appear where there was air. You can stand on them. They are gone again when the signal falls."
     noticed: revealing { revealed -> base:mist }
 }
 
 insight seen-tide {
     title: "Tide stones"
-    notice: "While your mist body signal is below normal, teal stones appear. That happens with compounds that lower it, and for some minutes after it was high for a long time."
+    notice: "While your mist body signal is below normal, your tide sense is on and tide stones appear. That happens with compounds that lower it, and for some minutes after it was high for a long time."
     noticed: revealing { revealed -> base:tide }
 }
 
 insight seen-ember {
     title: "Ember stones"
-    notice: "While your mist and lift body signals are both high, warm red stones appear. Only 1 of them is not enough."
+    notice: "While your mist and lift body signals are both high, your ember sense is on and ember stones appear. Only 1 of them is not enough."
     noticed: revealing { revealed -> base:ember }
 }
 
-perception-preset mist-view { sets -> base:mist { level: 1 } }
-perception-preset tide-view { sets -> base:tide { level: 1 } }
-perception-preset ember-view { sets -> base:ember { level: 1 } }
+perception-preset tide-sight { sets -> base:tide { level: 1 } }
+perception-preset ember-sight { sets -> base:ember { level: 1 } }
 
 material mist-lens {
     color: #d8e0ea
     grain: 0.02
     see-through
-    lens -> mist-view
-    about: "Shows the pale mist stones behind it, even with normal sight."
+    lens -> base:mist-sight
+    about: "Shows the mist stones behind it, even while your mist sense is off."
 }
 
 material tide-lens {
     color: #8fd0c8
     grain: 0.02
     see-through
-    lens -> tide-view
-    about: "Shows the teal tide stones behind it, even with normal sight."
+    lens -> tide-sight
+    about: "Shows the tide stones behind it, even while your tide sense is off."
 }
 
 material ember-lens {
     color: #e0a08a
     grain: 0.02
     see-through
-    lens -> ember-view
-    about: "Shows the warm red ember stones behind it, even with normal sight."
+    lens -> ember-sight
+    about: "Shows the ember stones behind it, even while your ember sense is off."
 }
 
 recipe make-mist-lens { seconds: 3, at -> lab-station, produces -> mist-lens, consumes -> [game:lens base:mist-stone { count: 3 }] }
@@ -227,21 +225,21 @@ recipe make-ember-lens { seconds: 3, at -> lab-station, produces -> ember-lens, 
 
 insight truth-mist {
     title: "Mist stones are real"
-    notice: "Seen through a lens, an assay kit reads the pale stones like any other stone. They are there whether you see them or not."
+    notice: "Seen through a lens, an assay kit reads mist stones like any other stone. They are there whether you see them or not."
     noticed: confirming { confirmed -> base:mist }
     earns -> tide-lens
 }
 
 insight truth-tide {
     title: "Tide stones are real"
-    notice: "Seen through a lens, an assay kit reads the teal stones as solid stone. They never move. Only your sight of them comes and goes."
+    notice: "Seen through a lens, an assay kit reads tide stones as solid stone. They never move. Only your sight of them comes and goes."
     noticed: confirming { confirmed -> base:tide }
     earns -> ember-lens
 }
 
 insight truth-ember {
     title: "Ember stones are real"
-    notice: "Seen through a lens, an assay kit reads the warm red stones as solid stone, whatever your body signals are."
+    notice: "Seen through a lens, an assay kit reads ember stones as solid stone, whatever your body signals are."
     noticed: confirming { confirmed -> base:ember }
     earns -> game:lens
 }
@@ -259,13 +257,13 @@ insight rumor-ash like rumor {
 }
 
 insight rumor-tide like rumor {
-    title: "The teal stones"
-    notice: "Teal stones appear while the mist body signal is below normal. Some mushrooms push it down far enough. So do the minutes after it was high for a long time."
+    title: "When tide stones appear"
+    notice: "Tide stones appear while the mist body signal is below normal. Some mushrooms push it down far enough. So do the minutes after it was high for a long time."
 }
 
 insight rumor-ember like rumor {
-    title: "The red stones"
-    notice: "Fern raises the mist body signal. Flowers can raise mist and lift together, and that shows warm red stones."
+    title: "When ember stones appear"
+    notice: "Fern raises the mist body signal. Flowers can raise mist and lift together, and that shows ember stones."
 }
 
 insight rumor-decoy like rumor {
@@ -280,7 +278,7 @@ insight rumor-pairs like rumor {
 
 recipe make-press { seconds: 2, at -> game:workbench-station, produces -> press, consumes -> [base:wood-planks { count: 3 } game:stones { count: 3 }] }
 recipe make-bench { seconds: 2, at -> game:workbench-station, produces -> bench, consumes -> [base:wood-planks { count: 3 } base:glass { count: 3 }] }
-recipe make-catalog { seconds: 3, at -> game:workbench-station, produces -> catalog, consumes -> [base:wood-planks { count: 9 } base:glass { count: 3 }] }
+recipe make-book-finder { seconds: 3, at -> game:workbench-station, produces -> book-finder, consumes -> [base:wood-planks { count: 9 } base:glass { count: 3 }] }
 recipe make-inhaler { seconds: 1.5, at -> game:workbench-station, produces -> inhaler, consumes -> [base:glass { count: 3 } base:wood-planks] }
 recipe make-collector { seconds: 2, at -> game:anvil-station, produces -> collector, consumes -> [base:glass { count: 3 } game:copper-bar { count: 3 }] }
 recipe make-lab { seconds: 4, at -> game:anvil-station, produces -> lab, consumes -> [game:iron-bar { count: 3 } base:glass { count: 3 }] }
@@ -426,27 +424,27 @@ table receptor-drive [first -> second -> gain: drives ->] {
 
 catalyst-drive ad-quickens-life { first -> receptor-a, second -> receptor-d, gain: 4, half: 0.1, reach: 8 }
 
-goal first-press {
+quest quest-press {
     title: "Make an extract press"
     text: "Make it at the workbench from {pharmacology:make-press.consumes.count} planks and 3 stone. It gets extract out of leaves, plants and other living blocks, and makes doses from the extract."
     made -> press
-    after -> game:find-stone
+    after -> game:quest-stone
 }
 
-goal first-lab {
+quest quest-lab {
     title: "Make a lab"
     text: "Make it at the anvil from {pharmacology:make-lab.consumes.count} iron bars and 3 glass. It changes compounds, and makes an assay kit that shows what they do to you."
     made -> lab
     after -> game:quest-iron-pickaxe
 }
 
-goal quest-clockwork { topic: "Pipes", title: "Make a clockwork", text: "Make it at a lab from 1 logic block and 6 steel. It works a station for you: open the station and click Clockwork to install it.", made -> game:clockwork, after -> [first-lab game:quest-logic game:quest-steel] }
+quest quest-clockwork { topic: "Pipes", title: "Make a clockwork", text: "Make it at a lab from 1 logic block and 6 steel. It works a station for you: open the station and click Clockwork to install it.", made -> game:clockwork, after -> [quest-lab game:quest-logic game:quest-steel] }
 
 guide-page guide-plants {
     section -> game:section-life
     title: "Living things"
     topic: "Plants"
-    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living. Each has genes, and the genes decide which compound it makes. 2 plants of the same kind can make different ones.|A plant that you place ripens after a while. A ripe plant gives more the better the climate suits it. A wild plant gives only 1. Fern likes wet ground, thornbush dry ground and moss the cold. The map ({mark}) names the plants that grow best where you are.|If you leave a ripe plant alone, it dies in the end and seeds the ground next to it, so plants spread. How fast they grow depends on the air. On Ochre it takes minutes.|A stack can hold several kinds of one plant, each with its own colored mark. Point at the stack to compare their genes. Press {turnBundle} to change which kind is on top."
+    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living. Each has genes, and the genes decide which compound it makes. 2 plants of the same kind can make different ones.|A plant that you place ripens after a while. A ripe plant gives more the better the climate suits it. A wild plant gives only 1. Fern likes wet ground, thornbush dry ground and moss the cold. The map ({map}) names the plants that grow best where you are.|If you leave a ripe plant alone, it dies in the end and seeds the ground next to it, so plants spread. How fast they grow depends on the air. On Ochre it takes minutes.|A stack can hold several kinds of one plant, each with its own colored mark. Point at the stack to compare their genes. Press {turnBundle} to change which kind is on top."
 }
 
 guide-page guide-breeding {
@@ -474,12 +472,12 @@ guide-page guide-clone-bodies {
     section -> game:section-clones
     title: "Clones and compounds"
     topic: "Clones"
-    text: "A clone needs the same compounds in its body that you had when you started the recording. When you place its spool, it takes 1 dose of each from your compounds.|If you do not have them, the clone goes on without them. It then falls through stones that can be seen only with altered sight."
+    text: "A clone needs the same compounds in its body that you had when you started the recording. When you place its spool, it takes 1 dose of each from your compounds.|If you do not have them, the clone goes on without them. It then falls through hidden stones, which only a sense shows."
 }
 
 guide-page guide-body {
     section -> game:section-life
     title: "Receptors"
     topic: "The body"
-    text: "Your body has receptors. Each is made of 2 halves and is named after them, such as AB. Each controls something of its own, such as your speed, your weight or the colors you see. A compound that fits a receptor switches it up or down, or blocks it.|What you feel is listed on the left of the view. The Body screen ({body}) also shows what is in your body, each active receptor with what it does to you, and your compounds. The bar shows how full a receptor is, and the gold strip how strongly it is switched.|A receptor that stays full loses sensitivity, and works the other way for a while once it is empty. Water slows that down. Some compounds injure you. Injuries heal with time. Eating a sun lamp removes all compounds from your body."
+    text: "Your body has receptors. Each is made of 2 halves and is named after them, such as AB. Each controls something of its own, such as your speed, your weight or the colors you see. A compound that fits a receptor switches it up or down, or blocks it.|What you feel is listed on the left of the view. The Body screen ({body}) also shows what is in your body, each active receptor with what it does to you, and your compounds. The bar shows how full a receptor is, and the thin strip under it how strongly it is switched.|A receptor that stays full loses sensitivity, and works the other way for a while once it is empty. Water slows that down. Some compounds injure you. Injuries heal with time. Eating a sun lamp removes all compounds from your body."
 }

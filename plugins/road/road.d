@@ -7,7 +7,7 @@ import contract.content : Content, stateOf;
 import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Rhythm, Site, Span;
-import plugins.turtle.turtle : SKY_LOOK, Turtle, alongLine, boxOf, higherOf;
+import plugins.turtle.turtle : SKY_LOOK, Turtle, alongLine, at, boxOf, centered, higherOf;
 
 enum int HALF_WIDTH = 6;
 enum int DECK = 2;
@@ -82,7 +82,7 @@ ArchRows archRows(int edge, int below) {
 
 void arches(Turtle road, int below, ref const Materials materials) {
     int edge = road.edgeCells();
-    Span width = Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1);
+    Span width = centered(INNER_HALF_WIDTH);
     ArchRows found = archRows(edge, below);
     foreach (row; found.rows[0 .. found.count]) {
         Rhythm rhythm = Rhythm(edge, row.from, row.span);
@@ -94,25 +94,25 @@ void arches(Turtle road, int below, ref const Materials materials) {
 void pier(const(Api)* api, Site at, const(void)* data) {
     Turtle site = Turtle(api, at);
     int depth = PIER_EDGES * site.edgeCells();
-    site.pitchDown().fill(dataOf!Material(data), boxOf(Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1), Span(-PIER_HALF_WIDTH, PIER_HALF_WIDTH - 1), Span(0, depth - 1)));
+    site.pitchDown().fill(dataOf!Material(data), boxOf(centered(INNER_HALF_WIDTH), centered(PIER_HALF_WIDTH), Span(0, depth - 1)));
     bool placed = site.forward(1).place(&pier, data, Material.sizeof);
     if (!placed) {
         site.fail("the next pier is behind the road's piers");
     }
 }
 
-void world(const(Api)* api, Site at, const(void)* data) {
+void world(const(Api)* api, Site start, const(void)* data) {
     const(Materials)* materials = cast(const(Materials)*) dataOf!Entered(data).state;
-    Turtle road = Turtle(api, at);
+    Turtle road = Turtle(api, start);
     Span column = road.column();
-    Span width = Span(-HALF_WIDTH, HALF_WIDTH - 1);
-    Span lanes = Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1);
+    Span width = centered(HALF_WIDTH);
+    Span lanes = centered(INNER_HALF_WIDTH);
     road.paint(Material.none, alongLine(width, Span(DECK, column.high)));
     road.paint(materials.deck, alongLine(width, Span(0, DECK - 1)));
-    road.paint(materials.surface, alongLine(lanes, Span(DECK - 1, DECK - 1)));
-    road.paint(materials.stripe, alongLine(Span(-1, 0), Span(DECK - 1, DECK - 1)), DASHES);
-    road.paint(materials.parapet, alongLine(Span(-HALF_WIDTH, -HALF_WIDTH), Span(DECK - 1, DECK + PARAPET - 1)));
-    road.paint(materials.parapet, alongLine(Span(HALF_WIDTH - 1, HALF_WIDTH - 1), Span(DECK - 1, DECK + PARAPET - 1)));
+    road.paint(materials.surface, alongLine(lanes, at(DECK - 1)));
+    road.paint(materials.stripe, alongLine(centered(1), at(DECK - 1)), DASHES);
+    road.paint(materials.parapet, alongLine(at(-HALF_WIDTH), Span(DECK - 1, DECK + PARAPET - 1)));
+    road.paint(materials.parapet, alongLine(at(HALF_WIDTH - 1), Span(DECK - 1, DECK + PARAPET - 1)));
     arches(road, column.low, *materials);
     road.place(&pier, &materials.masonry, Material.sizeof);
     road.left().left().forward(1).place(&pier, &materials.masonry, Material.sizeof);

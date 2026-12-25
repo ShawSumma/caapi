@@ -6,7 +6,7 @@ import contract.site : SitePart;
 import contract.tags : KindTag;
 import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
 import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
-import plugins.turtle.turtle : Drawing, Found, Hashes, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, unitOf;
+import plugins.turtle.turtle : Depth, Drawing, Found, Hashes, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, probeBuilt, unitOf, wholeDepthOf;
 import plugins.turtle.vectors : Vec, dot;
 
 struct Root {
@@ -220,8 +220,8 @@ bool probeSunk(ref const Vertex at, ulong hash, ref Bed bed) {
     }
 }
 
-bool isBuiltAt(Turtle vertex) {
-    return vertex.probeRising().exists || vertex.probePort() || vertex.probeSown();
+bool isKeptForMouth(ulong hash, ref const Root root) {
+    return root.blocked.contains(hash) || isRolledMouth(hash, root);
 }
 
 bool isLevelWay(Way way, Way down) {
@@ -229,12 +229,12 @@ bool isLevelWay(Way way, Way down) {
 }
 
 bool isClearAround(ref const Vertex at) {
-    if (isBuiltAt(at.frame)) {
+    if (probeBuilt(at.frame)) {
         return false;
     } else {
         Way down = downOf(at);
         uint index = 0;
-        while (index < WAY_COUNT && !(isLevelWay(WAYS[index], down) && isBuiltAt(carried(at.frame, WAYS[index])))) {
+        while (index < WAY_COUNT && !(isLevelWay(WAYS[index], down) && probeBuilt(carried(at.frame, WAYS[index])))) {
             index += 1;
         }
         return index == WAY_COUNT;
@@ -361,9 +361,9 @@ WellDepth wellDepthOf(Turtle mouth, ref Bed bed) {
 
 WellPass probeWell(ref const Vertex at, ref Bed bed) {
     double edge = at.frame.edgeCells();
-    double depth = depthOf(at);
-    int level = cast(int) floor(depth + 0.5);
-    if (bed.mouth == Mouth.none || level < 1 || level > MOST_WELL_EDGES || fabs(depth - level) > WELL_SLACK) {
+    Depth depth = wholeDepthOf(at.height, edge, WELL_SLACK * edge);
+    int level = depth.edges;
+    if (bed.mouth == Mouth.none || depth.found == Found.none || level < 1 || level > MOST_WELL_EDGES) {
         return WellPass.init;
     } else {
         Parent up;

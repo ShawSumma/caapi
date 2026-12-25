@@ -18,16 +18,15 @@ import plugins.game.bindings : Bound, Extra, Rules, boundNamed;
 import plugins.game.game : Game, System;
 import plugins.game.hud : Anchor, Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : CAP_CAPACITY, CAP_CLOSES, CAP_OPENS, CLOSE_LABEL, Controls, keyCap;
-import plugins.game.names : NAME_CAPACITY, displayName, itemName, rewardTitle, stationName, toolName;
 import plugins.game.mining : MiningRules, requiredTierOf, tierOf, toolFor;
+import plugins.game.names : NAME_CAPACITY, displayName, itemName, rewardTitle, stationName, toolName;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 import plugins.game.turning : restingForm;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.widgets : ChoiceMark, actOn, heading, markOf, titled;
 
 enum string GUIDE_PAGE_KIND = "guide-page";
-enum string GOAL_KIND = "goal";
-enum string GUIDE_SECTION = "game:goals";
+enum string QUEST_KIND = "quest";
 enum char PARAGRAPH_END = '|';
 enum char KEY_OPENS = '{';
 enum char KEY_CLOSES = '}';
@@ -36,7 +35,7 @@ enum char FIXED_KEY_CLOSES = ']';
 enum size_t TEXT_CAPACITY = 1280;
 enum float LIST_SHARE = 0.3f;
 enum uint LIST_COLUMNS = 26;
-enum uint GOAL_COLUMNS = 36;
+enum uint QUEST_COLUMNS = 36;
 
 struct GuidePage {
     const(char)[] title;
@@ -49,7 +48,7 @@ struct GuidePage {
 enum GuideShows : ubyte {
     page,
     item,
-    goal,
+    quest,
 }
 
 struct GuideShown {
@@ -57,7 +56,7 @@ struct GuideShown {
     uint id;
 }
 
-struct Goal {
+struct Quest {
     const(char)[] name;
     const(char)[] title;
     const(char)[] text;
@@ -72,7 +71,6 @@ struct Goal {
     Cloning cloning;
     Material used;
     Maybe!Deed deed;
-    Where where;
 }
 
 enum Cloning : ubyte {
@@ -84,43 +82,39 @@ enum Deed : ubyte {
     tagged,
 }
 
-enum Where : ubyte {
-    anywhere,
-}
-
 struct GuideTables {
     Array!GuidePage pages;
-    Array!Goal goals;
+    Array!Quest quests;
     Array!Item broken;
     Array!uint afters;
     Array!(const(char)[]) abouts;
 }
 
 void buildGuide(ref ContentGraph graph, ref GuideTables guide) {
-    Array!uint goalNodes;
+    Array!uint questNodes;
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         ContentRef at = nodeRef(node);
         if (graph.isKind(node, GUIDE_PAGE_KIND)) {
             uint section = targetOf(graph, node, "section").value;
             addPage(guide, GuidePage(graph.textAt(at, "title"), graph.textAt(at, "text"), graph.textAt(at, "topic"), section, graph.textAt(nodeRef(section), "title")));
-        } else if (graph.isKind(node, GOAL_KIND)) {
-            buildGoal(graph, node, guide);
-            goalNodes.append(node);
+        } else if (graph.isKind(node, QUEST_KIND)) {
+            buildQuest(graph, node, guide);
+            questNodes.append(node);
         }
     }
-    foreach (index, node; goalNodes.slice()) {
-        Goal* goal = &guide.goals.ptr[index];
-        goal.firstAfter = cast(uint) guide.afters.length;
+    foreach (index, node; questNodes.slice()) {
+        Quest* quest = &guide.quests.ptr[index];
+        quest.firstAfter = cast(uint) guide.afters.length;
         foreach (edge; graph.edgesFrom(node)) {
-            foreach (other, before; goalNodes.slice()) {
+            foreach (other, before; questNodes.slice()) {
                 if (graph.isEdgeKind(edge, "after") && graph.edges.ptr[edge].to == before) {
                     guide.afters.append(cast(uint) other);
                 }
             }
         }
-        goal.afterCount = cast(uint) guide.afters.length - goal.firstAfter;
+        quest.afterCount = cast(uint) guide.afters.length - quest.firstAfter;
     }
-    goalNodes.release();
+    questNodes.release();
     buildAbouts(graph, guide);
 }
 
@@ -134,28 +128,28 @@ void addPage(ref GuideTables guide, GuidePage page) {
     guide.pages.ptr[at] = page;
 }
 
-void buildGoal(ref ContentGraph graph, uint node, ref GuideTables guide) {
+void buildQuest(ref ContentGraph graph, uint node, ref GuideTables guide) {
     ContentRef at = nodeRef(node);
-    Goal goal = Goal(graph.nameOf(node), graph.textAt(at, "title"), graph.textAt(at, "text"), graph.textAt(at, "opened"), graph.textAt(at, "topic"));
+    Quest quest = Quest(graph.nameOf(node), graph.textAt(at, "title"), graph.textAt(at, "text"), graph.textAt(at, "opened"), graph.textAt(at, "topic"));
     if (graph.number(at, "cloned") != 0) {
-        goal.cloning = Cloning.needed;
+        quest.cloning = Cloning.needed;
     }
     MaybeIndex!uint made = targetOf(graph, node, "made");
     if (made.exists) {
-        goal.made = itemOfNode(graph, made.value).value;
+        quest.made = itemOfNode(graph, made.value).value;
     }
     MaybeIndex!uint placed = targetOf(graph, node, "placed");
     if (placed.exists) {
-        goal.placed = itemOfNode(graph, placed.value).value.block;
+        quest.placed = itemOfNode(graph, placed.value).value.block;
     }
     MaybeIndex!uint used = targetOf(graph, node, "used");
     if (used.exists) {
-        goal.used = itemOfNode(graph, used.value).value.block;
+        quest.used = itemOfNode(graph, used.value).value.block;
     }
     if (graph.number(at, "tagged") != 0) {
-        goal.deed = Maybe!Deed.of(Deed.tagged);
+        quest.deed = Maybe!Deed.of(Deed.tagged);
     }
-    goal.firstBroken = cast(uint) guide.broken.length;
+    quest.firstBroken = cast(uint) guide.broken.length;
     MaybeIndex!uint broke = targetOf(graph, node, "broke");
     if (broke.exists) {
         Maybe!Item single = itemOfNode(graph, broke.value);
@@ -170,8 +164,8 @@ void buildGoal(ref ContentGraph graph, uint node, ref GuideTables guide) {
             }
         }
     }
-    goal.brokenCount = cast(uint) guide.broken.length - goal.firstBroken;
-    guide.goals.append(goal);
+    quest.brokenCount = cast(uint) guide.broken.length - quest.firstBroken;
+    guide.quests.append(quest);
 }
 
 void buildAbouts(ref ContentGraph graph, ref GuideTables guide) {
@@ -194,22 +188,22 @@ const(char)[] aboutOf(ref const GuideTables guide, Item item) {
     }
 }
 
-const(Item)[] brokenFor(ref const GuideTables guide, ref const Goal goal) {
-    return guide.broken.slice()[goal.firstBroken .. goal.firstBroken + goal.brokenCount];
+const(Item)[] brokenFor(ref const GuideTables guide, ref const Quest quest) {
+    return guide.broken.slice()[quest.firstBroken .. quest.firstBroken + quest.brokenCount];
 }
 
-void reach(ref Game game, uint goal) {
-    if (!game.goalsDone.has(goal)) {
+void reach(ref Game game, uint quest) {
+    if (!game.questsDone.has(quest)) {
         char[LINE_CAPACITY] buffer;
-        const(char)[] title = game.tables.guide.goals.ptr[goal].title;
-        game.goalsDone.set(goal);
-        game.write(0, printed(buffer[], "Quest done: %.*s", cast(int) title.length, title.ptr));
+        const(char)[] title = game.tables.guide.quests.ptr[quest].title;
+        game.questsDone.set(quest);
+        game.write(0, printed(buffer[], "Quest done: %.*s.", cast(int) title.length, title.ptr));
     }
 }
 
 void noticeMade(ref Game game, Item item) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.made.kind != ItemKind.nothing && goal.made == item) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.made.kind != ItemKind.nothing && quest.made == item) {
             reach(game, cast(uint) index);
         }
     }
@@ -227,8 +221,8 @@ void noticeHeld(ref Game game, Time) {
 }
 
 void noticeGot(ref Game game, Item item) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (item.isAmong(game.tables.guide.brokenFor(goal))) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (item.isAmong(game.tables.guide.brokenFor(quest))) {
             reach(game, cast(uint) index);
         }
     }
@@ -239,76 +233,69 @@ void noticeBroke(ref Game game, ref Inventory, BlockSpot, Material material) {
 }
 
 void noticePlaced(ref Game game, BlockSpot, Material material) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.placed != Material.none && goal.placed == material) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.placed != Material.none && quest.placed == material) {
             reach(game, cast(uint) index);
         }
     }
 }
 
-bool isMetHere(ref const Game game, ref const Goal goal) {
-    final switch (goal.where) {
-        case Where.anywhere:
-            return true;
-    }
-}
-
 void noticeUsed(ref Game game, Material material) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.used != Material.none && goal.used == material && isMetHere(game, goal)) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.used != Material.none && quest.used == material) {
             reach(game, cast(uint) index);
         }
     }
 }
 
 void noticeDeed(ref Game game, Deed deed) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.deed.exists && goal.deed.value == deed && isMetHere(game, goal)) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.deed.exists && quest.deed.value == deed) {
             reach(game, cast(uint) index);
         }
     }
 }
 
 void noticeCloned(ref Game game) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.cloning == Cloning.needed) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.cloning == Cloning.needed) {
             reach(game, cast(uint) index);
         }
     }
 }
 
 void noticeOpened(ref Game game, Screen screen) {
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (goal.opened.length > 0 && goal.opened == ENUM_NAMES!Screen[screen]) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (quest.opened.length > 0 && quest.opened == ENUM_NAMES!Screen[screen]) {
             reach(game, cast(uint) index);
         }
     }
 }
 
-bool isGoalOpen(ref const Game game, uint goal) {
+bool isQuestOpen(ref const Game game, uint quest) {
     const(GuideTables)* guide = &game.tables.guide;
-    const(uint)[] afters = guide.afters.slice()[guide.goals.ptr[goal].firstAfter .. guide.goals.ptr[goal].firstAfter + guide.goals.ptr[goal].afterCount];
+    const(uint)[] afters = guide.afters.slice()[guide.quests.ptr[quest].firstAfter .. guide.quests.ptr[quest].firstAfter + guide.quests.ptr[quest].afterCount];
     size_t met = 0;
-    while (met < afters.length && game.goalsDone.has(afters[met])) {
+    while (met < afters.length && game.questsDone.has(afters[met])) {
         met += 1;
     }
-    return !game.goalsDone.has(goal) && met == afters.length;
+    return !game.questsDone.has(quest) && met == afters.length;
 }
 
-void followGoal(ref Game game, uint goal) {
-    game.followed = MaybeIndex!uint.of(goal);
-    game.guideShown = GuideShown(GuideShows.goal, goal);
+void followQuest(ref Game game, uint quest) {
+    game.followed = MaybeIndex!uint.of(quest);
+    game.guideShown = GuideShown(GuideShows.quest, quest);
 }
 
-MaybeIndex!uint currentGoal(ref const Game game) {
+MaybeIndex!uint currentQuest(ref const Game game) {
     const(GuideTables)* guide = &game.tables.guide;
     uint index = 0;
-    while (index < guide.goals.length && !isGoalOpen(game, index)) {
+    while (index < guide.quests.length && !isQuestOpen(game, index)) {
         index += 1;
     }
-    if (game.followed.exists && isGoalOpen(game, game.followed.value)) {
+    if (game.followed.exists && isQuestOpen(game, game.followed.value)) {
         return game.followed;
-    } else if (index < guide.goals.length) {
+    } else if (index < guide.quests.length) {
         return MaybeIndex!uint.of(index);
     } else {
         return MaybeIndex!uint.init;
@@ -368,16 +355,16 @@ void space(ref Panel panel) {
     }
 }
 
-void buildGoalPanel(ref Hud hud, ref const Game game, ref const Controls controls) {
-    MaybeIndex!uint current = currentGoal(game);
+void buildQuestPanel(ref Hud hud, ref const Game game, ref const Controls controls) {
+    MaybeIndex!uint current = currentQuest(game);
     if (current.exists && game.rules == Rules.survival) {
         char[TEXT_CAPACITY] buffer;
         char[LINE_CAPACITY] hinted;
-        const(Goal)* goal = &game.tables.guide.goals.ptr[current.value];
-        const(char)[] text = withKeys(goal.text, controls, game.linkage.extras, buffer[]);
+        const(Quest)* quest = &game.tables.guide.quests.ptr[current.value];
+        const(char)[] text = withKeys(quest.text, controls, game.linkage.extras, buffer[]);
         uint others = 0;
-        foreach (index; 0 .. cast(uint) game.tables.guide.goals.length) {
-            if (isGoalOpen(game, index)) {
+        foreach (index; 0 .. cast(uint) game.tables.guide.quests.length) {
+            if (isQuestOpen(game, index)) {
                 others += 1;
             }
         }
@@ -386,9 +373,9 @@ void buildGoalPanel(ref Hud hud, ref const Game game, ref const Controls control
             char[LINE_CAPACITY] counted;
             hint = withKeys(printed(counted[], "Press {guide} for the guide and other quests (%u).", others - 1), controls, game.linkage.extras, hinted[]);
         }
-        float wide = hud.panelWidth(hud.columns(GOAL_COLUMNS));
-        Panel panel = hud.openPanel(Anchor.topLeft, hud.columns(GOAL_COLUMNS), hud.linesIn(goal.title, wide) + hud.linesIn(text, wide) + hud.linesIn(hint, wide));
-        hud.row(panel, goal.title, GOLD);
+        float wide = hud.panelWidth(hud.columns(QUEST_COLUMNS));
+        Panel panel = hud.openPanel(Anchor.topLeft, hud.columns(QUEST_COLUMNS), hud.linesIn(quest.title, wide) + hud.linesIn(text, wide) + hud.linesIn(hint, wide));
+        hud.row(panel, quest.title, GOLD);
         hud.row(panel, text, WHITE);
         hud.row(panel, hint, DIM);
     }
@@ -431,11 +418,11 @@ void buildGuideList(ref Hud hud, ref const Game game, ref Panel panel) {
         heading(hud, panel, "In front of you");
         itemButton(hud, game, panel, itemOf(game.tables.turning.restingForm(game.aim.material)));
     }
-    if (game.rules == Rules.survival && currentGoal(game).exists) {
+    if (game.rules == Rules.survival && currentQuest(game).exists) {
         heading(hud, panel, "Quests");
-        foreach (index, ref goal; game.tables.guide.goals.slice()) {
-            if (isGoalOpen(game, cast(uint) index)) {
-                pageButton(hud, panel, goal.title, actOn(&followGoal, cast(uint) index), markOf(game.guideShown == GuideShown(GuideShows.goal, cast(uint) index)));
+        foreach (index, ref quest; game.tables.guide.quests.slice()) {
+            if (isQuestOpen(game, cast(uint) index)) {
+                pageButton(hud, panel, quest.title, actOn(&followQuest, cast(uint) index), markOf(game.guideShown == GuideShown(GuideShows.quest, cast(uint) index)));
             }
         }
     }
@@ -597,35 +584,35 @@ void buildGuideScreen(ref Hud hud, ref const Game game, ref const Controls contr
         case GuideShows.item:
             buildItemPage(hud, game, second, Item(cast(ushort) id));
             break;
-        case GuideShows.goal:
-            buildPage(hud, game, controls, second, game.tables.guide.goals.ptr[id].title, game.tables.guide.goals.ptr[id].text);
+        case GuideShows.quest:
+            buildPage(hud, game, controls, second, game.tables.guide.quests.ptr[id].title, game.tables.guide.quests.ptr[id].text);
             break;
     }
     hud.closeScroll(second, shown, Column.second);
 }
 
-void writeGoals(ref const Game game, ref Writer writer) {
+void writeQuests(ref const Game game, ref Writer writer) {
     const(GuideTables)* guide = &game.tables.guide;
     uint count = 0;
-    foreach (index; 0 .. cast(uint) guide.goals.length) {
-        if (game.goalsDone.has(index)) {
+    foreach (index; 0 .. cast(uint) guide.quests.length) {
+        if (game.questsDone.has(index)) {
             count += 1;
         }
     }
     writer.put(count);
-    foreach (index, ref goal; guide.goals.slice()) {
-        if (game.goalsDone.has(cast(uint) index)) {
-            writer.putName(goal.name);
+    foreach (index, ref quest; guide.quests.slice()) {
+        if (game.questsDone.has(cast(uint) index)) {
+            writer.putName(quest.name);
         }
     }
     const(char)[] followed = "";
     if (game.followed.exists) {
-        followed = guide.goals.ptr[game.followed.value].name;
+        followed = guide.quests.ptr[game.followed.value].name;
     }
     writer.putName(followed);
 }
 
-void readGoals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readQuests(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
@@ -633,21 +620,21 @@ void readGoals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     while (whole && taken < count) {
         const(char)[] name;
         whole = reader.takeName(name);
-        foreach (index, ref goal; game.tables.guide.goals.slice()) {
-            if (whole && goal.name == name) {
-                game.goalsDone.set(cast(uint) index);
+        foreach (index, ref quest; game.tables.guide.quests.slice()) {
+            if (whole && quest.name == name) {
+                game.questsDone.set(cast(uint) index);
             }
         }
         taken += 1;
     }
     const(char)[] followed;
     whole = whole && reader.takeName(followed);
-    foreach (index, ref goal; game.tables.guide.goals.slice()) {
-        if (whole && goal.name == followed) {
+    foreach (index, ref quest; game.tables.guide.quests.slice()) {
+        if (whole && quest.name == followed) {
             game.followed = MaybeIndex!uint.of(cast(uint) index);
         }
     }
 }
 
-immutable System GOALS_SYSTEM = {step: &noticeHeld, broke: &noticeBroke, placed: &noticePlaced};
-immutable Section GOALS = Section(GUIDE_SECTION, &writeGoals, &readGoals);
+immutable System QUESTS_SYSTEM = {step: &noticeHeld, broke: &noticeBroke, placed: &noticePlaced};
+immutable Section QUESTS = Section("game:quests",&writeQuests, &readQuests);

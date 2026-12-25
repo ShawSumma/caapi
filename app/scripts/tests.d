@@ -2,7 +2,83 @@ module app.scripts.tests;
 
 import core.stdc.math : exp, fabs;
 import app.script : NamedScript, Script, StepHook, degrees, materialNamed, named, recipeNamed;
+import app.scripts.api;
+import areabuildings = app.scripts.areabuildings;
+import areamap = app.scripts.areamap;
+import areas = app.scripts.areas;
+import areatrees = app.scripts.areatrees;
+import areavoid = app.scripts.areavoid;
+import app.scripts.beacon;
+import app.scripts.biology;
+import canopy = app.scripts.canopy;
+import canopyclimb = app.scripts.canopyclimb;
+import app.scripts.capture;
+import app.scripts.caves;
 import app.scripts.claims : Measure, Place, Topic, claim, link;
+import climb = app.scripts.climb;
+import climbedtrees = app.scripts.climbedtrees;
+import clockworks = app.scripts.clockworks;
+import app.scripts.clone;
+import app.scripts.containers : containers, drivePool;
+import app.scripts.content;
+import app.scripts.cover : coverFaces;
+import app.scripts.creative;
+import app.scripts.demo;
+import escher = app.scripts.escher;
+import app.scripts.falls;
+import app.scripts.flat;
+import app.scripts.gene;
+import grounds = app.scripts.grounds;
+import halls = app.scripts.halls;
+import app.scripts.hidden;
+import app.scripts.hollow;
+import homesteads = app.scripts.homesteads;
+import app.scripts.items;
+import app.scripts.journal : uiJournal;
+import app.scripts.lens;
+import app.scripts.light;
+import app.scripts.lightfield : lightEdits, lightOrder, lightRocks, lightShaft, lightStreamed;
+import app.scripts.live;
+import app.scripts.machines : cloneSpoolModes, cloneTools;
+import manyhead = app.scripts.manyhead;
+import app.scripts.mesh;
+import app.scripts.moon;
+import moons = app.scripts.moons;
+import app.scripts.motion;
+import app.scripts.ochre;
+import app.scripts.perception;
+import app.scripts.plant;
+import ruins = app.scripts.ruins;
+import app.scripts.save;
+import app.scripts.ship;
+import app.scripts.sky;
+import app.scripts.slope;
+import staircases = app.scripts.staircases;
+import strands = app.scripts.strands;
+import app.scripts.structure_buildings;
+import app.scripts.structure_caves;
+import app.scripts.structure_city;
+import app.scripts.structure_climb;
+import app.scripts.structure_engine;
+import app.scripts.structure_lattice;
+import app.scripts.structure_library;
+import app.scripts.structure_straight;
+import app.scripts.structure_subway;
+import app.scripts.structure_tree;
+import systems = app.scripts.systems;
+import app.scripts.tags;
+import temples = app.scripts.temples;
+import app.scripts.terrain;
+import tilt = app.scripts.tilt;
+import app.scripts.trunk;
+import truths = app.scripts.truths;
+import app.scripts.ui;
+import walk = app.scripts.walk;
+import ways = app.scripts.ways;
+import app.scripts.wells;
+import wilds = app.scripts.wilds;
+import app.trunks : voidClimb, voidWay;
+import app.voids : voidStairs;
 import base.array : Array;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
@@ -10,11 +86,11 @@ import base.numbers : RADIANS_PER_DEGREE, higherOf, isNan, lowerOf;
 import base.readiness : Readiness;
 import base.units : Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, dot, magnitude, rejectAlong;
+import client.growing : growthProblem, probeWorldSown;
 import client.marks : MARK_SIDES, joinsOfColumn;
 import client.meshing : AXIS_SHIFT, Mesher, REVERSED_BIT, WINDOWS_PER_SIDE, WINDOW_SHIFT;
 import client.plugins : Worlds;
 import client.sights : Arrival, sightAt, sightCount;
-import client.growing : growthProblem, probeWorldSown;
 import client.structures : StructureProblem;
 import client.world : Placement;
 import common.character.controller : MovementMode;
@@ -27,32 +103,31 @@ import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.gravity : Gravity, Hold, ensureGravityAt;
 import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureHorospheresAt, ensureNeighbors;
 import common.worldgen.lineage : Heft;
-import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, frameOf, moveToLevel, nodeToNode, rootSite, siteOf, turnSite;
-import geometry.cube : Cell, DIRECTIONS, boundaryOf;
-import geometry.lorentz : Point, Shift = Motion;
+import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, frameOf, moveToLevel, nodeToNode, rootSite, rootedCorner, siteOf, turnSite;
 import contract.material : Material;
 import contract.registry : Choices, Parameter;
-import contract.site : Site, SitePart, Turn;
+import contract.site : Site, SitePart, Spin, Turn;
 import contract.tags : KindTag, tagNamed;
+import geometry.cube : Cell, DIRECTIONS, boundaryOf;
+import geometry.lorentz : Point, Shift = Motion;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack, isSameKind;
 import plugins.crafting.items : Item, itemCount;
 import plugins.game.air : Air, BoardReading, CellReading, PLAIN_AIR, airAround, airAt, boardReadingOf, cellReadingOf;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.beacons : BeaconSighting, sightingOfPlace;
+import plugins.game.beacons : BeaconSighting, sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : toggleRecording, writtenSpool;
 import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.finding : goToSight;
 import plugins.game.game : ChunkSupply, Held;
-import plugins.game.naming : Label;
 import plugins.game.hud : Hud, stackName;
 import plugins.game.input : Controls, ENTER_KEY, typeText;
 import plugins.game.keys : Key, KeyStroke;
+import plugins.game.landing : PLACES, isReached, nearestGroundTag, placeCount;
 import plugins.game.markers : wayTo;
 import plugins.game.marks : leadToNextMark, route, toggleMark;
+import plugins.game.naming : Label;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.ui : Act, Click, Screen, UiAction, UiKind;
-import plugins.game.landing : PLACES, isReached, nearestGroundTag, placeCount;
 import plugins.game.pipes : PIPES, Parcel, ensureChest, parcelAt, shareMoved;
 import plugins.game.restart : restartGame, worldgenOf;
 import plugins.game.save : Remap, Writer;
@@ -61,80 +136,13 @@ import plugins.game.signals : Reads, SETTINGS, SIGNALS, TAKES_LINE, isSignalBloc
 import plugins.game.signalscreen : chooseReads, openSignals, setLine, turnHeard, turnSent;
 import plugins.game.storage : chestAt;
 import plugins.game.tags : Placer;
-import plugins.game.widgets : actOn;
 import plugins.game.thrown : SolidProbe;
+import plugins.game.ui : Act, Click, Screen, UiAction, UiKind;
+import plugins.game.widgets : actOn;
 import plugins.game.worldmenu : PickKind, WorldPick;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.state : Told, pharmacy;
 import plugins.pharmacology.synthesis : DoseRoute;
-import climb = app.scripts.climb;
-import walk = app.scripts.walk;
-import app.scripts.machines : cloneSpoolModes, cloneTools;
-import app.scripts.cover : coverFaces;
-import app.scripts.containers : containers, drivePool;
-import app.scripts.journal : uiJournal;
-import app.trunks : voidClimb, voidWay;
-import app.voids : voidStairs;
-import moons = app.scripts.moons;
-import tilt = app.scripts.tilt;
-import escher = app.scripts.escher;
-import canopy = app.scripts.canopy;
-import staircases = app.scripts.staircases;
-import systems = app.scripts.systems;
-import truths = app.scripts.truths;
-import wilds = app.scripts.wilds;
-import strands = app.scripts.strands;
-import manyhead = app.scripts.manyhead;
-import ruins = app.scripts.ruins;
-import ways = app.scripts.ways;
-import areas = app.scripts.areas;
-import temples = app.scripts.temples;
-import halls = app.scripts.halls;
-import clockworks = app.scripts.clockworks;
-import app.scripts.api;
-import app.scripts.beacon;
-import app.scripts.biology;
-import app.scripts.capture;
-import app.scripts.caves;
-import app.scripts.clone;
-import app.scripts.content;
-import app.scripts.creative;
-import app.scripts.demo;
-import app.scripts.falls;
-import app.scripts.flat;
-import app.scripts.gene;
-import app.scripts.hidden;
-import app.scripts.hollow;
-import app.scripts.items;
-import app.scripts.lens;
-import app.scripts.light;
-import app.scripts.lightfield : lightEdits, lightOrder, lightRocks, lightShaft, lightStreamed;
-import app.scripts.live;
-import app.scripts.mesh;
-import app.scripts.moon;
-import app.scripts.motion;
-import app.scripts.ochre;
-import app.scripts.perception;
-import app.scripts.plant;
-import app.scripts.save;
-import app.scripts.ship;
-import app.scripts.sky;
-import app.scripts.slope;
-import app.scripts.structure_buildings;
-import app.scripts.structure_caves;
-import app.scripts.structure_city;
-import app.scripts.structure_climb;
-import app.scripts.structure_engine;
-import app.scripts.structure_lattice;
-import app.scripts.structure_library;
-import app.scripts.structure_straight;
-import app.scripts.structure_subway;
-import app.scripts.structure_tree;
-import app.scripts.tags;
-import app.scripts.terrain;
-import app.scripts.trunk;
-import app.scripts.ui;
-import app.scripts.wells;
 
 immutable NamedScript[] TESTS = [
     NamedScript("api", &api),
@@ -144,7 +152,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("mesh/grain", &meshGrain),
     NamedScript("terrain/cover-faces", &coverFaces),
     NamedScript("light/night-sight", &lightNightSight),
-    NamedScript("light/dark-colour", &lightDarkColor),
+    NamedScript("light/dark-color", &lightDarkColor),
     NamedScript("light/water-clear", &lightWaterClear),
     NamedScript("light/caves-rim", &lightCavesRim),
     NamedScript("light/order", &lightOrder),
@@ -327,7 +335,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/temple", &moonTemple),
     NamedScript("moon/vapor", &toxicVapor),
     NamedScript("moon/haze", &moonHaze),
-    NamedScript("clone/goal", &cloneGoal),
+    NamedScript("clone/quest", &cloneQuest),
     NamedScript("ui/chat", &uiChat),
     NamedScript("ui/journal", &uiJournal),
     NamedScript("worlds/places", &worldPlaces),
@@ -464,7 +472,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/vaultwell", &structureVaultWell),
     NamedScript("structure/citycaves", &caveStack!("city", 2.85f, "base:water", "base:silty-loam", "Under a city the caves three edges down are a cistern: water lies on the floor of the chamber a well passes there, and none of the loam an open cave has at that depth.")),
     NamedScript("structure/backroomscaves", &caveStack!("backrooms", 3.85f, "base:lava", "base:glass", "Under the backrooms the caves four edges down are a boiler room: lava lies in the chamber a well passes there, and none of the glass beams an open cave has at that depth.")),
-    NamedScript("structure/vaultscaves", &caveStack!("vaults", 2.85f, "base:red-sandstone", "base:silty-loam", "Under the vaults the caves three edges down are a reliquary: red sandstone is laid in the floor of the chamber a well passes there, and none of the loam an open cave has at that depth.")),
+    NamedScript("structure/vaultscaves", &caveStack!("vaults", 2.85f, "base:ferric-sandstone", "base:silty-loam", "Under the vaults the caves three edges down are a reliquary: ferric sandstone is laid in the floor of the chamber a well passes there, and none of the loam an open cave has at that depth.")),
     NamedScript("structure/wellstair", &structureWellStair),
     NamedScript("structure/wellflight", &wellFlight!("backrooms", "base:concrete")),
     NamedScript("structure/vaultwellflight", &wellFlight!("vaults", "base:marble")),
@@ -585,9 +593,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("escher/axis", &escher.axisOpen),
     NamedScript("canopy/root-island", &canopy.rootIsland),
     NamedScript("canopy/islands", &canopy.islandShare),
-    NamedScript("canopy/worlds", &canopy.startInWorlds),
-    NamedScript("canopy/climb", &canopy.climbConnector),
-    NamedScript("canopy/worlds-climb", &canopy.climbInWorlds),
+    NamedScript("canopy/worlds", &canopyclimb.startInWorlds),
+    NamedScript("canopy/climb", &canopyclimb.climbConnector),
+    NamedScript("canopy/worlds-climb", &canopyclimb.climbInWorlds),
     NamedScript("zones/ship-spins", &shipSpins),
     NamedScript("escher/worlds", &escher.inWorlds),
     NamedScript("escher/under-backrooms", &escher.onlyUnderBackrooms),
@@ -595,18 +603,18 @@ immutable NamedScript[] TESTS = [
     NamedScript("escher/staircases", &escher.sownStaircases),
     NamedScript("escher/staircase-door", &escher.intoStaircase),
     NamedScript("escher/three-downs", &escher.threeDownsInEscher),
-    NamedScript("canopy/from-start", &canopy.walkFromStart),
+    NamedScript("canopy/from-start", &canopyclimb.walkFromStart),
     NamedScript("canopy/stacked", &canopy.climbStackedHut),
     NamedScript("canopy/hamlet", &canopy.enterCottage),
     NamedScript("canopy/perch", &canopy.standOnPerch),
-    NamedScript("canopy/riser-climb", &canopy.climbFromCanopy),
-    NamedScript("arbor/balcony", &canopy.crossBalcony),
-    NamedScript("arbor/vines", &canopy.deckVines),
-    NamedScript("arbor/ladder", &canopy.climbLadder),
-    NamedScript("arbor/hut", &canopy.enterDeckHut),
-    NamedScript("trees/census", &canopy.treeCensus),
+    NamedScript("canopy/riser-climb", &canopyclimb.climbFromCanopy),
+    NamedScript("arbor/balcony", &climbedtrees.crossBalcony),
+    NamedScript("arbor/vines", &climbedtrees.deckVines),
+    NamedScript("arbor/ladder", &climbedtrees.climbLadder),
+    NamedScript("arbor/hut", &climbedtrees.enterDeckHut),
+    NamedScript("trees/census", &climbedtrees.treeCensus),
     NamedScript("canopy/bridge", &canopy.crossBridge),
-    NamedScript("canopy/risers", &canopy.rareRisers),
+    NamedScript("canopy/risers", &canopyclimb.rareRisers),
     NamedScript("systems/lens-truth", &truths.lensTruth),
     NamedScript("systems/assay", &systems.assay),
     NamedScript("systems/drip", &systems.drip),
@@ -636,30 +644,31 @@ immutable NamedScript[] TESTS = [
     NamedScript("areas/underground", &areas.underground),
     NamedScript("areas/saved", &areas.saved),
     NamedScript("areas/temple", &areas.temple),
-    NamedScript("areas/void-places", &areas.voidPlaces),
-    NamedScript("areas/void-border", &areas.voidBorder),
+    NamedScript("areas/void-places", &areavoid.voidPlaces),
+    NamedScript("areas/void-border", &areavoid.voidBorder),
     NamedScript("areas/ship-walk", &areas.shipWalk),
-    NamedScript("areas/city", &areas.cityPlaces),
-    NamedScript("areas/backrooms", &areas.backroomsLevels),
-    NamedScript("areas/library", &areas.libraryHalls),
+    NamedScript("areas/city", &areabuildings.cityPlaces),
+    NamedScript("areas/backrooms", &areabuildings.backroomsLevels),
+    NamedScript("areas/library", &areabuildings.libraryHalls),
     NamedScript("areas/cost", &areas.areaCost),
     NamedScript("areas/finds", &areas.findsPlaces),
-    NamedScript("areas/homesteads", &areas.homesteads),
+    NamedScript("areas/homesteads", &homesteads.homesteads),
+    NamedScript("structure/palace-stair", &homesteads.palaceStair),
     NamedScript("areas/escher", &areas.escherRoom),
     NamedScript("areas/rising-loop", &areas.staircase!("alwaysup", "staircases:loop-area")),
     NamedScript("areas/three-downs", &areas.staircase!("threedowns", "staircases:hall-area")),
     NamedScript("areas/mobius", &areas.staircase!("mobius", "staircases:mobius-area")),
-    NamedScript("areas/layout", &areas.layout),
-    NamedScript("areas/view", &areas.view),
-    NamedScript("areas/lines", &areas.lines),
-    NamedScript("areas/marks", &areas.marksByKeys),
-    NamedScript("areas/marks-mouse", &areas.marksByMouse),
-    NamedScript("areas/rename-typed", &areas.renameTyped),
-    NamedScript("areas/mark-gives-way", &areas.markGivesWay),
-    NamedScript("areas/great-tree", &areas.greatTree),
-    NamedScript("areas/arbor", &areas.arborTree),
-    NamedScript("areas/city-buildings", &areas.cityBuildings),
-    NamedScript("areas/rooms-forgotten", &areas.roomsForgotten),
+    NamedScript("areas/layout", &areamap.layout),
+    NamedScript("areas/view", &areamap.view),
+    NamedScript("areas/lines", &areamap.lines),
+    NamedScript("areas/marks", &areamap.marksByKeys),
+    NamedScript("areas/marks-mouse", &areamap.marksByMouse),
+    NamedScript("areas/rename-typed", &areamap.renameTyped),
+    NamedScript("areas/mark-gives-way", &areamap.markGivesWay),
+    NamedScript("areas/great-tree", &areatrees.greatTree),
+    NamedScript("areas/arbor", &areatrees.arborTree),
+    NamedScript("areas/city-buildings", &areabuildings.cityBuildings),
+    NamedScript("areas/rooms-forgotten", &areabuildings.roomsForgotten),
     NamedScript("structure/temple", &temples.walkTemples),
     NamedScript("structure/temple-altar", &temples.takenAltar),
     NamedScript("structure/temple-census", &temples.templeCensus),
@@ -699,7 +708,6 @@ SownSearch searchSown(ref Script world, uint most, uint wanted) {
 }
 
 SownSearch searchSownFrom(ref Script world, SiteFrame from, HorosphereId over, uint most, uint wanted) {
-    import common.worldgen.structure : rootedCorner;
     Graph* graph = &world.game.world.graph;
     SiteFrame[MOST_SOWN_SEARCHED] sites;
     HashMap!(NodeKey, Present) seen;
@@ -1033,8 +1041,8 @@ void loadAlong(uint links)(ref Script world) {
 }
 
 void loadUnderSpawn(ref Script world) {
-    Maybe!Position window = walk.ensureUnderGround(world, walk.Beneath.open);
-    world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    Maybe!Position window = grounds.ensureUnderGround(world, grounds.Beneath.open);
+    world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", grounds.BENEATH_EDGES);
     if (window.exists) {
         world.mode(MovementMode.noclip);
         world.game.placeAt(window.value, Length(0));
@@ -1321,7 +1329,7 @@ uint solidCellsAt(ref Script world, Position at) {
 
 void dive(ref Script world, float edges) {
     world.mode(MovementMode.noclip);
-    world.press(edges * world.game.world.graph.view.edgeOf() / walk.NOCLIP_SPEED, Key.down);
+    world.press(edges * world.game.world.graph.view.edgeOf() / walk.NOCLIP_SPEED, Key.sink);
 }
 
 SweepPath nthSweep(ref Script world, uint wanted) {
@@ -1386,10 +1394,10 @@ void signalsLogic(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         BlockSpot lever = bench.set(world, Cell(1, 3, 3), "game:lever");
-        bench.set(world, Cell(2, 3, 3), "game:red-wire");
+        bench.set(world, Cell(2, 3, 3), "game:thin-wire");
         BlockSpot logic = bench.set(world, Cell(3, 3, 3), "game:logic-block");
-        bench.set(world, Cell(4, 3, 3), "game:red-wire");
-        BlockSpot after = bench.set(world, Cell(5, 3, 3), "game:red-wire");
+        bench.set(world, Cell(4, 3, 3), "game:thin-wire");
+        BlockSpot after = bench.set(world, Cell(5, 3, 3), "game:thin-wire");
         BlockSpot lamp = bench.set(world, Cell(6, 3, 3), "game:signal-lamp");
         BlockSpot door = bench.set(world, Cell(5, 4, 3), "game:signal-door");
         writeLine(world, logic, 0, "b = a + 2");
@@ -1433,8 +1441,8 @@ void signalsDisplay(ref Script world) {
     if (!world.isFailed) {
         BlockSpot lever = bench.set(world, Cell(1, 3, 3), "game:lever");
         BlockSpot logic = bench.set(world, Cell(2, 3, 3), "game:logic-block");
-        bench.set(world, Cell(3, 3, 3), "game:red-wire");
-        bench.set(world, Cell(4, 3, 3), "game:red-wire");
+        bench.set(world, Cell(3, 3, 3), "game:thin-wire");
+        bench.set(world, Cell(4, 3, 3), "game:thin-wire");
         BlockSpot ones = bench.set(world, Cell(3, 4, 3), "game:signal-display");
         BlockSpot tens = bench.set(world, Cell(3, 2, 3), "game:signal-display");
         BlockSpot hundreds = bench.set(world, Cell(4, 4, 3), "game:signal-display");
@@ -1463,25 +1471,25 @@ void signalsColors(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         BlockSpot lever = bench.set(world, Cell(1, 3, 3), "game:lever-on");
-        BlockSpot red = bench.set(world, Cell(2, 3, 3), "game:red-wire");
-        BlockSpot green = bench.set(world, Cell(2, 4, 3), "game:green-wire");
+        BlockSpot red = bench.set(world, Cell(2, 3, 3), "game:thin-wire");
+        BlockSpot green = bench.set(world, Cell(2, 4, 3), "game:thick-wire");
         BlockSpot logic = bench.set(world, Cell(3, 3, 3), "game:logic-block");
-        BlockSpot blue = bench.set(world, Cell(4, 3, 3), "game:blue-wire");
+        BlockSpot blue = bench.set(world, Cell(4, 3, 3), "game:dotted-wire");
         BlockSpot second = bench.set(world, Cell(5, 3, 3), "game:lever");
         writeLine(world, logic, 0, "b = a");
         world.wait(0.2);
         Signal a = letterSignal('a');
         Signal b = letterSignal('b');
-        world.claim(Topic.signals, "Wires of different colors that touch do not share signals.", signalAt(world.game, red, a) == 1 && signalAt(world.game, green, a) == 0, Measure.of("on the wire given a lever", signalAt(world.game, red, a)), Measure.of("on the other color beside it", signalAt(world.game, green, a)));
+        world.claim(Topic.signals, "Wires with different lines on them that touch do not share signals.", signalAt(world.game, red, a) == 1 && signalAt(world.game, green, a) == 0, Measure.of("on the wire given a lever", signalAt(world.game, red, a)), Measure.of("on the other wire beside it", signalAt(world.game, green, a)));
         int bothWays = signalAt(world.game, red, b) + signalAt(world.game, blue, b);
-        actAt(world, logic, &turnHeard, wireIndex(world, "game:blue-wire"));
-        actAt(world, logic, &turnSent, wireIndex(world, "game:red-wire"));
+        actAt(world, logic, &turnHeard, wireIndex(world, "game:dotted-wire"));
+        actAt(world, logic, &turnSent, wireIndex(world, "game:thin-wire"));
         turnAt(world, second);
         world.wait(0.2);
         int carried = signalAt(world.game, blue, b);
         int back = signalAt(world.game, red, b);
         int unheard = signalAt(world.game, red, a);
-        world.claim(Topic.signals, "A logic block hears and sends on every color touching it until it is told otherwise; hearing red and sending only on blue, it carries a signal one way, and what is given on the blue wire does not reach the red one through it.", bothWays == 2 && carried == 1 && back == 0 && unheard == 1, Measure.of("on red and blue while it hears and sends on both", bothWays), Measure.of("on blue", carried), Measure.of("back on red", back), Measure.of("a on red with a second lever on blue", unheard));
+        world.claim(Topic.signals, "A logic block hears and sends on every kind of wire touching it until it is told otherwise; hearing thin and sending only on dotted, it carries a signal one way, and what is given on the dotted wire does not reach the thin one through it.", bothWays == 2 && carried == 1 && back == 0 && unheard == 1, Measure.of("on thin and dotted while it hears and sends on both", bothWays), Measure.of("on dotted", carried), Measure.of("back on thin", back), Measure.of("a on thin with a second lever on dotted", unheard));
         world.check(isShowing(world, lever, "game:lever-on"), "a lever turned by itself");
     }
 }
@@ -1491,7 +1499,7 @@ void signalsTyped(ref Script world) {
     if (!world.isFailed) {
         bench.set(world, Cell(1, 3, 3), "game:lever-on");
         BlockSpot logic = bench.set(world, Cell(2, 3, 3), "game:logic-block");
-        BlockSpot after = bench.set(world, Cell(3, 3, 3), "game:red-wire");
+        BlockSpot after = bench.set(world, Cell(3, 3, 3), "game:thin-wire");
         world.game.machine = logic.chunk;
         world.game.machineCell = logic.cell;
         openSignals(world.game);
@@ -1499,7 +1507,7 @@ void signalsTyped(ref Script world) {
         Hud hud;
         uint broken = 0;
         measureFit(world, hud, controls, broken);
-        world.claim(Topic.screens, "A logic block's screen, its lines, the colors it hears and sends on and how to write a line, fits at every size.", broken == 0, Measure.of("that overran", broken));
+        world.claim(Topic.screens, "A logic block's screen, its lines, the wires it hears and sends on and how to write a line, fits at every size.", broken == 0, Measure.of("that overran", broken));
         hud.build(world.game, controls, 1920, 1080);
         UiAction wanted = actOn(&setLine, 0);
         Maybe!UiAction found;
@@ -1537,7 +1545,7 @@ void signalsAsleep(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         BlockSpot logic = bench.set(world, Cell(4, 8, 3), "game:logic-block");
-        BlockSpot ring = bench.set(world, Cell(5, 8, 3), "game:red-wire");
+        BlockSpot ring = bench.set(world, Cell(5, 8, 3), "game:thin-wire");
         writeLine(world, logic, 0, "c = c + 1");
         world.wait(1);
         Position home = world.game.characterState.position;
@@ -1594,11 +1602,11 @@ void signalsSettings(ref Script world) {
         bench.set(world, Cell(5, 5, 6), "game:pipe");
         bench.set(world, Cell(6, 5, 6), "game:pipe-outlet");
         BlockSpot into = bench.set(world, Cell(7, 5, 6), "game:chest");
-        BlockSpot red = bench.set(world, Cell(7, 6, 6), "game:red-wire");
-        BlockSpot green = bench.set(world, Cell(7, 4, 6), "game:green-wire");
-        BlockSpot gate = bench.set(world, Cell(4, 6, 6), "game:blue-wire");
+        BlockSpot red = bench.set(world, Cell(7, 6, 6), "game:thin-wire");
+        BlockSpot green = bench.set(world, Cell(7, 4, 6), "game:thick-wire");
+        BlockSpot gate = bench.set(world, Cell(4, 6, 6), "game:dotted-wire");
         BlockSpot lever = bench.set(world, Cell(4, 7, 6), "game:lever");
-        BlockSpot other = bench.set(world, Cell(4, 4, 6), "game:violet-wire");
+        BlockSpot other = bench.set(world, Cell(4, 4, 6), "game:cored-wire");
         bench.set(world, Cell(4, 3, 6), "game:lever-on");
         BlockSpot[2] set = [into, valve];
         foreach (at; set) {
@@ -1617,15 +1625,15 @@ void signalsSettings(ref Script world) {
         fillChest(world, into, dirt, KEPT);
         actAt(world, into, &chooseReads, Reads.contents);
         world.wait(0.2);
-        world.claim(Topic.signals, "A chest told to read out what it holds gives it to the wires touching it, of every color.", signalAt(world.game, red, ofDirt) == KEPT && signalAt(world.game, green, ofDirt) == KEPT, Measure.of("held", KEPT), Measure.of("on the red wire", signalAt(world.game, red, ofDirt)), Measure.of("on the green wire", signalAt(world.game, green, ofDirt)));
-        actAt(world, into, &turnSent, wireIndex(world, "game:green-wire"));
+        world.claim(Topic.signals, "A chest told to read out what it holds gives it to the wires touching it, of every kind.", signalAt(world.game, red, ofDirt) == KEPT && signalAt(world.game, green, ofDirt) == KEPT, Measure.of("held", KEPT), Measure.of("on the thin wire", signalAt(world.game, red, ofDirt)), Measure.of("on the thick wire", signalAt(world.game, green, ofDirt)));
+        actAt(world, into, &turnSent, wireIndex(world, "game:thick-wire"));
         world.wait(0.2);
-        world.claim(Topic.signals, "A block told not to send on a color of wire sends nothing on it.", signalAt(world.game, red, ofDirt) == KEPT && signalAt(world.game, green, ofDirt) == 0, Measure.of("on the green wire", signalAt(world.game, green, ofDirt)));
+        world.claim(Topic.signals, "A block told not to send on a kind of wire sends nothing on it.", signalAt(world.game, red, ofDirt) == KEPT && signalAt(world.game, green, ofDirt) == 0, Measure.of("on the thick wire", signalAt(world.game, green, ofDirt)));
         writeLine(world, valve, 0, "a > 0");
         writeLine(world, valve, 1, "dirt");
-        actAt(world, valve, &turnHeard, wireIndex(world, "game:violet-wire"));
+        actAt(world, valve, &turnHeard, wireIndex(world, "game:cored-wire"));
         actAt(world, valve, &chooseReads, Reads.passing);
-        actAt(world, valve, &turnSent, wireIndex(world, "game:violet-wire"));
+        actAt(world, valve, &turnSent, wireIndex(world, "game:cored-wire"));
         fillChest(world, from, dirt, MOVED);
         fillChest(world, from, sand, MOVED);
         world.wait(3);
@@ -1637,7 +1645,7 @@ void signalsSettings(ref Script world) {
             passed += signalAt(world.game, gate, ofDirt);
         }
         uint open = countIn(world, into, dirt);
-        world.claim(Topic.pipes, "A pipe with a condition carries nothing while it does not hold, by the colors of wire it was told to hear, and only the item it was told to let in.", shut == KEPT && open == KEPT + MOVED && countIn(world, into, sand) == 0, Measure.of("in the far chest while shut", shut), Measure.of("while open", open), Measure.of("of another item", countIn(world, into, sand)));
+        world.claim(Topic.pipes, "A pipe with a condition carries nothing while it does not hold, by the kinds of wire it was told to hear, and only the item it was told to let in.", shut == KEPT && open == KEPT + MOVED && countIn(world, into, sand) == 0, Measure.of("in the far chest while shut", shut), Measure.of("while open", open), Measure.of("of another item", countIn(world, into, sand)));
         world.claim(Topic.signals, "A pipe told to read out each item as it passes gives one tick of signal for each.", passed >= MOVED && signalAt(world.game, gate, ofDirt) == 0 && signalAt(world.game, other, ofDirt) == 0, Measure.of("items", MOVED), Measure.of("steps a signal was seen on", passed));
         writeLine(world, into, TAKES_LINE, "dirt < 8");
         world.wait(0.2);
@@ -1656,7 +1664,7 @@ void signalsSettings(ref Script world) {
         SIGNALS.read(world.game, blocks.bytes.slice(), remap);
         SETTINGS.read(world.game, settings.bytes.slice(), remap);
         world.wait(0.2);
-        world.link(Topic.saves, Topic.signals, "What a block reads out and the colors of wire it hears and sends on are in the save.", signalAt(world.game, red, ofDirt) == open && signalAt(world.game, green, ofDirt) == 0, Measure.of("on the red wire", signalAt(world.game, red, ofDirt)), Measure.of("on the green wire", signalAt(world.game, green, ofDirt)));
+        world.link(Topic.saves, Topic.signals, "What a block reads out and the kinds of wire it hears and sends on are in the save.", signalAt(world.game, red, ofDirt) == open && signalAt(world.game, green, ofDirt) == 0, Measure.of("on the thin wire", signalAt(world.game, red, ofDirt)), Measure.of("on the thick wire", signalAt(world.game, green, ofDirt)));
         blocks.bytes.release();
         settings.bytes.release();
         remap.release();
@@ -1712,13 +1720,13 @@ void signalsMarks(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         Placement middle = Placement(bench.chunk, Cell(5, 5, 5));
-        layInAir(world, middle, "game:red-wire");
+        layInAir(world, middle, "game:thin-wire");
         uint[5] seen;
         seen[0] = joinsOn(world, middle).all;
         immutable Cell[4] arms = [Cell(4, 5, 5), Cell(6, 5, 5), Cell(5, 4, 5), Cell(5, 6, 5)];
         bool right = seen[0] == 0;
         foreach (laid, arm; arms) {
-            layInAir(world, Placement(bench.chunk, arm), "game:red-wire");
+            layInAir(world, Placement(bench.chunk, arm), "game:thin-wire");
             FaceJoins joins = joinsOn(world, middle);
             uint most = 0;
             foreach (count; joins.counts[0 .. joins.faces]) {
@@ -1727,10 +1735,10 @@ void signalsMarks(ref Script world) {
             seen[laid + 1] = most;
             right = right && most == laid + 1 && joins.faces == MOST_FACES - laid - 1;
         }
-        world.claim(Topic.signals, "The mark on a wire runs to each side where a wire of its color lies beside it: none alone, then an end, a line, a T and a cross as the sides fill.", right, Measure.of("alone", seen[0]), Measure.of("one beside it", seen[1]), Measure.of("two", seen[2]), Measure.of("three", seen[3]), Measure.of("four", seen[4]));
-        layInAir(world, Placement(bench.chunk, arms[3]), "game:green-wire");
+        world.claim(Topic.signals, "The mark on a wire runs to each side where a wire of its kind lies beside it: none alone, then an end, a line, a T and a cross as the sides fill.", right, Measure.of("alone", seen[0]), Measure.of("one beside it", seen[1]), Measure.of("two", seen[2]), Measure.of("three", seen[3]), Measure.of("four", seen[4]));
+        layInAir(world, Placement(bench.chunk, arms[3]), "game:thick-wire");
         FaceJoins mixed = joinsOn(world, middle);
-        world.claim(Topic.signals, "The mark on a wire does not run to a wire of another color.", mixed.counts[0] <= 3 && mixed.counts[1] <= 3, Measure.of("sides it runs to", mixed.counts[0]));
+        world.claim(Topic.signals, "The mark on a wire does not run to a wire of another kind.", mixed.counts[0] <= 3 && mixed.counts[1] <= 3, Measure.of("sides it runs to", mixed.counts[0]));
         layInAir(world, Placement(bench.chunk, arms[3]), "game:logic-block");
         FaceJoins meeting = joinsOn(world, middle);
         uint most = 0;
@@ -1746,8 +1754,8 @@ void signalsMarks(ref Script world) {
             Placement near = Placement(bench.chunk, edge);
             Maybe!Held far = world.game.heldBeside(near, direction);
             if (far.exists) {
-                layInAir(world, near, "game:red-wire");
-                layInAir(world, far.value.at, "game:red-wire");
+                layInAir(world, near, "game:thin-wire");
+                layInAir(world, far.value.at, "game:thin-wire");
                 FaceJoins here = joinsOn(world, near);
                 FaceJoins there = joinsOn(world, far.value.at);
                 if (here.faces == MOST_FACES - 1 && there.faces == MOST_FACES - 1 && here.all == MOST_FACES - 2 && there.all == MOST_FACES - 2) {
@@ -1767,7 +1775,7 @@ void signalsCounter(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         BlockSpot logic = bench.set(world, Cell(4, 8, 3), "game:logic-block");
-        BlockSpot ring = bench.set(world, Cell(5, 8, 3), "game:red-wire");
+        BlockSpot ring = bench.set(world, Cell(5, 8, 3), "game:thin-wire");
         writeLine(world, logic, 0, "c = c + 1");
         world.wait(0.2);
         int before = signalAt(world.game, ring, letterSignal('c'));
@@ -1872,7 +1880,7 @@ void pipesCarry(ref Script world) {
         world.claim(Topic.pipes, "An inlet takes items out of a chest one at a time, pipes carry them and an outlet puts them into another chest, and none is lost.", moved == MOVED && countIn(world, from, dirt) == 0 && world.game.pipes.parcels.length == 0, Measure.of("put in", MOVED), Measure.of("came out", moved));
         world.claim(Topic.pipes, "An inlet told what to move moves only that.", countIn(world, from, sand) == MOVED && countIn(world, into, sand) == 0);
         world.claim(Topic.pipes, "An item in a pipe is shown on its way from the block it came out of, further along the longer it has been there.", shown > 0 && isShowing(world, middle, "game:pipe"), Measure.of("times seen on its way", shown));
-        bench.set(world, Cell(7, 4, 6), "game:red-wire");
+        bench.set(world, Cell(7, 4, 6), "game:thin-wire");
         bench.set(world, Cell(8, 4, 6), "game:tally");
         writeLine(world, outlet, 0, "dirt < 8");
         world.wait(0.2);
@@ -1923,7 +1931,7 @@ void lostFar(ref Script world) {
     SiteFrame end = graph.view.moveToLevel(forwarded(start, FAR_PLACE_EDGES), 0);
     Position there = world.game.ensureSitePosition(end, Point!float.origin());
     float expected = FAR_PLACE_EDGES * graph.view.edgeOf();
-    BeaconSighting seen = world.game.sightingOfPlace(there);
+    BeaconSighting seen = world.game.sightingOfPosition(there);
     Vec3!float toward = seen.direction;
     bool finite = !isNan(toward.x + toward.y + toward.z) && fabs(toward.x + toward.y + toward.z) < float.infinity;
     world.claim(Topic.navigation, "A place however far off still has a true distance and a direction: one 150 edges straight ahead reads as 150 edges away.", finite && fabs(seen.distance.value - expected) < FAR_PLACE_AGREES * expected, Measure.of("shown", seen.distance.value), Measure.of("true", expected));
@@ -1967,7 +1975,7 @@ void fallsWorlds(ref Script world) {
     Position here = world.game.characterState.position;
     float under = graph.view.ensurePlaneHeight(ROOT, here) + graph.view.ensureUndersideAt(ROOT, here) + WORLDS_DIVE_EDGES * graph.view.edgeOf();
     world.mode(MovementMode.noclip);
-    world.press(under / walk.NOCLIP_SPEED, Key.down);
+    world.press(under / walk.NOCLIP_SPEED, Key.sink);
     float start = world.altitude().value;
     world.mode(MovementMode.walk);
     world.step();
@@ -2001,7 +2009,7 @@ Choices pickNumbered(const(Parameter)[] parameters, uint number) {
 }
 
 void startAndGenerate(ref Script world, WorldPick pick, const(char)[] name, ref uint started) {
-    StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins,pick));
+    StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins, pick));
     if (!problem.isPresent) {
         world.game.generateWithin(world.game.characterState.position, START_REACH);
         problem = growthProblem(world.game.world.graph);
@@ -2038,7 +2046,7 @@ void everyWorldStarts(ref Script world) {
 }
 
 enum string SPAWN_WORLD = "worlds";
-enum string SPAWN_START = "Ochre (moon)";
+enum string SPAWN_START = "Ochre";
 enum string SPAWN_GROUND = "ship:ochre";
 enum double SPAWN_SETTLE_SECONDS = 2;
 
@@ -2060,12 +2068,12 @@ void worldsSpawnPoint(ref Script world) {
     if (!world.isFailed) {
         UiAction pickStart = {kind: UiKind.pickStart, index: start + 1};
         world.game.apply(pickStart, Click.primary);
-        StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins,world.game.worlds.picked.value));
+        StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins, world.game.worlds.picked.value));
         world.check(!problem.isPresent, "%s", problem.text.ptr);
         if (!world.isFailed) {
             world.wait(SPAWN_SETTLE_SECONDS);
             KindTag under = nearestGroundTag(world.game);
-            float fromHome = world.game.sightingOfPlace(world.game.home.value).distance.value;
+            float fromHome = world.game.sightingOfPosition(world.game.home.value).distance.value;
             world.claim(Topic.navigation, "A new world can start somewhere other than where the world itself starts: chosen on the new-world screen, a start at Ochre puts a survival body on the Ochre moon, and home is there.", under == KindTag.of(tagNamed(SPAWN_GROUND)) && world.game.mode == MovementMode.walk && fromHome < SPAWN_HOME_REACH, Measure.of("starts offered", world.game.worlds.starts.length), Measure.of("this far from home after settling", fromHome));
         }
     }
@@ -2093,7 +2101,7 @@ void zonesJump(ref Script world) {
         float rest = world.altitude().value;
         float highest = rest;
         world.onStep(StepHook(&highestHook, &highest));
-        world.press(world.timestep.value, Key.up);
+        world.press(world.timestep.value, Key.jump);
         world.wait(ZONE_JUMP_SECONDS);
         world.onStep(StepHook.init);
         float rose = highest - rest;
@@ -2107,7 +2115,6 @@ enum uint STILL_ZONE = 4;
 enum float STILL_ZONE_STAND = -8.5f;
 
 void shipSpins(ref Script world) {
-    import contract.site : Spin;
     world.structure("ship");
     walk.spawn(world);
     world.wait(ZONE_SETTLE_SECONDS);
@@ -2120,7 +2127,7 @@ void shipSpins(ref Script world) {
             still += 1;
         }
     }
-    world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, pivots, tethers and trunk declare their down as spinning, so turning fast there turns the stomach.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
+    world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, hinges, cables and trunk declare their down as spinning, so turning fast there turns the stomach.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
 }
 
 enum double STRIP_WAIT_SECONDS = 600;
@@ -2131,7 +2138,7 @@ float jumpRise(ref Script world, Position stand) {
     float rest = world.altitude().value;
     float highest = rest;
     world.onStep(StepHook(&highestHook, &highest));
-    world.press(world.timestep.value, Key.up);
+    world.press(world.timestep.value, Key.jump);
     world.wait(ZONE_JUMP_SECONDS);
     world.onStep(StepHook.init);
     return highest - rest;
@@ -2332,12 +2339,12 @@ void zonesFloat(ref Script world) {
     Position floor = world.game.characterState.position;
     world.game.placeAt(floor, Length(0));
     world.wait(FLOAT_SETTLE_SECONDS);
-    world.press(FLOAT_PUSH_SECONDS, Key.up);
+    world.press(FLOAT_PUSH_SECONDS, Key.jump);
     world.wait(FLOAT_STEER_SECONDS);
     float coasted = driftOf(world);
     world.game.placeAt(floor, Length(0));
     world.wait(FLOAT_SETTLE_SECONDS);
-    world.press(FLOAT_PUSH_SECONDS, Key.up);
+    world.press(FLOAT_PUSH_SECONDS, Key.jump);
     float released = -climb.waypointTo(world, floor).rise.value;
     float rising = world.game.characterState.velocity.dot(world.game.characterState.up);
     world.press(FLOAT_STEER_SECONDS, Key.right);
@@ -2363,7 +2370,7 @@ void zonesClone(ref Script world) {
     world.game.toggleRecording();
     world.wait(JUMP_RECORD_LEAD);
     world.onStep(StepHook(&highestHook, &highest));
-    world.press(world.timestep.value, Key.up);
+    world.press(world.timestep.value, Key.jump);
     world.wait(JUMP_RECORD_TAIL);
     world.onStep(StepHook.init);
     world.game.toggleRecording();
@@ -2523,16 +2530,12 @@ bool isLastTold(ref Script world, Told told) {
     return last.kind == NoteKind.written && last.code == told;
 }
 
-Maybe!uint slotHolding(ref Script world, Stack kind) {
+MaybeIndex!uint slotHolding(ref Script world, Stack kind) {
     uint slot = 0;
     while (slot < SLOT_COUNT && !(!world.game.inventory.slots[slot].isEmpty && world.game.inventory.slots[slot].isSameKind(kind))) {
         slot += 1;
     }
-    if (slot < SLOT_COUNT) {
-        return Maybe!uint.of(slot);
-    } else {
-        return Maybe!uint.init;
-    }
+    return MaybeIndex!uint.within(slot, SLOT_COUNT);
 }
 
 uint stacksOf(ref Script world, Item item) {

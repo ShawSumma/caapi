@@ -5,7 +5,7 @@ import base.array : Array;
 import base.clock : Allowance, COUNTED_PAINT_TASKS, Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
-import base.parallel : ParallelJob;
+import base.parallel : MAIN_WORKER, ParallelJob;
 import base.vector3 : Vec3;
 import client.arrivals : markAbsentBeside, resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
@@ -14,13 +14,13 @@ import client.lightpass : LightPass, lapseLightBy;
 import client.ranks : Vantage;
 import client.streaming : Pacing, Streamer, isSamePoint;
 import common.chunks : Cause;
+import common.content.load : Loaded;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, MeshReach, Overlap, Quiet;
 import common.look : Look;
+import common.material : MaterialSet, has, including, isGlowing, joined, without;
 import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
-import common.content.load : Loaded;
-import common.material : MaterialSet, has, including, isGlowing, joined, without;
 import common.perception : Bend, Lenses, ViewEffects, isLens;
 import common.position : Position;
 import common.raycast.bent : bentRayCast;
@@ -344,7 +344,9 @@ struct LocalWorld {
         if (meshPass.exists) {
             double now = nowMilliseconds();
             meshJoined = now;
-            while (now < meshFloor) {
+            bool worked = true;
+            while (worked && now < meshFloor) {
+                worked = meshPass.value.job.workOnce(MAIN_WORKER);
                 now = nowMilliseconds();
             }
             meshStopped = now;
@@ -375,7 +377,7 @@ struct LocalWorld {
             joinRiding(rider);
             joinRiding(meshPass);
             graph.finishAhead(streamer.executor());
-            if (graph.isAheadSettled() && cameraNearbyIndex().exists) {
+            if (cameraNearbyIndex().exists) {
                 if (nearbyStage == NearbyStage.initial) {
                     buildInitialNearby(deadline);
                 }

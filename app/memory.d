@@ -187,12 +187,16 @@ size_t bytesIn(ref const GraphView view) {
 }
 
 size_t bytesIn(ref const TileWork work) {
-    size_t bytes = bytesIn(work.hosts) + bytesIn(work.tasks) + bytesIn(work.paths) + bytesIn(work.outputOf) + bytesIn(work.lineIndices) + bytesIn(work.covered) + bytesIn(work.planning) + bytesIn(work.blocked) + bytesIn(work.taskOf);
+    size_t bytes = bytesIn(work.hosts) + bytesIn(work.planOf) + bytesIn(work.lineIndices) + bytesIn(work.planning) + bytesIn(work.blocked);
+    foreach (ref lane; work.lanes) {
+        bytes += bytesIn(lane.tasks) + bytesIn(lane.paths) + bytesIn(lane.outputOf) + bytesIn(lane.covered) + bytesIn(lane.taskOf);
+        foreach (ref painter; lane.painters.slice()) {
+            bytes += TilePainter.sizeof + bytesIn(painter.known) + bytesIn(painter.lines) + bytesIn(painter.brushes) + bytesIn(painter.touches) + bytesIn(painter.stops) + bytesIn(painter.strokes) + bytesIn(painter.paths) + bytesIn(painter.outputs);
+        }
+    }
     foreach (host; work.hosts.slice()) {
-        const(TilePainter)* painter = &host.painter;
         const(PlanOutputs)* plan = &host.plan;
-        bytes += TileHost.sizeof + bytesIn(painter.known) + bytesIn(painter.lines) + bytesIn(painter.brushes) + bytesIn(painter.touches) + bytesIn(painter.stops) + bytesIn(painter.strokes) + bytesIn(painter.paths) + bytesIn(painter.outputs);
-        bytes += bytesIn(plan.tiles) + bytesIn(plan.paths) + bytesIn(plan.results) + bytesIn(plan.usedRecords) + bytesIn(plan.measures);
+        bytes += TileHost.sizeof + bytesIn(plan.tiles) + bytesIn(plan.paths) + bytesIn(plan.results) + bytesIn(plan.usedRecords) + bytesIn(plan.measures);
     }
     return bytes;
 }

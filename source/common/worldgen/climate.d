@@ -542,7 +542,7 @@ struct Slopes {
 }
 
 struct Lean {
-    Vec4!float centre;
+    Vec4!float center;
     float[FIELD_LANES] level = 0;
     Slopes slopes;
     Vec4!float[AXIS_COUNT] lattice;
@@ -566,7 +566,7 @@ Vec4!float[AXIS_COUNT] latticeOf(Mat4!float toFrame, uint flipped, ref const Pal
 
 Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode, ref const Palette palette) {
     Lean made;
-    made.centre = fromNode * Vec4!float.origin();
+    made.center = fromNode * Vec4!float.origin();
     made.level[0 .. CLIMATE_FIELDS] = ring.own.fields();
     float[AXIS_COUNT][CLIMATE_FIELDS] sums = 0;
     foreach (face; 0 .. FACE_COUNT) {
@@ -592,7 +592,7 @@ Lean vertexLean(ref const NodeRing ring, Corner vertex, Mat4!float toNode, Mat4!
     Lean made;
     Mat4!float outward = fromNode * vertex.cornerToNode.m;
     Mat4!float inward = vertex.nodeToCorner.m * toNode;
-    made.centre = outward * Vec4!float.origin();
+    made.center = outward * Vec4!float.origin();
     float[CLIMATE_FIELDS] sums = 0;
     float[AXIS_COUNT][CLIMATE_FIELDS] tilts = 0;
     uint canonical = 0;
@@ -665,7 +665,7 @@ float stretchAt(Vec3!float cube) {
 
 struct CubeClimate {
     Lean[MOST_LEANS] leans;
-    float[LEAN_LANES][4] centres = 0;
+    float[LEAN_LANES][4] centers = 0;
     float[LEAN_LANES] kernels = -1;
     uint count;
     Climate[AROUND] corners;
@@ -702,7 +702,7 @@ struct CubeClimate {
         }
         foreach (index, ref lean; made.leans[0 .. made.count]) {
             foreach (axis; 0 .. 4) {
-                made.centres[axis][index] = lean.centre.c[axis];
+                made.centers[axis][index] = lean.center.c[axis];
             }
             made.kernels[index] = lean.kernel;
         }
@@ -719,7 +719,7 @@ struct CubeClimate {
         made.point = Vec4!float([x * inverse, y * inverse, z * inverse, inverse]);
         float[LEAN_LANES] weights = void;
         foreach (lane; 0 .. LEAN_LANES) {
-            float near = made.point.c[0] * centres[0][lane] + made.point.c[1] * centres[1][lane] + made.point.c[2] * centres[2][lane] - made.point.c[3] * centres[3][lane];
+            float near = made.point.c[0] * centers[0][lane] + made.point.c[1] * centers[1][lane] + made.point.c[2] * centers[2][lane] - made.point.c[3] * centers[3][lane];
             float left = higherOf(1 - (-near - 1) * kernels[lane], 0.0f);
             weights[lane] = left * left * left;
         }
@@ -822,9 +822,9 @@ struct CubeClimate {
 }
 
 bool isReachedWithin(ref const Lean lean, ref const float[AXIS_COUNT] near, ref const float[AXIS_COUNT] far, float leastStretch) {
-    float closest = lean.centre.c[AXIS_COUNT];
+    float closest = lean.center.c[AXIS_COUNT];
     foreach (axis; 0 .. AXIS_COUNT) {
-        closest -= higherOf(lean.centre.c[axis] * near[axis], lean.centre.c[axis] * far[axis]);
+        closest -= higherOf(lean.center.c[axis] * near[axis], lean.center.c[axis] * far[axis]);
     }
     return !((closest * leastStretch - 1) * lean.kernel > 1 + REACHED_SLACK);
 }
@@ -850,7 +850,7 @@ CubeClimate* ensureLeaning(ref GraphView view, uint slot, Corner chunk) {
     }
 }
 
-CubeClimate ensureCubeClimate(ref GraphView view, uint slot, Corner chunk) {
+ref const(CubeClimate) ensureCubeClimate(return ref GraphView view, uint slot, Corner chunk) {
     CubeClimate* kept = view.ensureLeaning(slot, chunk);
     if (kept.bounded == Readiness.pending) {
         kept.bound(view.palette);
@@ -950,7 +950,7 @@ Material subsoilAt(ref const Palette palette, float depth, Climate climate) {
     }
 }
 
-Material dressedAt(ref const Palette palette, const GroundDress dress, float depth, float riser, float altitude, Climate climate, CoverShift shift) {
+Material dressedAt(ref const Palette palette, ref const GroundDress dress, float depth, float riser, float altitude, Climate climate, CoverShift shift) {
     if (palette.isCoverDepth(depth, riser)) {
         Climate rough = climate.withRelief(altitude).shiftedBy(shift, palette);
         return dress.coverAt(rough.warmth(palette), rough.wetness, rough.relief);
@@ -961,7 +961,7 @@ Material dressedAt(ref const Palette palette, const GroundDress dress, float dep
     }
 }
 
-Material dressedOpenAt(const GroundDress dress, float altitude) {
+Material dressedOpenAt(ref const GroundDress dress, float altitude) {
     if (altitude >= dress.seaLevel) {
         return Material.none;
     } else {

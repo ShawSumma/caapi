@@ -2,24 +2,26 @@ module app.trunks;
 
 import core.stdc.math : ceil, fabs, sqrt;
 import app.script : FAILURE_CAPACITY, Script, degrees, materialNamed;
-import app.scripts.claims : Measure, Place, Topic, Way, claim, passage;
+import app.scripts.claims : Measure, Place, Topic, Trip, claim, passage;
 import climb = app.scripts.climb;
+import app.scripts.grounds : reliefAtSite;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
-import app.voidsites : heightOf, isSeen;
+import app.voidsites : heightOf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
 import client.growing : probeWorldPort;
+import client.sights : Corners;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
-import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, siteOf, turnSite;
+import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
 import contract.material : Material;
-import contract.site : SitePart, Turn;
+import contract.site : Turn;
 import plugins.game.keys : Key;
 import plugins.turtle.turtle : MOST_WELL_EDGES, PORT, TRUNK_EDGES, WELL_EDGES, WELL_HIGHEST, WELL_LOWEST;
 
@@ -111,7 +113,7 @@ Maybe!Trunk trunkUp(ref Graph graph, SiteFrame up, size_t searched) {
         return Maybe!Trunk.init;
     } else {
         float crust = graph.view.ensureUndersideAt(ROOT, graph.ensureVertex(up)) / graph.view.edgeOf();
-        float relief = walk.reliefAtSite(graph, up) / cellOf(graph);
+        float relief = reliefAtSite(graph, up) / cellOf(graph);
         if (crust <= MOST_WELL_EDGES && relief > WELL_LOWEST && relief < WELL_HIGHEST) {
             return Maybe!Trunk.of(Trunk(up, higherOf(WELL_EDGES, cast(int) ceil(crust)), cast(int) ceil(relief), searched));
         } else {
@@ -121,42 +123,42 @@ Maybe!Trunk trunkUp(ref Graph graph, SiteFrame up, size_t searched) {
 }
 
 void findTrunks(ref Graph graph, size_t wanted, ref Array!Trunk trunks) {
-    Array!SiteFrame sites;
-    Array!ulong seen;
-    sites.append(rootSite(graph.anchorSlot));
-    size_t next = 0;
-    while (trunks.length < wanted && next < sites.length) {
-        SiteFrame site = graph.view.moveToLevel(sites.ptr[next], 0);
-        next += 1;
-        ulong vertex = graph.view.ensureSiteHash(site, SitePart.vertex);
-        if (!isSeen(seen.slice(), vertex)) {
-            seen.append(vertex);
-            Maybe!Trunk found = trunkUp(graph, graph.view.turnSite(site, Turn.pitchUp), seen.length);
-            if (found.exists) {
-                trunks.append(found.value);
-            }
-            if (sites.length + 3 <= MOST_TRUNK_SITES) {
-                SiteFrame ahead = forwarded(site, 1);
-                sites.append(ahead);
-                sites.append(graph.view.turnSite(ahead, Turn.left));
-                sites.append(graph.view.turnSite(ahead, Turn.right));
-            }
+    Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
+    size_t looked = 0;
+    while (trunks.length < wanted && looked < MOST_TRUNK_SITES && corners.hasNext()) {
+        SiteFrame site = corners.ensureNext(graph.view);
+        looked += 1;
+        Maybe!Trunk found = trunkUp(graph, graph.view.turnSite(site, Turn.pitchUp), looked);
+        if (found.exists) {
+            trunks.append(found.value);
         }
     }
-    sites.release();
-    seen.release();
+    corners.release();
+}
+
+int levelUnder(ref Graph graph, SiteFrame up) {
+    return cast(int)(-heightOf(graph, up) / graph.view.edgeOf() + 0.5f);
+}
+
+Maybe!Trunk trunkOver(ref Graph graph, SiteFrame up) {
+    int level = levelUnder(graph, up);
+    SiteFrame mouth = graph.view.moveToLevel(forwarded(up, level), 0);
+    if (level < 1 || fabs(heightOf(graph, mouth)) > PLANE_SLACK_CELLS * cellOf(graph)) {
+        return Maybe!Trunk.init;
+    } else {
+        return trunkUp(graph, mouth, 0);
+    }
+}
+
+bool isInWell(ref Graph graph, SiteFrame up) {
+    Maybe!Trunk trunk = trunkOver(graph, up);
+    return trunk.exists && levelUnder(graph, up) <= trunk.value.top + TRUNK_EDGES;
 }
 
 bool isOnTrunk(ref Graph graph, SiteFrame up) {
-    float edge = graph.view.edgeOf();
-    int level = cast(int)(-heightOf(graph, up) / edge + 0.5f);
-    SiteFrame mouth = graph.view.moveToLevel(forwarded(up, level), 0);
-    if (level < WELL_EDGES || fabs(heightOf(graph, mouth)) > PLANE_SLACK_CELLS * cellOf(graph)) {
-        return false;
-    } else {
-        Maybe!Trunk trunk = trunkUp(graph, mouth, 0);
-        return trunk.exists && level >= trunk.value.top && level <= trunk.value.top + TRUNK_EDGES;
-    }
+    Maybe!Trunk trunk = trunkOver(graph, up);
+    int level = levelUnder(graph, up);
+    return trunk.exists && level >= trunk.value.top && level <= trunk.value.top + TRUNK_EDGES;
 }
 
 struct ColumnRow {
@@ -414,8 +416,8 @@ void voidWay(ref Script world) {
         bool bottomed = down.reached == stops.length && world.isOnGround();
         TrunkClimb up = climbFrom(world, trunk, stops.slice()[1 .. $]);
         world.claim(Topic.structures, "A body walks from beside a well's mouth near the start down the well and its trunk to the trunk's foot in the void, and climbs back up and out onto the ground.", bottomed && up.climbed == Climbed.landed, Measure.of("treads", stops.length), Measure.of("treads walked down", down.reached), Measure.of("cells descended", down.cells), Measure.of("treads climbed", up.reached), Measure.of("seconds climbing", up.seconds), Measure.of("cells over the ground plane at the end", up.over), Measure.of("cells from the well's axis at the end", up.across), Measure.of("stuck", causeOf(up)));
-        world.passage(Place.wellMouth, Place.voidLattice, Way.walked, bottomed);
-        world.passage(Place.voidLattice, Place.wellMouth, Way.walked, up.climbed == Climbed.landed);
+        world.passage(Place.wellMouth, Place.voidLattice, Trip.walked, bottomed);
+        world.passage(Place.voidLattice, Place.wellMouth, Trip.walked, up.climbed == Climbed.landed);
         stops.release();
     }
     trunks.release();

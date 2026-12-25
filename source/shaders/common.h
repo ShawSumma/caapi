@@ -9,6 +9,9 @@ const int CELL_FACES = 6;
 const int MAP_VECTORS = 7;
 const int SET_VECTORS = 2;
 const int SPECTRUM_BANDS = 5;
+const uint LIT_PLANES = 64u;
+const uint LIT_PER_CHUNK = 8u;
+const uint LIT_NONE = 255u;
 
 BOUND(0, 0) uniform Common {
     mat4 seeing;
@@ -102,6 +105,10 @@ BOUND(0, 0) uniform Common {
     uint land_map_rings;
     uint land_map_azimuths;
     float land_map_step;
+    vec4 lit_normals[LIT_PLANES];
+    vec4 lit_airs[LIT_PLANES];
+    vec4 lit_deeps[LIT_PLANES];
+    vec4 lit_bands[LIT_PLANES];
 };
 
 vec3 seen_color(vec3 linear) {

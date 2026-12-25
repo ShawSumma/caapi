@@ -18,7 +18,7 @@ import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
 enum string AREA_KIND = "area";
 enum string AREAS_SECTION = "game:areas";
-enum string PASSAGES_SECTION = "game:passages";
+enum string CROSSINGS_SECTION = "game:crossings";
 enum uint MOST_AREA_DEPTH = 8;
 enum Time AREA_SETTLE = Time(1);
 enum Time AREA_QUIET = Time(10);
@@ -77,7 +77,7 @@ struct Discovery {
     Maybe!AreaId within;
 }
 
-enum Arrival : ubyte {
+enum Travel : ubyte {
     walked,
     placed,
 }
@@ -101,7 +101,7 @@ struct Place {
 
 struct Seen {
     uint places;
-    uint ways;
+    uint crossings;
 }
 
 struct Areas {
@@ -113,7 +113,7 @@ struct Areas {
     Array!Discovery found;
     Array!Crossing crossings;
     Array!(Maybe!Time) left;
-    Arrival arrival;
+    Travel travel;
     Maybe!Place chosen;
     Maybe!Place target;
     Seen seen;
@@ -127,7 +127,7 @@ struct Areas {
         candidateSince = Time(0);
         toast = Maybe!Toast.init;
         left.clear();
-        arrival = Arrival.walked;
+        travel = Travel.walked;
         chosen = Maybe!Place.init;
         target = Maybe!Place.init;
     }
@@ -200,16 +200,20 @@ void buildAreas(ref ContentGraph graph, ref Array!AreaKind areaKinds) {
     nodes.release();
 }
 
+Maybe!AreaId areaAt(size_t index, size_t count) {
+    if (index < count) {
+        return Maybe!AreaId.of(AreaId(cast(ushort) index));
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
 Maybe!AreaId areaOfNode(const(uint)[] nodes, uint node) {
     size_t index = 0;
     while (index < nodes.length && nodes[index] != node) {
         index += 1;
     }
-    if (index < nodes.length) {
-        return Maybe!AreaId.of(AreaId(cast(ushort) index));
-    } else {
-        return Maybe!AreaId.init;
-    }
+    return areaAt(index, nodes.length);
 }
 
 uint depthOf(const(AreaKind)[] kinds, AreaId area) {
@@ -235,11 +239,7 @@ Maybe!AreaId firstArea(alias matches)(const(AreaKind)[] kinds) {
     while (index < kinds.length && !matches(kinds[index])) {
         index += 1;
     }
-    if (index < kinds.length) {
-        return Maybe!AreaId.of(AreaId(cast(ushort) index));
-    } else {
-        return Maybe!AreaId.init;
-    }
+    return areaAt(index, kinds.length);
 }
 
 Maybe!AreaId areaOfGround(const(AreaKind)[] kinds, KindTag ground) {
@@ -346,11 +346,7 @@ bool isOnPath(ref const AreaPath path, AreaId area) {
 }
 
 bool isFound(ref const Game game, AreaId area) {
-    size_t index = 0;
-    while (index < game.areas.found.length && game.areas.found.ptr[index].area != area) {
-        index += 1;
-    }
-    return index < game.areas.found.length;
+    return discoveryOf(game, area).exists;
 }
 
 bool isLeftLately(ref const Game game, AreaId area) {
@@ -374,7 +370,7 @@ void stepAreas(ref Game game, Time) {
     if (game.areas.candidate != game.areas.current && settled) {
         enterArea(game, game.areas.candidate);
     } else if (game.areas.candidate == game.areas.current && settled) {
-        game.areas.arrival = Arrival.walked;
+        game.areas.travel = Travel.walked;
     }
 }
 
@@ -395,14 +391,14 @@ void enterArea(ref Game game, AreaPath path) {
     if (was.exists && was != leaf) {
         noteLeft(game, was.value);
     }
-    if (game.areas.arrival == Arrival.walked && was.exists && leaf.exists && was != leaf) {
+    if (game.areas.travel == Travel.walked && was.exists && leaf.exists && was != leaf) {
         noteCrossing(game, was.value, leaf.value);
     }
     if (leaf.exists && leaf != was && (finding == Finding.discovered || !isLeftLately(game, leaf.value))) {
         game.areas.toast = Maybe!Toast.of(Toast(path, game.time, finding));
     }
     game.areas.current = path;
-    game.areas.arrival = Arrival.walked;
+    game.areas.travel = Travel.walked;
 }
 
 Crossing crossingOf(AreaId one, AreaId other) {
@@ -419,11 +415,7 @@ MaybeIndex!uint crossingIndex(ref const Game game, AreaId one, AreaId other) {
     while (index < game.areas.crossings.length && !(game.areas.crossings.ptr[index].near == wanted.near && game.areas.crossings.ptr[index].far == wanted.far)) {
         index += 1;
     }
-    if (index < game.areas.crossings.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, game.areas.crossings.length);
 }
 
 void noteCrossing(ref Game game, AreaId from, AreaId to) {
@@ -500,11 +492,7 @@ MaybeIndex!uint discoveryOf(ref const Game game, AreaId area) {
     while (index < game.areas.found.length && game.areas.found.ptr[index].area != area) {
         index += 1;
     }
-    if (index < game.areas.found.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, game.areas.found.length);
 }
 
 Maybe!AreaId foundWithin(ref const Game game, AreaId area) {
@@ -563,7 +551,7 @@ Seen seenNow(ref const Game game) {
 }
 
 bool hasUnseen(ref const Game game) {
-    return game.areas.found.length > game.areas.seen.places || game.areas.crossings.length > game.areas.seen.ways;
+    return game.areas.found.length > game.areas.seen.places || game.areas.crossings.length > game.areas.seen.crossings;
 }
 
 void openedMap(ref Game game) {
@@ -586,9 +574,9 @@ void closedMap(ref Game game) {
     game.areas.seen = seenNow(game);
 }
 
-const(char)[] pathText(const(AreaKind)[] kinds, ref const AreaPath path, char[] buffer) {
+const(char)[] pathText(const(AreaKind)[] kinds, const(AreaId)[] path, char[] buffer) {
     size_t length = 0;
-    foreach (index, area; path.slice()) {
+    foreach (index, area; path) {
         const(char)[] separator = "";
         if (index > 0) {
             separator = ", ";
@@ -646,7 +634,7 @@ const(char)[] nameOfArea(const(AreaKind)[] kinds, Maybe!AreaId area) {
     }
 }
 
-void writePassages(ref const Game game, ref Writer writer) {
+void writeCrossings(ref const Game game, ref Writer writer) {
     const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     uint count = cast(uint) game.areas.crossings.length;
     writer.put(count);
@@ -669,7 +657,7 @@ void writePassages(ref const Game game, ref Writer writer) {
     }
 }
 
-void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readCrossings(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     Reader reader = Reader(bytes);
     uint count;
@@ -716,4 +704,4 @@ void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
-immutable Section PASSAGES = Section(PASSAGES_SECTION, &writePassages, &readPassages);
+immutable Section CROSSINGS = Section(CROSSINGS_SECTION, &writeCrossings, &readCrossings);

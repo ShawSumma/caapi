@@ -2,7 +2,7 @@ module plugins.city.city;
 
 import contract.api : Api, Declare, dataOf;
 import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Risen, Traced, typedTile;
+import contract.grounds : Risen, Traced, typedTile;
 import contract.registry : Entered;
 import contract.site : Site, SitePart, Spot;
 import contract.tags : RoomTag;
@@ -11,22 +11,18 @@ import lots = plugins.blocks.lots;
 import plugins.blocks.subway : subwayRoomAt;
 import plugins.blocks.tiles : tile;
 import plugins.connector.connector : Connection;
-import plugins.grounds.grounds : CITY_LOOK, CITY_TAG;
-import plugins.turtle.turtle : FACE_CORNERS, Turtle, cornersOf, nearEndOf;
+import plugins.grounds.grounds : CITY_LOOK, CITY_TAG, declareCity;
+import plugins.turtle.turtle : FACE_CORNERS, Recent, Turtle, cornersOf, nearEndOf, recentIn;
 
 immutable Spot SPAWN = Spot(10.8, 0, 0);
 enum uint KEPT_TILES = 4;
 
-struct KeptTiles {
-    lots.Holdings[KEPT_TILES] items;
-    blocks.Root[KEPT_TILES] roots;
-    uint count;
-    uint next;
-
-    bool holds(uint index, ulong face, ref const blocks.Root root) const {
-        return items[index].face == face && roots[index] == root;
-    }
+struct KeptTile {
+    lots.Holdings held;
+    blocks.Root root;
 }
+
+alias KeptTiles = Recent!(KeptTile, KEPT_TILES);
 
 struct City {
     blocks.Blocks tables;
@@ -41,10 +37,8 @@ void world(const(Declare)* declare, Site site, const(void)* data) {
     const(blocks.Blocks)* tables = &city.tables;
     Turtle at = Turtle(&declare.api, site);
     blocks.Root root = blocks.rootAt(at, tables);
-    GroundKind kind = {tag: CITY_TAG, form: HorosphereForm.solid, tile: &typedTile!(tile, blocks.Root), data: &root, size: blocks.Root.sizeof};
-    declare.horosphere(declare, &kind);
+    declareCity(declare, CITY_TAG, 0, &typedTile!(tile, blocks.Root), root, tables);
     declare.rooted(declare, CITY_TAG);
-    declare.portRule(declare, CITY_TAG, blocks.mostPortShare(tables.zoning), &blocks.portAt, &tables, tables.sizeof);
     declare.worldLook(declare, CITY_LOOK);
     declare.roomEdges(declare, &cityRoom, &root, blocks.Root.sizeof);
     declare.build(declare, "underground", site);
@@ -71,25 +65,21 @@ blocks.Root rootOf(const(Api)* api, ref const Traced traced, ref const Risen ris
 
 const(lots.Holdings)* holdingsAt(const(Api)* api, Turtle face, ref const blocks.Root root, ref KeptTiles kept) {
     ulong hash = face.probeHash(SitePart.face);
-    uint index = 0;
-    while (index < kept.count && !kept.holds(index, hash, root)) {
-        index += 1;
+    bool isSame(ref const KeptTile tile) {
+        return tile.held.face == hash && tile.root == root;
     }
-    if (index < kept.count) {
-        return &kept.items[index];
+    const(KeptTile)* known = recentIn!isSame(kept);
+    if (known !is null) {
+        return &known.held;
     } else {
         Traced traced = api.retrace(api, face.site);
         lots.TilePlan plan;
         Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, traced.site));
         lots.planTile!(lots.Planning.asking)(corners, *blocks.districtAt(corners[0], root.blocks.zoning), root, plan);
-        lots.Holdings* made = &kept.items[kept.next];
-        *made = lots.holdingsOf(plan, hash);
-        kept.roots[kept.next] = root;
-        kept.next = (kept.next + 1) % KEPT_TILES;
-        if (kept.count < KEPT_TILES) {
-            kept.count += 1;
-        }
-        return made;
+        KeptTile* made = kept.take();
+        made.held = lots.holdingsOf(plan, hash);
+        made.root = root;
+        return &made.held;
     }
 }
 

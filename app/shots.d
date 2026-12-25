@@ -5,9 +5,11 @@ import core.stdc.stdio : FILE, fprintf, printf, snprintf, stderr;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy;
 import app.capture : Advance, CaptureHeader, Replay, headerProblem;
-import app.farcheck : FarMatch, Frame, GroundRays, HedgeSight, LEAST_SEAM_PIXELS, Seam, Shimmer, Struck, ZONE_FAR, ZONE_VOXELS, addFlicker, addShimmer, eyeInNodeOf, eyeToAnchorOf, farMatch, farSeam, frameOf, groundRays, hedgeSight, unzonedOf, zonesOf;
+import app.farcheck : FarMatch, Frame, GroundRays, HedgeSight, LEAST_SEAM_PIXELS, PixelSpot, Seam, Shimmer, Struck, ZONE_FAR, ZONE_VOXELS, addFlicker, addShimmer, eyeInNodeOf, eyeToAnchorOf, farMatch, farSeam, frameOf, groundRays, hedgeSight, pixelOf, unzonedOf, zonesOf;
+import app.linked : LINKAGE;
 import app.main : Arguments;
 import app.script : Script;
+import app.scripts.claims : Ledger;
 import app.scripts.views : eyeOf, seenFromEye;
 import app.session : PATH_CAPACITY, readFile;
 import base.array : Array;
@@ -38,21 +40,19 @@ import common.color : LUMA, srgbToLinear;
 import common.graph : NodeId;
 import common.lightfield : ChunkLight, OPEN_LEVEL, glowIn, skyIn;
 import common.material : isSeeThrough;
-import app.linked : LINKAGE;
-import app.scripts.claims : Ledger;
-import common.node : Chunk, ChunkSlot, ChunkState;
 import common.neighbors : isBorderingVoid;
-import common.raycast.graph : GraphCastHit;
+import common.node : Chunk, ChunkSlot, ChunkState;
 import common.position : Position;
+import common.raycast.graph : GraphCastHit;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : ROOT;
 import common.worldgen.shell : MOST_SHELL_REGIONS;
 import common.worldgen.structure : nodeToNode;
-import geometry.honeycomb : CORNER_COUNT;
 import contract.flags : Flags;
 import contract.material : Material;
+import geometry.honeycomb : CORNER_COUNT;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
@@ -225,7 +225,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
         fprintf(report, "screenshot: its chunk's materials %s, %s the void, %s\n", textFor(aimedAt.hasDeferredMaterials, "deferred", "resolved"), textFor(game.world.graph.isBorderingVoid(aimedChunk), "bordering", "not bordering"), textFor(aimedAt.isResolving, "queued to resolve", "not queued"));
     }
     reportAhead(report, game.world);
-    fprintf(report, "screenshot: mean luminance %.4f\n",meanLuminanceOf(renderer.capture(), width, height));
+    fprintf(report, "screenshot: mean luminance %.4f\n", meanLuminanceOf(renderer.capture(), width, height));
     GroundRays rays = groundRays(game.world, width, height);
     fprintf(report, "screenshot: rays meeting one of the camera node's %u ground planes: %u of %u pixels, nearest at %.2f, farthest at %.2f\n", rays.grounds, rays.hit, rays.pixels, rays.nearest, rays.farthest);
     bool matching = true;
@@ -233,7 +233,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
         double switchAt = subPixelReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
         FarMatch match = farMatch(game.world, renderer.far.shellColors, renderer.capture(), width, height, switchAt);
         matching = match.edgesSeen >= FAR_LEAST_MATCH * match.edges;
-        fprintf(report, "screenshot: far field against the CPU's regions: %u of %u predicted borders seen, %u of %u predicted insides even, from %.2f out of the centre\n", match.edgesSeen, match.edges, match.flatsSeen, match.flats, acosh((eyeToAnchorOf(game.world) * Vec4!double.origin()).c[3]));
+        fprintf(report, "screenshot: far field against the CPU's regions: %u of %u predicted borders seen, %u of %u predicted insides even, from %.2f out of the center\n", match.edgesSeen, match.edges, match.flatsSeen, match.flats, acosh((eyeToAnchorOf(game.world) * Vec4!double.origin()).c[3]));
         HedgeSight sight = hedgeSight(game.world, renderer.capture(), width, height, switchAt);
         if (sight.pixels > 0) {
             fprintf(report, "screenshot: rays through the generator past the switch: %u pixels, mean elevation cosine %.3f, hedge standing over the hit %.3f, first struck floor %.3f hedge %.3f other %.3f nothing %.3f\n", sight.pixels, sight.elevation / sight.pixels, cast(double) sight.covered / sight.pixels, cast(double) sight.struck[Struck.floor] / sight.pixels, cast(double) sight.struck[Struck.hedge] / sight.pixels, cast(double) sight.struck[Struck.other] / sight.pixels, cast(double) sight.struck[Struck.nothing] / sight.pixels);
@@ -331,6 +331,16 @@ int brightestAt(const(ubyte)[] pixels, uint width, uint height, int column, int 
     return made;
 }
 
+int brightestAround(const(ubyte)[] pixels, uint width, uint height, PixelSpot at) {
+    int peak = 0;
+    foreach (down; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+        foreach (across; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+            peak = higherOf(peak, brightestAt(pixels, width, height, cast(int) at.column + across, cast(int) at.row + down));
+        }
+    }
+    return peak;
+}
+
 struct Blocker {
     double at = 0;
     Maybe!Material material;
@@ -345,14 +355,14 @@ Blocker blockerBefore(ref LocalWorld world, Position aimed) {
     Vec4!float tangent = (lamp.v - eye.v * coshApart) * (1 / sqrtf(coshApart * coshApart - 1));
     double step = cellLengthOf(world.graph.layout) / 4;
     Blocker made;
-    double travelled = step;
-    while (!made.material.exists && travelled < apart) {
-        Point!float at = (eye.v * coshf(cast(float) travelled) + tangent * sinhf(cast(float) travelled)).toPoint();
+    double traveled = step;
+    while (!made.material.exists && traveled < apart) {
+        Point!float at = (eye.v * coshf(cast(float) traveled) + tangent * sinhf(cast(float) traveled)).toPoint();
         Maybe!HeldCell held = heldAt(world, Position(aimed.node, Motion!float.shiftTo(at)));
         if (held.exists && !world.graph.materials().isSeeThrough(held.value.material)) {
-            made = Blocker(travelled, Maybe!Material.of(held.value.material));
+            made = Blocker(traveled, Maybe!Material.of(held.value.material));
         }
-        travelled += step;
+        traveled += step;
     }
     return made;
 }
@@ -378,24 +388,24 @@ Maybe!HeldCell heldAt(ref LocalWorld world, Position at) {
 
 void reportAhead(FILE* report, ref LocalWorld world) {
     double step = cellLengthOf(world.graph.layout) / 4;
-    double travelled = step;
+    double traveled = step;
     Maybe!HeldCell before;
     Maybe!HeldCell struck;
     double ungenerated = float.infinity;
     double highest = -float.infinity;
     double crustThere = 0;
-    while (!struck.exists && travelled < world.loadRadius()) {
-        Position at = Position(world.cameraPosition.node, eyeOf(world) * Motion!float.shift(CAMERA_FORWARD.scaled(cast(float) travelled)));
+    while (!struck.exists && traveled < world.loadRadius()) {
+        Position at = Position(world.cameraPosition.node, eyeOf(world) * Motion!float.shift(CAMERA_FORWARD.scaled(cast(float) traveled)));
         Maybe!HeldCell held = heldAt(world, at);
         if (held.exists && !world.graph.materials().isSeeThrough(held.value.material)) {
             struck = held;
             const(char)[] name = world.graph.materials().names.ptr[held.value.material.id];
             Position hit = world.graph.ensureNormalized(at);
-            fprintf(report, "screenshot: straight ahead, %.*s at %.2f, %.2f over the plane of the lowest ground, whose crust ends %.2f under it there\n", cast(int) name.length, name.ptr, travelled, cast(double) world.graph.view.ensurePlaneHeight(ROOT, hit), cast(double) world.graph.view.ensureUndersideAt(ROOT, hit));
+            fprintf(report, "screenshot: straight ahead, %.*s at %.2f, %.2f over the plane of the lowest ground, whose crust ends %.2f under it there\n", cast(int) name.length, name.ptr, traveled, cast(double) world.graph.view.ensurePlaneHeight(ROOT, hit), cast(double) world.graph.view.ensureUndersideAt(ROOT, hit));
         } else if (held.exists) {
             before = held;
         } else {
-            ungenerated = lowerOf(ungenerated, travelled);
+            ungenerated = lowerOf(ungenerated, traveled);
         }
         Position passed = world.graph.ensureNormalized(at);
         double height = world.graph.view.ensurePlaneHeight(ROOT, passed);
@@ -403,10 +413,10 @@ void reportAhead(FILE* report, ref LocalWorld world) {
             highest = height;
             crustThere = world.graph.view.ensureUndersideAt(ROOT, passed);
         }
-        travelled += step;
+        traveled += step;
     }
     if (!struck.exists) {
-        fprintf(report, "screenshot: straight ahead, nothing solid within %.2f; it rises to %.2f over the plane of the lowest ground, whose crust ends %.2f under it there, and first meets a cell not generated at %.2f\n", travelled, highest, crustThere, ungenerated);
+        fprintf(report, "screenshot: straight ahead, nothing solid within %.2f; it rises to %.2f over the plane of the lowest ground, whose crust ends %.2f under it there, and first meets a cell not generated at %.2f\n", traveled, highest, crustThere, ungenerated);
     }
     if (struck.exists && before.exists) {
         const(ChunkLight)* light = world.graph.chunks.lightAt(before.value.chunk);
@@ -443,15 +453,14 @@ void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, c
                 if (isBlock) {
                     drawnTwice += 1;
                 }
-                double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
-                double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
-                if (seen.c[2] < 0 && column > AIMED_RING && row > AIMED_RING && column < width - AIMED_RING && row < height - AIMED_RING && (column - width / 2.0) * (column - width / 2.0) + (row - height / 2.0) * (row - height / 2.0) > AIMED_RING * AIMED_RING) {
+                PixelSpot at = pixelOf(shape, seen);
+                if (seen.c[2] < 0 && at.column > AIMED_RING && at.row > AIMED_RING && at.column < width - AIMED_RING && at.row < height - AIMED_RING && (at.column - width / 2.0) * (at.column - width / 2.0) + (at.row - height / 2.0) * (at.row - height / 2.0) > AIMED_RING * AIMED_RING) {
                     FarColor color = far.lamps.ptr[lamp].color;
                     double seenHere = lampSeen(apart, higherOf(color.red, higherOf(color.green, color.blue)), CUBE_MEAN_SHADOW * cell * cell, pixelAngle) * clamped((far.reach - apart) / far.window, 0.0, 1.0);
                     if (seenHere > brightestSeen) {
                         Point!float inCameraNode = (world.cachedNodes[world.cameraNearbyIndex().value].transform.inverse() * far.toNearby) * far.lamps.ptr[lamp].point;
-                        Position at = world.graph.ensureNormalized(Position(world.cameraPosition.node, Motion!float.shiftTo(inCameraNode)));
-                        if (!blockerBefore(world, at).material.exists) {
+                        Position standing = world.graph.ensureNormalized(Position(world.cameraPosition.node, Motion!float.shiftTo(inCameraNode)));
+                        if (!blockerBefore(world, standing).material.exists) {
                             brightestSeen = seenHere;
                             brightest = MaybeIndex!uint.of(lamp);
                         }
@@ -467,16 +476,10 @@ void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, c
         FarLamp lamp = far.lamps.ptr[brightest.value];
         Vec4!float seen = (toEye * lamp.point).v;
         double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
-        double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
-        double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
-        int peak = 0;
-        foreach (down; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
-            foreach (across; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
-                peak = higherOf(peak, brightestAt(pixels, width, height, cast(int) column + across, cast(int) row + down));
-            }
-        }
+        PixelSpot at = pixelOf(shape, seen);
+        int peak = brightestAround(pixels, width, height, at);
         double weight = clamped((far.reach - apart) / far.window, 0.0, 1.0);
-        fprintf(report, "far lamps: the shown point with no generated cell before it predicted brightest at %.3f, column %.1f row %.1f, peak %d/255 (linear %.5f), predicted %.5f (weight %.3f, reach %.3f)\n", apart, column, row, peak, srgbToLinear(peak / 255.0), brightestSeen, weight, far.reach);
+        fprintf(report, "far lamps: the shown point with no generated cell before it predicted brightest at %.3f, column %.1f row %.1f, peak %d/255 (linear %.5f), predicted %.5f (weight %.3f, reach %.3f)\n", apart, at.column, at.row, peak, srgbToLinear(peak / 255.0), brightestSeen, weight, far.reach);
     }
 }
 
@@ -489,19 +492,13 @@ void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Posi
     Vec4!float seen = seenFromEye(world, aimed);
     double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
     Frame shape = frameOf(world, width, height);
-    double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
-    double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
+    PixelSpot at = pixelOf(shape, seen);
     const(ubyte)[] pixels = renderer.capture();
-    int peak = 0;
-    foreach (down; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
-        foreach (across; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
-            peak = higherOf(peak, brightestAt(pixels, width, height, cast(int) column + across, cast(int) row + down));
-        }
-    }
+    int peak = brightestAround(pixels, width, height, at);
     double ring = 0;
     foreach (point; 0 .. AIMED_RING_POINTS) {
         double angle = 2 * PI * point / AIMED_RING_POINTS;
-        ring += brightestAt(pixels, width, height, cast(int)(column + AIMED_RING * cos(angle)), cast(int)(row + AIMED_RING * sin(angle)));
+        ring += brightestAt(pixels, width, height, cast(int)(at.column + AIMED_RING * cos(angle)), cast(int)(at.row + AIMED_RING * sin(angle)));
     }
     ring /= AIMED_RING_POINTS;
     float cell = cast(float) cellLengthOf(world.graph.layout);
@@ -511,7 +508,7 @@ void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Posi
     Maybe!CellKey key = cellKeyOf(world.graph, aimed.node, aimed.local * Point!float.origin());
     MaybeIndex!uint slot = world.graph.slotOf(aimed.node);
     if (!key.exists || !slot.exists) {
-        fprintf(report, "aimed: at %.3f, column %.1f row %.1f, peak %d, ring %.1f; its cell is not in a loaded node\n", apart, column, row, peak, ring);
+        fprintf(report, "aimed: at %.3f, column %.1f row %.1f, peak %d, ring %.1f; its cell is not in a loaded node\n", apart, at.column, at.row, peak, ring);
     } else {
         ChunkSlot chunkSlot = ChunkSlot(slot.value, key.value.chunk.corner);
         const(Chunk)* chunk = world.graph.chunks.at(chunkSlot);
@@ -535,7 +532,7 @@ void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Posi
         }
         float fineReach = fineReachOf(cell, height, HALF_VERTICAL_FOV.value);
         double predicted = radiance * covered;
-        fprintf(report, "aimed: %.*s at %.3f, column %.1f row %.1f; peak %d/255 (linear %.5f), ring %.1f/255; predicted %.5f linear (covered %.3f, radiance %.3f); chunk %s, mesh %s, glowing chunk %s, fine zone %s (reach %.2f), load radius %.2f\n", cast(int) held.length, held.ptr, apart, column, row, peak, srgbToLinear(peak / 255.0), ring, predicted, covered, radiance, textFor(chunk.state == ChunkState.populated, "populated", "not populated"), drawn, textFor(chunk.isGlowing(), "yes", "no"), textFor(renderer.meshes.batch.fine.holds(chunkSlot), "in", "out"), fineReach, world.loadRadius());
+        fprintf(report, "aimed: %.*s at %.3f, column %.1f row %.1f; peak %d/255 (linear %.5f), ring %.1f/255; predicted %.5f linear (covered %.3f, radiance %.3f); chunk %s, mesh %s, glowing chunk %s, fine zone %s (reach %.2f), load radius %.2f\n", cast(int) held.length, held.ptr, apart, at.column, at.row, peak, srgbToLinear(peak / 255.0), ring, predicted, covered, radiance, textFor(chunk.state == ChunkState.populated, "populated", "not populated"), drawn, textFor(chunk.isGlowing(), "yes", "no"), textFor(renderer.meshes.batch.fine.holds(chunkSlot), "in", "out"), fineReach, world.loadRadius());
     }
     reportFarLamps(report, renderer, world, pixels, shape, width, height);
 }

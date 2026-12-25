@@ -5,6 +5,7 @@ import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
 import base.array : Array;
 import base.maybe : Maybe;
+import client.sights : firstCorner;
 import common.content.content : contentApi;
 import common.content.graph : ContentGraph;
 import common.content.load : Loaded;
@@ -128,24 +129,15 @@ int seedEdgesOf(ref const Graph graph, Section section) {
 }
 
 Maybe!SiteFrame seedUnderSpawn(ref Graph graph, Section section = Section.broken) {
-    Array!SiteFrame sites;
-    sites.append(rootSite(graph.anchorSlot));
-    size_t next = 0;
     Maybe!SiteFrame found;
-    while (!found.exists && next < sites.length && sites.length < walk.MOST_PORT_SITES) {
-        SiteFrame site = graph.view.moveToLevel(sites.ptr[next], 0);
-        next += 1;
+    bool isOverVoid(SiteFrame site) {
         SiteFrame below = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchUp), -seedEdgesOf(graph, section)), 0);
         if (belowCrust(graph, below) > VOID_MARGIN_EDGES && isInSection(graph, below, section)) {
             found = Maybe!SiteFrame.of(below);
-        } else {
-            SiteFrame ahead = forwarded(site, 1);
-            sites.append(ahead);
-            sites.append(graph.view.turnSite(ahead, Turn.left));
-            sites.append(graph.view.turnSite(ahead, Turn.right));
         }
+        return found.exists;
     }
-    sites.release();
+    firstCorner!isOverVoid(graph, rootSite(graph.anchorSlot), walk.MOST_PORT_SITES);
     return found;
 }
 

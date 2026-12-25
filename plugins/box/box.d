@@ -5,14 +5,14 @@ import contract.binding : List, bound;
 import contract.content : Content;
 import contract.material : Material;
 import contract.site : Rhythm, Span;
-import plugins.turtle.turtle : STORY, Turtle, boxOf, higherOf, lowerOf;
+import plugins.turtle.turtle : STORY, Turtle, at, boxOf, boxesAround, centered, higherOf, lowerOf;
 
 enum int HALF_WIDTH = 5;
 enum int DOOR = STORY - 1;
 enum int FOUNDATION = 3;
 enum int FOOTING = 1;
 enum int FOOT_REACH = HALF_WIDTH + 1;
-enum Span DOOR_ROWS = Span(-1, 0);
+enum Span DOOR_ROWS = centered(1);
 enum int STAIR_START = 2 - HALF_WIDTH;
 enum int WINDOW_INSET = 1;
 enum int WINDOW_WIDTH = 2;
@@ -70,7 +70,7 @@ void shell(Turtle tower, int top, Palette palette, int foundation) {
     tower.paint(palette.trim, boxOf(Span(LOW, HIGH), Span(LOW, HIGH), Span(0, top)), FLOORS);
     foreach (x; SIDES) {
         foreach (y; SIDES) {
-            tower.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(0, top)));
+            tower.paint(palette.trim, boxOf(at(x), at(y), Span(0, top)));
         }
     }
 }
@@ -83,10 +83,10 @@ void floors(Turtle tower, int top, Palette palette) {
 void windows(Turtle tower, int top) {
     foreach (start; WINDOW_STARTS) {
         Span window = Span(start, start + WINDOW_WIDTH - 1);
-        tower.paint(Material.none, boxOf(Span(LOW, LOW), window, Span(0, top - 1)), WINDOW_ROW);
-        tower.paint(Material.none, boxOf(Span(HIGH, HIGH), window, Span(0, top - 1)), WINDOW_ROW);
-        tower.paint(Material.none, boxOf(window, Span(LOW, LOW), Span(0, top - 1)), WINDOW_ROW);
-        tower.paint(Material.none, boxOf(window, Span(HIGH, HIGH), Span(0, top - 1)), WINDOW_ROW);
+        tower.paint(Material.none, boxOf(at(LOW), window, Span(0, top - 1)), WINDOW_ROW);
+        tower.paint(Material.none, boxOf(at(HIGH), window, Span(0, top - 1)), WINDOW_ROW);
+        tower.paint(Material.none, boxOf(window, at(LOW), Span(0, top - 1)), WINDOW_ROW);
+        tower.paint(Material.none, boxOf(window, at(HIGH), Span(0, top - 1)), WINDOW_ROW);
     }
 }
 
@@ -97,7 +97,7 @@ void stairs(Turtle tower, int top, Palette palette) {
         int floor = parity * STORY;
         foreach (tread; 0 .. STORY - 1) {
             int step = STAIR_START + tread;
-            tower.paint(palette.floor, boxOf(Span(step, step), stairLane, Span(0, top - 1)), Rhythm(everyOtherStory, floor + 1, tread + 1));
+            tower.paint(palette.floor, boxOf(at(step), stairLane, Span(0, top - 1)), Rhythm(everyOtherStory, floor + 1, tread + 1));
         }
         tower.paint(Material.none, boxOf(Span(STAIR_START - 1, STAIR_START + STORY - 2), stairLane, Span(STORY, top)), Rhythm(everyOtherStory, floor + STORY, 1));
     }
@@ -107,7 +107,7 @@ void merlons(Turtle tower, int z, Palette palette) {
     foreach (x; LOW .. HIGH + 1) {
         foreach (y; LOW .. HIGH + 1) {
             if ((x == LOW || x == HIGH || y == LOW || y == HIGH) && (x + y) % 2 == 0) {
-                tower.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(z, z)));
+                tower.paint(palette.trim, boxOf(at(x), at(y), at(z)));
             }
         }
     }
@@ -116,30 +116,31 @@ void merlons(Turtle tower, int z, Palette palette) {
 void sills(Turtle tower, int top, Palette palette) {
     foreach (start; WINDOW_STARTS) {
         Span window = Span(start, start + WINDOW_WIDTH - 1);
-        tower.fill(palette.trim, boxOf(Span(LOW - 1, LOW - 1), window, Span(0, top - 1)), SILL_ROW);
-        tower.fill(palette.trim, boxOf(Span(HIGH + 1, HIGH + 1), window, Span(0, top - 1)), SILL_ROW);
-        tower.fill(palette.trim, boxOf(window, Span(LOW - 1, LOW - 1), Span(0, top - 1)), SILL_ROW);
-        tower.fill(palette.trim, boxOf(window, Span(HIGH + 1, HIGH + 1), Span(0, top - 1)), SILL_ROW);
+        tower.fill(palette.trim, boxOf(at(LOW - 1), window, Span(0, top - 1)), SILL_ROW);
+        tower.fill(palette.trim, boxOf(at(HIGH + 1), window, Span(0, top - 1)), SILL_ROW);
+        tower.fill(palette.trim, boxOf(window, at(LOW - 1), Span(0, top - 1)), SILL_ROW);
+        tower.fill(palette.trim, boxOf(window, at(HIGH + 1), Span(0, top - 1)), SILL_ROW);
     }
 }
 
 void ledge(Turtle tower, Material material, int jut, Span z) {
-    tower.fill(material, boxOf(Span(LOW - jut, HIGH + jut), Span(LOW - jut, LOW - 1), z));
-    tower.fill(material, boxOf(Span(LOW - jut, HIGH + jut), Span(HIGH + 1, HIGH + jut), z));
-    tower.fill(material, boxOf(Span(LOW - jut, LOW - 1), Span(LOW, HIGH), z));
-    tower.fill(material, boxOf(Span(HIGH + 1, HIGH + jut), Span(LOW, HIGH), z));
+    Span outer = Span(LOW - jut, HIGH + jut);
+    Span inner = Span(LOW, HIGH);
+    foreach (box; boxesAround(outer, outer, inner, inner, z)) {
+        tower.fill(material, box);
+    }
 }
 
 void pinnacles(Turtle tower, int z, Palette palette) {
     foreach (x; SIDES) {
         foreach (y; SIDES) {
-            tower.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(z, z + PINNACLE - 1)));
+            tower.paint(palette.trim, boxOf(at(x), at(y), Span(z, z + PINNACLE - 1)));
         }
     }
 }
 
 struct Land {
-    double centre = 0;
+    double center = 0;
     double[4] sides = 0;
 }
 
@@ -147,7 +148,7 @@ Land landAround(Turtle tower) {
     double base = tower.openPen().height();
     Turtle[4] ways = [tower.right(), tower.left(), tower.pitchUp(), tower.pitchDown()];
     Land made;
-    made.centre = tower.probeRelief() - base;
+    made.center = tower.probeRelief() - base;
     foreach (index, way; ways) {
         made.sides[index] = way.forward(1).probeRelief() - base;
     }
@@ -156,9 +157,9 @@ Land landAround(Turtle tower) {
 
 double lowestUnder(Turtle tower, ref const Land land) {
     double share = FOOT_REACH / cast(double) tower.edgeCells();
-    double across = lowerOf(0.0, lowerOf(land.sides[0], land.sides[1]) - land.centre);
-    double along = lowerOf(0.0, lowerOf(land.sides[2], land.sides[3]) - land.centre);
-    return land.centre + (across + along) * share;
+    double across = lowerOf(0.0, lowerOf(land.sides[0], land.sides[1]) - land.center);
+    double along = lowerOf(0.0, lowerOf(land.sides[2], land.sides[3]) - land.center);
+    return land.center + (across + along) * share;
 }
 
 int footingOf(Turtle tower, ref const Land land, int least) {
@@ -166,19 +167,19 @@ int footingOf(Turtle tower, ref const Land land, int least) {
 }
 
 void approach(Turtle tower, ref const Land land, Palette palette) {
-    double outside = land.centre + (land.sides[1] - land.centre) * FOOT_REACH / cast(double) tower.edgeCells();
+    double outside = land.center + (land.sides[1] - land.center) * FOOT_REACH / cast(double) tower.edgeCells();
     int ground = cast(int) floor(outside);
     int most = tower.column().high - HALF_WIDTH;
     if (ground < 0) {
         foreach (step; 1 .. lowerOf(-ground, most + 1)) {
             int x = LOW - 1 - step;
-            tower.fill(palette.trim, boxOf(Span(x, x), DOOR_ROWS, Span(ground - 1, -step - 1)));
+            tower.fill(palette.trim, boxOf(at(x), DOOR_ROWS, Span(ground - 1, -step - 1)));
         }
     } else {
         foreach (step; 1 .. lowerOf(ground, most) + 1) {
             int x = LOW - 1 - step;
-            tower.fill(palette.trim, boxOf(Span(x, x), DOOR_ROWS, Span(step - 1, step - 1)));
-            tower.paint(Material.none, boxOf(Span(x, x), DOOR_ROWS, Span(step, step + DOOR - 1)));
+            tower.fill(palette.trim, boxOf(at(x), DOOR_ROWS, at(step - 1)));
+            tower.paint(Material.none, boxOf(at(x), DOOR_ROWS, Span(step, step + DOOR - 1)));
         }
     }
 }
@@ -199,37 +200,37 @@ void buttresses(Turtle tower, int top, Palette palette, int foundation = FOUNDAT
 void roof(Turtle tower, int z, Palette palette) {
     foreach (step; 0 .. HALF_WIDTH + 1) {
         int half = HALF_WIDTH + 1 - step;
-        tower.paint(palette.trim, boxOf(Span(-half, half - 1), Span(-half, half - 1), Span(z + step, z + step)));
+        tower.paint(palette.trim, boxOf(centered(half), centered(half), at(z + step)));
     }
 }
 
-void storeys(Turtle at, int top, Palette palette, int foundation) {
-    shell(at, top, palette, foundation);
-    floors(at, top, palette);
-    windows(at, top);
-    sills(at, top, palette);
-    stairs(at, top, palette);
+void stories(Turtle up, int top, Palette palette, int foundation) {
+    shell(up, top, palette, foundation);
+    floors(up, top, palette);
+    windows(up, top);
+    sills(up, top, palette);
+    stairs(up, top, palette);
 }
 
-void tower(Turtle at, int top, Palette palette, int foundation = FOUNDATION) {
-    Land land = landAround(at);
-    storeys(at, top, palette, footingOf(at, land, foundation));
-    ledge(at, palette.trim, 1, Span(top, top));
-    merlons(at, top + 1, palette);
-    pinnacles(at, top + 1, palette);
+void tower(Turtle up, int top, Palette palette, int foundation = FOUNDATION) {
+    Land land = landAround(up);
+    stories(up, top, palette, footingOf(up, land, foundation));
+    ledge(up, palette.trim, 1, at(top));
+    merlons(up, top + 1, palette);
+    pinnacles(up, top + 1, palette);
 }
 
 void door(Turtle tower) {
-    tower.paint(Material.none, boxOf(Span(LOW, LOW), Span(-1, 0), Span(1, DOOR)));
-    tower.paint(Material.none, boxOf(Span(LOW - 1, LOW - 1), Span(-1, 0), Span(0, DOOR)));
+    tower.paint(Material.none, boxOf(at(LOW), centered(1), Span(1, DOOR)));
+    tower.paint(Material.none, boxOf(at(LOW - 1), centered(1), Span(0, DOOR)));
 }
 
-void hut(Turtle at, ref const Palettes palettes) {
-    storeys(at, HUT_TOP, palettes.timber, FOUNDATION);
-    roof(at, HUT_TOP + 1, palettes.timber);
-    door(at);
-    at.paint(palettes.bench, boxOf(Span(HIGH - 1, HIGH - 1), Span(0, 0), Span(1, 1)));
-    at.paint(palettes.lamp, boxOf(Span(HIGH - 1, HIGH - 1), Span(-1, -1), Span(DOOR, DOOR)));
+void hut(Turtle up, ref const Palettes palettes) {
+    stories(up, HUT_TOP, palettes.timber, FOUNDATION);
+    roof(up, HUT_TOP + 1, palettes.timber);
+    door(up);
+    up.paint(palettes.bench, boxOf(at(HIGH - 1), at(0), at(1)));
+    up.paint(palettes.lamp, boxOf(at(HIGH - 1), at(-1), at(DOOR)));
 }
 
 void stairRoute(Turtle tower, int firstFloor, int top) {

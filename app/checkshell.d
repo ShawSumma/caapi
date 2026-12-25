@@ -107,9 +107,11 @@ ExitStatus checkShell(ref const Worlds worlds, FILE* output, ubyte dimension, Wo
         foreach (node; around) {
             graph.ensureStructureAt(node.slot);
             foreach (index; 0 .. CORNER_COUNT) {
-                if (ChunkParams.make(graph.view, node.slot, cast(Corner) index).shell !is null) {
+                ChunkParams params = ChunkParams.make(graph.view, node.slot, cast(Corner) index);
+                if (params.shell !is null) {
                     count.nearShell += 1;
                 }
+                params.release();
                 nearChunks += 1;
             }
         }
@@ -148,6 +150,7 @@ ExitStatus checkShell(ref const Worlds worlds, FILE* output, ubyte dimension, Wo
                 generated.voxels.release();
                 count.chunks += 1;
             }
+            params.release();
         }
         graph.threadViews.finish(graph);
         targets.release();

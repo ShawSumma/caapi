@@ -4,6 +4,7 @@ import core.stdc.math : expf, logf;
 import core.stdc.stdlib : strtof;
 import core.stdc.string : strlen;
 import base.array : Array;
+import base.maybe : Maybe;
 import base.names : textFor;
 import base.numbers : clamped;
 import base.stdio : FILE, fclose, fgets, fopen, printed;
@@ -83,6 +84,7 @@ enum SettingScale : ubyte {
 }
 
 struct SettingRange {
+    string key;
     string label;
     float least;
     float most;
@@ -90,14 +92,31 @@ struct SettingRange {
 }
 
 immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
-    Setting.sensitivity: SettingRange("Mouse speed", 0.0002f, 0.005f, SettingScale.logarithmic),
-    Setting.menuOpacity: SettingRange("Menu opacity", 0.2f, 1.0f, SettingScale.linear),
-    Setting.backdropShade: SettingRange("Darkness behind menus", 0.0f, 0.95f, SettingScale.linear),
-    Setting.renderScale: SettingRange("Render scale", 1.0f, 2.0f, SettingScale.linear),
-    Setting.subpixels: SettingRange("Texture pixels along a block", 0, SUBPIXEL_CHOICES.length - 1, SettingScale.linear),
-    Setting.subpixelFit: SettingRange("Texture pixel shape", 0, FIT_CHOICES.length - 1, SettingScale.linear),
-    Setting.blockShape: SettingRange("Block shape in new worlds", 0, SHAPE_CHOICES.length - 1, SettingScale.linear),
+    Setting.sensitivity: SettingRange("mouse_sensitivity", "Mouse speed", 0.0002f, 0.005f, SettingScale.logarithmic),
+    Setting.menuOpacity: SettingRange("menu_opacity", "Menu opacity", 0.2f, 1.0f, SettingScale.linear),
+    Setting.backdropShade: SettingRange("backdrop_shade", "Darkness behind menus", 0.0f, 0.95f, SettingScale.linear),
+    Setting.renderScale: SettingRange("render_scale", "Render scale", 1.0f, 2.0f, SettingScale.linear),
+    Setting.subpixels: SettingRange("texture_pixels", "Texture pixels along a block", 0, SUBPIXEL_CHOICES.length - 1, SettingScale.linear),
+    Setting.subpixelFit: SettingRange("texture_pixel_shape", "Texture pixel shape", 0, FIT_CHOICES.length - 1, SettingScale.linear),
+    Setting.blockShape: SettingRange("block_shape", "Block shape in new worlds", 0, SHAPE_CHOICES.length - 1, SettingScale.linear),
 ];
+
+enum string TURN_SPEED_KEY = "turn_speed";
+enum string REACH_KEY = "reach";
+enum string COMFORT_KEY = "comfort";
+enum string INVERT_KEY = "invert_y";
+
+Maybe!Setting settingKeyed(const(char)[] key) {
+    size_t index = 0;
+    while (index < SETTING_RANGES.length && SETTING_RANGES[index].key != key) {
+        index += 1;
+    }
+    if (index < SETTING_RANGES.length) {
+        return Maybe!Setting.of(cast(Setting) index);
+    } else {
+        return Maybe!Setting.init;
+    }
+}
 
 float shareOf(Setting setting, float value) {
     SettingRange range = SETTING_RANGES[setting];
@@ -151,15 +170,24 @@ struct ClientConfig {
         }
     }
 
-    string writtenChoice(Setting setting) const {
-        return choicesOf(setting)[cast(size_t) valueOf(setting)].written;
+    const(char)[] writtenLine(Setting setting, char[] line) const {
+        string key = SETTING_RANGES[setting].key;
+        if (choicesOf(setting).length > 0) {
+            return printed(line, "%s = %s\n", key.ptr, choicesOf(setting)[cast(size_t) valueOf(setting)].written.ptr);
+        } else {
+            return printed(line, "%s = %g\n", key.ptr, cast(double) valueOf(setting));
+        }
     }
 
-    void choose(Setting setting, const(char)[] written) {
-        foreach (index, choice; choicesOf(setting)) {
-            if (choice.written == written) {
-                set(setting, index);
+    void readValue(Setting setting, const(char)[] written) {
+        if (choicesOf(setting).length > 0) {
+            foreach (index, choice; choicesOf(setting)) {
+                if (choice.written == written) {
+                    set(setting, index);
+                }
             }
+        } else {
+            set(setting, strtof(written.ptr, null));
         }
     }
 
@@ -230,17 +258,13 @@ struct ClientConfig {
 
     void write(const(Extra)[] extras, ref Array!char text) const {
         char[CONFIG_LINE_CAPACITY] line;
-        text.appendAll(printed(line[], "mouse_sensitivity = %g\n", cast(double) mouseTurnPerCount.value));
-        text.appendAll(printed(line[], "turn_speed = %g\n", cast(double) keyTurnRate.value));
-        text.appendAll(printed(line[], "reach = %g\n", cast(double) reach.value));
-        text.appendAll(printed(line[], "comfort = %g\n", cast(double) comfort.value));
-        text.appendAll(printed(line[], "menu_opacity = %g\n", cast(double) menuOpacity.value));
-        text.appendAll(printed(line[], "backdrop_shade = %g\n", cast(double) backdropShade.value));
-        text.appendAll(printed(line[], "render_scale = %g\n", cast(double) renderScale.value));
-        text.appendAll(printed(line[], "texture_pixels = %s\n", writtenChoice(Setting.subpixels).ptr));
-        text.appendAll(printed(line[], "texture_pixel_shape = %s\n", writtenChoice(Setting.subpixelFit).ptr));
-        text.appendAll(printed(line[], "block_shape = %s\n", writtenChoice(Setting.blockShape).ptr));
-        text.appendAll(printed(line[], "invert_y = %s\n", textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
+        foreach (index; 0 .. SETTING_RANGES.length) {
+            text.appendAll(writtenLine(cast(Setting) index, line[]));
+        }
+        text.appendAll(printed(line[], "%s = %g\n", TURN_SPEED_KEY.ptr, cast(double) keyTurnRate.value));
+        text.appendAll(printed(line[], "%s = %g\n", REACH_KEY.ptr, cast(double) reach.value));
+        text.appendAll(printed(line[], "%s = %g\n", COMFORT_KEY.ptr, cast(double) comfort.value));
+        text.appendAll(printed(line[], "%s = %s\n", INVERT_KEY.ptr, textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
         foreach (id; 0 .. extras.boundCount()) {
             const(char)[] action = extras.nameOf(Bound(cast(ubyte) id));
             const(char)[] key = bindings.keys[id].slice();
@@ -250,27 +274,16 @@ struct ClientConfig {
 
     void apply(const(Extra)[] extras, ConfigEntry entry) {
         bindings.apply(extras, entry);
-        if (entry.key == "mouse_sensitivity") {
-            mouseTurnPerCount = Angle(strtof(entry.value.ptr, null));
-        } else if (entry.key == "turn_speed") {
+        Maybe!Setting setting = settingKeyed(entry.key);
+        if (setting.exists) {
+            readValue(setting.value, entry.value);
+        } else if (entry.key == TURN_SPEED_KEY) {
             keyTurnRate = AngularSpeed(strtof(entry.value.ptr, null));
-        } else if (entry.key == "reach") {
+        } else if (entry.key == REACH_KEY) {
             reach = Length(strtof(entry.value.ptr, null));
-        } else if (entry.key == "comfort") {
+        } else if (entry.key == COMFORT_KEY) {
             comfort = Ratio(clamped(strtof(entry.value.ptr, null), 0.0f, 1.0f));
-        } else if (entry.key == "menu_opacity") {
-            set(Setting.menuOpacity, strtof(entry.value.ptr, null));
-        } else if (entry.key == "backdrop_shade") {
-            set(Setting.backdropShade, strtof(entry.value.ptr, null));
-        } else if (entry.key == "render_scale") {
-            set(Setting.renderScale, strtof(entry.value.ptr, null));
-        } else if (entry.key == "texture_pixels") {
-            choose(Setting.subpixels, entry.value);
-        } else if (entry.key == "texture_pixel_shape") {
-            choose(Setting.subpixelFit, entry.value);
-        } else if (entry.key == "block_shape") {
-            choose(Setting.blockShape, entry.value);
-        } else if (entry.key == "invert_y") {
+        } else if (entry.key == INVERT_KEY) {
             pitchAxis = PitchAxis.normal;
             if (entry.value == "1" || entry.value == "true" || entry.value == "yes" || entry.value == "on") {
                 pitchAxis = PitchAxis.inverted;

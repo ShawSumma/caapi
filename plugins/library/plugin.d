@@ -5,14 +5,14 @@ import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyO
 import contract.grounds : HorosphereForm, RisingKind;
 import contract.registry : Registry;
 import contract.site : Site;
-import plugins.library.bookvoid : bookLamps, bookVoid;
+import plugins.library.bookvoid : bookVoid;
 import plugins.library.library : BOTTOM, LIBRARY_TAG, LOOK, Library, RISING_HEIGHTS, ROOF, SHAFT_SHARE, STACKS_TAG, copyRoomScene, foot, hallOf, resolveLibrary, risenLibrary, roomOf, shaft, stackedLibraries, tile, world;
-import plugins.turtle.turtle : Lie, Turtle;
+import plugins.turtle.turtle : Lie, Pass, Turtle;
 
 enum string BOOKS = "library:books";
 
-void voidOf(alias lay)(const(Api)* api, Site edge, double near, double far, double abyss, ulong ground, const(void)* state, void* memo) {
-    lay(Turtle(api, edge), Lie(near, far), abyss, (cast(const(Library)*) state).books);
+void voidOf(Pass pass)(const(Api)* api, Site edge, double near, double far, double abyss, ulong ground, const(void)* state, void* memo) {
+    bookVoid(Turtle(api, edge), Lie(near, far), abyss, (cast(const(Library)*) state).books, pass);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("connector")];
@@ -30,6 +30,6 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.addKind(registry, "librarystacks", &stacks);
     registry.addRooms(registry, "library:stacks", &roomOf, 0);
     registry.addRooms(registry, "library:library", &hallOf, 0);
-    registry.addVoid(registry, BOOKS, &voidOf!bookVoid, 0);
-    registry.addVoidLamps(registry, BOOKS, &voidOf!bookLamps);
+    registry.addVoid(registry, BOOKS, &voidOf!(Pass.paint), 0);
+    registry.addVoidLamps(registry, BOOKS, &voidOf!(Pass.lamps));
 }

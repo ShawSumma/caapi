@@ -1,11 +1,17 @@
 module app.scripts.shipviews;
 
+import app.script : Script, degrees, materialNamed;
+import climb = app.scripts.climb;
+import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, isLongCut, liftedOver, nearestAtHeight, ontoMoon, ontoMoonUnder, walkMoon;
+import app.scripts.ochre : ochreTowerStair;
+import app.scripts.ship : BusRoom, GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, SHIP_BUS_RISE, SHIP_BUS_X, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, busRoomOf, pushToward, shipDeckStand;
+import app.scripts.tests : BOARD_SEARCH_RINGS, DOOR_STAND_LIFT, SHIP_HEAVY, SHIP_LIGHT, ShipFoot, middleArmBeyond, otherTrunkUp, shipArm, shipGround, shipPath, trunkUpFrom;
+import app.scripts.views : aimAt, noclip, viewColumn;
+import walk = app.scripts.walk : SETTLE_SECONDS;
+import app.trunks : Trunk, findTrunks;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Angle, Length;
-import app.script : Script, degrees, materialNamed;
-import app.scripts.views : aimAt, noclip, viewColumn;
-import climb = app.scripts.climb;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
@@ -14,17 +20,11 @@ import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, turnSite;
 import contract.site : Turn;
 import plugins.game.air : buildAirBoard;
-import plugins.game.screens : ScreenBuild;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use;
 import plugins.game.keys : Key;
-import app.trunks : Trunk, findTrunks;
-import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, isLongCut, liftedOver, nearestAtHeight, ontoMoon, ontoMoonUnder, walkMoon;
-import app.scripts.ochre : ochreTowerStair;
-import app.scripts.ship : BusRoom, GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, SHIP_BUS_RISE, SHIP_BUS_X, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, busRoomOf, pushToward, shipDeckStand;
-import app.scripts.tests : BOARD_SEARCH_RINGS, DOOR_STAND_LIFT, SHIP_HEAVY, SHIP_LIGHT, ShipFoot, middleArmBeyond, otherTrunkUp, shipArm, shipGround, shipPath, trunkUpFrom;
-import walk = app.scripts.walk : SETTLE_SECONDS;
+import plugins.game.screens : ScreenBuild;
 
 enum float VENTS_LIFT_EDGES = 0.4f;
 enum double VENTS_PITCH = 15;
@@ -38,7 +38,8 @@ void toxicView(ref Script view) {
         view.game.placeAt(walker.at, Length(VENTS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
         view.look(degrees(0), degrees(VENTS_PITCH));
     }
-    view.step();}
+    view.step();
+}
 
 enum float ROOFS_LIFT_EDGES = 3f;
 enum double ROOFS_PITCH = 60;
@@ -51,7 +52,8 @@ void ochreRoofs(ref Script view) {
         view.game.placeAt(walker.at, Length(ROOFS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
         view.look(degrees(0), degrees(ROOFS_PITCH));
     }
-    view.step();}
+    view.step();
+}
 
 enum double WILD_STRIDE = 1.5;
 enum uint WILD_STRIDES = 96;
@@ -67,7 +69,8 @@ void moonWild(uint kind, float rise, double pitch)(ref Script view) {
         view.live();
         view.wait(WILD_LOAD_SECONDS);
     }
-    view.step();}
+    view.step();
+}
 
 enum size_t SHIP_TETHER_FROM_END = 10;
 enum size_t SHIP_CABIN_FROM_END = 65;
@@ -117,7 +120,7 @@ void shipFootView(ref Script view) {
     view.look(view.needWaypoint(2).yaw, degrees(0));
     view.mode(MovementMode.noclip);
     noclip(view, SHIP_FOOT_BACK, Key.back);
-    noclip(view, SHIP_FOOT_RISE, Key.up);
+    noclip(view, SHIP_FOOT_RISE, Key.jump);
     view.look(degrees(0), degrees(SHIP_FOOT_PITCH));
     view.step();
 }
@@ -209,7 +212,8 @@ void moonView(uint kind)(ref Script view) {
         }
         view.check(view.isOnGround(), "none of %u places walked to over the moon gave the body somewhere to stand", MOON_VIEW_TRIES);
         view.look(degrees(0), degrees(MOON_VIEW_PITCH));
-        view.step();    }
+        view.step();
+    }
 }
 
 void machineAt(ref Script view, Maybe!Position found, ScreenBuild screen) {
@@ -251,7 +255,8 @@ void mastView(ref Script view) {
     view.game.placeAt(walk.columnPosition(view, up, MAST_VIEW_BACK, MAST_VIEW_ASIDE, MAST_VIEW_HEIGHT), Length(0));
     view.wait(MOON_VIEW_SECONDS);
     view.look(climb.waypointTo(view, walk.columnPosition(view, up, 0, 0, MAST_VIEW_AT)).yaw, degrees(MAST_VIEW_PITCH));
-    view.step();}
+    view.step();
+}
 
 enum TrunkSight : ubyte {
     mouth,
@@ -293,7 +298,8 @@ void trunkView(TrunkSight sight)(ref Script view) {
                 view.look(degrees(0), degrees(CRUST_SEEN_PITCH));
                 break;
         }
-        view.step();    }
+        view.step();
+    }
     trunks.release();
 }
 
@@ -350,7 +356,8 @@ void monuCut(ref Script view) {
         view.game.placeAt(walker.at, Length(CUT_VIEW_LIFT));
         view.look(degrees(0), degrees(CUT_VIEW_PITCH));
     }
-    view.step();}
+    view.step();
+}
 
 enum float GARDEN_VIEW_X = 4.5f;
 enum float GARDEN_VIEW_RISE = 2;

@@ -48,7 +48,7 @@ enum uint GRAIN_OCTAVES = 4;
 
 immutable float[SHAPE_OCTAVES] SHAPE_FREQUENCIES = [0.5f, 0.25f, 0.125f];
 immutable float[GRAIN_OCTAVES] GRAIN_FREQUENCIES = [8, 4, 2, 1];
-immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["red", "green", "blue", "4th color", "5th color"];
+immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["1st color", "2nd color", "3rd color", "4th color", "5th color"];
 
 enum Channel : ubyte {
     walkSpeed,
@@ -136,9 +136,9 @@ immutable string[DialGroup.max + 1] DIAL_GROUP_TITLES = [
     DialGroup.body: "Body",
     DialGroup.view: "View",
     DialGroup.warp: "Swaying",
-    DialGroup.firstEye: "What you see as red",
-    DialGroup.secondEye: "What you see as green",
-    DialGroup.thirdEye: "What you see as blue",
+    DialGroup.firstEye: "Direction 1 of 3 your eye sees",
+    DialGroup.secondEye: "Direction 2 of 3 your eye sees",
+    DialGroup.thirdEye: "Direction 3 of 3 your eye sees",
     DialGroup.sharpening: "Sharpness",
     DialGroup.shading: "Shading",
     DialGroup.oreSight: "Ore sight",
@@ -181,21 +181,21 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.warp: Dial(DialGroup.warp, "Strength", "Swaying", "Swaying", 0, 0.15f, 0.015f),
     Channel.warpFrequency: Dial(DialGroup.warp, "Narrowness of the waves", "Narrow waves", "Wide waves", -2, 2, 0.2f),
     Channel.warpSpeed: Dial(DialGroup.warp, "Speed", "Fast swaying", "Slow swaying", -1, 3, 0.25f),
-    Channel.firstEyeRed: Dial(DialGroup.firstEye, "From red", "More red from red", "Less red from red", -2, 2, 0.1f),
-    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "From green", "More red from green", "Less red from green", -2, 2, 0.1f),
-    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "From blue", "More red from blue", "Less red from blue", -2, 2, 0.1f),
-    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "From the 4th color", "More red from 4th color", "Less red from 4th color", -2, 2, 0.1f),
-    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "From the 5th color", "More red from 5th color", "Less red from 5th color", -2, 2, 0.1f),
-    Channel.secondEyeRed: Dial(DialGroup.secondEye, "From red", "More green from red", "Less green from red", -2, 2, 0.1f),
-    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "From green", "More green from green", "Less green from green", -2, 2, 0.1f),
-    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "From blue", "More green from blue", "Less green from blue", -2, 2, 0.1f),
-    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "From the 4th color", "More green from 4th color", "Less green from 4th color", -2, 2, 0.1f),
-    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "From the 5th color", "More green from 5th color", "Less green from 5th color", -2, 2, 0.1f),
-    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "From red", "More blue from red", "Less blue from red", -2, 2, 0.1f),
-    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "From green", "More blue from green", "Less blue from green", -2, 2, 0.1f),
-    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "From blue", "More blue from blue", "Less blue from blue", -2, 2, 0.1f),
-    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "From the 4th color", "More blue from 4th color", "Less blue from 4th color", -2, 2, 0.1f),
-    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "From the 5th color", "More blue from 5th color", "Less blue from 5th color", -2, 2, 0.1f),
+    Channel.firstEyeRed: Dial(DialGroup.firstEye, "1st color", "Direction 1: more 1st color", "Direction 1: less 1st color", -2, 2, 0.1f),
+    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "2nd color", "Direction 1: more 2nd color", "Direction 1: less 2nd color", -2, 2, 0.1f),
+    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "3rd color", "Direction 1: more 3rd color", "Direction 1: less 3rd color", -2, 2, 0.1f),
+    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "4th color", "Direction 1: more 4th color", "Direction 1: less 4th color", -2, 2, 0.1f),
+    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "5th color", "Direction 1: more 5th color", "Direction 1: less 5th color", -2, 2, 0.1f),
+    Channel.secondEyeRed: Dial(DialGroup.secondEye, "1st color", "Direction 2: more 1st color", "Direction 2: less 1st color", -2, 2, 0.1f),
+    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "2nd color", "Direction 2: more 2nd color", "Direction 2: less 2nd color", -2, 2, 0.1f),
+    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "3rd color", "Direction 2: more 3rd color", "Direction 2: less 3rd color", -2, 2, 0.1f),
+    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "4th color", "Direction 2: more 4th color", "Direction 2: less 4th color", -2, 2, 0.1f),
+    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "5th color", "Direction 2: more 5th color", "Direction 2: less 5th color", -2, 2, 0.1f),
+    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "1st color", "Direction 3: more 1st color", "Direction 3: less 1st color", -2, 2, 0.1f),
+    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "2nd color", "Direction 3: more 2nd color", "Direction 3: less 2nd color", -2, 2, 0.1f),
+    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "3rd color", "Direction 3: more 3rd color", "Direction 3: less 3rd color", -2, 2, 0.1f),
+    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "4th color", "Direction 3: more 4th color", "Direction 3: less 4th color", -2, 2, 0.1f),
+    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "5th color", "Direction 3: more 5th color", "Direction 3: less 5th color", -2, 2, 0.1f),
     Channel.afterimage: Dial(DialGroup.view, "Trails", "Trails", "Trails", 0, 1, 0.1f),
     Channel.textureSharpen: Dial(DialGroup.sharpening, "Strength", "Sharp textures", "Soft textures", -1, 3, 0.25f),
     Channel.textureSharpenScale: Dial(DialGroup.sharpening, "Size", "Broad sharpening", "Fine sharpening", -1.5f, 4, 0.5f),
@@ -219,14 +219,14 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.grainShift: Dial(DialGroup.grain, "Fineness", "Finer textures", "Coarser textures", -3, 3, 0.5f, Reading.octaveShift),
     Channel.cornerShading: Dial(DialGroup.shading, "Dark corners", "Darker corners", "Lighter corners", -1, 3, 0.25f, Reading.gain),
     Channel.oreSight: Dial(DialGroup.oreSight, "Strength", "Seeing ore", "Seeing ore", 0, 1, 0.1f),
-    Channel.oreSightGrey: Dial(DialGroup.oreSight, "Remaining gray", "Brighter ore sight", "Darker ore sight", -1, 3, 0.25f),
+    Channel.oreSightGrey: Dial(DialGroup.oreSight, "Remaining light", "Brighter ore sight", "Darker ore sight", -1, 3, 0.25f),
     Channel.starCount: Dial(DialGroup.oreSight, "Number of stars", "More stars", "Fewer stars", -0.05f, 0.45f, 0.05f),
     Channel.starSize: Dial(DialGroup.oreSight, "Star size", "Bigger stars", "Smaller stars", -2, 2, 0.2f),
     Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "Number of colors", "Colorful highlights", "Plain highlights", -1, 3, 0.25f, Reading.huesPerUnit, PLAIN_SOUGHT_SPREAD),
     Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "Color changes", "Flickering highlights", "Steady highlights", -1, 3, 0.25f, Reading.huesPerSecond, PLAIN_SOUGHT_RATE),
     Channel.markRim: Dial(DialGroup.soughtMarks, "Outline width", "Thick outlines", "Thin outlines", -0.75f, 3, 0.25f, Reading.gain),
     Channel.nightSight: Dial(DialGroup.view, "Night sight", "Night sight", "Night blindness", -2, 2, 0.2f),
-    Channel.darkColor: Dial(DialGroup.view, "Color in the dark", "Colors in the dark", "Gray in dim light", -2, 2, 0.2f),
+    Channel.darkColor: Dial(DialGroup.view, "Color in the dark", "Colors in the dark", "Colorless in dim light", -2, 2, 0.2f),
 ];
 
 double percentOf(float tuned, float plain) {
@@ -270,13 +270,13 @@ float bandWeight(float apart, float width) {
 }
 
 struct OctaveFilter {
-    float centre = 1;
+    float center = 1;
     float width = 1;
     float gain = 1;
     float shift = 0;
 
     float weightAt(float frequency) const {
-        return bandWeight(log2f(frequency / centre), width);
+        return bandWeight(log2f(frequency / center), width);
     }
 
     float gainAt(float frequency) const {
@@ -309,13 +309,13 @@ OctaveFilter grainFilterOf(ref const Perception perception) {
 }
 
 SpectralFilter spectrumFilterOf(ref const Perception perception) {
-    float centre = perception.tunedOf(Channel.spectrumBand);
+    float center = perception.tunedOf(Channel.spectrumBand);
     float width = perception.tunedOf(Channel.spectrumWidth);
     float gain = 1 + perception.dialOf(Channel.spectrumGain);
     float shift = perception.dialOf(Channel.spectrumShift);
     SpectralFilter made;
     foreach (band; 0 .. COLOR_CHANNELS) {
-        float weight = bandWeight(band + 1 - centre, width);
+        float weight = bandWeight(band + 1 - center, width);
         made.gains[band] = 1 + (gain - 1) * weight;
         made.shifts[band] = shift * weight;
     }

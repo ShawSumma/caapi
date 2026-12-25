@@ -1,25 +1,25 @@
 module app.scripts.ruins;
 
 import core.stdc.math : floor;
+import app.script : Script, materialNamed;
+import app.scripts.caves : faceToward;
+import app.scripts.claims : Measure, Topic, claim;
+import walk = app.scripts.walk;
 import base.array : Array;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.units : Length;
 import client.growing : worldHost;
-import client.sights : Corners, ensureSpot, nearestBlock, sightAt, sightCount;
+import client.sights : Corners, ensureSpot, firstCorner, nearestBlock, probeRule, sightNamed;
 import client.structures : KeptSight, StructureHost;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climatehere : ensureBottomAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
-import common.worldgen.structure : SiteFrame, forwarded, frameOf, moveToLevel, rootSite, siteOf, turnSite;
+import common.worldgen.structure : SiteFrame, forwarded, frameOf, moveToLevel, rootSite, turnSite;
 import contract.material : Material;
 import contract.sights : Sighting;
 import contract.site : Turn;
-import app.script : Script, materialNamed;
-import app.scripts.caves : faceToward;
-import app.scripts.claims : Measure, Topic, claim;
-import walk = app.scripts.walk;
 
 enum string RUIN_SIGHT = "Ruin on the bottom rock";
 enum string RUIN_CRYSTAL = "worlds:crystal";
@@ -64,32 +64,26 @@ void bottomBuildings(ref Script world) {
 
 Maybe!Sighting ruinNumbered(ref Script world, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    uint index = 0;
-    while (index < sightCount(*graph) && sightAt(*graph, index).title != RUIN_SIGHT) {
-        index += 1;
-    }
-    StructureHost* host = worldHost(*graph);
-    host.builder.graph = graph;
-    KeptSight* kept = &host.sights.ptr[index];
-    Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
+    MaybeIndex!uint index = sightNamed(*graph, RUIN_SIGHT);
+    world.check(index.exists, "no plugin declares %s", RUIN_SIGHT.ptr);
     Maybe!Sighting found;
-    uint passed = 0;
-    uint looked = 0;
-    while (!found.exists && looked < MOST_RUIN_CORNERS && corners.hasNext()) {
-        SiteFrame corner = corners.ensureNext(graph.view);
-        Sighting seen;
-        looked += 1;
-        host.rules += 1;
-        bool matched = kept.declared.rule(&host.declare.api, siteOf(corner), &seen, kept.data.ptr);
-        host.rules -= 1;
-        host.takeRefusal();
-        if (matched && passed == wanted) {
-            found = Maybe!Sighting.of(seen);
-        } else if (matched) {
-            passed += 1;
+    if (index.exists) {
+        StructureHost* host = worldHost(*graph);
+        host.builder.graph = graph;
+        KeptSight* kept = &host.sights.ptr[index.value];
+        uint passed = 0;
+        bool isWanted(SiteFrame corner) {
+            Sighting seen;
+            bool matched = probeRule(host, *kept, corner, seen);
+            if (matched && passed == wanted) {
+                found = Maybe!Sighting.of(seen);
+            } else if (matched) {
+                passed += 1;
+            }
+            return found.exists;
         }
+        firstCorner!isWanted(*graph, rootSite(graph.anchorSlot), MOST_RUIN_CORNERS);
     }
-    corners.release();
     return found;
 }
 

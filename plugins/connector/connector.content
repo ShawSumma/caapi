@@ -5,7 +5,7 @@ connector-materials materials {
     knot -> base:spruce-wood
     rock -> base:andesite
     sea -> base:terrain
-    palettes -> [brick sandstone steel grey]
+    palettes -> [lime sandstone steel fired]
     hidden -> hidden
     trunk -> trunk
     stairwell -> stairwell
@@ -39,12 +39,12 @@ table connector-pair [lower: upper: straight: spiral: hall: tower: paired:] {
 }
 
 table connector-palette [wall -> trim -> floor ->] {
-    brick [base:white-brick base:limestone base:wood-planks]
-    sandstone [base:red-sandstone base:white-brick base:wood-planks]
+    lime [base:lime-brick base:limestone base:limestone]
+    sandstone [base:ferric-sandstone base:lime-brick base:sandstone]
     steel [base:limestone base:steel base:concrete]
-    grey [base:grey-brick base:white-brick base:wood-planks]
+    fired [base:fired-brick base:lime-brick base:concrete]
     hidden [base:mist-stone base:mist-light base:mist-stone]
     trunk [base:oak-wood base:oak-leaves base:wood-planks]
-    stairwell [base:plaster base:light-panel base:carpet]
-    shelves [base:spruce-wood base:red-carpet base:wood-planks]
+    stairwell [base:plaster base:light-panel base:concrete]
+    shelves [base:spruce-wood base:wool-carpet base:wood-planks]
 }

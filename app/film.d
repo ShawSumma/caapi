@@ -3,9 +3,10 @@ module app.film;
 import core.stdc.math : fabs, log, sqrt;
 import core.stdc.stdio : FILE, fflush, fprintf, snprintf;
 import core.stdc.string : memcpy;
-import app.farcheck : Frame, frameOf;
+import app.farcheck : Frame, PixelSpot, frameOf, pixelOf;
 import app.main : Arguments;
 import app.script : Script, StepHook;
+import app.scripts.claims : Ledger;
 import app.scripts.films : faceWays, onFace;
 import app.scripts.views : seenFromEye;
 import app.session : PATH_CAPACITY;
@@ -16,13 +17,13 @@ import base.maybe : Maybe;
 import base.names : textFor;
 import base.numbers : clamped, higherOf, lowerOf;
 import client.arguments : ExitStatus, exitStatus;
+import client.graphics.post : GRADE_CONTRAST, VIGNETTE_FROM, VIGNETTE_STRENGTH, VIGNETTE_TO;
 import client.graphics.renderer : Renderer;
 import client.hosting : cellLengthOf;
 import client.png : writePng;
 import client.system : makeDirectory, makeParentDirectories;
 import client.world : LocalWorld;
 import common.color : LUMA, srgbToLinear;
-import app.scripts.claims : Ledger;
 import common.node : ChunkSlot;
 import common.position : Position;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
@@ -44,6 +45,7 @@ struct FilmRoll {
     uint faceStage;
     double largestFaceStep = 0;
     uint bordersWritten;
+    uint lightStepsWritten;
     Array!ubyte previous;
     double patchLeast = double.infinity;
     double patchMost = 0;
@@ -57,10 +59,8 @@ enum int FACE_WINDOW = 1;
 enum double FACE_SHOWN_STEP = 0.01;
 enum uint FACE_BORDERS_WRITTEN = 3;
 enum double FACE_FRAME_STEP = 0.03;
-enum double GRADE_CONTRAST = 0.15;
-enum double VIGNETTE_STRENGTH = 0.22;
-enum double VIGNETTE_FROM = 0.4;
-enum double VIGNETTE_TO = 0.85;
+enum double LIGHT_FRAME_STEP = 0.005;
+enum uint LIGHT_STEPS_WRITTEN = 3;
 enum double PATCH_CELLS = 1.4;
 enum uint UNGRADE_HALVINGS = 32;
 
@@ -82,8 +82,9 @@ bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels) {
     LocalWorld* world = &roll.frame.game.world;
     Vec4!float seen = seenFromEye(*world, face);
     Frame shape = frameOf(*world, FILM_WIDTH, FILM_HEIGHT);
-    int column = cast(int)((seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * FILM_WIDTH);
-    int row = cast(int)((1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * FILM_HEIGHT);
+    PixelSpot spot = pixelOf(shape, seen);
+    int column = cast(int) spot.column;
+    int row = cast(int) spot.row;
     double shown = 0;
     uint count = 0;
     foreach (down; -FACE_WINDOW .. FACE_WINDOW + 1) {
@@ -147,7 +148,8 @@ Maybe!double patchOf(ref const LocalWorld world, Position face, const(ubyte)[] p
         }
         Vec4!float seen = seenFromEye(world, onFace(face, ways, u, v));
         ahead = ahead && seen.c[2] < 0;
-        corners[corner] = [(seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * FILM_WIDTH, (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * FILM_HEIGHT];
+        PixelSpot spot = pixelOf(shape, seen);
+        corners[corner] = [spot.column, spot.row];
     }
     double[2] low = corners[0];
     double[2] high = corners[0];
@@ -230,10 +232,17 @@ void filmFrame(ref Script script, void* context) {
             roll.patchMissed += 1;
             fprintf(roll.frame.report, ", aimed patch out of the picture\n");
         }
-        if (printFace(*roll, script.aimed.value, pixels) && roll.bordersWritten < FACE_BORDERS_WRITTEN) {
+        bool faceChanged = printFace(*roll, script.aimed.value, pixels) && roll.bordersWritten < FACE_BORDERS_WRITTEN;
+        bool lightChanged = step > LIGHT_FRAME_STEP && roll.lightStepsWritten < LIGHT_STEPS_WRITTEN;
+        if (faceChanged || lightChanged) {
             writeFilmFrame(*roll, roll.previous.slice(), roll.written - 1);
             writeFilmFrame(*roll, pixels, roll.written);
+        }
+        if (faceChanged) {
             roll.bordersWritten += 1;
+        }
+        if (lightChanged) {
+            roll.lightStepsWritten += 1;
         }
         roll.previous.resize(pixels.length);
         memcpy(roll.previous.ptr, pixels.ptr, pixels.length);

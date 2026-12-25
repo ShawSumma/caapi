@@ -15,17 +15,17 @@ vaults-materials vaults:materials {
     lamp -> base:light-panel
     water -> base:water
     brazier -> base:lava
-    runner -> base:red-carpet
+    runner -> base:wool-carpet
     palettes -> [vaults:marble vaults:dolomite vaults:sandstone vaults:diorite]
 }
 
 vaults-palette vaults:marble {
     floor -> base:marble
-    inlay -> base:red-sandstone
+    inlay -> base:ferric-sandstone
     wall -> base:sandstone
     vault -> base:plaster
-    rib -> base:white-brick
-    accent -> base:red-sandstone
+    rib -> base:lime-brick
+    accent -> base:ferric-sandstone
 }
 
 vaults-palette vaults:dolomite {
@@ -40,7 +40,7 @@ vaults-palette vaults:dolomite {
 vaults-palette vaults:sandstone {
     floor -> base:sandstone
     inlay -> base:marble
-    wall -> base:red-sandstone
+    wall -> base:ferric-sandstone
     vault -> base:sandstone
     rib -> base:plaster
     accent -> base:sandstone
@@ -49,7 +49,7 @@ vaults-palette vaults:sandstone {
 vaults-palette vaults:diorite {
     floor -> base:diorite
     inlay -> base:basalt
-    wall -> base:white-brick
+    wall -> base:lime-brick
     vault -> base:plaster
     rib -> base:marble
     accent -> base:marble

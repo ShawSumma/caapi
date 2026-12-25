@@ -7,6 +7,8 @@ import contract.grounds : Risen, Thickness, typedTile;
 import contract.registry : Choices, Entered, Parameter;
 import contract.site : Down, Site, SitePart, Span, Spot, Weight;
 import contract.tags : KindTag, kindNamed;
+import layout = plugins.backrooms.layout;
+import plugins.backrooms.rooms : MaybeLayer;
 import box = plugins.box.box;
 import plugins.buildings.building : Plot, Spec, Traits;
 import plugins.buildings.types : build;
@@ -15,9 +17,7 @@ import plugins.caves.tiles : underlie;
 import plugins.connector.connector : Connection;
 import plugins.connector.settings : Routing, Style;
 import plugins.grounds.grounds : BACKROOMS_TAG, CITY_TAG, City, GroundTables, WILD_TAG, addCity, addKinds, resolveGrounds;
-import layout = plugins.backrooms.layout;
-import plugins.backrooms.rooms : MaybeLayer;
-import plugins.turtle.turtle : FACE_CORNERS, Side, Turtle, boxOf, cornersOf, ownerAround;
+import plugins.turtle.turtle : FACE_CORNERS, Side, Turtle, at, boxOf, cornersOf, ownerAround;
 
 enum uint RISE_EDGES = 2;
 enum int CHAIN_EDGES = 4;
@@ -167,8 +167,8 @@ const(box.Palettes)* palettesIn(const(void)* data) {
 }
 
 void paintsBack(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
-    at.paint(palettesIn(data).timber.wall, boxOf(Span(0, 0), Span(0, 0), Span(-2 * at.edgeCells(), -1)));
+    Turtle start = Turtle(api, site);
+    start.paint(palettesIn(data).timber.wall, boxOf(at(0), at(0), Span(-2 * start.edgeCells(), -1)));
 }
 
 void backgrowth(const(Api)* api, Site site, const(void)* data) {
@@ -276,11 +276,11 @@ void mast(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
 }
 
 void markStair(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    Turtle(api, site).paint(cavesIn(data).materials.stair, boxOf(Span(0, 0), Span(0, 0), Span(0, 0)));
+    Turtle(api, site).paint(cavesIn(data).materials.stair, boxOf(at(0), at(0), at(0)));
 }
 
 void markLining(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    Turtle(api, site).paint(cavesIn(data).materials.lining, boxOf(Span(1, 1), Span(0, 0), Span(0, 0)));
+    Turtle(api, site).paint(cavesIn(data).materials.lining, boxOf(at(1), at(0), at(0)));
 }
 
 void twoEdges(const(Declare)* declare, Site site, const(void)* data) {
@@ -290,7 +290,7 @@ void twoEdges(const(Declare)* declare, Site site, const(void)* data) {
 }
 
 void markVertex(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data) {
-    Turtle(api, vertex).pitchUp().paint(cavesIn(data).materials.stair, boxOf(Span(0, 0), Span(0, 0), Span(0, VERTEX_MARK_CELLS - 1)));
+    Turtle(api, vertex).pitchUp().paint(cavesIn(data).materials.stair, boxOf(at(0), at(0), Span(0, VERTEX_MARK_CELLS - 1)));
 }
 
 void vertexMarks(const(Declare)* declare, Site site, const(void)* data) {

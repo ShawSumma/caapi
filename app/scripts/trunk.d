@@ -61,7 +61,7 @@ bool isTrunkWall(ref Script world, float cell, float across, const(char)[] mater
     Position at = walk.columnPosition(world, near, TRUNK_WALL_X, across, cell - edge * cells + 0.5f);
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && walk.nameOf(world,held) == material;
+    return held.exists && walk.nameOf(world, held) == material;
 }
 
 void trunkWeightBands(ref Script world) {

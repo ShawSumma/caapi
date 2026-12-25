@@ -81,11 +81,7 @@ MaybeIndex!uint worldIndexNamed(ref const Worlds worlds, const(char)[] name) {
     while (index < worlds.worldCount() && !worlds.isWorldNamed(index, name)) {
         index += 1;
     }
-    if (index < worlds.worldCount()) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
+    return MaybeIndex!uint.within(index, worlds.worldCount());
 }
 
 bool isWorldNamed(ref const Worlds worlds, uint index, const(char)[] name) {

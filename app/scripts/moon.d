@@ -1,8 +1,10 @@
 module app.scripts.moon;
 
+import core.stdc.math : cos, fabs, fabsf, roundf, sin;
 import app.script : Script, degrees, materialNamed, named, recipeNamed, synthesisNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, MINING_SLACK_SECONDS, SHIP_HEAVY, SHIP_LIGHT, STATION_SLOT, ShipFoot, middleArmBeyond, otherTrunkUp, secondsOf, trunkUpFrom;
+import walk = app.scripts.walk;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, higherOf, lowerOf;
 import base.units : Length;
@@ -18,19 +20,18 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf;
 import common.worldgen.palette : Palette, dressNamed;
 import common.worldgen.structure : SiteFrame, edgeCells;
-import core.stdc.math : cos, fabs, fabsf, roundf, sin;
-import geometry.lorentz : Shift = Motion;
 import contract.material : Material;
+import geometry.lorentz : Shift = Motion;
 import plugins.crafting.crafting : IdSet;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.air : Air, VAPOR_REACH_BLOCKS, airAround, airAt, ventedAt;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : craft;
-import plugins.game.ui : Click, Screen;
 import plugins.game.keys : Key;
+import plugins.game.ui : Click, Screen;
 import plugins.pharmacology.bench : mutationOddsAt;
 import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, synthesize;
 import plugins.pharmacology.harvest : livingReadingAt, wildGenesAt;
@@ -40,7 +41,6 @@ import plugins.pharmacology.panels : acting;
 import plugins.pharmacology.state : LivingReading, Ripeness, chosenCompound, compounds, organism, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesisBy, synthesized;
 import plugins.pharmacology.wild : differingGenes;
-import walk = app.scripts.walk;
 
 enum float MOON_OVER = 0.1f;
 enum float MOON_START_ASIDE = 10;
@@ -173,7 +173,7 @@ Soundings soundMoon(ref Script world, uint kind, const(Material)[] its) {
                 } else {
                     found.stray = top;
                 }
-                if (walk.isOneOf(world,top, MOON_NEVER_ON_TOP[])) {
+                if (walk.isOneOf(world, top, MOON_NEVER_ON_TOP[])) {
                     found.living += 1;
                 }
             }
@@ -182,15 +182,15 @@ Soundings soundMoon(ref Script world, uint kind, const(Material)[] its) {
     return found;
 }
 
-immutable string[4] MOON_NEVER_ON_TOP = ["base:grass", "base:lush-grass", "base:tan-grass", "base:coarse-grass"];
+immutable string[4] MOON_NEVER_ON_TOP = ["base:grass", "base:lush-grass", "base:dry-grass", "base:coarse-grass"];
 
 void moonGround(ref Script world) {
-    Material[27] ochre = [world.game.materialNamed("ship:haze"), world.game.materialNamed("ship:turf"), world.game.materialNamed("ship:dry-turf"), world.game.materialNamed("base:clay"), world.game.materialNamed("base:red-sand"), world.game.materialNamed("base:sand"), world.game.materialNamed("base:red-sandstone"), world.game.materialNamed("base:water"), world.game.materialNamed("base:oak-wood"), world.game.materialNamed("base:oak-leaves"), world.game.materialNamed("base:birch-wood"), world.game.materialNamed("base:birch-leaves"), world.game.materialNamed("ship:fern-stalk"), world.game.materialNamed("base:fern"), world.game.materialNamed("base:mushroom-stem"), world.game.materialNamed("base:mushroom-cap"), world.game.materialNamed("base:flower-stem"), world.game.materialNamed("base:petals"), world.game.materialNamed("base:flower"), world.game.materialNamed("base:moss"), world.game.materialNamed("base:thornbush"), world.game.materialNamed("ship:cloud"), world.game.materialNamed("ship:green-aurora"), world.game.materialNamed("base:dolomite"), world.game.materialNamed("base:glass"), world.game.materialNamed("base:light-panel"), world.game.materialNamed("ship:kick-frame")];
-    Material[16] monu = [world.game.materialNamed("base:steel"), world.game.materialNamed("base:concrete"), world.game.materialNamed("base:light-panel"), world.game.materialNamed("base:sandstone"), world.game.materialNamed("base:granite"), world.game.materialNamed("base:gabbro"), world.game.materialNamed("base:andesite"), world.game.materialNamed("base:basalt"), world.game.materialNamed("base:slate"), world.game.materialNamed("base:gravel"), world.game.materialNamed("base:red-sand"), world.game.materialNamed("ship:mesa-sand"), world.game.materialNamed("ship:meteoric-iron"), world.game.materialNamed("ship:peroxide"), world.game.materialNamed("ship:green-aurora"), world.game.materialNamed("ship:red-aurora")];
+    Material[27] ochre = [world.game.materialNamed("ship:haze"), world.game.materialNamed("ship:turf"), world.game.materialNamed("ship:dry-turf"), world.game.materialNamed("base:clay"), world.game.materialNamed("base:ferric-sand"), world.game.materialNamed("base:sand"), world.game.materialNamed("base:ferric-sandstone"), world.game.materialNamed("base:water"), world.game.materialNamed("base:oak-wood"), world.game.materialNamed("base:oak-leaves"), world.game.materialNamed("base:birch-wood"), world.game.materialNamed("base:birch-leaves"), world.game.materialNamed("ship:fern-stalk"), world.game.materialNamed("base:fern"), world.game.materialNamed("base:mushroom-stem"), world.game.materialNamed("base:mushroom-cap"), world.game.materialNamed("base:flower-stem"), world.game.materialNamed("base:petals"), world.game.materialNamed("base:flower"), world.game.materialNamed("base:moss"), world.game.materialNamed("base:thornbush"), world.game.materialNamed("ship:cloud"), world.game.materialNamed("ship:oxygen-aurora"), world.game.materialNamed("base:dolomite"), world.game.materialNamed("base:glass"), world.game.materialNamed("base:light-panel"), world.game.materialNamed("ship:kick-frame")];
+    Material[16] monu = [world.game.materialNamed("base:steel"), world.game.materialNamed("base:concrete"), world.game.materialNamed("base:light-panel"), world.game.materialNamed("base:sandstone"), world.game.materialNamed("base:granite"), world.game.materialNamed("base:gabbro"), world.game.materialNamed("base:andesite"), world.game.materialNamed("base:basalt"), world.game.materialNamed("base:slate"), world.game.materialNamed("base:gravel"), world.game.materialNamed("base:ferric-sand"), world.game.materialNamed("ship:mesa-sand"), world.game.materialNamed("ship:meteoric-iron"), world.game.materialNamed("ship:peroxide"), world.game.materialNamed("ship:oxygen-aurora"), world.game.materialNamed("ship:hydrogen-aurora")];
     Soundings light = soundMoon(world, SHIP_LIGHT, ochre[]);
     Soundings heavy = soundMoon(world, SHIP_HEAVY, monu[]);
     bool bare = light.tops > 0 && heavy.tops > 0 && light.own == light.tops && heavy.own == heavy.tops && light.living == 0 && heavy.living == 0;
-    world.claim(Topic.structures, "Each moon has ground of its own: on top, wherever it was sounded, an Ochre has turf, clay, sand or red stone, water, its plants and great plants, its haze, its clouds or the stuff of its towers, and a Monu, but for the stone of the trunk's foot and the metal and concrete of its towns, andesite, basalt, slate, gravel, rusty sand, dark sand, meteoric iron or peroxide, with aurora over either and none of the starting ground's grass on them.", bare, Measure.of("places sounded on the Ochre", light.tops), Measure.of("with its own ground on top", light.own), Measure.of("places sounded on the Monu", heavy.tops), Measure.of("with its own ground on top there", heavy.own), Measure.of("a top of neither", walk.nameOf(world,heavy.stray)));
+    world.claim(Topic.structures, "Each moon has ground of its own: on top, wherever it was sounded, an Ochre has turf, clay, sand or sandstone, water, its plants and great plants, its haze, its clouds or the stuff of its towers, and a Monu, but for the stone of the trunk's foot and the metal and concrete of its towns, andesite, basalt, slate, gravel, rusty sand, dark sand, meteoric iron or peroxide, with aurora over either and none of the starting ground's grass on them.", bare, Measure.of("places sounded on the Ochre", light.tops), Measure.of("with its own ground on top", light.own), Measure.of("places sounded on the Monu", heavy.tops), Measure.of("with its own ground on top there", heavy.own), Measure.of("a top of neither", walk.nameOf(world, heavy.stray)));
 }
 
 immutable float[3] CLOUD_SEARCH_HEIGHTS = [1.3f, 2, 2.8f];
@@ -280,7 +280,7 @@ void plantOchre(ref Script world) {
         bool planted = world.placeBlock();
         world.step();
         Maybe!GraphCastHit hit = world.game.world.castCenterRay();
-        world.check(planted && hit.exists && walk.isMaterial(world,world.targetMaterial(), OCHRE_PLANT), "could not plant on the Ochre");
+        world.check(planted && hit.exists && walk.isMaterial(world, world.targetMaterial(), OCHRE_PLANT), "could not plant on the Ochre");
         if (!world.isFailed) {
             uint cell = cast(uint) cellIndex(world.game.world.graph.layout.dimension, hit.value.voxelCoords.x, hit.value.voxelCoords.y, hit.value.voxelCoords.z);
             float pressure = airAround(world.game).pressure;
@@ -333,7 +333,7 @@ void moonMetal(ref Script world) {
     world.game.rules = Rules.creative;
     world.game.store(Stack(world.game.named(MONU_METAL), 3));
     bool queued = world.game.craft(world.game.recipeNamed(MONU_STEEL));
-    world.wait(secondsOf(world,MONU_STEEL) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, MONU_STEEL) + MINING_SLACK_SECONDS);
     uint steel = world.game.inventory.countOf(world.game.named("base:steel"));
     world.link(Topic.structures, Topic.crafting, "Three meteoric iron beat into a steel at an anvil, with no charcoal.", queued && steel == 1 && world.game.inventory.countOf(world.game.named(MONU_METAL)) == 0, Measure.of("steel made", steel));
 }
@@ -424,7 +424,7 @@ void moonTowns(ref Script world) {
     if (basin.exists) {
         open = openBlocksOver(world, basin.value, TOWN_OPEN_BLOCKS);
     }
-    world.claim(Topic.structures, "A Monu town has courts and squares open to the sky: near its houses a basin of water lies in the floor, a courtyard's or a square's well, with nothing over it for a storey and more.", basin.exists && open == TOWN_OPEN_BLOCKS, Measure.of("hops searched", TOWN_BASIN_RINGS), Measure.of("water found", basin.exists), Measure.of("open blocks over it", open), Measure.of("of", TOWN_OPEN_BLOCKS));
+    world.claim(Topic.structures, "A Monu town has courts and squares open to the sky: near its houses a basin of water lies in the floor, a courtyard's or a square's well, with nothing over it for a story and more.", basin.exists && open == TOWN_OPEN_BLOCKS, Measure.of("hops searched", TOWN_BASIN_RINGS), Measure.of("water found", basin.exists), Measure.of("open blocks over it", open), Measure.of("of", TOWN_OPEN_BLOCKS));
 }
 
 enum float TOWN_DROP_BLOCKS = 2.5f;
@@ -459,7 +459,7 @@ void moonTownWalk(ref Script world) {
             world.look(degrees(360.0 * heading / TOWN_HEADINGS), degrees(0));
             world.press(TOWN_WALK_SECONDS, Key.forward);
             world.look(degrees(-360.0 * heading / TOWN_HEADINGS), degrees(0));
-            float gone = world.game.sightingOfPlace(start).distance.value / block;
+            float gone = world.game.sightingOfPosition(start).distance.value / block;
             float rose = fabs(graph.view.ensurePlaneHeight(walker.moon, world.game.characterState.position) - level) / block;
             farthest = higherOf(farthest, gone);
             if (gone > TOWN_STREET_BLOCKS && rose < TOWN_LEVEL_BLOCKS && world.isOnGround()) {
@@ -486,7 +486,7 @@ uint openBlocksOver(ref Script world, Position from, uint blocks) {
     float block = world.game.blockLength().value;
     uint open = 0;
     foreach (step; 1 .. blocks + 1) {
-        if (walk.isMaterial(world,generatedAlong(world, from, step * block), "engine:air")) {
+        if (walk.isMaterial(world, generatedAlong(world, from, step * block), "engine:air")) {
             open += 1;
         }
     }
@@ -522,7 +522,7 @@ void moonTemple(ref Script world) {
         float block = world.game.blockLength().value;
         float down = block;
         while (!veiled && down < over) {
-            veiled = walk.isMaterial(world,generatedAlong(world, marble.value, -down), "ship:cloud");
+            veiled = walk.isMaterial(world, generatedAlong(world, marble.value, -down), "ship:cloud");
             down += block / 2;
         }
         flame = walk.ensureNearest(world, marble.value, world.game.materialNamed("base:sunlight"), 1);
@@ -530,7 +530,7 @@ void moonTemple(ref Script world) {
     if (flame.exists) {
         float block = world.game.blockLength().value;
         foreach (up; 1 .. TEMPLE_ROOF_BLOCKS + 1) {
-            if (!roofed && walk.isMaterial(world,generatedAlong(world, flame.value, up * block), "base:marble")) {
+            if (!roofed && walk.isMaterial(world, generatedAlong(world, flame.value, up * block), "base:marble")) {
                 roofed = true;
             }
         }
@@ -558,7 +558,7 @@ void moonSea(ref Script world) {
         world.wait(MOON_SEA_LANDING_SECONDS);
         world.game.inventory = Inventory.init;
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-        bool facing = walk.isMaterial(world,world.targetMaterial(), MOON_SEA);
+        bool facing = walk.isMaterial(world, world.targetMaterial(), MOON_SEA);
         double breaking = world.game.breakTimeOf(sea).value;
         world.press(breaking + MINING_SLACK_SECONDS, Key.mine);
         uint held = world.game.inventory.countOf(world.game.named(MOON_SEA));
@@ -573,7 +573,7 @@ void moonOxidant(ref Script world) {
     world.game.inventory.slots[STATION_SLOT] = Stack(world.game.named("pharmacology:lab"), 1);
     world.material(STATION_SLOT + 1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), "pharmacology:lab"), "could not place the lab");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), "pharmacology:lab"), "could not place the lab");
     world.interact();
     world.check(world.game.screen == Screen.station, "using the lab did not open it");
     world.game.closeScreen();
@@ -581,7 +581,7 @@ void moonOxidant(ref Script world) {
     Item oxidizer = world.game.named("pharmacology:oxidizer");
     world.game.store(Stack(sea, 1));
     bool queued = world.game.craft(world.game.recipeNamed(MAKE_OXIDIZER));
-    world.wait(secondsOf(world,MAKE_OXIDIZER) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, MAKE_OXIDIZER) + MINING_SLACK_SECONDS);
     uint made = world.game.inventory.countOf(oxidizer);
     uint left = world.game.inventory.countOf(sea);
     Molecule starter = world.game.pharmacy.starter.doses.ptr[0].molecule;
@@ -596,7 +596,7 @@ void moonOxidant(ref Script world) {
     world.game.store(Stack(sea, 1));
     world.game.store(Stack(world.game.named("game:iron-bar"), 1));
     bool cleaving = world.game.craft(world.game.recipeNamed(MAKE_CLEAVER));
-    world.wait(secondsOf(world,MAKE_CLEAVER) + MINING_SLACK_SECONDS);
+    world.wait(secondsOf(world, MAKE_CLEAVER) + MINING_SLACK_SECONDS);
     uint cleavers = world.game.inventory.countOf(world.game.named("pharmacology:cleaver"));
     world.link(Topic.structures, Topic.crafting, "With an iron bar, one block of Monu's sea makes a cleaver at a lab.", cleaving && cleavers == 1 && world.game.inventory.countOf(sea) == 0, Measure.of("cleavers made", cleavers));
 }
@@ -629,7 +629,7 @@ void moonToxic(ref Script world) {
         float before = world.game.organism.harm.value;
         world.wait(TOXIC_BREATHING_SECONDS);
         float after = world.game.organism.harm.value;
-        world.claim(Topic.structures, "Under a middle cabin's trunk hangs the toxic moon: its ground is sulfur crust, salt pan, ash, basalt and lava, and its air carries a vapor that settles in the body and harms it the longer it is breathed.", walk.isOneOf(world,below, TOXIC_COVERS[]) && air.vapor > 0 && after > before, Measure.of("standing on", walk.nameOf(world,below)), Measure.of("vapor breathed in a second", air.vapor), Measure.of("harm on landing", before), Measure.of("harm a minute later", after));
+        world.claim(Topic.structures, "Under a middle cabin's trunk hangs the toxic moon: its ground is sulfur crust, salt pan, ash, basalt and lava, and its air carries a vapor that settles in the body and harms it the longer it is breathed.", walk.isOneOf(world, below, TOXIC_COVERS[]) && air.vapor > 0 && after > before, Measure.of("standing on", walk.nameOf(world, below)), Measure.of("vapor breathed in a second", air.vapor), Measure.of("harm on landing", before), Measure.of("harm a minute later", after));
         Synthesis oxidize = Synthesis(cast(ubyte) world.game.pharmacy.syntheses.synthesisBy(Reaction.oxidize).value);
         Maybe!Molecule molecule = oxidizable(world, oxidize);
         world.game.inventory = Inventory.init;

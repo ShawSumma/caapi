@@ -2,14 +2,14 @@ module plugins.canopy.plugin;
 
 import contract.api : Declare, dataOf, entryOf;
 import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Thickness;
+import contract.grounds : Thickness;
 import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart;
 import contract.tags : KindTag;
+import plugins.canopy.canopy : ARRIVAL, CANOPY_TAG, Canopy, LOOK, RISER_EDGES, Root, declareCanopy, resolveCanopy;
 import plugins.connector.connector : Connection, footTile, spreadFor;
 import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
-import plugins.grounds.grounds : WILD_TAG;
-import plugins.canopy.canopy : RISER_EDGES, ARRIVAL, CANOPY_TAG, Canopy, LOOK, REACH_ABOVE, REACH_BELOW, Root, face, resolveCanopy;
+import plugins.grounds.grounds : WILD_TAG, declareWild;
 import plugins.turtle.turtle : Turtle, upright;
 
 enum double CRUST_EDGES = 1;
@@ -30,20 +30,9 @@ const(Plugin)* pluginIn(const(void)* data) {
     return cast(const(Plugin)*) dataOf!Entered(data).state;
 }
 
-void addCanopy(const(Declare)* declare, Root root) {
-    GroundKind kind = {tag: CANOPY_TAG, form: HorosphereForm.bare, tile: &face, data: &root, size: Root.sizeof};
-    declare.horosphere(declare, &kind);
-    declare.tileReach(declare, CANOPY_TAG, REACH_ABOVE, REACH_BELOW);
-}
-
-void addWild(const(Declare)* declare) {
-    GroundKind kind = {tag: WILD_TAG, form: HorosphereForm.terrain};
-    declare.horosphere(declare, &kind);
-}
-
 void world(const(Declare)* declare, Site site, const(void)* data) {
     Turtle at = Turtle(&declare.api, site);
-    addCanopy(declare, Root(at.probeHash(SitePart.vertex), &pluginIn(data).canopy));
+    declareCanopy(declare,Root(at.probeHash(SitePart.vertex), &pluginIn(data).canopy));
     declare.rooted(declare, CANOPY_TAG);
     declare.crust(declare, KindTag.init, Thickness.thick, CRUST_EDGES);
     declare.abyss(declare, KindTag.init, ABYSS_EDGES);
@@ -65,16 +54,16 @@ void climbTo(const(Declare)* declare, Site site, KindTag kind, uint edges, const
 }
 
 void climbRig(const(Declare)* declare, Site site, const(void)* data) {
-    addWild(declare);
+    declareWild(declare, 0);
     declare.rooted(declare, WILD_TAG);
-    addCanopy(declare, Root(0, &pluginIn(data).canopy));
+    declareCanopy(declare,Root(0, &pluginIn(data).canopy));
     climbTo(declare, site, CANOPY_TAG, CLIMB_RISE, data);
     declare.worldLook(declare, LOOK);
 }
 
 void riserRig(const(Declare)* declare, Site site, const(void)* data) {
     world(declare, site, data);
-    addWild(declare);
+    declareWild(declare, 0);
     climbTo(declare, site, WILD_TAG, RISER_EDGES, data);
 }
 

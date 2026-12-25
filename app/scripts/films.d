@@ -2,36 +2,35 @@ module app.scripts.films;
 
 import core.math : sqrt;
 import core.stdc.math : asinhf, atan2f, fabsf, floorf, sqrtf;
-import common.node : ChunkLayout;
-import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
-import geometry.honeycomb : cubeToNode;
-import base.maybe : Maybe;
-import base.units : Angle, Length, Speed, Time;
+import core.stdc.stdio : fprintf;
 import app.script : NamedScript, Script, degrees, materialNamed;
 import climb = app.scripts.climb;
+import app.scripts.grounds : Beneath, Valley, ensureUnderGround, ensureValley, standInValley;
+import app.scripts.hollow : hollowEdgeView;
+import app.scripts.views : eyeOf, seenFromEye;
+import walk = app.scripts.walk : NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
+import base.maybe : Maybe;
+import base.units : Angle, Length, Speed, Time;
 import base.vector3 : Vec3, scaled;
 import client.camera : CAMERA_FORWARD;
-import common.character.controller : movedBy;
-import common.worldgen.blueprint : RouteStop;
-import common.worldgen.gravity : gravityAt;
 import client.farlamps : CellKey, cellKeyOf;
 import client.hosting : cellLengthOf;
+import client.sights : sightAt, sightCount;
 import client.world : LocalWorld;
-import common.character.controller : MovementMode;
+import common.character.controller : MovementMode, movedBy;
 import common.graph : Graph;
 import common.material : has, isOccluding;
-import common.node : Chunk, ChunkSlot, ChunkState;
+import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
 import common.position : Position;
-import geometry.lorentz : Motion, Point, Vec4;
+import common.worldgen.blueprint : RouteStop;
+import common.worldgen.gravity : gravityAt;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import contract.material : Material;
-import plugins.game.keys : Key;
-import core.stdc.stdio : fprintf;
+import geometry.honeycomb : cubeToNode;
+import geometry.lorentz : Motion, Point, Vec4;
 import plugins.game.bindings : Rules;
 import plugins.game.finding : arriveAtSight, firstArrivalOf;
-import client.sights : sightAt, sightCount;
-import app.scripts.views : eyeOf, seenFromEye;
-import walk = app.scripts.walk;
-import app.scripts.walk : NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
+import plugins.game.keys : Key;
 
 enum Time FILM_STEP = Time(1.0f / 30);
 enum float BLOCK_EDGE = 1.0613f;
@@ -48,10 +47,10 @@ void takeOff(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     shot.mode(MovementMode.noclip);
     shot.look(degrees(90), degrees(0));
-    shot.press(0.4f / NOCLIP_SPEED, Key.up);
+    shot.press(0.4f / NOCLIP_SPEED, Key.jump);
     shot.roll();
     shot.glide(Key.forward, 2.4f, degrees(-30), degrees(-10), 8);
-    shot.glide(Key.up, 1.6f, degrees(40), degrees(55), 8);
+    shot.glide(Key.jump, 1.6f, degrees(40), degrees(55), 8);
     shot.ease(degrees(120), degrees(-40), 5);
 }
 
@@ -59,7 +58,7 @@ void cityLap(ref Script shot) {
     shot.structure("city");
     shot.setTimestep(FILM_STEP);
     shot.mode(MovementMode.noclip);
-    shot.press(0.08f / NOCLIP_SPEED, Key.up);
+    shot.press(0.08f / NOCLIP_SPEED, Key.jump);
     shot.resetCompass();
     shot.roll();
     foreach (_; 0 .. PENTAGON_LEGS) {
@@ -74,11 +73,11 @@ void straightPass(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     shot.enterRoute();
     shot.mode(MovementMode.noclip);
-    shot.press(0.5f / NOCLIP_SPEED, Key.up);
+    shot.press(0.5f / NOCLIP_SPEED, Key.jump);
     shot.press(1.1f / NOCLIP_SPEED, Key.back);
     shot.look(degrees(0), degrees(-15));
     shot.roll();
-    shot.glide(Key.up, 0.9f, degrees(25), degrees(-40), 9);
+    shot.glide(Key.jump, 0.9f, degrees(25), degrees(-40), 9);
 }
 
 void backrooms(ref Script shot) {
@@ -136,7 +135,7 @@ enum float PATCH_BEYOND_BLOCKS = 3;
 enum float PATCH_STEP_BLOCKS = 1;
 enum uint PATCH_STEPS = 10;
 enum float PATCH_PAST_TURN = 1.2f;
-enum double PATCH_BELOW_CENTRE = 12;
+enum double PATCH_BELOW_CENTER = 12;
 
 bool isOpenAbove(ref Script shot, Position grass) {
     Graph* graph = &shot.game.world.graph;
@@ -264,7 +263,7 @@ void lookAt(ref Script shot, Position at) {
 
 void lookAbove(ref Script shot, Position at) {
     lookAt(shot, at);
-    shot.look(degrees(0), degrees(-PATCH_BELOW_CENTRE));
+    shot.look(degrees(0), degrees(-PATCH_BELOW_CENTER));
 }
 
 void walkLooking(ref Script shot, Position at, Key key, double seconds) {
@@ -352,7 +351,7 @@ void teleport(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     Position start = shot.game.characterState.position;
     Maybe!Position patch = patchFrom(shot, PATCH_BEYOND_BLOCKS, 0, PATCH_TURN);
-    Maybe!Position under = walk.ensureUnderGround(shot, walk.Beneath.open);
+    Maybe!Position under = ensureUnderGround(shot, Beneath.open);
     shot.check(patch.exists && under.exists, "no grass open to the sky around spawn, or no open void under a ground vertex near spawn");
     if (patch.exists && under.exists) {
         shot.aimed = patch;
@@ -387,7 +386,7 @@ enum float FLY_AHEAD_RISE = 0.4f;
 void flyAhead(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     shot.mode(MovementMode.noclip);
-    shot.press(FLY_AHEAD_RISE / NOCLIP_SPEED, Key.up);
+    shot.press(FLY_AHEAD_RISE / NOCLIP_SPEED, Key.jump);
     shot.look(degrees(0), degrees(FLY_AHEAD_PITCH));
     shot.roll();
     shot.hold(Key.forward);
@@ -399,7 +398,6 @@ enum double SEAM_PAN_DEGREES = 10;
 enum double SEAM_PAN_SECONDS = 1;
 
 void hollowSeam(ref Script shot) {
-    import app.scripts.hollow : hollowEdgeView;
     hollowEdgeView!(0, 0, -25)(shot);
     shot.setTimestep(FILM_STEP);
     shot.roll();
@@ -498,7 +496,7 @@ void faceAround(float rise, double pitch)(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     shot.mode(MovementMode.noclip);
     if (rise > 0) {
-        shot.press(rise / NOCLIP_SPEED, Key.up);
+        shot.press(rise / NOCLIP_SPEED, Key.jump);
     }
     shot.look(degrees(0), degrees(pitch));
     shot.step();
@@ -543,10 +541,10 @@ immutable NamedScript[] FACE_SPAWN = [
 void faceInValley(ref Script shot) {
     shot.defaultWorld();
     walk.spawn(shot);
-    Maybe!(walk.Valley) valley = walk.ensureValley(shot);
+    Maybe!Valley valley = ensureValley(shot);
     shot.check(valley.exists, "no valley lies around spawn");
     if (valley.exists) {
-        walk.standInValley(shot, valley.value);
+        standInValley(shot, valley.value);
         faceAround!(FACE_VALLEY_RISE, FACE_UNDER_PITCH)(shot);
     }
 }

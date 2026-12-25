@@ -1,53 +1,51 @@
 module app.scripts.wilds;
 
 import core.stdc.stdlib : free, malloc;
+import app.bouldercensus : DustTally, shareOf, tallyDustIn;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.gene : quickeningMolecule;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA_LIFT, MoonWalker, OCHRE_LANDING_SECONDS, ontoMoonUnder, walkMoon;
 import app.scripts.tests : SHIP_LIGHT, ShipFoot, otherTrunkUp;
 import walk = app.scripts.walk;
+import app.scripts.walk : ensureVertex;
+import app.voidsites : BoulderMaterials, Section, seedUnderSpawn;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length, Time;
+import base.vector3 : Vec3;
 import client.arrivals : generateNow;
 import client.world : Placement;
-import app.bouldercensus : DustTally, shareOf, tallyDustIn;
-import app.voidsites : BoulderMaterials, Section, seedUnderSpawn;
-import app.scripts.walk : ensureVertex;
-import common.worldgen.structure : SiteFrame;
-import plugins.crafting.inventory : Stack;
-import plugins.crafting.items : itemOf;
-import plugins.pharmacology.breeding : mixtureOf;
-import base.vector3 : Vec3;
-import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
-import common.worldgen.palette : isGroundForPlant;
-import plugins.game.around : spotAt;
-import plugins.game.beacons : sightingOfPlace;
-import plugins.game.game : Held;
-import plugins.pharmacology.lifecells : downOfRising;
-import plugins.pharmacology.living : opposite;
 import common.character.controller : MovementMode;
 import common.character.features : LocalFrame, visitCells;
+import common.content.content : contentApi;
 import common.graph : Graph;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellCount;
 import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight;
-import geometry.cube : Cell, Direction;
+import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
+import common.worldgen.palette : isGroundForPlant;
+import common.worldgen.structure : SiteFrame;
 import contract.binding : bound;
-import contract.material : Material;
-import common.content.content : contentApi;
 import contract.content : Content;
+import contract.material : Material;
+import geometry.cube : Cell, Direction;
+import plugins.crafting.inventory : Stack;
+import plugins.crafting.items : itemOf;
 import plugins.game.air : PLAIN_AIR, airAt, paceOf;
-import plugins.game.around : BlockSpot, coordsOfBlock;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.game.beacons : sightingOfPosition;
+import plugins.game.game : Held;
+import plugins.pharmacology.bodies : octantsOf;
+import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.compounds : DOSE_SIZE;
+import plugins.pharmacology.cycles : WildChunk, cycleTimeOf, lifeTimeOf;
 import plugins.pharmacology.drives : Drives, exhaledReach;
 import plugins.pharmacology.kinetics : Route;
-import plugins.pharmacology.bodies : octantsOf;
-import plugins.pharmacology.cycles : WildChunk, cycleTimeOf, lifeTimeOf;
 import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, blocksAwayOf, tendWild;
-import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, isGroundAt;
+import plugins.pharmacology.lifecells : downOfRising;
+import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, isGroundAt, opposite;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.state : exhaledFrom, organism, pharma, pharmacy;
@@ -354,7 +352,7 @@ void reload(ref Script world) {
         Reloaded stayed = reloaded(world, chunk);
         world.game.placeAt(home, Length(RELOAD_AWAY_HEIGHT));
         world.wait(RELOAD_AWAY_SECONDS, WILD_STEP);
-        float away = world.game.sightingOfPlace(home).distance.value / world.game.blockLength().value;
+        float away = world.game.sightingOfPosition(home).distance.value / world.game.blockLength().value;
         world.game.placeAt(home, Length(0));
         world.wait(WILD_SETTLE_SECONDS, WILD_STEP);
         world.check(world.game.world.graph.slotOf(chunk.node).exists, "the watched chunk's node is not loaded again after coming back");
@@ -600,7 +598,7 @@ void voidGrowth(ref Script world) {
         Reloaded stayed = reloaded(world, chunk);
         world.game.placeAt(home, Length(RELOAD_AWAY_HEIGHT));
         world.wait(RELOAD_AWAY_SECONDS, WILD_STEP);
-        float away = world.game.sightingOfPlace(home).distance.value / world.game.blockLength().value;
+        float away = world.game.sightingOfPosition(home).distance.value / world.game.blockLength().value;
         world.game.placeAt(home, Length(0));
         world.wait(WILD_SETTLE_SECONDS, WILD_STEP);
         world.check(world.game.world.graph.slotOf(chunk.node).exists, "the watched chunk's node is not loaded again after coming back");
@@ -674,7 +672,7 @@ bool isStrandCell(ref const Script world, Material material) {
 uint walkStrand(ref Script world, Placement from, Direction way, ref Material ended) {
     uint count = 0;
     Maybe!Held held = world.game.heldBeside(from, way);
-    while (held.exists && world.isStrandCell(held.value.material) &&count < MOST_STRAND_CELLS) {
+    while (held.exists && world.isStrandCell(held.value.material) && count < MOST_STRAND_CELLS) {
         count += 1;
         held = world.game.heldBeside(held.value.at, way);
     }
@@ -709,7 +707,7 @@ void voidFruit(ref Script world) {
             strand.below = walkStrand(world, at, down, strand.under);
             Content api = contentApi(world.game.loaded);
             Material tie = bound!VineTie(&api, LATTICE_MATERIALS).tie;
-            world.claim(Topic.plants, "Hanging vines grow down from what is overhead in the void, platforms and the crust's rock, and the climbing vines of the void's ways hang from the ties at their tops: from a fruit, the cells above along the world's up are vine and fruit up to a block the vine grows on or a way's tie, and the cells below end in open air.", (world.game.loaded.palette.isGroundForPlant(world.game.materialNamed(HANGING_VINE), strand.ceiling) || strand.ceiling == tie) && strand.under == Material.none,Measure.of("strand cells above the fruit", strand.above), Measure.of("strand cells below it", strand.below), Measure.of("overhead", walk.nameOf(world, Maybe!Material.of(strand.ceiling))));
+            world.claim(Topic.plants, "Hanging vines grow down from what is overhead in the void, platforms and the crust's rock, and the climbing vines of the void's ways hang from the ties at their tops: from a fruit, the cells above along the world's up are vine and fruit up to a block the vine grows on or a way's tie, and the cells below end in open air.", (world.game.loaded.palette.isGroundForPlant(world.game.materialNamed(HANGING_VINE), strand.ceiling) || strand.ceiling == tie) && strand.under == Material.none, Measure.of("strand cells above the fruit", strand.above), Measure.of("strand cells below it", strand.below), Measure.of("overhead", walk.nameOf(world, Maybe!Material.of(strand.ceiling))));
             world.game.inventory.slots[0] = Stack.init;
             world.material(1);
             world.game.world.setVoxel(spot.value.chunk, at.coords, Material.none);
@@ -912,7 +910,7 @@ void quickened(ref Script world) {
     while (receptor < body.receptors.length && !drives.catalysts.ptr[0].isOn(body.receptors.ptr[receptor])) {
         receptor += 1;
     }
-    world.check(drives.catalysts.length > 0 &&receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
+    world.check(drives.catalysts.length > 0 && receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
     Array!Tracked cells;
     Array!Quickening chunks;
     gatherWild(world, cells);

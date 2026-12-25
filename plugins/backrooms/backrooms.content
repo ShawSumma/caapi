@@ -15,7 +15,7 @@ backrooms-materials materials {
     window -> base:glass
     sunlight -> base:sunlight
     mural -> base:slate
-    mural-line -> base:white-brick
+    mural-line -> base:lime-brick
     water -> base:water
     lawn -> base:grass
     trunk -> base:oak-wood
@@ -37,7 +37,7 @@ rooms-level works {
 }
 
 rooms-biome boiler {
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     floor -> base:concrete
     ceiling -> base:steel
     light -> base:sunlight
@@ -76,7 +76,7 @@ rooms-level offices {
     chapel: 0.04
     stairs: 0.24
     hall -> office-hall
-    biomes -> [office sodden stained archive red-room tiled open-hall atrium]
+    biomes -> [office sodden stained archive padded-room tiled open-hall atrium]
     rare -> [garden-hall drowned-hall]
     area: backrooms:offices-area
 }
@@ -135,13 +135,13 @@ rooms-biome archive {
     darkness: 0.5..
 }
 
-rooms-biome red-room {
-    wall -> base:red-carpet
-    floor -> base:red-carpet
+rooms-biome padded-room {
+    wall -> base:wool-carpet
+    floor -> base:wool-carpet
     ceiling -> base:plaster
     light -> base:sunlight
     trim -> base:spruce-wood
-    stair -> base:red-carpet
+    stair -> base:wool-carpet
     big: 0.5
     open: 0.3
     plans -> [pillar-hall { weight: 0.35 } plain-rooms { weight: 0.65 }]
@@ -151,9 +151,9 @@ rooms-biome red-room {
 }
 
 rooms-biome tiled {
-    wall -> base:white-brick
+    wall -> base:lime-brick
     floor -> base:marble
-    ceiling -> base:white-brick
+    ceiling -> base:lime-brick
     light -> base:light-panel
     damp -> base:water
     stair -> base:marble
@@ -182,7 +182,7 @@ rooms-biome conservatory {
 }
 
 rooms-biome gallery {
-    wall -> base:white-brick
+    wall -> base:lime-brick
     floor -> base:marble
     ceiling -> base:plaster
     light -> base:light-panel
@@ -257,7 +257,7 @@ rooms-biome open-hall {
 }
 
 rooms-biome atrium {
-    wall -> base:white-brick
+    wall -> base:lime-brick
     floor -> base:wood-planks
     ceiling -> base:plaster
     light -> base:sunlight
@@ -354,7 +354,7 @@ rooms-biome bunker {
 }
 
 rooms-biome cellar {
-    wall -> base:grey-brick
+    wall -> base:fired-brick
     floor -> base:wet-concrete
     ceiling -> base:concrete
     light -> base:light-panel

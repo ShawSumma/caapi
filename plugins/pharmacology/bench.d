@@ -47,7 +47,7 @@ bool isBreedable(ref const Game game, uint pick) {
         return false;
     } else {
         Stack stack = game.inventory.slots[slotOfPick(pick)];
-        return !stack.isEmpty && game.isPlantItem(stack.item) &&runOfPick(pick) < stack.strainCount;
+        return !stack.isEmpty && game.isPlantItem(stack.item) && runOfPick(pick) < stack.strainCount;
     }
 }
 

@@ -93,7 +93,7 @@ const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) 
         case NoteKind.told:
             return printed(buffer, "%.*s", labelLength, note.label.ptr);
         case NoteKind.marked:
-            return printed(buffer, "Marked this place as mark %.0f.", cast(double) note.amount);
+            return printed(buffer, "Added mark %.0f here.", cast(double) note.amount);
         case NoteKind.unmarked:
             return printed(buffer, "Removed mark %.0f.", cast(double) note.amount);
         case NoteKind.marksFull:
@@ -114,14 +114,14 @@ const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) 
         case NoteKind.reached:
             return printed(buffer, "Reached: %.*s.", labelLength, note.label.ptr);
         case NoteKind.worldMissing:
-            return printed(buffer, "This save needs a plugin that is not installed.");
+            return printed(buffer, "This world needs a plugin that is not installed.");
         case NoteKind.leading:
             if (note.code == 0) {
-                return printed(buffer, "Route cleared.");
+                return printed(buffer, "The way is hidden now.");
             } else if (note.amount == 0) {
-                return printed(buffer, "The green needle now points home.");
+                return printed(buffer, "The mark needle now points home.");
             } else {
-                return printed(buffer, "The green needle now points to mark %.0f.", cast(double) note.amount);
+                return printed(buffer, "The mark needle now points to mark %.0f.", cast(double) note.amount);
             }
     }
 }

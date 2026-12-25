@@ -18,14 +18,14 @@ lattice-materials lattice:materials {
     lantern -> base:light-panel
     leaves -> base:oak-leaves
     hut -> base:wood-planks
-    roof -> base:red-sandstone
-    floors -> [base:wood-planks base:marble base:grey-brick]
+    roof -> base:ferric-sandstone
+    floors -> [base:wood-planks base:marble base:fired-brick]
     island -> base:andesite
     turf -> base:grass
     soil -> base:dirt
     bridge -> base:wood-planks
     boulder -> base:granite
-    dusts -> [base:regolith base:tan-regolith base:red-regolith]
+    dusts -> [base:regolith base:dusty-regolith base:ferric-regolith]
     growth -> base:rockglow
     manyhead -> base:manyhead
     manyhead-bud -> base:manyhead-bud
@@ -102,7 +102,7 @@ lattice-region lattice:open {
     weight: 0.08
     pole-odds: 0.01
     area: lattice:open-area
-    way-floor -> base:white-brick
+    way-floor -> base:lime-brick
 }
 
 lattice-region lattice:frame {

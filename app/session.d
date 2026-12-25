@@ -8,7 +8,6 @@ import app.linked : LINKAGE;
 import app.main : Arguments, WorldChoice;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND, nowSeconds;
-import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.numbers : lowerOf;
@@ -19,12 +18,13 @@ import client.frames : RenderTimes;
 import client.graphics.core : SurfaceSource;
 import client.graphics.renderer : CaptureMark, FrameTimes, Renderer;
 import client.growing : growthProblem;
-import client.structures : StructureProblem;
 import client.images : RGBA_BYTES, copyAsRgba;
 import client.png : writePng;
 import client.spare : spendSpare;
+import client.structures : StructureProblem;
 import client.system : dataPathOf, handleStopSignals, makeParentDirectories, visitFiles;
 import client.tasks : usableWorkers;
+import client.window : Button1, Button3, ButtonEvent, KeyAction, KeyEvent, PointerGrab, WindowEvents, WindowSize;
 import client.world : DISPLAY_FRAME_MILLISECONDS;
 import common.settings : CHUNK_DIMENSION;
 import contract.flags : Flags;
@@ -53,23 +53,12 @@ enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
 enum string PICTURE_DIRECTORY = "screenshots";
 
-version (OSX) {
-    version = OwnWindow;
-} else version (Windows) {
-    version = OwnWindow;
-}
-
-version (OwnWindow) {
-    import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
-
-    enum string WINDOW_REQUIREMENT = "Could not open a window.";
-}
-
 version (Windows) {
     import core.sys.windows.psapi : GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS;
     import core.sys.windows.winbase : GetCurrentProcess;
     import client.win32 : NativeWindow = Win32Window;
 
+    enum string WINDOW_REQUIREMENT = "Could not open a window.";
     enum string NULL_DEVICE = "NUL";
 
     PROCESS_MEMORY_COUNTERS memoryCounters() {
@@ -92,6 +81,7 @@ version (Windows) {
 } else version (OSX) {
     import client.cocoa : NativeWindow = CocoaWindow;
 
+    enum string WINDOW_REQUIREMENT = "Could not open a window.";
     enum string NULL_DEVICE = "/dev/null";
 
     enum int MACH_TASK_BASIC_INFO = 20;
@@ -143,68 +133,13 @@ version (Windows) {
 } else {
     import core.sys.posix.sys.resource : RUSAGE_SELF, getrusage, rusage;
     import base.pages : pageSize;
-
-    enum string NULL_DEVICE = "/dev/null";
-    import bindings.platform : Atom, BUTTON_PRESS_EVENTS, BUTTON_RELEASE_EVENTS, Button1, Button3, Button4, Button5, ButtonPress, ButtonRelease, ClientMessage, CurrentTime, Cursor, Display, FOCUS_EVENTS, False, FocusOut, GenericEvent, GrabModeAsync, GrabSuccess, KEY_PRESS_EVENTS, KEY_RELEASE_EVENTS, KeyPress, KeyRelease, KeySym, MotionNotify, POINTER_MOTION_EVENTS, Pixmap, STRUCTURE_EVENTS, Success, True, UnmapNotify, Window, XBlackPixel, XCloseDisplay, XColor, XCreateBitmapFromData, XCreatePixmapCursor, XCreateSimpleWindow, XDefaultScreen, XDestroyWindow, XDisplayHeight, XDisplayWidth, XEvent, XFlush, XFreeCursor, XFreeEventData, XFreePixmap, XGenericEventCookie, XGetEventData, XGrabPointer, XIAllMasterDevices, XIDeviceInfo, XIEventMask, XIFreeDeviceInfo, XIModeAbsolute, XIQueryDevice, XIQueryVersion, XIRawEvent, XISelectEvents, XIValuatorClass, XIValuatorClassInfo, XI_DeviceChanged, XI_RawMotion, XInternAtom, XKeysymToString, XLookupKeysym, XLookupString, XMapWindow, XNextEvent, XOpenDisplay, XPending, XQueryExtension, XRootWindow, XSelectInput, XSetWMProtocols, XStoreName, XUngrabPointer, XWarpPointer, XkbSetDetectableAutoRepeat, mallinfo2;
+    import bindings.platform : mallinfo2;
+    import client.x11 : NativeWindow = X11Window;
 
     enum string WINDOW_REQUIREMENT = "Could not open a window. Caapi needs an X11 display with XInput 2.1 or newer.";
+    enum string NULL_DEVICE = "/dev/null";
     enum string STATM_PATH = "/proc/self/statm";
-    enum string DELETE_WINDOW_ATOM = "WM_DELETE_WINDOW";
-    enum string XINPUT_EXTENSION = "XInputExtension";
     enum size_t BYTES_PER_KILOBYTE = 1024;
-    enum uint KEYCODE_COUNT = 256;
-    enum size_t TYPED_CAPACITY = 8;
-    enum uint CURSOR_BITMAP_SIZE = 8;
-    enum long INPUT_EVENT_MASK = KEY_PRESS_EVENTS | KEY_RELEASE_EVENTS | BUTTON_PRESS_EVENTS | BUTTON_RELEASE_EVENTS | POINTER_MOTION_EVENTS | STRUCTURE_EVENTS | FOCUS_EVENTS;
-    enum uint POINTER_GRAB_MASK = BUTTON_PRESS_EVENTS | BUTTON_RELEASE_EVENTS | POINTER_MOTION_EVENTS;
-    enum int XI_REQUIRED_MAJOR = 2;
-    enum int XI_REQUIRED_MINOR = 1;
-    enum size_t XI_MASK_BYTES = (XI_RawMotion >> 3) + 1;
-    enum uint POINTER_AXES = 2;
-    enum uint BITS_PER_BYTE = 8;
-
-    enum AxisMode : ubyte {
-        relative,
-        absolute,
-    }
-
-    struct PointerAxis {
-        double countsPerValue = 1;
-        Maybe!double last;
-        AxisMode mode;
-
-        double delta(double value) {
-            if (mode == AxisMode.absolute) {
-                Maybe!double previous = last;
-                last = Maybe!double.of(value);
-                if (previous.exists) {
-                    return (value - previous.value) * countsPerValue;
-                } else {
-                    return 0;
-                }
-            } else {
-                return value * countsPerValue;
-            }
-        }
-    }
-
-    struct RawPointer {
-        PointerAxis[POINTER_AXES] axes;
-        int opcode;
-        Maybe!int deviceId;
-    }
-
-    bool isXInputVersionSufficient(int major, int minor) {
-        return major > XI_REQUIRED_MAJOR || (major == XI_REQUIRED_MAJOR && minor >= XI_REQUIRED_MINOR);
-    }
-
-    void setEventBit(ubyte[] mask, int event) {
-        mask[event / BITS_PER_BYTE] |= cast(ubyte)(1 << (event % BITS_PER_BYTE));
-    }
-
-    bool isEventBitSet(const(ubyte)* mask, int event) {
-        return (mask[event / BITS_PER_BYTE] & (1 << (event % BITS_PER_BYTE))) != 0;
-    }
 
     size_t residentBytes() {
         FILE* statm = fopen(STATM_PATH, "r");
@@ -240,11 +175,6 @@ enum SessionMark : ubyte {
     titleStale,
     capturing,
     pictureAsked,
-}
-
-enum PointerGrab : ubyte {
-    freed,
-    held,
 }
 
 enum Interruption : ubyte {
@@ -423,17 +353,7 @@ struct Session {
     Game game;
     Renderer renderer;
     Hud hud;
-    version (OwnWindow) {
-        NativeWindow window;
-    } else {
-        Display* display;
-        Window window;
-        Cursor invisibleCursor;
-        Atom deleteAtom;
-        RawPointer pointer;
-        int screen;
-        Bits keysDown;
-    }
+    NativeWindow window;
     double mouseDx = 0;
     double mouseDy = 0;
     ClientConfig config;
@@ -537,14 +457,14 @@ struct Session {
         foreach (event; input.events) {
             final switch (event.kind) {
                 case DriveEventKind.press:
-                    keyDown(DRIVE_KEYS[event.key], KeyStroke.first, Maybe!char.init);
+                    keyDown(DRIVE_KEYS[event.key], KeyStroke.first);
                     break;
                 case DriveEventKind.release:
                     keyUp(DRIVE_KEYS[event.key]);
                     break;
                 case DriveEventKind.click:
                     char[BUTTON_NAME_CAPACITY] name;
-                    keyDown(buttonName(driveButton(event.button), name[]), KeyStroke.first, Maybe!char.init);
+                    keyDown(buttonName(driveButton(event.button), name[]), KeyStroke.first);
                     keyUp(buttonName(driveButton(event.button), name[]));
                     break;
             }
@@ -596,7 +516,7 @@ struct Session {
         if (isDriven) {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
-        useConfig();
+        flow.useConfig(config, renderer.far.subpixels);
         flow.shape = flow.newShape;
         if (chosenSave !is null) {
             takeChosen(arguments);
@@ -642,11 +562,6 @@ struct Session {
         return status;
     }
 
-    void useConfig() {
-        renderer.far.subpixels = config.subpixels;
-        flow.newShape = config.blockShape;
-    }
-
     void saveConfig() {
         config.bindings = controls.bindings;
         Array!char text;
@@ -657,345 +572,127 @@ struct Session {
         text.release();
     }
 
-    version (OwnWindow) {
-        ExitStatus openWindow() {
-            return exitStatus(window.open(WINDOW_WIDTH, WINDOW_HEIGHT));
-        }
+    ExitStatus openWindow() {
+        return exitStatus(window.open(WINDOW_WIDTH, WINDOW_HEIGHT));
+    }
 
-        version (OSX) {
-            SurfaceSource surfaceSource() const {
-                return SurfaceSource(window.metalLayer());
-            }
-        } else {
-            SurfaceSource surfaceSource() {
-                return SurfaceSource(window.instance, window.handle);
-            }
+    version (OSX) {
+        SurfaceSource surfaceSource() const {
+            return SurfaceSource(window.metalLayer());
         }
-
-        void closeWindow() {
-            if (grab == PointerGrab.held) {
-                freePointer();
-            }
-            window.close();
-        }
-
-        void pointAtWindow(double x, double y) {
-            WindowSize size = window.contentSize();
-            pointHudAt(cast(float)(x * renderer.swapchain.extent.width / size.width), cast(float)(y * renderer.swapchain.extent.height / size.height));
-        }
-
-        void capturePointer() {
-            if (game.screen == Screen.none) {
-                holdPointer();
-            }
-            mouse = MouseCapture.captured;
-            marks.set(SessionMark.titleStale);
-        }
-
-        void releasePointer() {
-            if (grab == PointerGrab.held) {
-                window.releasePointer();
-            }
-            grab = PointerGrab.freed;
-            mouse = MouseCapture.released;
-            marks.set(SessionMark.titleStale);
-            letGoAll();
-        }
-
-        void holdPointer() {
-            window.capturePointer();
-            grab = PointerGrab.held;
-        }
-
-        void freePointer() {
-            window.releasePointer();
-            grab = PointerGrab.freed;
-        }
-
-        void handleKey(KeyEvent key) {
-            if (!isDriven) {
-                final switch (key.action) {
-                    case KeyAction.pressed:
-                        keyDown(key.name, KeyStroke.first, Maybe!char.init);
-                        break;
-                    case KeyAction.repeated:
-                        keyDown(key.name, KeyStroke.repeated, Maybe!char.init);
-                        break;
-                    case KeyAction.released:
-                        keyUp(key.name);
-                        break;
-                }
-            }
-        }
-
-        void handleWindowButton(ButtonEvent event) {
-            if (!isDriven) {
-                pointAtWindow(event.x, event.y);
-                if (event.action == KeyAction.released) {
-                    buttonUp(event.button);
-                } else {
-                    buttonDown(event.button);
-                }
-            }
-        }
-
-        void handleMotion(double dx, double dy) {
-            if (isCaptured && !isDriven) {
-                mouseDx += dx;
-                mouseDy += dy;
-            }
-        }
-
-        void handlePointer(double x, double y) {
-            pointAtWindow(x, y);
-        }
-
-        void handleText(char typed) {
-            if (!isDriven) {
-                passText(typed);
-            }
-        }
-
-        void pollEvents() {
-            window.poll(WindowEvents(&handleKey, &handleWindowButton, &handleMotion, &handlePointer, &handleText));
-            bool open = window.isOpen();
-            bool focused = window.isFocused();
-            if (!open) {
-                marks.set(SessionMark.stopped);
-            } else if (isCaptured && !isDriven && !focused) {
-                releasePointer();
-            }
-        }
-
-        void storeTitle(const(char)* title) {
-            window.setTitle(title);
+    } else version (Windows) {
+        SurfaceSource surfaceSource() {
+            return SurfaceSource(window.instance, window.handle);
         }
     } else {
-        ExitStatus openWindow() {
-            display = XOpenDisplay(null);
-            if (display is null) {
-                return ExitStatus.failed;
-            } else {
-                screen = XDefaultScreen(display);
-                window = XCreateSimpleWindow(display, XRootWindow(display, screen), 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, 0, XBlackPixel(display, screen), XBlackPixel(display, screen));
-                XSelectInput(display, window, INPUT_EVENT_MASK);
-                deleteAtom = XInternAtom(display, DELETE_WINDOW_ATOM, False);
-                XSetWMProtocols(display, window, &deleteAtom, 1);
-                XkbSetDetectableAutoRepeat(display, True, null);
-                char[CURSOR_BITMAP_SIZE] blank = 0;
-                Pixmap bitmap = XCreateBitmapFromData(display, window, blank.ptr, CURSOR_BITMAP_SIZE, CURSOR_BITMAP_SIZE);
-                XColor black;
-                invisibleCursor = XCreatePixmapCursor(display, bitmap, bitmap, &black, &black, 0, 0);
-                XFreePixmap(display, bitmap);
-                keysDown.cover(KEYCODE_COUNT);
-                ExitStatus selected = selectRawPointer();
-                if (selected != ExitStatus.ok) {
-                    closeWindow();
-                } else {
-                    XMapWindow(display, window);
-                    XFlush(display);
-                }
-                return selected;
-            }
-        }
-
         SurfaceSource surfaceSource() {
-            return SurfaceSource(display, window);
-        }
-
-        ExitStatus selectRawPointer() {
-            int firstEvent;
-            int firstError;
-            int found = XQueryExtension(display, XINPUT_EXTENSION, &pointer.opcode, &firstEvent, &firstError);
-            if (found == 0) {
-                return ExitStatus.failed;
-            } else {
-                int major = XI_REQUIRED_MAJOR;
-                int minor = XI_REQUIRED_MINOR;
-                int versionStatus = XIQueryVersion(display, &major, &minor);
-                if (versionStatus != Success || !isXInputVersionSufficient(major, minor)) {
-                    return ExitStatus.failed;
-                } else {
-                    ubyte[XI_MASK_BYTES] mask = 0;
-                    setEventBit(mask[], XI_RawMotion);
-                    setEventBit(mask[], XI_DeviceChanged);
-                    XIEventMask eventMask = XIEventMask(XIAllMasterDevices, cast(int) mask.length, mask.ptr);
-                    XISelectEvents(display, XRootWindow(display, screen), &eventMask, 1);
-                    return ExitStatus.ok;
-                }
-            }
-        }
-
-        void closeWindow() {
-            XFreeCursor(display, invisibleCursor);
-            XDestroyWindow(display, window);
-            XCloseDisplay(display);
-            keysDown.release();
-        }
-
-        void capturePointer() {
-            if (game.screen == Screen.none) {
-                holdPointer();
-            }
-            if (grab == PointerGrab.held || game.screen != Screen.none) {
-                mouse = MouseCapture.captured;
-                marks.set(SessionMark.titleStale);
-            }
-        }
-
-        void releasePointer() {
-            if (grab == PointerGrab.held) {
-                XUngrabPointer(display, CurrentTime);
-            }
-            grab = PointerGrab.freed;
-            mouse = MouseCapture.released;
-            marks.set(SessionMark.titleStale);
-            letGoAll();
-        }
-
-        void holdPointer() {
-            int grabbed = XGrabPointer(display, window, True, POINTER_GRAB_MASK, GrabModeAsync, GrabModeAsync, window, invisibleCursor, CurrentTime);
-            if (grabbed == GrabSuccess) {
-                grab = PointerGrab.held;
-            }
-        }
-
-        void freePointer() {
-            XUngrabPointer(display, CurrentTime);
-            grab = PointerGrab.freed;
-            int x = cast(int)(renderer.swapchain.extent.width / 2);
-            int y = cast(int)(renderer.swapchain.extent.height / 2);
-            XWarpPointer(display, 0, window, 0, 0, 0, 0, x, y);
-            pointHudAt(x, y);
-        }
-
-        const(char)[] keysymName(KeySym symbol) {
-            const(char)* text = XKeysymToString(symbol);
-            if (text is null) {
-                return null;
-            } else {
-                return sliceOf(text);
-            }
-        }
-
-        void loadPointerAxes(int deviceId) {
-            pointer.axes = PointerAxis.init;
-            pointer.deviceId = Maybe!int.of(deviceId);
-            double[POINTER_AXES] screenExtent = [XDisplayWidth(display, screen), XDisplayHeight(display, screen)];
-            int count = 0;
-            XIDeviceInfo* devices = XIQueryDevice(display, deviceId, &count);
-            if (devices !is null) {
-                foreach (device; devices[0 .. count]) {
-                    foreach (info; device.classes[0 .. device.num_classes]) {
-                        if (info.type == XIValuatorClass) {
-                            XIValuatorClassInfo* valuator = cast(XIValuatorClassInfo*) info;
-                            if (valuator.number >= 0 && valuator.number < POINTER_AXES && valuator.mode == XIModeAbsolute && valuator.max > valuator.min) {
-                                pointer.axes[valuator.number].mode = AxisMode.absolute;
-                                pointer.axes[valuator.number].countsPerValue = screenExtent[valuator.number] / (valuator.max - valuator.min);
-                            }
-                        }
-                    }
-                }
-                XIFreeDeviceInfo(devices);
-            }
-        }
-
-        void handleRawMotion(const(XIRawEvent)* raw) {
-            if (pointer.deviceId != Maybe!int.of(raw.sourceid)) {
-                loadPointerAxes(raw.sourceid);
-            }
-            double[POINTER_AXES] delta = [0, 0];
-            int valueIndex = 0;
-            foreach (valuator; 0 .. raw.valuators.mask_len * BITS_PER_BYTE) {
-                if (isEventBitSet(raw.valuators.mask, valuator)) {
-                    if (valuator < POINTER_AXES) {
-                        delta[valuator] = pointer.axes[valuator].delta(raw.raw_values[valueIndex]);
-                    }
-                    valueIndex += 1;
-                }
-            }
-            if (isCaptured) {
-                mouseDx += delta[0];
-                mouseDy += delta[1];
-            }
-        }
-
-        void handleGenericEvent(XGenericEventCookie* cookie) {
-            if (cookie.extension == pointer.opcode) {
-                int loaded = XGetEventData(display, cookie);
-                if (loaded != 0) {
-                    if (cookie.evtype == XI_RawMotion) {
-                        handleRawMotion(cast(const(XIRawEvent)*) cookie.data);
-                    } else if (cookie.evtype == XI_DeviceChanged) {
-                        pointer.deviceId = Maybe!int.init;
-                    }
-                    XFreeEventData(display, cookie);
-                }
-            }
-        }
-
-        void processEvent(XEvent* event) {
-            if (event.type == KeyPress) {
-                uint keycode = event.xkey.keycode % KEYCODE_COUNT;
-                KeyStroke stroke = KeyStroke.first;
-                if (keysDown.has(keycode)) {
-                    stroke = KeyStroke.repeated;
-                }
-                char[TYPED_CAPACITY] typed = 0;
-                Maybe!char text;
-                if (XLookupString(&event.xkey, typed.ptr, cast(int) typed.length, null, null) == 1) {
-                    text = Maybe!char.of(typed[0]);
-                }
-                keyDown(keysymName(XLookupKeysym(&event.xkey, 0)), stroke, text);
-                keysDown.set(keycode);
-            } else if (event.type == KeyRelease) {
-                keysDown.clear(event.xkey.keycode % KEYCODE_COUNT);
-                keyUp(keysymName(XLookupKeysym(&event.xkey, 0)));
-            } else if (event.type == GenericEvent) {
-                handleGenericEvent(&event.xcookie);
-            } else if (event.type == ButtonPress) {
-                pointHudAt(event.xbutton.x, event.xbutton.y);
-                buttonDown(event.xbutton.button);
-            } else if (event.type == ButtonRelease) {
-                buttonUp(event.xbutton.button);
-            } else if (event.type == MotionNotify) {
-                pointHudAt(event.xmotion.x, event.xmotion.y);
-            } else if (event.type == FocusOut) {
-                releasePointer();
-                keysDown.clearAll();
-            } else if (event.type == UnmapNotify) {
-                releasePointer();
-            } else if (event.type == ClientMessage && cast(Atom) event.xclient.data.l[0] == deleteAtom) {
-                marks.set(SessionMark.stopped);
-            }
-        }
-
-        void pollEvents() {
-            int pending = XPending(display);
-            while (pending > 0) {
-                XEvent event;
-                XNextEvent(display, &event);
-                if (!isDriven || event.type == ClientMessage) {
-                    processEvent(&event);
-                }
-                pending = XPending(display);
-            }
-        }
-
-        void storeTitle(const(char)* title) {
-            XStoreName(display, window, title);
+            return SurfaceSource(window.display, window.handle);
         }
     }
 
-    void keyDown(const(char)[] name, KeyStroke press, Maybe!char typed) {
+    void closeWindow() {
+        if (grab == PointerGrab.held) {
+            freePointer();
+        }
+        window.close();
+    }
+
+    void pointAtWindow(double x, double y) {
+        WindowSize size = window.contentSize();
+        pointHudAt(cast(float)(x * renderer.swapchain.extent.width / size.width), cast(float)(y * renderer.swapchain.extent.height / size.height));
+    }
+
+    void capturePointer() {
+        if (game.screen == Screen.none) {
+            holdPointer();
+        }
+        if (grab == PointerGrab.held || game.screen != Screen.none) {
+            mouse = MouseCapture.captured;
+            marks.set(SessionMark.titleStale);
+        }
+    }
+
+    void releasePointer() {
+        if (grab == PointerGrab.held) {
+            freePointer();
+        }
+        mouse = MouseCapture.released;
+        marks.set(SessionMark.titleStale);
+        letGoAll();
+    }
+
+    void holdPointer() {
+        grab = window.capturePointer();
+    }
+
+    void freePointer() {
+        window.releasePointer();
+        grab = PointerGrab.freed;
+    }
+
+    void handleKey(KeyEvent key) {
+        if (!isDriven) {
+            final switch (key.action) {
+                case KeyAction.pressed:
+                    keyDown(key.name, KeyStroke.first);
+                    break;
+                case KeyAction.repeated:
+                    keyDown(key.name, KeyStroke.repeated);
+                    break;
+                case KeyAction.released:
+                    keyUp(key.name);
+                    break;
+            }
+        }
+    }
+
+    void handleWindowButton(ButtonEvent event) {
+        if (!isDriven) {
+            pointAtWindow(event.x, event.y);
+            if (event.action == KeyAction.released) {
+                buttonUp(event.button);
+            } else {
+                buttonDown(event.button);
+            }
+        }
+    }
+
+    void handleMotion(double dx, double dy) {
+        if (isCaptured && !isDriven) {
+            mouseDx += dx;
+            mouseDy += dy;
+        }
+    }
+
+    void handlePointer(double x, double y) {
+        if (!isDriven) {
+            pointAtWindow(x, y);
+        }
+    }
+
+    void handleText(char typed) {
+        if (!isDriven) {
+            passText(typed);
+        }
+    }
+
+    void pollEvents() {
+        window.poll(WindowEvents(&handleKey, &handleWindowButton, &handleMotion, &handlePointer, &handleText));
+        bool open = window.isOpen();
+        bool focused = window.isFocused();
+        if (!open) {
+            marks.set(SessionMark.stopped);
+        } else if (isCaptured && !isDriven && !focused) {
+            releasePointer();
+        }
+    }
+
+    void keyDown(const(char)[] name, KeyStroke press) {
         if (isCaptured) {
             if (isCapturing) {
-                if (typed.exists) {
-                    capture.typed(typed.value);
-                }
                 capture.keyDown(name, press);
             }
-            Request request = controls.keyPressed(game, name, press, typed);
+            Request request = controls.keyDown(game, name, press);
             if (press == KeyStroke.first) {
                 marks.set(SessionMark.titleStale);
             }
@@ -1029,7 +726,7 @@ struct Session {
         } else if (game.screen != Screen.none && !controls.awaiting.exists) {
             clickScreen(button);
         } else {
-            keyDown(buttonName(button, name[]), KeyStroke.first, Maybe!char.init);
+            keyDown(buttonName(button, name[]), KeyStroke.first);
         }
     }
 
@@ -1052,7 +749,7 @@ struct Session {
         } else if (action.value.kind == UiKind.setting) {
             config.set(settingOf(action.value.index), settingValueOf(action.value.index));
             renderer.rescale(config.renderScale.value);
-            useConfig();
+            flow.useConfig(config, renderer.far.subpixels);
             saveConfig();
         } else {
             flow.takeAction(game, action.value);
@@ -1117,7 +814,7 @@ struct Session {
 
     void updateWindowTitle() {
         char[STATUS_CAPACITY] title = statusLine(game, mouse, meter);
-        storeTitle(title.ptr);
+        window.setTitle(title.ptr);
         marks.clear(SessionMark.titleStale);
     }
 

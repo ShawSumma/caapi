@@ -1,7 +1,7 @@
 table material [color: grain:] {
     dirt [#78553a 0.13]
     sand [#dbcb96 0.05]
-    red-sand [#be643c 0.06]
+    ferric-sand [#be643c 0.06]
     silt [#a08c6e 0.08]
     clay [#aa6e50 0.08]
     mud [#5a4632 0.1]
@@ -12,7 +12,7 @@ table material [color: grain:] {
     grass [#7c9650 0.2]
     lush-grass [#669448 0.2]
     coarse-grass [#8a8f58 0.2]
-    tan-grass [#b8a868 0.18]
+    dry-grass [#b8a868 0.18]
     mud-grass [#757a48 0.2]
     cave-grass [#466450 0.12]
     snow [#f5f8fa 0.02]
@@ -23,7 +23,7 @@ table material [color: grain:] {
     shale [#5f5f64 0.1]
     slate [#4b505a 0.1]
     sandstone [#cdaf7d 0.08]
-    red-sandstone [#aa5037 0.09]
+    ferric-sandstone [#aa5037 0.09]
     marble [#ebebe6 0.04]
     granite [#a59691 0.14]
     diorite [#c8c8c3 0.14]
@@ -44,8 +44,8 @@ table material [color: grain:] {
     spruce-wood [#503a26 0.1]
     spruce-leaves [#465f42 0.28]
     wood-planks [#b48c5a 0.07]
-    grey-brick [#828287 0.07]
-    white-brick [#dcdcd7 0.05]
+    fired-brick [#828287 0.07]
+    lime-brick [#dcdcd7 0.05]
     concrete [#a0a09b 0.05]
     steel [#737882 0.03]
 }
@@ -71,11 +71,11 @@ table material [color: grain:] {
 }
 
 material light-panel { color: #fcfaec, glows }
-material red-carpet { color: #802428, grain: 0.07 }
+material wool-carpet { color: #802428, grain: 0.07 }
 material sunlight { color: #fceca8, glows }
 material plaster { color: #dad0ba, grain: 0.025 }
 material wet-concrete { color: #767670, grain: 0.07 }
-material yellow-tile { color: #e8c030, grain: 0.04 }
+material glazed-tile { color: #e8c030, grain: 0.04 }
 
 material mist-stone { color: #b0bed6, grain: 0.06, hidden-in -> mist }
 material mist-light { color: #dee8fc, glows, hidden-in -> mist }
@@ -86,11 +86,11 @@ material tide-light { color: #6eecdc, glows, hidden-in -> tide }
 
 material iron-ore { color: #8c6050, grain: 0.25, vein-in -> [granite diorite andesite gabbro basalt olivine] }
 material copper-ore { color: #509678, grain: 0.25, vein-in -> [marble slate] }
-material sulfur { color: #e1d246, grain: 0.2, vein-in -> [limestone dolomite shale sandstone red-sandstone] }
+material sulfur { color: #e1d246, grain: 0.2, vein-in -> [limestone dolomite shale sandstone ferric-sandstone] }
 
 material fern { color: #3c8c46, grain: 0.15, grows-on -> plant-ground }
 material flower { color: #d278c8, grain: 0.15, grows-on -> plant-ground }
-material thornbush { color: #968246, grain: 0.15, grows-on -> [sand red-sand plant-ground] }
+material thornbush { color: #968246, grain: 0.15, grows-on -> [sand ferric-sand plant-ground] }
 material moss { color: #6e965a, grain: 0.15, grows-on -> [plant-ground snow gravel] }
 material rockglow { color: #30897b, grain: 0.15, glows, grows-on -> rock-ground }
 material hangvine { color: #3b4a2a, grain: 0.18, passable, climbable }
@@ -111,8 +111,8 @@ table material [color: grain:] {
 
 table material [color: grain:] {
     regolith [#b8b2a6 0.06]
-    tan-regolith [#c4ae8a 0.06]
-    red-regolith [#c0907a 0.06]
+    dusty-regolith [#c4ae8a 0.06]
+    ferric-regolith [#c0907a 0.06]
 }
 
 hidden-family mist {
@@ -125,12 +125,12 @@ hidden-family tide {
 }
 
 group plant-ground {
-    member -> [dirt grass mud-grass lush-grass tan-grass coarse-grass]
+    member -> [dirt grass mud-grass lush-grass dry-grass coarse-grass]
 }
 
 group rock-ground {
     label: "gabbro, granite or regolith"
-    member -> [gabbro granite regolith tan-regolith red-regolith]
+    member -> [gabbro granite regolith dusty-regolith ferric-regolith]
 }
 
 table cover-rule [relief: warmth: wetness: lays ->] {
@@ -143,19 +143,19 @@ table cover-rule [relief: warmth: wetness: lays ->] {
     shore [..-1.02 _ _ sand]
     cold-dry-cover [_ ..-0.15 ..-0.2 gravel]
     cold-cover [_ ..-0.15 _ coarse-grass]
-    red-desert-cover [_ 0.45.. ..-0.65 red-sand]
+    parched-desert-cover [_ 0.45.. ..-0.65 ferric-sand]
     desert-cover [_ 0.45.. ..-0.35 sand]
     swamp-cover [_ 0.1.. 0.75.. mud]
     lush-cover [_ 0.1.. 0.45.. lush-grass]
     wet-cover [_ _ 0.45.. mud-grass]
-    dry-cover [_ 0.25.. ..-0.05 tan-grass]
+    dry-cover [_ 0.25.. ..-0.05 dry-grass]
     grass-cover [_ _ _ grass]
 }
 
 table soil-rule [relief: warmth: wetness: lays ->] {
     rocky-soil [2.2.. _ _ andesite]
     shore-soil [..-1.02 _ _ sand]
-    red-desert-soil [_ 0.45.. ..-0.65 red-sand]
+    parched-desert-soil [_ 0.45.. ..-0.65 ferric-sand]
     desert-soil [_ 0.45.. ..-0.35 sand]
     wet-soil [_ _ 0.5.. clay]
     damp-soil [_ _ 0.2.. clay-loam]
@@ -177,7 +177,7 @@ table plant-rule [relief: warmth: wetness: lays ->] {
 
 table rock-layer [band: wetness-class: warmth-class: lays ->] {
     rock-0-0-0 [0 0 0 sandstone]
-    rock-0-0-1 [0 0 1 red-sandstone]
+    rock-0-0-1 [0 0 1 ferric-sandstone]
     rock-0-1-0 [0 1 0 shale]
     rock-0-1-1 [0 1 1 shale]
     rock-0-2-0 [0 2 0 limestone]
@@ -214,7 +214,7 @@ table tree [shape: trunk: trunk-choices: reach: wood -> leaves -> heart -> grows
     acacia ["flat" 3 2 3 acacia-wood acacia-leaves _ plant-ground]
     shrub ["bush" _ _ _ oak-wood oak-leaves _ [plant-ground mud]]
     snag ["bare" 3 3 _ spruce-wood _ _ [plant-ground snow gravel]]
-    cactus-tree ["column" 2 3 _ cactus _ _ [sand red-sand]]
+    cactus-tree ["column" 2 3 _ cactus _ _ [sand ferric-sand]]
     giant-mushroom ["cap" 4 3 3 mushroom-stem mushroom-cap _ [plant-ground mud]]
     giant-flower ["bloom" 5 3 2 flower-stem petals pollen plant-ground]
 }

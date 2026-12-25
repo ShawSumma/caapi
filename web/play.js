@@ -42,9 +42,9 @@ const play = async () => {
         document.addEventListener("pointerlockchange", () => {
             if (isCaptured()) {
                 status.hidden = true;
-                game.exports.web_capture(game.session,CAPTURE_CAPTURED);
+                game.exports.web_capture(game.session, CAPTURE_CAPTURED);
             } else {
-                game.exports.web_capture(game.session,CAPTURE_RELEASED);
+                game.exports.web_capture(game.session, CAPTURE_RELEASED);
             }
         });
         document.addEventListener("pointerlockerror", refused);
@@ -54,14 +54,14 @@ const play = async () => {
             const button = BUTTON_NUMBERS[event.button];
             if (button !== undefined) {
                 const [x, y] = pixelsOf(event);
-                game.exports.web_button(game.session,button, x, y);
+                game.exports.web_button(game.session, button, x, y);
                 lockIfWanted();
             }
         });
         document.addEventListener("mouseup", (event) => {
             const button = BUTTON_NUMBERS[event.button];
             if (button !== undefined) {
-                game.exports.web_button_up(game.session,button);
+                game.exports.web_button_up(game.session, button);
             }
         });
         canvas.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -69,27 +69,27 @@ const play = async () => {
             if (event.deltaY !== 0) {
                 event.preventDefault();
                 const [x, y] = pixelsOf(event);
-                game.exports.web_button(game.session,event.deltaY < 0 ? WHEEL_BACK : WHEEL_AHEAD, x, y);
-                game.exports.web_button_up(game.session,event.deltaY < 0 ? WHEEL_BACK : WHEEL_AHEAD);
+                game.exports.web_button(game.session, event.deltaY < 0 ? WHEEL_BACK : WHEEL_AHEAD, x, y);
+                game.exports.web_button_up(game.session, event.deltaY < 0 ? WHEEL_BACK : WHEEL_AHEAD);
             }
         });
         document.addEventListener("mousemove", (event) => {
             if (isCaptured()) {
-                game.exports.web_motion(game.session,event.movementX, event.movementY);
+                game.exports.web_motion(game.session, event.movementX, event.movementY);
             } else {
                 const [x, y] = pixelsOf(event);
-                game.exports.web_pointer(game.session,x, y);
+                game.exports.web_pointer(game.session, x, y);
             }
         });
         document.addEventListener("keydown", (event) => {
             const name = keyNameOf(event.code);
             const shortcut = event.ctrlKey || event.metaKey || event.altKey;
-            if (name !== undefined && !shortcut && game.exports.web_takes_keys(game.session,isCaptured() ? 1 : 0) !== 0) {
+            if (name !== undefined && !shortcut && game.exports.web_takes_keys(game.session, isCaptured() ? 1 : 0) !== 0) {
                 event.preventDefault();
                 if (event.key.length === 1) {
-                    game.exports.web_text(game.session,event.key.charCodeAt(0));
+                    game.exports.web_text(game.session, event.key.charCodeAt(0));
                 }
-                game.exports.web_key_down(game.session,game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
+                game.exports.web_key_down(game.session, game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
                 if (name !== ESCAPE_NAME) {
                     lockIfWanted();
                 } else if (!isCaptured() && game.exports.web_wants_lock(game.session) !== 0) {
@@ -101,14 +101,14 @@ const play = async () => {
         document.addEventListener("keyup", (event) => {
             const name = keyNameOf(event.code);
             if (name !== undefined) {
-                game.exports.web_key_up(game.session,game.name(name));
+                game.exports.web_key_up(game.session, game.name(name));
             }
         });
         window.addEventListener("resize", () => {
             const changed = resizeCanvas(canvas);
             if (changed) {
                 game.makeTargets(canvas.width, canvas.height);
-                game.exports.web_resize(game.session,canvas.width, canvas.height);
+                game.exports.web_resize(game.session, canvas.width, canvas.height);
             }
         });
         window.addEventListener("pagehide", () => {

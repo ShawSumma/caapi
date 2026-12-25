@@ -16,8 +16,8 @@ import common.character.controller : MovementMode;
 import common.graph : Graph, NodeId;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import geometry.lorentz : Shift = Motion;
 import contract.material : Material;
+import geometry.lorentz : Shift = Motion;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.keys : Key;
 
@@ -30,7 +30,7 @@ enum float MOST_DRIFT = 1e-3f;
 void liveDrift(ref Script world) {
     world.live();
     world.mode(MovementMode.fly);
-    world.press(DRIFT_CLIMB_SECONDS, Key.up);
+    world.press(DRIFT_CLIMB_SECONDS, Key.jump);
     foreach (leg; 0 .. DRIFT_LEGS) {
         world.press(DRIFT_LEG_DISTANCE / walk.FLY_SPEED, Key.forward);
         float drift = world.probeFrameDrift(DRIFT_RADIUS).value;
@@ -119,9 +119,9 @@ enum double EDIT_AHEAD_DEGREES = 30;
 enum double MOST_EVICTION_SECONDS = 30;
 
 void travel(ref Script world, Key along) {
-    world.press(EDIT_RISE / walk.NOCLIP_SPEED, Key.up);
+    world.press(EDIT_RISE / walk.NOCLIP_SPEED, Key.jump);
     world.press(EDIT_AWAY / walk.NOCLIP_SPEED, along);
-    world.press(EDIT_RISE / walk.NOCLIP_SPEED, Key.down);
+    world.press(EDIT_RISE / walk.NOCLIP_SPEED, Key.sink);
     world.wait(EDIT_LOAD_SECONDS);
 }
 
@@ -180,18 +180,18 @@ Probe groundBelow(ref Script world) {
     uint mostSteps = cast(uint)(MOST_PROBE_DEPTH / (walk.NOCLIP_SPEED * world.timestep.value) + 0.999f);
     Maybe!Material below = walk.lookBelow(world);
     uint steps = 0;
-    world.hold(Key.down);
+    world.hold(Key.sink);
     while (!world.isFailed && !below.exists && steps < mostSteps) {
         world.step();
         steps += 1;
         below = walk.lookBelow(world);
     }
-    world.release(Key.down);
-    world.hold(Key.up);
+    world.release(Key.sink);
+    world.hold(Key.jump);
     foreach (_; 0 .. steps) {
         world.step();
     }
-    world.release(Key.up);
+    world.release(Key.jump);
     return Probe(below, steps * walk.NOCLIP_SPEED * world.timestep.value);
 }
 
@@ -199,7 +199,7 @@ void liveFar(ref Script world) {
     world.live();
     world.look(degrees(AWAY_FROM_TREE_DEGREES), degrees(0));
     world.mode(MovementMode.fly);
-    world.press(FAR_CLIMB_SECONDS, Key.up);
+    world.press(FAR_CLIMB_SECONDS, Key.jump);
     world.mode(MovementMode.noclip);
     float start = world.altitude().value;
     foreach (leg; 0 .. FAR_LEGS) {
@@ -226,7 +226,7 @@ void liveFly(ref Script world) {
     world.live();
     world.look(degrees(AWAY_FROM_TREE_DEGREES), degrees(0));
     world.mode(MovementMode.fly);
-    world.press(FLY_CLIMB_SECONDS, Key.up);
+    world.press(FLY_CLIMB_SECONDS, Key.jump);
     foreach (second; 1 .. FLY_SECONDS + 1) {
         float before = world.traveled().value;
         world.press(1, Key.forward);

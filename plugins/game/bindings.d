@@ -43,7 +43,7 @@ enum Action : ubyte {
     previousWorld,
     nextWorld,
     nextPreset,
-    mark,
+    map,
     nextMark,
     zoom,
     record,
@@ -108,7 +108,7 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.previousWorld: ActionInfo("Previous world", "bracketleft", Rules.creative),
     Action.nextWorld: ActionInfo("Next world", "bracketright", Rules.creative),
     Action.nextPreset: ActionInfo("Next view effect", "p", Rules.creative),
-    Action.mark: ActionInfo("Map", "m", Rules.survival),
+    Action.map:ActionInfo("Map", "m", Rules.survival),
     Action.nextMark: ActionInfo("Point to the next mark", "g", Rules.survival),
     Action.zoom: ActionInfo("Zoom (hold)", "z", Rules.survival),
     Action.record: ActionInfo("Record a clone, or stop", "r", Rules.survival),
@@ -165,16 +165,20 @@ const(char)[] nameOf(const(Extra)[] extras, Bound bound) {
     }
 }
 
+Maybe!Bound boundAt(uint id, uint count) {
+    if (id < count) {
+        return Maybe!Bound.of(Bound(cast(ubyte) id));
+    } else {
+        return Maybe!Bound.init;
+    }
+}
+
 Maybe!Bound boundNamed(const(Extra)[] extras, const(char)[] name) {
     uint id = 0;
     while (id < extras.boundCount() && extras.nameOf(Bound(cast(ubyte) id)) != name) {
         id += 1;
     }
-    if (id < extras.boundCount()) {
-        return Maybe!Bound.of(Bound(cast(ubyte) id));
-    } else {
-        return Maybe!Bound.init;
-    }
+    return boundAt(id, extras.boundCount());
 }
 
 struct KeyName {
@@ -235,11 +239,7 @@ struct Bindings {
         while (id < extras.boundCount() && !(keys[id].length > 0 && isSameKey(keys[id].slice(), name) && extras.isAllowed(Bound(cast(ubyte) id), rules))) {
             id += 1;
         }
-        if (id < extras.boundCount()) {
-            return Maybe!Bound.of(Bound(cast(ubyte) id));
-        } else {
-            return Maybe!Bound.init;
-        }
+        return boundAt(id, extras.boundCount());
     }
 
     void bind(const(Extra)[] extras, Bound bound, const(char)[] name) {

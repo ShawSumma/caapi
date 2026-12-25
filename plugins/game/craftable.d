@@ -62,7 +62,7 @@ string headingOf(Craftable standing) {
         case Craftable.now:
             return "Can make now";
         case Craftable.through:
-            return "Can make, parts first";
+            return "Can make, ingredients first";
         case Craftable.lacking:
             return "Missing something";
         case Craftable.never:

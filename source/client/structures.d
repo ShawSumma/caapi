@@ -13,7 +13,8 @@ import client.calls : TileCalls;
 import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf, textIn;
 import client.plugins : Worlds;
 import client.sowing : hasRolledVertex, probeSown, probeSownBy, visitRolledVertices;
-import client.tilepaint : Heft, TileSpan, visitTilesAt;
+import client.tilelane : Covering;
+import client.tilepaint : Heft, TileSpan, TileTask, visitTilesAt;
 import client.tilework : Blocking, TileWork;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
@@ -300,8 +301,9 @@ struct StructureHost {
             }
             if (uncovered.length > 0) {
                 tiles.settle(graph, executor);
+                Covering entry = Covering(slots[0]);
                 foreach (ref wanted; uncovered.slice()) {
-                    tiles.addTask(graph, wanted.key, wanted.site.node, null, wanted.over, wanted.site, wanted.segment, wanted.span, Heft.light);
+                    tiles.addTask(graph, *tiles.openLane(), entry, TileTask(wanted.key, wanted.site.node, 0, 0, MaybeIndex!uint.init, wanted.over, wanted.site, wanted.segment, wanted.span), null, Heft.light);
                 }
                 runTiles(graph);
             }
@@ -352,7 +354,7 @@ struct StructureHost {
     }
 
     void runTiles(ref Graph graph) {
-        tiles.fallbackTiles += cast(uint) tiles.tasks.length;
+        tiles.fallbackTiles += cast(uint) tiles.openLane().tasks.length;
         tiles.runTasks(graph, executor, Deadline.init, Blocking.paintedHere);
         failWithTiles();
     }

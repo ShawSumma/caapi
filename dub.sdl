@@ -12,6 +12,7 @@ dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundsch
 libs "dl" "m" "pthread" platform="posix"
 
 libs "synchronization" "onecore" platform="windows"
+lflags "/STACK:8388608" platform="windows"
 
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :base"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :box-mod"
@@ -57,6 +58,8 @@ configuration "application" {
 	preBuildCommands "if not exist source\\shaders\\spv mkdir source\\shaders\\spv" platform="windows"
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.vert -o source/shaders/spv/voxels.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
+	preBuildCommands "glslc -DSHEEN -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/sheen.frag.spv"
+	preBuildCommands "glslc -I source/shaders source/shaders/veil.frag -o source/shaders/spv/veil.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/compose.frag -o source/shaders/spv/compose.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/far.frag -o source/shaders/spv/far.frag.spv"
@@ -79,7 +82,7 @@ configuration "headless" {
 	targetName "caapi-headless"
 	sourcePaths "plugins/branching" "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/headless.d"
-	excludedSourceFiles "app/main.d" "app/session.d" "app/shots.d" "app/film.d" "app/bench.d" "app/bench_check.d" "app/bench_report.d" "app/memory.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
+	excludedSourceFiles "app/main.d" "app/session.d" "app/shots.d" "app/film.d" "app/bench.d" "app/bench_check.d" "app/bench_report.d" "app/memory.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/x11.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
 	lflags "--export-dynamic" platform="linux"
 }
 
@@ -161,6 +164,14 @@ subPackage {
 }
 
 subPackage {
+	name "tree"
+	targetType "sourceLibrary"
+	sourcePaths "plugins/tree"
+	importPaths
+	dependency "caapi:turtle" version="*"
+}
+
+subPackage {
 	name "branching"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/branching"
@@ -222,6 +233,7 @@ subPackage {
 	importPaths
 	dependency "caapi:backrooms" version="*"
 	dependency "caapi:blocks" version="*"
+	dependency "caapi:tree" version="*"
 }
 
 subPackage {
@@ -465,7 +477,7 @@ subPackage {
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:grounds" version="*"
+	dependency "caapi:tree" version="*"
 }
 
 subPackage {

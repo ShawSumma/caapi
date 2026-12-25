@@ -6,7 +6,7 @@ import base.maybe : Maybe;
 import base.units : Speed;
 import client.farfield : ShellColors;
 import client.farlamps : FarLamps;
-import client.farlands : FarLands, LandPlanes, settleAir;
+import client.farlands : FarLands, LandPlanes, settleAir, settleLit;
 import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
 import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, waterUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
@@ -122,6 +122,7 @@ struct FarScene {
                 break;
         }
         settleAir(world, planes, uniforms.lands);
+        settleLit(world.graph, planes, uniforms.lands);
         timePart(FarPart.lands, since);
         uniforms.water = waterUniforms(world);
         if (placed.version_ != placedBefore) {

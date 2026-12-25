@@ -1,18 +1,17 @@
 module plugins.canopy.canopy;
 
 import core.stdc.math : atan2, cosh, sqrt;
-import contract.api : Api, dataOf;
+import contract.api : Api, Declare, dataOf;
 import contract.binding : bound, settingsOf;
 import contract.content : Content;
-import contract.grounds : Risen;
+import contract.grounds : GroundKind, HorosphereForm, Risen;
 import contract.material : Material;
 import contract.site : Section, Site, SitePart, Span, Spot;
 import contract.tags : KindTag, kindNamed;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, PI, Turtle, between, boxOf, cornersOf, higherOf, lowerOf, mixed, roll, smoothed, upright;
+import plugins.turtle.turtle : CORNER_WAYS, Drawing, FACE_CORNERS, PI, Turtle, aroundCorner, at, backOf, between, boxOf, cornersOf, higherOf, lowerOf, mixed, probeFootHash, roll, smoothed, upright;
 
 enum KindTag CANOPY_TAG = kindNamed("canopy:canopy");
 enum string LOOK = "base:sky";
-enum uint PLANE_WAYS = 4;
 enum int LEAST_RADIUS = 6;
 enum int RADIUS_CHOICES = 5;
 enum double LEAST_OUTLINE = 0.8;
@@ -38,8 +37,8 @@ enum int TRUNK_FLARE = 5;
 enum int FLOOR_DEEP = 3;
 enum double FLOOR_RISE = 5;
 enum double VINE_ODDS = 0.4;
-enum int TRUNK_TALL = 9;
-enum int CROWN = 4;
+enum int PALM_TALL = 9;
+enum int PALM_CROWN = 4;
 enum ulong ISLAND_SALT = 0x49534C4E;
 enum ulong RADIUS_SALT = 0x52414449;
 enum ulong FORM_SALT = 0x464F524D;
@@ -57,7 +56,7 @@ enum int HOUSE_TALL = 4;
 enum int DOOR_TALL = 3;
 enum int UPPER_HALF = 3;
 enum int STAIR_X = HOUSE_HALF + 2;
-enum int STACK_RADIUS = 8;
+enum int LEAST_STACK_RADIUS = 8;
 enum ulong STACK_SALT = 0x53544B44;
 enum ulong HAMLET_SALT = 0x48414D4C;
 enum ulong PERCH_SALT = 0x50455243;
@@ -150,14 +149,10 @@ ulong rankOf(ulong vertex) {
     return mixed(vertex, RANK_SALT);
 }
 
-Turtle[PLANE_WAYS] waysAt(Turtle corner) {
-    return [corner, corner.right(), corner.right().right(), corner.left()];
-}
-
 ulong parentOf(Turtle corner) {
     ulong own = rankOf(corner.probeHash(SitePart.vertex));
     ulong best = 0;
-    foreach (way; waysAt(corner)) {
+    foreach (way; aroundCorner(corner)) {
         ulong other = way.forward(1).probeHash(SitePart.vertex);
         if (rankOf(other) > own && rankOf(other) > rankOf(best)) {
             best = other;
@@ -172,11 +167,11 @@ int depthOf(Turtle corner) {
     ulong parent = parentOf(at);
     while (steps < LIMB_STEPS && parent != 0) {
         uint index = 0;
-        Turtle[PLANE_WAYS] ways = waysAt(at);
-        while (index < PLANE_WAYS && ways[index].forward(1).probeHash(SitePart.vertex) != parent) {
+        Turtle[CORNER_WAYS] ways = aroundCorner(at);
+        while (index < CORNER_WAYS && ways[index].forward(1).probeHash(SitePart.vertex) != parent) {
             index += 1;
         }
-        at = ways[index].forward(1).pitchUp().pitchUp();
+        at = backOf(ways[index]);
         parent = parentOf(at);
         steps += 1;
     }
@@ -205,27 +200,27 @@ int topAt(Island shape, double rise) {
     }
 }
 
-int centreTop(Island shape) {
+int centerTop(Island shape) {
     return topAt(shape, heightAt(sqrt(0.5), shape.radius));
 }
 
 void hut(Turtle quarter, int floor, int half, ref const Materials materials) {
     Span inside = Span(0, half - 1);
     Span whole = Span(0, half);
-    Span wall = Span(half, half);
+    Span wall = at(half);
     Span rooms = Span(floor + 1, floor + HOUSE_TALL);
-    quarter.paint(materials.plank, boxOf(whole, whole, Span(floor, floor)));
+    quarter.paint(materials.plank, boxOf(whole, whole, at(floor)));
     quarter.paint(Material.none, boxOf(inside, inside, rooms));
     quarter.paint(materials.hut, boxOf(wall, whole, rooms));
     quarter.paint(materials.hut, boxOf(whole, wall, rooms));
-    quarter.paint(Material.none, boxOf(wall, Span(0, 0), Span(floor + 1, floor + DOOR_TALL)));
-    quarter.paint(Material.none, boxOf(Span(0, 0), wall, Span(floor + 1, floor + DOOR_TALL)));
-    quarter.paint(materials.roof, boxOf(Span(0, half + 1), Span(0, half + 1), Span(floor + HOUSE_TALL + 1, floor + HOUSE_TALL + 1)));
-    quarter.paint(materials.roof, boxOf(Span(0, half - 1), Span(0, half - 1), Span(floor + HOUSE_TALL + 2, floor + HOUSE_TALL + 2)));
+    quarter.paint(Material.none, boxOf(wall, at(0), Span(floor + 1, floor + DOOR_TALL)));
+    quarter.paint(Material.none, boxOf(at(0), wall, Span(floor + 1, floor + DOOR_TALL)));
+    quarter.paint(materials.roof, boxOf(Span(0, half + 1), Span(0, half + 1), at(floor + HOUSE_TALL + 1)));
+    quarter.paint(materials.roof, boxOf(Span(0, half - 1), Span(0, half - 1), at(floor + HOUSE_TALL + 2)));
 }
 
 void house(Turtle quarter, Island shape, ref const Materials materials) {
-    hut(quarter, centreTop(shape), HOUSE_HALF, materials);
+    hut(quarter, centerTop(shape), HOUSE_HALF, materials);
 }
 
 int deckOf(int floor) {
@@ -233,13 +228,13 @@ int deckOf(int floor) {
 }
 
 void stackedHouse(Turtle quarter, Island shape, ref const Materials materials) {
-    int floor = centreTop(shape);
+    int floor = centerTop(shape);
     int deck = deckOf(floor);
     hut(quarter, floor, HOUSE_HALF, materials);
-    quarter.paint(materials.plank, boxOf(Span(0, HOUSE_HALF + 1), Span(0, HOUSE_HALF + 1), Span(deck, deck)));
+    quarter.paint(materials.plank, boxOf(Span(0, HOUSE_HALF + 1), Span(0, HOUSE_HALF + 1), at(deck)));
     hut(quarter, deck, UPPER_HALF, materials);
     foreach (tread; 0 .. HOUSE_TALL + 1) {
-        quarter.paint(materials.plank, boxOf(Span(STAIR_X, STAIR_X), Span(tread, tread), Span(floor + 1 + tread, floor + 1 + tread)));
+        quarter.paint(materials.plank, boxOf(at(STAIR_X), at(tread), at(floor + 1 + tread)));
     }
 }
 
@@ -247,19 +242,19 @@ void cottage(Turtle quarter, int floor, ref const Materials materials) {
     Span whole = Span(COTTAGE_LOW, COTTAGE_HIGH);
     Span inside = Span(COTTAGE_LOW + 1, COTTAGE_HIGH - 1);
     Span rooms = Span(floor + 1, floor + HOUSE_TALL);
-    quarter.paint(materials.plank, boxOf(whole, whole, Span(floor, floor)));
+    quarter.paint(materials.plank, boxOf(whole, whole, at(floor)));
     quarter.paint(materials.hut, boxOf(whole, whole, rooms));
     quarter.paint(Material.none, boxOf(inside, inside, rooms));
-    quarter.paint(Material.none, boxOf(Span(COTTAGE_LOW, COTTAGE_LOW), inside, Span(floor + 1, floor + DOOR_TALL)));
-    quarter.paint(materials.roof, boxOf(Span(COTTAGE_LOW - 1, COTTAGE_HIGH + 1), Span(COTTAGE_LOW - 1, COTTAGE_HIGH + 1), Span(floor + HOUSE_TALL + 1, floor + HOUSE_TALL + 1)));
+    quarter.paint(Material.none, boxOf(at(COTTAGE_LOW), inside, Span(floor + 1, floor + DOOR_TALL)));
+    quarter.paint(materials.roof, boxOf(Span(COTTAGE_LOW - 1, COTTAGE_HIGH + 1), Span(COTTAGE_LOW - 1, COTTAGE_HIGH + 1), at(floor + HOUSE_TALL + 1)));
 }
 
 bool isHamlet(ulong vertex, Island shape, ref const Tuning tuning) {
-    return shape.form == Form.mesa && shape.radius >= STACK_RADIUS && roll(vertex, HAMLET_SALT) < tuning.hamletOdds;
+    return shape.form == Form.mesa && shape.radius >= LEAST_STACK_RADIUS && roll(vertex, HAMLET_SALT) < tuning.hamletOdds;
 }
 
 bool isStacked(ulong vertex, Island shape, ref const Tuning tuning) {
-    return shape.form == Form.mesa && shape.radius >= STACK_RADIUS && roll(vertex, STACK_SALT) < tuning.stackOdds;
+    return shape.form == Form.mesa && shape.radius >= LEAST_STACK_RADIUS && roll(vertex, STACK_SALT) < tuning.stackOdds;
 }
 
 void island(Turtle quarter, Island shape, ulong side, ref const Materials materials) {
@@ -272,22 +267,22 @@ void island(Turtle quarter, Island shape, ulong side, ref const Materials materi
                 int top = topAt(shape, rise);
                 int ragged = cast(int)(mixed(side ^ (cast(ulong) x * MOST_REACH + y), RAGGED_SALT) % RAGGED);
                 int bottom = -cast(int)(sqrt(rise) * shape.radius * shape.taper) - ragged;
-                Span column = Span(x, x);
-                Span row = Span(y, y);
+                Span column = at(x);
+                Span row = at(y);
                 stack(quarter, materials.stone, column, row, bottom, top - SOIL - 1);
                 stack(quarter, materials.soil, column, row, higherOf(bottom, top - SOIL), top - 1);
-                quarter.paint(materials.turf, boxOf(column, row, Span(top, top)));
+                quarter.paint(materials.turf, boxOf(column, row, at(top)));
             }
         }
     }
 }
 
 void palm(Turtle quarter, Island shape, ref const Materials materials) {
-    int base = centreTop(shape) + 1;
-    quarter.paint(materials.trunk, boxOf(Span(0, 0), Span(0, 0), Span(base, base + TRUNK_TALL)));
-    quarter.fill(materials.leaves, boxOf(Span(0, CROWN), Span(0, 0), Span(base + TRUNK_TALL, base + TRUNK_TALL)));
-    quarter.fill(materials.leaves, boxOf(Span(0, 0), Span(0, CROWN), Span(base + TRUNK_TALL, base + TRUNK_TALL)));
-    quarter.fill(materials.leaves, boxOf(Span(0, 1), Span(0, 1), Span(base + TRUNK_TALL + 1, base + TRUNK_TALL + 1)));
+    int base = centerTop(shape) + 1;
+    quarter.paint(materials.trunk, boxOf(at(0), at(0), Span(base, base + PALM_TALL)));
+    quarter.fill(materials.leaves, boxOf(Span(0, PALM_CROWN), at(0), at(base + PALM_TALL)));
+    quarter.fill(materials.leaves, boxOf(at(0), Span(0, PALM_CROWN), at(base + PALM_TALL)));
+    quarter.fill(materials.leaves, boxOf(Span(0, 1), Span(0, 1), at(base + PALM_TALL + 1)));
 }
 
 enum Crossing : ubyte {
@@ -301,7 +296,7 @@ struct Link {
 }
 
 Link linkOf(Turtle start, ref const Root root) {
-    Turtle end = start.forward(1).pitchUp().pitchUp();
+    Turtle end = backOf(start);
     ulong here = start.probeHash(SitePart.vertex);
     ulong there = end.probeHash(SitePart.vertex);
     Link made;
@@ -319,8 +314,12 @@ bool isLanding(Turtle corner, ulong vertex, ref const Root root) {
     return isIsland(vertex, root) || corner.probeRising().exists;
 }
 
-Drawing liftedAlong(Turtle end, double along, double height) {
-    return end.openPen().forward(along).lift(UPRIGHT_DEGREES).forward(LIFT_EDGES * end.edgeCells() + height).lift(-UPRIGHT_DEGREES);
+bool isLaidFrom(Turtle corner) {
+    return corner.probeHash(SitePart.face) < corner.left().probeHash(SitePart.face);
+}
+
+Drawing liftedAlong(Drawing pen, double along, double height) {
+    return pen.forward(along).lift(UPRIGHT_DEGREES).forward(height).lift(-UPRIGHT_DEGREES);
 }
 
 double stretchOf(Turtle end) {
@@ -331,9 +330,11 @@ void limbHalf(Turtle end, int width, ref const Materials materials) {
     double half = end.edgeCells() / 2.0;
     double length = BRIDGE_STEP * stretchOf(end) + BRIDGE_OVERLAP;
     double radius = LIMB_THIN + width / 2.0;
+    double height = LIFT_EDGES * end.edgeCells() + LIMB_Z - radius;
+    Drawing pen = end.openPen();
     double along = 0;
     while (along < half) {
-        liftedAlong(end, along, LIMB_Z - radius).limbFilled(materials.limb, length, radius, radius);
+        liftedAlong(pen, along, height).limbFilled(materials.limb, length, radius, radius);
         along += BRIDGE_STEP;
     }
 }
@@ -342,11 +343,13 @@ void bridgeHalf(Turtle end, double reach, ref const Materials materials) {
     double half = end.edgeCells() / 2.0;
     double stretch = stretchOf(end);
     double rim = higherOf(reach - BRIDGE_ONTO, 0.0) / stretch;
+    double level = LIFT_EDGES * end.edgeCells();
+    Drawing pen = end.openPen();
     double along = rim;
     while (along < half) {
         double share = (along - rim) / (half - rim) / 2;
         double dip = BRIDGE_SAG * 4 * share * (1 - share);
-        liftedAlong(end, along, -dip).limbBoxed(materials.bridge, BRIDGE_STEP * stretch + BRIDGE_OVERLAP, Section(-BRIDGE_WIDE, BRIDGE_WIDE, 0, 1));
+        liftedAlong(pen, along, level - dip).limbBoxed(materials.bridge, BRIDGE_STEP * stretch + BRIDGE_OVERLAP, Section(-BRIDGE_WIDE, BRIDGE_WIDE, 0, 1));
         along += BRIDGE_STEP;
     }
 }
@@ -380,7 +383,7 @@ void leafFloor(Turtle base, Mounds mounds, ref const Materials materials) {
             while (to + 1 < cells && mounds.topAt(x, to + 1, cells) == top) {
                 to += 1;
             }
-            base.fill(materials.leaves, boxOf(Span(x, x), Span(from, to), Span(-FLOOR_DEEP, top)));
+            base.fill(materials.leaves, boxOf(at(x), Span(from, to), Span(-FLOOR_DEEP, top)));
             from = to + 1;
         }
     }
@@ -393,23 +396,23 @@ void trunk(Turtle quarter, int top, ref const Materials materials) {
         foreach (y; 0 .. TRUNK_CELLS) {
             double away = sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5));
             if (away < TRUNK_RADIUS) {
-                quarter.paint(materials.limb, boxOf(Span(x, x), Span(y, y), Span(foot, top)));
+                quarter.paint(materials.limb, boxOf(at(x), at(y), Span(foot, top)));
             } else if (away < TRUNK_FOOT) {
-                quarter.paint(materials.limb, boxOf(Span(x, x), Span(y, y), Span(foot, flared)));
+                quarter.paint(materials.limb, boxOf(at(x), at(y), Span(foot, flared)));
             }
         }
     }
 }
 
 void climbingVine(Turtle quarter, Island shape, ref const Materials materials) {
-    int at = 0;
-    while (sqrt(0.5) * 2 * (at + 0.5) < shape.reachTo(1, 1)) {
-        at += 1;
+    int rim = 0;
+    while (sqrt(0.5) * 2 * (rim + 0.5) < shape.reachTo(1, 1)) {
+        rim += 1;
     }
-    quarter.fill(materials.vine, boxOf(Span(at, at), Span(at, at), Span(-LIFT_EDGES * quarter.edgeCells(), 1)));
+    quarter.fill(materials.vine, boxOf(at(rim), at(rim), Span(-LIFT_EDGES * quarter.edgeCells(), 1)));
 }
 
-void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
+void quarterOf(Turtle corner, Turtle previous, Link ahead, Link behind, ref const Root root) {
     const(Materials)* materials = &root.canopy.materials;
     const(Tuning)* tuning = &root.canopy.tuning;
     Turtle quarter = upright(corner).forward(LIFT_EDGES);
@@ -421,8 +424,6 @@ void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
     double aheadReach = 0;
     double behindReach = 0;
     bool bearing = corner.probeRising().exists;
-    Link ahead = linkOf(corner, root);
-    Link behind = linkOf(previous, root);
     if (isLanding(corner, vertex, root)) {
         Island shape = islandOf(vertex);
         if (vertex == root.vertex || bearing) {
@@ -444,7 +445,7 @@ void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
             if (isStacked(vertex, shape, *tuning)) {
                 stackedHouse(quarter, shape, *materials);
             } else if (isHamlet(vertex, shape, *tuning)) {
-                cottage(quarter, centreTop(shape), *materials);
+                cottage(quarter, centerTop(shape), *materials);
             } else if (roll(vertex, HOUSE_SALT) < tuning.houseOdds) {
                 house(quarter, shape, *materials);
             } else if (roll(vertex, PALM_SALT) < tuning.palmOdds) {
@@ -453,12 +454,12 @@ void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
         }
     }
     if (!isLanding(corner, vertex, root) && roll(vertex, PERCH_SALT) < tuning.perchOdds) {
-        quarter.paint(materials.plank, boxOf(Span(0, PERCH_HALF), Span(0, PERCH_HALF), Span(0, 0)));
+        quarter.paint(materials.plank, boxOf(Span(0, PERCH_HALF), Span(0, PERCH_HALF), at(0)));
         hut(quarter, 0, UPPER_HALF, *materials);
         trunk(quarter, -1, *materials);
     }
     joinAlong(corner, ahead, aheadReach, *materials);
-    joinAlong(previous.forward(1).pitchUp().pitchUp(), behind, behindReach, *materials);
+    joinAlong(backOf(previous), behind, behindReach, *materials);
 }
 
 void joinAlong(Turtle end, Link link, double reach, ref const Materials materials) {
@@ -480,13 +481,26 @@ enum double REACH_BELOW = FLOOR_DEEP + 1;
 immutable Spot ARRIVAL = Spot(7.5, 0.5, 28);
 immutable Spot ARRIVAL_TOWARD = Spot(12, 0.5, 28);
 
+void declareCanopy(const(Declare)* declare, Root root) {
+    GroundKind kind = {tag: CANOPY_TAG, form: HorosphereForm.bare, tile: &face, data: &root, size: Root.sizeof};
+    declare.horosphere(declare, &kind);
+    declare.tileReach(declare, CANOPY_TAG, REACH_ABOVE, REACH_BELOW);
+}
+
 void face(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Root root = dataOf!Root(data);
     if (risen.hasRisen) {
-        root.vertex = Turtle(api, risen.foot).probeHash(SitePart.vertex);
+        root.vertex = probeFootHash(api, *risen);
     }
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, site));
+    Link[FACE_CORNERS] links;
     foreach (index, corner; corners) {
-        quarterOf(corner, corners[(index + FACE_CORNERS - 1) % FACE_CORNERS], root);
+        if (isLaidFrom(corner)) {
+            links[index] = linkOf(corner, root);
+        }
+    }
+    foreach (index, corner; corners) {
+        size_t before = (index + FACE_CORNERS - 1) % FACE_CORNERS;
+        quarterOf(corner, corners[before], links[index], links[before], root);
     }
 }

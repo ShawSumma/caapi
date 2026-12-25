@@ -34,7 +34,8 @@ kind material {
     passable: flag "a body goes through it"
     climbable: flag "a body touching it holds on instead of falling, and climbs it with the keys that jump and sink"
     mark: "none" | "thin" | "thick" | "double" | "dotted" | "cored" = "none" "a line on its faces that runs on to the blocks beside it"
-    ink: color "the color of its mark"
+    lettering: text = "" "words written on its upright faces, as on a sign"
+    ink: color "the color of its mark or its lettering"
     hidden-in: optional -> hidden-family
 }
 
@@ -108,6 +109,8 @@ struct Materials {
     Array!Mark marks;
     MaterialSet marked;
     MaterialSet meetingMarks;
+    Array!(const(char)[]) letterings;
+    MaterialSet lettered;
 }
 
 pragma(inline, true) bool has(MaterialSet set, Material material) {
@@ -224,6 +227,10 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     made.marks.append(mark);
     if (mark != Mark.none) {
         made.marked = made.marked.including(material);
+    }
+    made.letterings.append(graph.textAt(at, "lettering"));
+    if (made.letterings.ptr[material.id].length > 0) {
+        made.lettered = made.lettered.including(material);
     }
 }
 

@@ -127,7 +127,7 @@ struct PlacedLands {
         lands.mapRings = LAND_RINGS;
         lands.mapAzimuths = LAND_AZIMUTHS;
         lands.mapStep = cast(float) LAND_RING_STEP;
-        foreach (plane, ref listed; planes.planes[0 .. planes.count]) {
+        foreach (plane, ref listed; planes.near()) {
             MaybeIndex!uint slot = slotOf(listed.ground);
             if (slot.exists) {
                 Maybe!(Motion!float) toWorld = meshToWorld(world, frames[slot.value].node);
@@ -375,7 +375,7 @@ struct GroundLands {
     void startNext(ref LocalWorld world, ref const LandPlanes planes, ref const PlacedLands placed) {
         uint slot = world.graph.slotOf(world.cameraPosition.node).value;
         Grounds grounds = world.graph.view.ensureGrounds(slot);
-        foreach (ref plane; planes.planes[0 .. planes.count]) {
+        foreach (ref plane; planes.near()) {
             if (land.texels.length == 0 && plane.ground != ROOT && placed.isDue(world, plane.ground)) {
                 MaybeIndex!uint index = groundIndexOf(grounds, plane.ground);
                 if (index.exists) {

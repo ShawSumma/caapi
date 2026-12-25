@@ -2,18 +2,18 @@ module plugins.grounds.grounds;
 
 import contract.api : Api, Declare;
 import contract.content : Content;
-import contract.grounds : GroundKind, Heights, HorosphereForm, Risen, typedTile;
+import contract.grounds : GroundKind, Heights, HorosphereForm, Risen, Tile, typedTile;
 import contract.site : Site, SitePart;
 import contract.tags : KindTag, kindNamed;
+import layout = plugins.backrooms.layout;
+import plugins.backrooms.rooms : Backrooms;
 import blocks = plugins.blocks.blocks;
 import plugins.blocks.lots : reachAbove;
 import plugins.blocks.subway : REACH_BELOW;
 import plugins.blocks.tiles : tileAt;
 import plugins.connector.connector : Connection, footTile, spreadFor;
 import plugins.connector.flight : footSpread;
-import plugins.grounds.tree : Mode, Trunk, TreeMaterials = Materials, growthOf, segment, treeOf;
-import layout = plugins.backrooms.layout;
-import plugins.backrooms.rooms : Backrooms;
+import plugins.tree.tree : Mode, TREE_HEIGHTS, TREE_KIND, TreeMaterials = Materials, Trunk, growthOf, segment, treeOf;
 import plugins.turtle.turtle : SKY_LOOK, Turtle;
 
 struct GroundTables {
@@ -33,7 +33,6 @@ enum string CITY_KIND = "grounds:city";
 enum string BACKROOMS_KIND = "grounds:backrooms";
 enum KindTag CITY_TAG = kindNamed(CITY_KIND);
 enum KindTag BACKROOMS_TAG = kindNamed(BACKROOMS_KIND);
-enum string TREE_KIND = "grounds:tree";
 enum KindTag TREE_TAG = kindNamed(TREE_KIND);
 
 enum string CITY_LOOK = "grounds:city";
@@ -42,7 +41,6 @@ enum string BACKROOMS_LOOK = "grounds:backrooms";
 enum Heights WILD_HEIGHTS = Heights(-double.infinity, double.infinity, 1.5);
 enum Heights CITY_HEIGHTS = Heights(-double.infinity, 1.5, 1.4);
 enum Heights BACKROOMS_HEIGHTS = Heights(0.0, double.infinity, 1.1);
-enum Heights TREE_HEIGHTS = Heights(-double.infinity, 1.5);
 
 struct City {
     Connection how;
@@ -78,30 +76,40 @@ void treeTile(const(Api)* api, Site base, ref const Risen risen, ref const TreeM
     segment!(Mode.paint)(Turtle(api, base), risen.segment, growthOf(api, risen, tree), Trunk.bare, 0, null, null);
 }
 
-void addCity(const(Declare)* declare, KindTag tag, double odds, City city) {
-    const(blocks.Blocks)* streets = city.tables;
-    GroundKind kind = {tag: tag, form: HorosphereForm.solid, odds: odds, tile: &typedTile!(cityTile, City), data: &city, size: City.sizeof};
+void declareWild(const(Declare)* declare, double odds) {
+    GroundKind kind = {tag: WILD_TAG, form: HorosphereForm.terrain, odds: odds};
+    declare.horosphere(declare, &kind);
+}
+
+void declareCity(T)(const(Declare)* declare, KindTag tag, double odds, Tile tile, ref const T data, const(blocks.Blocks)* streets) {
+    GroundKind kind = {tag: tag, form: HorosphereForm.solid, odds: odds, tile: tile, data: &data, size: T.sizeof};
     declare.horosphere(declare, &kind);
     declare.portRule(declare, tag, blocks.mostPortShare(streets.zoning), &blocks.portAt, &streets, streets.sizeof);
     declare.tileReach(declare, tag, reachAbove(streets.zoning), REACH_BELOW);
+}
+
+void declareBackrooms(T)(const(Declare)* declare, double odds, Tile tile, ref const T data, const(Backrooms)* backrooms) {
+    GroundKind kind = {tag: BACKROOMS_TAG, form: HorosphereForm.solid, odds: odds, tile: tile, data: &data, size: T.sizeof};
+    declare.horosphere(declare, &kind);
+    declare.portRule(declare, BACKROOMS_TAG, layout.mostWellShare(*backrooms), &layout.portAt, &backrooms, backrooms.sizeof);
+    declare.tileReach(declare, BACKROOMS_TAG, layout.reachAbove(*backrooms), layout.reachBelow(*backrooms));
+}
+
+void addCity(const(Declare)* declare, KindTag tag, double odds, City city) {
+    declareCity(declare, tag, odds, &typedTile!(cityTile, City), city, city.tables);
     declare.heights(declare, tag, CITY_HEIGHTS);
     declare.look(declare, tag, CITY_LOOK);
 }
 
 void addKinds(const(Declare)* declare, double odds, double treeOdds, const(Connection)* how, layout.Shaft backroomsShaft, const(GroundTables)* tables) {
     Rooms rooms = Rooms(*how, backroomsShaft, &tables.backrooms);
-    const(Backrooms)* backrooms = &tables.backrooms;
-    GroundKind wild = {tag: WILD_TAG, form: HorosphereForm.terrain, odds: odds};
-    declare.horosphere(declare, &wild);
+    declareWild(declare, odds);
     addCity(declare, CITY_TAG, odds, City(*how, &tables.city));
-    GroundKind halls = {tag: BACKROOMS_TAG, form: HorosphereForm.solid, odds: odds, tile: &typedTile!(backroomsTile, Rooms), data: &rooms, size: Rooms.sizeof};
-    declare.horosphere(declare, &halls);
+    declareBackrooms(declare, odds, &typedTile!(backroomsTile, Rooms), rooms, &tables.backrooms);
     GroundKind tree = {tag: TREE_TAG, form: HorosphereForm.upright, odds: treeOdds, tile: &typedTile!(treeTile, TreeMaterials), data: &tables.tree, size: TreeMaterials.sizeof};
     declare.horosphere(declare, &tree);
     declare.foot(declare, WILD_TAG, &footTile, how, Connection.sizeof, footSpread());
     declare.foot(declare, BACKROOMS_TAG, &footTile, how, Connection.sizeof, spreadFor(*how));
-    declare.portRule(declare, BACKROOMS_TAG, layout.mostWellShare(tables.backrooms), &layout.portAt, &backrooms, backrooms.sizeof);
-    declare.tileReach(declare, BACKROOMS_TAG, layout.reachAbove(tables.backrooms), layout.reachBelow(tables.backrooms));
     declare.heights(declare, WILD_TAG, WILD_HEIGHTS);
     declare.heights(declare, BACKROOMS_TAG, BACKROOMS_HEIGHTS);
     declare.heights(declare, TREE_TAG, TREE_HEIGHTS);

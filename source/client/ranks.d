@@ -1,7 +1,7 @@
 module client.ranks;
 
 import core.stdc.math : acoshf;
-import core.stdc.string : memcpy;
+import core.stdc.string : memcpy, memmove;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
@@ -58,20 +58,37 @@ struct Vantage {
 
 struct Ranking {
     Array!ubyte ranks;
+    Array!ubyte sortedRanks;
     Array!ChunkSlot sorted;
+
+    void forget() {
+        ranks.clear();
+    }
+
+    void forgetFirst(size_t count) {
+        size_t left = ranks.length - lowerOf(count, ranks.length);
+        memmove(ranks.ptr, ranks.ptr + ranks.length - left, left);
+        ranks.length = left;
+    }
 
     void release() {
         ranks.release();
+        sortedRanks.release();
         sorted.release();
     }
 }
 
 size_t sortByRank(alias rankOf)(ref Ranking ranking, ChunkSlot[] chunks) {
+    ranking.forget();
+    return resortByRank!rankOf(ranking, chunks);
+}
+
+size_t resortByRank(alias rankOf)(ref Ranking ranking, ChunkSlot[] chunks) {
+    foreach (chunk; chunks[ranking.ranks.length .. $]) {
+        ranking.ranks.append(cast(ubyte) rankOf(chunk));
+    }
     size_t[RANK_COUNT + 1] starts = 0;
-    ranking.ranks.clear();
-    foreach (chunk; chunks) {
-        uint rank = rankOf(chunk);
-        ranking.ranks.append(cast(ubyte) rank);
+    foreach (rank; ranking.ranks.slice()) {
         starts[rank + 1] += 1;
     }
     size_t firsts = starts[PLAYER_RANK + 1];
@@ -79,10 +96,13 @@ size_t sortByRank(alias rankOf)(ref Ranking ranking, ChunkSlot[] chunks) {
         starts[rank] += starts[rank - 1];
     }
     ranking.sorted.resize(chunks.length);
+    ranking.sortedRanks.resize(chunks.length);
     foreach (index, rank; ranking.ranks.slice()) {
         ranking.sorted.ptr[starts[rank]] = chunks[index];
+        ranking.sortedRanks.ptr[starts[rank]] = rank;
         starts[rank] += 1;
     }
     memcpy(chunks.ptr, ranking.sorted.ptr, chunks.length * ChunkSlot.sizeof);
+    memcpy(ranking.ranks.ptr, ranking.sortedRanks.ptr, chunks.length);
     return firsts;
 }

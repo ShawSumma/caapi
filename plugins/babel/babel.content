@@ -1,6 +1,6 @@
 babel-materials materials {
     wall -> base:sandstone
-    step -> base:red-sandstone
+    step -> base:ferric-sandstone
     band -> base:marble
     light -> base:light-panel
     plaza -> base:granite

@@ -2,7 +2,9 @@ module app.scripts.lightfield;
 
 import app.script : Script, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.grounds : BENEATH_EDGES, Beneath, ensureUnderGround;
 import app.scripts.mesh : emptyBesideSolid;
+import walk = app.scripts.walk;
 import app.voidsites : BoulderMaterials;
 import base.array : Array;
 import base.clock : Deadline;
@@ -23,13 +25,12 @@ import contract.material : Material;
 import geometry.cube : CELL_STEPS, Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import walk = app.scripts.walk;
 
 enum float LIT_REACH = 1.5f;
 enum float STREAMED_RADIUS = 4.5f;
 enum double MOST_STREAMING_SECONDS = 60;
 enum string LAMP = "base:light-panel";
-enum string WALL = "base:grey-brick";
+enum string WALL = "base:fired-brick";
 enum uint MOST_DARK_SHARE = 20;
 enum uint SHAFT_DEPTH = 12;
 
@@ -247,8 +248,8 @@ struct RockLight {
 
 void lightRocks(ref Script world) {
     world.defaultWorld();
-    Maybe!Position window = walk.ensureUnderGround(world, walk.Beneath.open);
-    world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    Maybe!Position window = ensureUnderGround(world, Beneath.open);
+    world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", BENEATH_EDGES);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
         world.game.placeAt(window.value, Length(0));

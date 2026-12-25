@@ -106,8 +106,8 @@ immutable Maybe!Key[ACTION_COUNT] HELD_KEYS = [
     Action.back: Maybe!Key.of(Key.back),
     Action.left: Maybe!Key.of(Key.left),
     Action.right: Maybe!Key.of(Key.right),
-    Action.jump: Maybe!Key.of(Key.up),
-    Action.sink: Maybe!Key.of(Key.down),
+    Action.jump: Maybe!Key.of(Key.jump),
+    Action.sink: Maybe!Key.of(Key.sink),
     Action.turnLeft: Maybe!Key.of(Key.yawLeft),
     Action.turnRight: Maybe!Key.of(Key.yawRight),
     Action.lookUp: Maybe!Key.of(Key.pitchUp),
@@ -133,13 +133,6 @@ struct Controls {
 
     static Controls make(const(Extra)[] extras) {
         return Controls(Bindings.defaults(extras));
-    }
-
-    Request keyPressed(ref Game game, const(char)[] name, KeyStroke press, Maybe!char typed) {
-        if (typed.exists) {
-            typeText(game, typed.value);
-        }
-        return keyDown(game, name, press);
     }
 
     Request keyDown(ref Game game, const(char)[] name, KeyStroke press) {
@@ -243,7 +236,7 @@ struct Controls {
                 game.inventory.select(action - Action.slot1);
                 return Request.nothing;
             case Action.use:
-                if (held.has(Key.down)) {
+                if (held.has(Key.sink)) {
                     game.placeBlock();
                 } else {
                     game.interact();
@@ -280,7 +273,7 @@ struct Controls {
             case Action.nextPreset:
                 game.nextPreset();
                 return Request.nothing;
-            case Action.mark:
+            case Action.map:
                 game.toggle(Screen.map);
                 return Request.nothing;
             case Action.nextMark:
@@ -304,7 +297,7 @@ struct Controls {
             case Action.snapshot:
                 return Request.snapshot;
             case Action.drop:
-                if (held.has(Key.down)) {
+                if (held.has(Key.sink)) {
                     dropHeld(game, DropAmount.stack);
                 } else {
                     dropHeld(game, DropAmount.one);

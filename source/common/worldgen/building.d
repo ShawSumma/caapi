@@ -4,6 +4,7 @@ import core.stdc.stdlib : calloc, free, malloc;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.numbers : higherOf, lowerOf;
+import base.sorting : sortStable;
 import base.vector3 : Vec3;
 import common.graph : Graph;
 import common.worldgen.blueprint : Author, Brush, BrushRank, CellBox, Cover, LineSpec, Paint, Painted;
@@ -72,16 +73,16 @@ void collectStrokes(ref const Graph graph, uint slot, ref Array!Stroke into) {
     const(StrokeReach)[] reaches = graph.structures.strokes.reachesAt(graph.idAt(slot));
     Array!BrushRank ranks;
     Array!uint order;
+    Array!uint spare;
     foreach (index, reach; reaches) {
         ranks.append(BrushRank(graph.structures.blueprint.tileRank(reach.owner), Author.init, reach.run));
-        size_t at = order.length;
         order.append(cast(uint) index);
-        while (at > 0 && ranks.ptr[index].isBefore(ranks.ptr[order.ptr[at - 1]])) {
-            order.ptr[at] = order.ptr[at - 1];
-            at -= 1;
-        }
-        order.ptr[at] = cast(uint) index;
     }
+    const(BrushRank)* ranked = ranks.ptr;
+    bool isRankedBefore(uint first, uint second) {
+        return ranked[first].isBefore(ranked[second]);
+    }
+    sortStable!isRankedBefore(order, spare);
     foreach (index; order.slice()) {
         StrokeReach reach = reaches[index];
         const(Painted)* painted = &graph.structures.blueprint.paintedBy(reach.owner);
@@ -98,6 +99,7 @@ void collectStrokes(ref const Graph graph, uint slot, ref Array!Stroke into) {
     }
     ranks.release();
     order.release();
+    spare.release();
 }
 
 struct ChunkLines {
@@ -152,6 +154,11 @@ struct Building {
 
     void stamp(ref const BuildingPlan plan) {
         Array!BrushUse uses;
+        Array!BrushUse spare;
+        const(BrushRank)* ranks = plan.ranks.ptr;
+        bool isUsedBefore(BrushUse first, BrushUse second) {
+            return ranks[first.brush].isBefore(ranks[second.brush]);
+        }
         Paint* paints = cast(Paint*) malloc(cells.cellsPerChunk() * Paint.sizeof);
         foreach (index; 0 .. CORNER_COUNT) {
             Corner corner = cast(Corner) index;
@@ -166,13 +173,14 @@ struct Building {
                 }
             }
             if (uses.length > 0) {
-                sortByRank(uses.slice(), plan.ranks.slice());
+                sortStable!isUsedBefore(uses, spare);
                 stampChunk(paints, found, uses.slice(), plan.brushes.slice());
                 keepChunk(corner, paints[0 .. cells.cellsPerChunk()]);
             }
         }
         free(paints);
         uses.release();
+        spare.release();
     }
 
     void keepChunk(Corner corner, const(Paint)[] paints) {
@@ -328,18 +336,6 @@ bool isCoveredBy(Cover cover, Material existing) {
             return existing == Material.none;
         case Cover.intoSolid:
             return existing != Material.none;
-    }
-}
-
-void sortByRank(BrushUse[] uses, const(BrushRank)[] ranks) {
-    foreach (index; 1 .. uses.length) {
-        BrushUse held = uses[index];
-        size_t slot = index;
-        while (slot > 0 && ranks[held.brush].isBefore(ranks[uses[slot - 1].brush])) {
-            uses[slot] = uses[slot - 1];
-            slot -= 1;
-        }
-        uses[slot] = held;
     }
 }
 

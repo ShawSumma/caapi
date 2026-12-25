@@ -5,20 +5,20 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, lowerOf;
 import base.vector3 : Vec3;
-import geometry.honeycomb : FACE_COUNT, Face;
-import geometry.lorentz : Motion, Point, Vec4;
+import client.camera : Quaternion;
+import client.drawing : ScreenPoint;
+import client.world : LocalWorld;
 import common.graph : Graph;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.structure : nodeToNode;
-import client.camera : Quaternion;
-import client.drawing : ScreenPoint;
-import client.world : LocalWorld;
 import contract.material : Material;
+import geometry.honeycomb : FACE_COUNT, Face;
+import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.items : itemOf;
 import plugins.game.game : Game;
 import plugins.game.hud : Anchor, BLACK, CYAN, GOLD, Hud, NEEDLE_THICKNESS, PANEL, RIM, ROUTE_COLOR, WHITE, faded, swatchOf;
-import plugins.game.marks : ledTo, placeOf;
+import plugins.game.marks : goalPosition, ledTo;
 import plugins.game.usables : isUsable;
 
 enum uint GROWTH_STEPS = 5;
@@ -30,12 +30,12 @@ enum float LINK_THICKNESS = 0.7f;
 enum float UNEXPLORED_SHARE = 0.25f;
 enum float ROUTE_CORRIDOR = 0.06f;
 enum float ROUTE_DOT = 2;
-enum float PLACE_DOT = 1.5f;
+enum float GOAL_DOT = 1.5f;
 enum float FIXTURE_DOT = 1.5f;
 
 struct DiskReach {
     Array!uint seen;
-    Array!uint placeOf;
+    Array!uint orderOf;
     Array!uint queue;
     uint[GROWTH_STEPS + 1] within;
     uint generation;
@@ -61,7 +61,7 @@ struct DiskReach {
         const(NearbyScratch)* nearby = &world.nearby[world.published];
         generation += 1;
         seen.resize(graph.slotCount);
-        placeOf.resize(graph.slotCount);
+        orderOf.resize(graph.slotCount);
         queue.clear();
         visit(start);
         size_t first = 0;
@@ -85,7 +85,7 @@ struct DiskReach {
 
     void visit(uint slot) {
         seen.ptr[slot] = generation;
-        placeOf.ptr[slot] = cast(uint) queue.length;
+        orderOf.ptr[slot] = cast(uint) queue.length;
         queue.append(slot);
     }
 
@@ -95,7 +95,7 @@ struct DiskReach {
 
     void release() {
         seen.release();
-        placeOf.release();
+        orderOf.release();
         queue.release();
     }
 }
@@ -118,7 +118,7 @@ void drawDisk(ref Hud hud, ref const Game game, ScreenPoint center, float radius
         drawDiskNodes(hud, game, center, radius);
         drawRoute(hud, game, center, radius);
         drawFixtures(hud, game, center, radius);
-        drawPlaces(hud, game, center, radius);
+        drawGoals(hud, game, center, radius);
     }
     hud.line(center, ScreenPoint(center.x, center.y - 4 * hud.scale), NEEDLE_THICKNESS * hud.scale, GOLD);
     hud.rect(center.x - hud.scale, center.y - hud.scale, 2 * hud.scale, 2 * hud.scale, WHITE);
@@ -134,9 +134,9 @@ ScreenPoint onDiskOf(ref const Game game, Position target) {
     return diskOf(diskLevel(game) * inFrame);
 }
 
-void drawPlaces(ref Hud hud, ref const Game game, ScreenPoint center, float radius) {
+void drawGoals(ref Hud hud, ref const Game game, ScreenPoint center, float radius) {
     foreach (index; 0 .. game.marks.length + 1) {
-        Maybe!Position target = game.placeOf(cast(uint) index);
+        Maybe!Position target = game.goalPosition(cast(uint) index);
         if (target.exists) {
             uint color = GOLD;
             if (index == 0) {
@@ -146,7 +146,7 @@ void drawPlaces(ref Hud hud, ref const Game game, ScreenPoint center, float radi
                 color = ROUTE_COLOR;
             }
             ScreenPoint at = placed(center, radius, onDiskOf(game, target.value));
-            hud.rect(at.x - PLACE_DOT * hud.scale, at.y - PLACE_DOT * hud.scale, 2 * PLACE_DOT * hud.scale, 2 * PLACE_DOT * hud.scale, color);
+            hud.rect(at.x - GOAL_DOT * hud.scale, at.y - GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, color);
         }
     }
 }
@@ -182,8 +182,8 @@ void drawDiskNodes(ref Hud hud, ref const Game game, ScreenPoint center, float r
         if (from.share > 0) {
             foreach (face; 0 .. FACE_COUNT) {
                 MaybeIndex!uint next = graph.neighborSlot(slot, cast(Face) face);
-                if (next.exists && next.value > slot && hud.growth.isCounted(next.value) && hud.growth.placeOf.ptr[next.value] < nearest.length && hud.disk.ptr[hud.growth.placeOf.ptr[next.value]].share > 0) {
-                    DiskPoint to = hud.disk.ptr[hud.growth.placeOf.ptr[next.value]];
+                if (next.exists && next.value > slot && hud.growth.isCounted(next.value) && hud.growth.orderOf.ptr[next.value] < nearest.length && hud.disk.ptr[hud.growth.orderOf.ptr[next.value]].share > 0) {
+                    DiskPoint to = hud.disk.ptr[hud.growth.orderOf.ptr[next.value]];
                     float share = lowerOf(from.share, to.share);
                     uint color = faded(CYAN, share * UNEXPLORED_SHARE);
                     if (game.isExplored(graph.idAt(slot)) && game.isExplored(graph.idAt(next.value))) {

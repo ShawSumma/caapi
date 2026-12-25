@@ -2,7 +2,7 @@ module app.scripts.ship;
 
 import core.stdc.math : acos, atan2, fabs, fabsf;
 import app.script : Script, StepHook, degrees, materialNamed;
-import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage;
+import app.scripts.claims : Measure, Place, Topic, Trip, claim, link, passage;
 import climb = app.scripts.climb;
 import app.scripts.tests : Branch, DOOR_STAND_LIFT, SECONDS_PER_MINUTE, SHIP_BACK_TURNS, SHIP_CABIN_EDGES, SHIP_CABIN_KINDS, SHIP_CABIN_MIDDLE, SHIP_DOOR_Y, SHIP_FIRST_CABIN_EDGE, SHIP_HEAVY, SHIP_HUB_FLOOR, SHIP_KEEL_EDGE, SHIP_LIGHT, SHIP_LINK_EDGES, SHIP_OUT_X, SHIP_PIVOTS_CHECKED, SHIP_PIVOT_PROBE, SHIP_PIVOT_TURNS, SHIP_PIVOT_WEIGHT, SHIP_PROBE_X, SHIP_PROBE_Y, SHIP_WEIGHT_AGREES, ShipFoot, SownSearch, TALL_RELIEF, TRUNK_CHECKED_CELLS, TRUNK_CROSS, TRUNK_LANDINGS, TRUNK_SAMPLES, TRUNK_SHELL_HIGH, TRUNK_SHELL_LOW, TRUNK_STAND_X, WEIGHT_BAND, cabinKindOf, heldAt, isSlowCabinWeight, onwardArm, otherTrunkUp, sampleTrunk, searchSown, shipArm, shipBeyond, shipGravityAt, shipGround, shipHome, shipPath, trunkSpot, turnAt;
 import walk = app.scripts.walk;
@@ -19,9 +19,9 @@ import common.raycast.graph : GraphCastHit;
 import common.worldgen.gravity : Gravity, Hold, ensureGravityAt;
 import common.worldgen.horospheres : ROOT, edgeOf, ensureNeighbors, ensureReliefAt;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, nodeToNode, turnSite;
-import geometry.lorentz : Shift = Motion, Vec4;
 import contract.material : Material;
 import contract.site : Turn;
+import geometry.lorentz : Shift = Motion, Vec4;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.clones : Clone, deleteClone, toggleRecording;
 import plugins.game.game : RouteWaypoint;
@@ -58,16 +58,16 @@ void shipGardens(ref Script world) {
     if (!world.isFailed) {
         foreach (edge; GARDEN_EDGES) {
             SiteFrame along = shipPath(world, arm, edge);
-            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_LAMP_X, GARDEN_LAMP_Y, GARDEN_LAMP_Z), "base:sunlight")) {
+            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_LAMP_X, GARDEN_LAMP_Y, GARDEN_LAMP_Z), "base:sunlight")) {
                 lit += 1;
             }
-            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y, GARDEN_LAMP_Z), "base:dirt")) {
+            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y, GARDEN_LAMP_Z), "base:dirt")) {
                 beds += 1;
             }
-            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), "engine:air")) {
+            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), "engine:air")) {
                 open += 1;
             }
-            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-wood")) {
+            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-wood")) {
                 trees += 1;
             }
         }
@@ -124,10 +124,11 @@ float spokeWeight(ref Script world, SiteFrame arm, int fromPivot, float up) {
     SiteFrame near = graph.view.moveToLevel(forwarded(spoke, edge), 0);
     return (*graph).ensureGravityAt(walk.columnPosition(world, near, SHIP_PROBE_X, SHIP_SPOKE_Y, height - edge * cells)).strength;
 }
+
 enum float SHIP_BAY_NEAR_END = 0.5f;
 enum float SHIP_BAY_WEIGHT = 0.5f;
 immutable int[SHIP_CABIN_KINDS] SHIP_BAY_EDGES = [4, 3, 2];
-immutable string[4] SHIP_LIGHT_SHOP = ["pharmacology:press", "pharmacology:lab", "pharmacology:bench", "pharmacology:catalog"];
+immutable string[4] SHIP_LIGHT_SHOP = ["pharmacology:press", "pharmacology:lab", "pharmacology:bench", "pharmacology:book-finder"];
 immutable string[3] SHIP_MIDDLE_SHOP = ["game:workbench", "game:furnace", "game:anvil"];
 immutable string[4] SHIP_CROPS = ["base:fern", "base:flower", "base:moss", "base:thornbush"];
 
@@ -135,7 +136,7 @@ void shipShops(ref Script world) {
     world.structure("ship");
     uint light = shipPiecesNear(world, shipPath(world, shipArm(world, ShipFoot.scene, 0), SHIP_SHOP_EDGE), SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_LIGHT_SHOP[]);
     uint middle = shipPiecesNear(world, shipPath(world, shipArm(world, ShipFoot.scene, 1), SHIP_SHOP_EDGE), SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_MIDDLE_SHOP[]);
-    world.claim(Topic.structures, "A light cabin of the Ship has a press, a lab, a breeding bench and a catalog desk, and a middle cabin a workbench, a furnace and an anvil.", light == SHIP_LIGHT_SHOP.length && middle == SHIP_MIDDLE_SHOP.length, Measure.of("found in the light cabin", light), Measure.of("found in the middle cabin", middle));
+    world.claim(Topic.structures, "A light cabin of the Ship has a press, a lab, a breeding bench and a book finder, and a middle cabin a workbench, a furnace and an anvil.", light == SHIP_LIGHT_SHOP.length && middle == SHIP_MIDDLE_SHOP.length, Measure.of("found in the light cabin", light), Measure.of("found in the middle cabin", middle));
 }
 
 void shipBays(ref Script world) {
@@ -157,7 +158,7 @@ void shipBays(ref Script world) {
             farmed += 1;
         }
     }
-    world.link(Topic.structures, Topic.plants, "Each tether of the Ship passes through farm bays with plants in them, along the stretch where its weight passes a half.", farmed == SHIP_CABIN_KINDS && weighed == SHIP_CABIN_KINDS, Measure.of("tethers with plants", farmed), Measure.of("whose bay spans weight one half", weighed));
+    world.link(Topic.structures, Topic.plants, "Each cable of the Ship passes through farm bays with plants in them, along the stretch where its weight passes a half.", farmed == SHIP_CABIN_KINDS && weighed == SHIP_CABIN_KINDS, Measure.of("cables with plants", farmed), Measure.of("whose bay spans weight one half", weighed));
 }
 
 enum float SHIP_FOOT_PLAZA_X = -5.5f;
@@ -284,8 +285,8 @@ void shipSideRooms(ref Script world) {
             weighed += 1;
         }
     }
-    world.claim(Topic.structures, "Each tether of the Ship has a side room a body can walk into from its stair, on the stretch that passes 0.7 of a ground's weight toward a light cabin, 0.85 toward a middle one and 1.2 toward a heavy one.", entered == SHIP_CABIN_KINDS && weighed == SHIP_CABIN_KINDS, Measure.of("rooms walked into", entered), Measure.of("at their stated weight", weighed));
-    world.claim(Topic.gravity, "Between a tether and the rooms off it down does not swing and weight does not cut: walking from the stair into a side room or a farm bay and back, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", entered == SHIP_CABIN_KINDS && bays == SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("farm bays walked into", bays), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
+    world.claim(Topic.structures, "Each cable of the Ship has a side room a body can walk into from its stair, on the stretch that passes 0.7 of a ground's weight toward a light cabin, 0.85 toward a middle one and 1.2 toward a heavy one.", entered == SHIP_CABIN_KINDS && weighed == SHIP_CABIN_KINDS, Measure.of("rooms walked into", entered), Measure.of("at their stated weight", weighed));
+    world.claim(Topic.gravity, "Between a cable and the rooms off it down does not swing and weight does not cut: walking from the stair into a side room or a farm bay and back, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", entered == SHIP_CABIN_KINDS && bays == SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("farm bays walked into", bays), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
 }
 
 enum float SHIP_DOOR_AISLE = 0;
@@ -380,7 +381,7 @@ void shipDown(ref Script world) {
             }
         }
     }
-    world.claim(Topic.gravity, "Both of a cabin's doors onto its tethers keep down where it is: walking from the top deck through either end of a light, a middle or a heavy cabin and on up the stair, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", doors == 2 * SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("doors walked through", doors), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
+    world.claim(Topic.gravity, "Both of a cabin's doors onto its cables keep down where it is: walking from the top deck through either end of a light, a middle or a heavy cabin and on up the stair, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", doors == 2 * SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("doors walked through", doors), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
     SiteFrame arm = shipArm(world, ShipFoot.scene, SHIP_MIDDLE_CABIN);
     Graph* graph = &world.game.world.graph;
     addDoorStops(world, arm, ShipEnd.far, SHIP_TETHER_EDGES * cells, stops);
@@ -393,7 +394,7 @@ void shipDown(ref Script world) {
     GravityWatch climbing;
     bool arrived = walksStops(world, stops, climbing);
     float weight = (*graph).ensureGravityAt(world.game.characterState.position).strength;
-    world.claim(Topic.gravity, "Up the tether at a cabin's far end, as up the near one, down never swings: all the way from the top deck into the next pivot it turns by less than two degrees from one step to the next.", arrived && fabs(weight - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES && climbing.mostTurn < MOST_DOWN_TURN && climbing.mostWeight < MOST_WEIGHT_STEP, Measure.of("stops", stops.count), Measure.of("weight where it ended", weight), Measure.of("largest turn in one step, in degrees", climbing.mostTurn), Measure.of("largest change of weight in one step", climbing.mostWeight));
+    world.claim(Topic.gravity, "Up the cable at a cabin's far end, as up the near one, down never swings: all the way from the top deck into the next hinge it turns by less than two degrees from one step to the next.", arrived && fabs(weight - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES && climbing.mostTurn < MOST_DOWN_TURN && climbing.mostWeight < MOST_WEIGHT_STEP, Measure.of("stops", stops.count), Measure.of("weight where it ended", weight), Measure.of("largest turn in one step, in degrees", climbing.mostTurn), Measure.of("largest change of weight in one step", climbing.mostWeight));
 }
 
 enum uint SOWN_SEARCHED = 2187;
@@ -490,11 +491,11 @@ void shipConnected(ref Script world) {
     double minutes = (world.time.value - began) / SECONDS_PER_MINUTE;
     float weight = world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength;
     size_t stops = world.game.world.graph.structures.blueprint.route.length;
-    world.claim(Topic.structures, "From the ground a body can walk up the trunk into the keel of a middle cabin, up through its decks and along its tether to a pivot of the Ship, without ever leaving the world.", reached == stops && world.isOnGround() && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES, Measure.of("stops reached", reached), Measure.of("started this high", started), Measure.of("ended this high", world.altitude().value), Measure.of("weight where it ended", weight), Measure.of("minutes the test walker took", minutes));
-    world.claim(Topic.gravity, "The Ship's weight never cuts: all the way from the ground to a pivot it changes by less than a fiftieth of a gravity from one step to the next.", watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("largest change in one step", watch.mostWeight));
-    world.claim(Topic.gravity, "Down in the Ship never swings: all the way from the ground to a pivot its direction turns by less than two degrees from one step to the next.", watch.mostTurn < MOST_DOWN_TURN, Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("steps watched", watch.steps));
-    world.passage(Place.trunkFoot, Place.trunk, Way.walked, reached == stops);
-    world.passage(Place.trunk, Place.shipPivot,Way.walked, reached == stops && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES);
+    world.claim(Topic.structures, "From the ground a body can walk up the trunk into the keel of a middle cabin, up through its decks and along its cable to a hinge of the Ship, without ever leaving the world.", reached == stops && world.isOnGround() && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES, Measure.of("stops reached", reached), Measure.of("started this high", started), Measure.of("ended this high", world.altitude().value), Measure.of("weight where it ended", weight), Measure.of("minutes the test walker took", minutes));
+    world.claim(Topic.gravity, "The Ship's weight never cuts: all the way from the ground to a hinge it changes by less than a fiftieth of a gravity from one step to the next.", watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("largest change in one step", watch.mostWeight));
+    world.claim(Topic.gravity, "Down in the Ship never swings: all the way from the ground to a hinge its direction turns by less than two degrees from one step to the next.", watch.mostTurn < MOST_DOWN_TURN, Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("steps watched", watch.steps));
+    world.passage(Place.trunkFoot, Place.trunk, Trip.walked, reached == stops);
+    world.passage(Place.trunk, Place.shipPivot, Trip.walked, reached == stops && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES);
 }
 
 enum int CORNER_CELLS = 9;
@@ -543,7 +544,7 @@ void shipDefaultClimb(ref Script world) {
     float wanted = CLIMBED_EDGES * world.game.world.graph.view.edgeOf() * CLIMBED_SHARE;
     bool climbed = count > 0 && reached == count && world.isOnGround() && gained > wanted;
     world.claim(Topic.structures, "In Worlds a body standing outside the trunk's door walks in and climbs its stair.", climbed, Measure.of("landing stops climbed", reached), Measure.of("height gained", gained));
-    world.passage(Place.trunkFoot, Place.trunk, Way.walked, climbed);
+    world.passage(Place.trunkFoot, Place.trunk, Trip.walked, climbed);
 }
 
 enum double HIKE_SECONDS = 90;
@@ -596,7 +597,7 @@ void shipHike(ref Script world) {
     double began = hike.began;
     bool arrived = walking;
     world.claim(Topic.navigation, "In Worlds a body can walk from where it starts to the foot of the ship's trunk, steering at it and round the trunk to its door, jumping what blocks it and stepping aside when stuck.", arrived, Measure.of("distance at the start", away), Measure.of("distance left", left), Measure.of("times it stepped aside", dodges), Measure.of("seconds", world.time.value - began));
-    world.passage(Place.worldStart, Place.trunkFoot, Way.walked, arrived);
+    world.passage(Place.worldStart, Place.trunkFoot, Trip.walked, arrived);
 }
 
 bool hikeTo(ref Script world, Position door, ref Hike hike) {
@@ -618,15 +619,15 @@ bool hikeTo(ref Script world, Position door, ref Hike hike) {
             if (dodges % 4 >= 2) {
                 side = Key.right;
             }
-            world.press(HIKE_DODGE_SECONDS, side, Key.forward, Key.up);
+            world.press(HIKE_DODGE_SECONDS, side, Key.forward, Key.jump);
             world.hold(Key.forward);
             dodges += 1;
             progressed = world.time.value;
         } else {
             world.look(toward.yaw, degrees(0));
-            world.release(Key.up);
+            world.release(Key.jump);
             if (world.isOnGround() && world.horizontalSpeed().value < walk.BLOCKED_SPEED) {
-                world.hold(Key.up);
+                world.hold(Key.jump);
             }
             world.step();
         }
@@ -653,7 +654,7 @@ void shipDefaultWorld(ref Script world) {
     SiteFrame home = shipHome(world, ShipFoot.found);
     Maybe!uint keel = cabinKindOf(shipGravityAt(world, home, SHIP_CABIN_MIDDLE, SHIP_PROBE_X));
     float pivot = shipGravityAt(world, home, 0, SHIP_PROBE_X).strength;
-    world.claim(Topic.structures, "The trunk and the Ship are in Worlds itself: the trunk nearest where the world starts is the same block for block as the one the test walker climbs, and a middle cabin and its pivot hang over it.", differing == 0 && walked.length == TRUNK_SAMPLES && keel.exists && keel.value == 1 && fabs(pivot - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES, Measure.of("cells compared", walked.length), Measure.of("cells differing", differing), Measure.of("weight at the pivot", pivot));
+    world.claim(Topic.structures, "The trunk and the Ship are in Worlds itself: the trunk nearest where the world starts is the same block for block as the one the test walker climbs, and a middle cabin and its hinge hang over it.", differing == 0 && walked.length == TRUNK_SAMPLES && keel.exists && keel.value == 1 && fabs(pivot - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES, Measure.of("cells compared", walked.length), Measure.of("cells differing", differing), Measure.of("weight at the hinge", pivot));
     walked.release();
     found.release();
 }
@@ -674,14 +675,14 @@ void shipPivotRooms(ref Script world) {
             world.game.generateWithin(at, Length(world.game.blockLength().value));
             Maybe!Material held = walk.generatedAt(world, at);
             foreach (index, material; SHIP_PIVOT_ROOM_MARKS) {
-                if (held.exists && walk.nameOf(world,held) == material) {
+                if (held.exists && walk.nameOf(world, held) == material) {
                     seen[index] += 1;
                 }
             }
         }
         heading = graph.view.turnSite(heading, Turn.right);
     }
-    world.claim(Topic.structures, "Each of the three arms of the pivot over the trunk is furnished differently, as a reactor deck, a catch station and a bearing housing: at one and the same spot the first has the glass of its conversion bay, the second a wooden rack and the third nothing.", seen[0] == 1 && seen[1] == 1 && seen[2] == 1, Measure.of("arms with glass there", seen[0]), Measure.of("with a rack", seen[1]), Measure.of("with nothing", seen[2]));
+    world.claim(Topic.structures, "Each of the three arms of the hinge over the trunk is furnished differently, as a reactor deck, a catch station and a bearing housing: at one and the same spot the first has the glass of its conversion bay, the second a wooden rack and the third nothing.", seen[0] == 1 && seen[1] == 1 && seen[2] == 1, Measure.of("arms with glass there", seen[0]), Measure.of("with a rack", seen[1]), Measure.of("with nothing", seen[2]));
 }
 
 enum int SHIP_DOOR_DECK = 2;
@@ -853,7 +854,7 @@ void shipTwoHands(ref Script world) {
     turnAt(world, feed);
     uint closedAlone = stepsDone(world.game, card);
     turnAt(world, feed);
-    world.claim(Topic.movement, "A bypass handle stays at its detent only while use is held on it, and falls back the moment it is let go; closing the pivot feed while the handle is down counts for nothing on the card.", stayed && fell && alone == 2 && closedAlone == 2, Measure.of("steps counted after lifting alone", alone), Measure.of("after closing the feed with the handle down", closedAlone));
+    world.claim(Topic.movement, "A bypass handle stays at the notch only while use is held on it, and falls back the moment it is let go; closing the hinge breaker while the handle is down counts for nothing on the card.", stayed && fell && alone == 2 && closedAlone == 2, Measure.of("steps counted after lifting alone", alone), Measure.of("after closing the feed with the handle down", closedAlone));
     toggleRecording(world.game);
     world.wait(walk.SETTLE_SECONDS);
     aimAt(world, walk.columnPosition(world, room.near, SHIP_BUS_X + 0.5f, room.deck + SHIP_BUS_RISE, SHIP_HANDLE_ALONG));
@@ -879,7 +880,7 @@ void shipTwoHands(ref Script world) {
         bool latched = heldAt(world, handle) == world.game.materialNamed("ship:handle-full");
         turnAt(world, second);
         bool lit = heldAt(world, lamp) == world.game.materialNamed("base:light-panel");
-        world.link(Topic.movement, Topic.structures, "A clone replaying a held use is a second hand: while it keeps the bypass handle at its detent, closing the pivot feed counts, and the card runs on to lit lamps.", heldByClone && closed == 3 && latched && lit && stepsDone(world.game, card) == BUS_CARD_STEPS, Measure.of("steps counted with the clone holding", closed), Measure.of("steps done at the end", stepsDone(world.game, card)));
+        world.link(Topic.movement, Topic.structures, "A clone replaying a held use is a second hand: while it keeps the bypass handle at the notch, closing the hinge breaker counts, and the card runs on to lit lamps.", heldByClone && closed == 3 && latched && lit && stepsDone(world.game, card) == BUS_CARD_STEPS, Measure.of("steps counted with the clone holding", closed), Measure.of("steps done at the end", stepsDone(world.game, card)));
     }
 }
 
@@ -929,8 +930,8 @@ void shipLattice(ref Script world) {
             threeKinds += 1;
         }
     }
-    world.claim(Topic.structures, "Every pivot of the Ship within four links of the one over the trunk holds one light, one middle and one heavy cabin, at weights 1.0, 1.4 and 1.8, or each of those times (43/45) squared in a cabin that turns in 45 seconds.", next == SHIP_PIVOTS_CHECKED && threeKinds == next, Measure.of("pivots visited", next), Measure.of("holding one of each", threeKinds));
-    world.claim(Topic.structures, "Every cabin of the Ship hangs between two pivots, a link of 28 edges apart, and a pivot weighs a fiftieth of the ground's weight.", cabins > 0 && joined == cabins, Measure.of("links followed", cabins), Measure.of("ending in a pivot", joined));
+    world.claim(Topic.structures, "Every hinge of the Ship within four links of the one over the trunk holds one light, one middle and one heavy cabin, at weights 1.0, 1.4 and 1.8, or each of those times (43/45) squared in a cabin that turns in 45 seconds.", next == SHIP_PIVOTS_CHECKED && threeKinds == next, Measure.of("hinges visited", next), Measure.of("holding one of each", threeKinds));
+    world.claim(Topic.structures, "Every cabin of the Ship hangs between two hinges, a link of 28 edges apart, and a hinge weighs a fiftieth of the ground's weight.", cabins > 0 && joined == cabins, Measure.of("links followed", cabins), Measure.of("ending in a hinge", joined));
 }
 
 struct SlowCabin {
@@ -1001,7 +1002,7 @@ void readSlowBands(ref Script world, SlowCabin cabin) {
     SiteFrame up = graph.view.turnSite(graph.view.turnSite(bottom, Turn.pitchUp), Turn.pitchUp);
     uint expected = BANDS_OF_KIND[cabin.kind];
     uint found = 0;
-    uint short_ = 0;
+    uint lacked = 0;
     float least = float.infinity;
     float apart = 0;
     Material band = world.game.materialNamed(WEIGHT_BAND);
@@ -1031,14 +1032,14 @@ void readSlowBands(ref Script world, SlowCabin cabin) {
                         least = lowerOf(least, lacking);
                         apart = higherOf(apart, fabsf(reading.value - weighed));
                         if (lacking > SHIP_LEAST_SHORT) {
-                            short_ += 1;
+                            lacked += 1;
                         }
                     }
                 }
             }
         }
     }
-    world.claim(Topic.structures, "A weight band reads the weight where it stands, so in a 45 s ship each one reads short of the tenth it was painted at.", found == expected && short_ == found && apart < SHIP_WEIGHT_AGREES, Measure.of("kind of cabin", cabin.kind), Measure.of("bands on its trunk", expected), Measure.of("read", found), Measure.of("reading short", short_), Measure.of("by at least", least), Measure.of("farthest from the weight there", apart));
+    world.claim(Topic.structures, "A weight band reads the weight where it stands, so in a 45 s ship each one reads short of the tenth it was painted at.", found == expected && lacked == found && apart < SHIP_WEIGHT_AGREES, Measure.of("kind of cabin", cabin.kind), Measure.of("bands on its trunk", expected), Measure.of("read", found), Measure.of("reading short", lacked), Measure.of("by at least", least), Measure.of("farthest from the weight there", apart));
 }
 
 void shipSlowBands(ref Script world) {
@@ -1177,7 +1178,7 @@ void shipEndless(ref Script world) {
         }
     }
     size_t far = graph.structures.blueprint.placed.brushes.length - before;
-    world.claim(Topic.structures, "The Ship goes on as far as it is followed: twelve links out from the pivot over the trunk, every pivot passed still holds one cabin of each kind, and twice the way has laid less than three times as many blocks' worth of brushes, though the Ship branches at every pivot.", whole == SHIP_FAR_LINKS && near > 0 && far < SHIP_MOST_GROWTH * near, Measure.of("pivots holding one of each", whole), Measure.of("brushes laid in six links", near), Measure.of("brushes laid in twelve", far));
+    world.claim(Topic.structures, "The Ship goes on as far as it is followed: twelve links out from the hinge over the trunk, every hinge passed still holds one cabin of each kind, and twice the way has laid less than three times as many blocks' worth of brushes, though the Ship branches at every hinge.", whole == SHIP_FAR_LINKS && near > 0 && far < SHIP_MOST_GROWTH * near, Measure.of("hinges holding one of each", whole), Measure.of("brushes laid in six links", near), Measure.of("brushes laid in twelve", far));
 }
 
 enum uint SHIP_ORDER_LINKS = 4;
@@ -1301,13 +1302,13 @@ void shipOtherTrunk(ref Script world) {
             world.press(SHIP_OUT_SECONDS, Key.forward);
         }
         world.wait(walk.SETTLE_SECONDS);
-        const(char)[] under = walk.nameOf(world,walk.lookBelow(world));
+        const(char)[] under = walk.nameOf(world, walk.lookBelow(world));
         Gravity outside = (*graph).ensureGravityAt(world.game.characterState.position);
         bool offPlaza = under != "base:gabbro" && under != "ship:hull";
         bool stood = left == leaving.length && world.isOnGround() && offPlaza && outside.hold == Hold.pulled && fabs(outside.strength - SHIP_MONU_WEIGHT) < SHIP_WEIGHT_AGREES;
-        world.claim(Topic.structures, "The trunk under a cabin that is not over the starting ground comes down on a ground of its own: a body walks from the top of a heavy cabin's trunk to its bottom and out of the door, and stands there on a moon that pulls twice as hard as the starting ground.",down && stood, Measure.of("stairs walked down", reached), Measure.of("stairs", count - 1), Measure.of("weight inside at the bottom", weight), Measure.of("pull outside", outside.strength), Measure.of("standing on", under));
+        world.claim(Topic.structures, "The trunk under a cabin that is not over the starting ground comes down on a ground of its own: a body walks from the top of a heavy cabin's trunk to its bottom and out of the door, and stands there on a moon that pulls twice as hard as the starting ground.", down && stood, Measure.of("stairs walked down", reached), Measure.of("stairs", count - 1), Measure.of("weight inside at the bottom", weight), Measure.of("pull outside", outside.strength), Measure.of("standing on", under));
         if (down && stood) {
-            world.passage(Place.otherTrunk, Place.otherGround, Way.walked, true);
+            world.passage(Place.otherTrunk, Place.otherGround, Trip.walked, true);
         }
     }
 }

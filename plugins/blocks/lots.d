@@ -4,12 +4,12 @@ import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import plugins.blocks.blocks : AROUND, District, FRONT, Materials, Root, Zoning, isOnRiver, probeOwner, probeRootVertex, quartersOf;
+import plugins.blocks.blocks : District, FRONT, Materials, Root, Zoning, isOnRiver, probeOwner, probeRootVertex;
 import plugins.blocks.river : UNDER_DECK;
 import plugins.buildings.building : Form, Palette, Plot, Spec, Traits, pickCrown, widened;
 import types = plugins.buildings.types;
 import plugins.connector.connector : connect;
-import plugins.turtle.turtle : FACE_CORNERS, PERCENT, PORT, Side, Turtle, boxOf, floorDiv, higherOf, isWithin, lowerOf, mixed, upright;
+import plugins.turtle.turtle : CORNER_WAYS, FACE_CORNERS, PERCENT, PORT, Side, Turtle, aroundCorner, at, boxOf, boxesAround, centered, floorDiv, higherOf, isWithin, lowerOf, mixed, rimBoxes, upright;
 
 enum ulong SEED_SALT = 0x53454544;
 enum ulong BED_SALT = 0x42454453;
@@ -50,7 +50,7 @@ void tree(Turtle tower, int x, int y, ref const Materials materials) {
     tower.paint(materials.leaves, boxOf(Span(x - 2, x + 2), Span(y - 1, y + 1), Span(5, 7)));
     tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 2, y + 2), Span(5, 7)));
     tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 1, y + 1), Span(8, 9)));
-    tower.paint(materials.trunk, boxOf(Span(x, x), Span(y, y), Span(1, 7)));
+    tower.paint(materials.trunk, boxOf(at(x), at(y), Span(1, 7)));
 }
 
 void pave(Area area, Material material) {
@@ -58,30 +58,25 @@ void pave(Area area, Material material) {
 }
 
 void paveAroundPort(Area area, Material material) {
-    Span hole = Span(-PORT, PORT - 1);
-    Span ground = Span(-1, 0);
-    Span before = Span(area.side.low, hole.low - 1);
-    Span after = Span(hole.high + 1, area.side.high);
-    area.tower.paint(material, boxOf(before, area.side, ground));
-    area.tower.paint(material, boxOf(after, area.side, ground));
-    area.tower.paint(material, boxOf(hole, before, ground));
-    area.tower.paint(material, boxOf(hole, after, ground));
+    Span hole = centered(PORT);
+    foreach (box; boxesAround(area.side, area.side, hole, hole, Span(-1, 0))) {
+        area.tower.paint(material, box);
+    }
 }
 
 void portRing(Turtle tower, Material material, Span z) {
-    Span ring = Span(-PORT - 1, PORT);
-    foreach (end; [ring.low, ring.high]) {
-        tower.paint(material, boxOf(Span(end, end), ring, z));
-        tower.paint(material, boxOf(ring, Span(end, end), z));
+    Span ring = centered(PORT + 1);
+    foreach (box; rimBoxes(ring, ring, z)) {
+        tower.paint(material, box);
     }
 }
 
 void portFrame(Turtle tower, ref const Materials materials) {
-    portRing(tower, materials.kerb, Span(1, 1));
-    portRing(tower, materials.frame, Span(PORT_FRAME, PORT_FRAME));
+    portRing(tower, materials.kerb, at(1));
+    portRing(tower, materials.frame, at(PORT_FRAME));
     foreach (x; [-PORT - 1, PORT]) {
         foreach (y; [-PORT - 1, PORT]) {
-            tower.paint(materials.frame, boxOf(Span(x, x), Span(y, y), Span(1, PORT_FRAME)));
+            tower.paint(materials.frame, boxOf(at(x), at(y), Span(1, PORT_FRAME)));
         }
     }
 }
@@ -97,32 +92,32 @@ void plant(Area area, ref const Materials materials) {
 }
 
 void fountain(Turtle tower, ref const Materials materials) {
-    Span basin = Span(-FOUNTAIN_HALF, FOUNTAIN_HALF - 1);
-    Span middle = Span(-1, 0);
-    tower.paint(materials.basin, boxOf(basin, basin, Span(1, 1)));
-    tower.paint(materials.water, boxOf(widened(basin, -1), widened(basin, -1), Span(1, 1)));
+    Span basin = centered(FOUNTAIN_HALF);
+    Span middle = centered(1);
+    tower.paint(materials.basin, boxOf(basin, basin, at(1)));
+    tower.paint(materials.water, boxOf(widened(basin, -1), widened(basin, -1), at(1)));
     tower.paint(materials.basin, boxOf(middle, middle, Span(1, 2)));
-    tower.paint(materials.water, boxOf(middle, middle, Span(3, 3)));
+    tower.paint(materials.water, boxOf(middle, middle, at(3)));
 }
 
 void pond(Area area, ref const Materials materials) {
     Span wide = widened(area.side, -1);
     Span narrow = widened(area.side, -3);
-    area.tower.paint(materials.pondBed, boxOf(wide, narrow, Span(-1, -1)));
-    area.tower.paint(materials.pondBed, boxOf(narrow, wide, Span(-1, -1)));
-    area.tower.paint(materials.water, boxOf(wide, narrow, Span(0, 0)));
-    area.tower.paint(materials.water, boxOf(narrow, wide, Span(0, 0)));
+    area.tower.paint(materials.pondBed, boxOf(wide, narrow, at(-1)));
+    area.tower.paint(materials.pondBed, boxOf(narrow, wide, at(-1)));
+    area.tower.paint(materials.water, boxOf(wide, narrow, at(0)));
+    area.tower.paint(materials.water, boxOf(narrow, wide, at(0)));
 }
 
 void garden(Area area, ulong seed, ref const Materials materials) {
-    Span path = Span(-GARDEN_PATH, GARDEN_PATH - 1);
-    Span ground = Span(0, 0);
+    Span path = centered(GARDEN_PATH);
+    Span ground = at(0);
     area.tower.paint(materials.path, boxOf(path, area.side, ground));
     area.tower.paint(materials.path, boxOf(area.side, path, ground));
     uint bed = 0;
     foreach (x; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
         foreach (y; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
-            area.tower.paint(materials.beds.items[mixed(seed, BED_SALT + bed) % materials.beds.count], boxOf(x, y, Span(1, 1)));
+            area.tower.paint(materials.beds.items[mixed(seed, BED_SALT + bed) % materials.beds.count], boxOf(x, y, at(1)));
             bed += 1;
         }
     }
@@ -146,7 +141,7 @@ void outcrop(Area area, ulong seed, ref const Materials materials) {
         int tall = 1 + cast(int)((rolled >> 16) % MOST_STONE);
         foreach (level; 0 .. tall) {
             int half = STONE_HALF - level / 2;
-            area.tower.paint(materials.outcrop, boxOf(Span(x - half, x + half), Span(y - half, y + half - 1), Span(level + 1, level + 1)));
+            area.tower.paint(materials.outcrop, boxOf(Span(x - half, x + half), Span(y - half, y + half - 1), at(level + 1)));
         }
     }
 }
@@ -156,7 +151,7 @@ void parking(Area area, ref const Materials materials) {
     int x = area.side.low + 1;
     while (x <= area.side.high) {
         foreach (y; [Span(area.side.low + 1, area.side.low + 4), Span(area.side.high - 4, area.side.high - 1)]) {
-            area.tower.paint(materials.marking, boxOf(Span(x, x), y, Span(0, 0)));
+            area.tower.paint(materials.marking, boxOf(at(x), y, at(0)));
         }
         x += PARKING_SPACING;
     }
@@ -330,12 +325,12 @@ struct TilePlan {
     }
 }
 
-Turtle rootSiteAmong(ref const Turtle[AROUND] quarters, ref const Root root) {
+Turtle rootSiteAmong(ref const Turtle[CORNER_WAYS] quarters, ref const Root root) {
     size_t index = 0;
-    while (index < AROUND && quarters[index].probeHash(SitePart.face) != root.face) {
+    while (index < CORNER_WAYS && quarters[index].probeHash(SitePart.face) != root.face) {
         index += 1;
     }
-    if (index < AROUND) {
+    if (index < CORNER_WAYS) {
         return quarters[index];
     } else {
         return quarters[0];
@@ -351,7 +346,7 @@ Chosen routeBuilding(Turtle site, ref const Root root) {
     return chosen;
 }
 
-LotPlan lotAt(ref const Turtle[AROUND] quarters, ref const District district, ref const Root root) {
+LotPlan lotAt(ref const Turtle[CORNER_WAYS] quarters, ref const District district, ref const Root root) {
     bool rooted = probeRootVertex(quarters[0], root);
     bool plaza = rooted && root.isRisen();
     if (!plaza) {
@@ -479,7 +474,7 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
 
 void planTile(Planning planning)(ref const Turtle[FACE_CORNERS] corners, ref const District district, ref const Root root, ref TilePlan plan) {
     foreach (corner; corners) {
-        Turtle[AROUND] quarters = quartersOf(corner);
+        Turtle[CORNER_WAYS] quarters = aroundCorner(corner);
         if (probeOwner(quarters)) {
             LotPlan made = lotAt(quarters, district, root);
             settleLot!planning(made, root);
@@ -559,8 +554,7 @@ Holdings holdingsOf(ref const TilePlan plan, ulong face) {
 Turtle ownerOf(Turtle corner) {
     Turtle owner = corner;
     ulong most = corner.probeHash(SitePart.face);
-    Turtle[AROUND] quarters = quartersOf(corner);
-    foreach (quarter; quarters[1 .. $]) {
+    foreach (quarter; aroundCorner(corner)[1 .. $]) {
         ulong hash = quarter.probeHash(SitePart.face);
         if (hash > most) {
             most = hash;
@@ -570,7 +564,7 @@ Turtle ownerOf(Turtle corner) {
     return owner;
 }
 
-float reachToward(ulong edge, ref const Turtle[AROUND] quarters, Spot at) {
+float reachToward(ulong edge, ref const Turtle[CORNER_WAYS] quarters, Spot at) {
     if (quarters[0].probeHash(SitePart.edge) == edge) {
         return at.x;
     } else if (quarters[1].probeHash(SitePart.edge) == edge) {
@@ -583,7 +577,7 @@ float reachToward(ulong edge, ref const Turtle[AROUND] quarters, Spot at) {
 }
 
 Spot spotInLot(ref const HeldLot lot, Turtle quarter, Spot at) {
-    Turtle[AROUND] quarters = quartersOf(quarter);
+    Turtle[CORNER_WAYS] quarters = aroundCorner(quarter);
     return Spot(reachToward(lot.ahead, quarters, at), reachToward(lot.aside, quarters, at), at.z);
 }
 

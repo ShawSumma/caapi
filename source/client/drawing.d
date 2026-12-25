@@ -34,6 +34,8 @@ enum MarkerLook : uint {
 
 enum uint CUBE_VERTICES = 36;
 enum uint[2] OPEN_CORNERS = [uint.max, uint.max];
+enum uint OCCLUSION_BITS = 2;
+enum uint OCCLUSION_LEVELS = (1 << OCCLUSION_BITS) - 1;
 
 struct Marker {
     Mat4!float frame;

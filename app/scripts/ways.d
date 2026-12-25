@@ -1,39 +1,43 @@
 module app.scripts.ways;
 
 import core.stdc.math : cosh, fabs;
-import base.array : Array;
-import base.maybe : Maybe;
-import base.numbers : PI, higherOf, lowerOf;
-import plugins.turtle.turtle : Found;
-import base.units : Length, Time;
-import base.vector3 : Vec3;
-import common.character.controller : MovementMode;
 import core.stdc.stdlib : calloc, free;
-import common.content.content : contentApi;
-import common.content.load : Loaded;
-import contract.content : Content;
-import common.graph : Graph;
-import common.position : Position;
-import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, nodeToNode, turnSite;
-import contract.binding : List, bound, settingsOf;
-import contract.material : Material;
-import contract.site : SitePart, Turn;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.pharmacology.cycles : cycleTimeOf;
-import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
-import plugins.pharmacology.state : pharmacy;
-import app.scripts.wilds : WILD_STEP;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
+import app.scripts.grounds : liftedAlong;
 import walk = app.scripts.walk;
-import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, sampleVoid, seedUnderSpawn, planeHeightOf = heightOf;
 import app.scripts.walk : ensureVertex;
-import geometry.lorentz : Point;
+import app.scripts.wilds : WILD_STEP;
+import app.trunks : isInWell;
+import app.voidregions : Step, besideSteps;
+import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, planeHeightOf = heightOf, sampleVoid, seedUnderSpawn, upAt;
+import base.array : Array;
+import base.maybe : Maybe;
+import base.numbers : PI, higherOf, lowerOf;
+import base.units : Length, Time;
+import base.vector3 : Vec3;
+import common.character.controller : MovementMode;
+import common.content.content : contentApi;
+import common.content.load : Loaded;
+import common.graph : Graph;
+import common.position : Position;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : edgeOf;
+import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, nodeToNode, turnSite;
+import contract.binding : List, bound, settingsOf;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
+import geometry.lorentz : Point;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.lattice.regions : EdgeMemo, Memo, Nearest, REGION_REACH, fadedShare, nearestOf, richnessOf, shareFrom;
-import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf, WayClimb = Climb;
+import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WayClimb = Climb, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf;
+import plugins.lattice.weave : HANG_CLEAR;
+import plugins.pharmacology.cycles : cycleTimeOf;
+import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
+import plugins.pharmacology.state : pharmacy;
+import plugins.turtle.turtle : Found;
 
 enum string REGIONS_NODE = "lattice:regions";
 enum string VINE = "base:hangvine";
@@ -203,7 +207,6 @@ struct Hang {
 }
 
 enum string LATTICE = "lattice";
-enum double HANG_CLEAR_CELLS = 4;
 enum double LOAD_UNITS = 4;
 enum size_t GRAPH_SAMPLES = 2000;
 enum double MOST_VOID_SHARE = 0.5;
@@ -213,18 +216,6 @@ enum double LEAST_BRANCHING = 1.05;
 struct RegionSettings {
     double seedOdds = 0;
     uint regionCore;
-}
-
-struct VoidVertex {
-    Graph* graph;
-    SiteFrame at;
-}
-
-void besideEach(alias visit)(VoidVertex vertex) {
-    foreach (edge; axesAt(*vertex.graph, vertex.at)) {
-        SiteFrame next = nextVertex(*vertex.graph, edge);
-        visit(VoidVertex(vertex.graph, next), vertex.graph.view.ensureSiteHash(next, SitePart.vertex));
-    }
 }
 
 struct GraphWalker {
@@ -239,7 +230,7 @@ struct GraphWalker {
     EdgeMemo walkways;
 
     Nearest seedNear(SiteFrame vertex) {
-        return nearestOf!besideEach(*regionMemo, VoidVertex(graph, vertex), vertexHashOf(vertex), REGION_REACH, regions.seedOdds);
+        return nearestOf!besideSteps(*regionMemo, Step(graph, vertex), vertexHashOf(vertex), REGION_REACH, regions.seedOdds);
     }
 
     double wayShareAt(SiteFrame vertex) {
@@ -305,7 +296,7 @@ struct GraphWalker {
 
     bool isOpenAt(SiteFrame vertex, double height) {
         double below = belowCrust(*graph, vertex);
-        return below * cells > HANG_CLEAR_CELLS && below < ways.brokenTop;
+        return below * cells > HANG_CLEAR && below < ways.brokenTop && !isInWell(*graph, upAt(*graph, vertex));
     }
 }
 
@@ -587,7 +578,7 @@ bool isLaidToward(ref Script world, ref const WayFloors floors, SiteFrame at, ui
     int step = -LANDING_STEPS;
     bool laid = false;
     while (!laid && step <= LANDING_STEPS) {
-        Maybe!Material held = walk.generatedAt(world, walk.liftedAlong(world, aside, asideUp, step * cell / 2));
+        Maybe!Material held = walk.generatedAt(world, liftedAlong(world, aside, asideUp, step * cell / 2));
         laid = held.exists && floors.isFloor(held.value);
         step += 1;
     }

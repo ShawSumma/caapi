@@ -1,8 +1,10 @@
 module app.scripts.gene;
 
+import core.stdc.math : fabs, roundf;
 import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed, synthesisNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, GROUND_BRED, LEAVES_SLOT, MINING_SLACK_SECONDS, PRESS_DOSE, PRESS_EXTRACT, PRESS_SLOT, isLastTold, routeIndexOf, slotHolding, stacksOf;
+import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
@@ -11,37 +13,35 @@ import client.world : Placement;
 import common.character.features : visitCells;
 import common.node : cellIndex;
 import common.worldgen.lineage : LINEAGE_SEEDS, Lineage;
-import core.stdc.math : fabs, roundf;
-import geometry.cube : DIRECTIONS, Direction;
 import contract.material : Material;
+import geometry.cube : DIRECTIONS, Direction;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.air : airAt;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : cancelCraft;
 import plugins.game.game : Held;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.game.records : PLANTED_RECORD;
 import plugins.game.screens : isAddedShown;
 import plugins.game.slots : turnBundleAt;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.pharmacology.breeding : crossed, expressionIn, mixtureOf, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
 import plugins.pharmacology.compounds : DOSE_SIZE, chooseCompound, compoundIndexOf, keepCompound, pressLiving, synthesize, takeDose;
+import plugins.pharmacology.cycles : lifeTimeOf;
 import plugins.pharmacology.drives : Drives, exhaledReach;
 import plugins.pharmacology.genome : GeneKind, Receptor, halfOf;
 import plugins.pharmacology.harvest : MOST_EXTRA_YIELD;
 import plugins.pharmacology.kinetics : Route;
-import plugins.pharmacology.cycles : lifeTimeOf;
 import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, ROTATION_COUNT, conjugated, rotated, withFragment;
 import plugins.pharmacology.organism : Dose, KEY_CHOICES, Organism, keyChoice, keyFor;
 import plugins.pharmacology.panels : acting, buildBench;
-import plugins.game.records : PLANTED_RECORD;
 import plugins.pharmacology.pocket : Binding, HalfPocket, Pocket, PocketKind, bindingOf;
 import plugins.pharmacology.sowing : Planted, PlantedGatherer;
 import plugins.pharmacology.state : Ripeness, Sight, Told, chosen, compounds, exhaledFrom, organism, pharma, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesized;
 import plugins.pharmacology.wild : Mixture;
-import walk = app.scripts.walk;
 
 immutable ubyte[4] SHELF_FRAGMENTS = [1, 3, 5, 6];
 immutable uint[4] SHELF_CELLS = [0, 5, 13, 21];
@@ -58,7 +58,7 @@ void catalogShelf(ref Script world) {
             same += 1;
         }
     }
-    world.claim(Topic.chemistry, "A compound's shelf in the catalog does not depend on how it is turned: all 24 turnings of a shape read the same call number.", same == ROTATION_COUNT, Measure.of("turnings with the same call number", same), Measure.of("turnings", ROTATION_COUNT));
+    world.claim(Topic.chemistry, "The shelf a book finder names for a compound does not depend on how it is turned: all 24 turnings of a shape read the same call number.", same == ROTATION_COUNT, Measure.of("turnings with the same call number", same), Measure.of("turnings", ROTATION_COUNT));
 }
 
 void geneRipening(ref Script world) {
@@ -89,7 +89,7 @@ void geneHarvest(ref Script world) {
     world.game.rules = Rules.creative;
     world.material(LEAVES_SLOT + 1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), "base:oak-leaves"), "could not place the leaves");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), "base:oak-leaves"), "could not place the leaves");
     world.step();
     world.check(world.game.pharma.sight == Sight.living, "aiming at leaves does not read them as living");
     Molecule product = world.game.pharma.living.product;
@@ -112,7 +112,7 @@ void geneHarvest(ref Script world) {
         world.check(world.game.inventory.countOfKind(kind) == 0, "pressing did not take the leaves");
         world.game.cancelCraft(0);
         world.check(world.game.inventory.countOfKind(kind) == 1, "cancelling the pressing did not give the same leaves back");
-        Maybe!uint again = slotHolding(world, kind);
+        MaybeIndex!uint again =slotHolding(world, kind);
         world.check(again.exists && world.game.pressLiving(again.value), "could not queue pressing the leaves again");
         world.wait(world.game.pharmacy.syntheses.rules.ptr[world.game.synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
         Mixture made = world.game.pharmacy.habits.mixtureOf(world.game.materialNamed("base:oak-leaves"), kind.genes.value);
@@ -204,9 +204,9 @@ void geneBreedSplice(ref Script world) {
     world.game.inventory.slots[HOTBAR_SLOTS] = both;
     world.material(BENCH_SLOT);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.check(world.placeBlock() && walk.isMaterial(world,world.targetMaterial(), "pharmacology:bench"), "could not place the bench");
+    world.check(world.placeBlock() && walk.isMaterial(world, world.targetMaterial(), "pharmacology:bench"), "could not place the bench");
     world.interact();
-    world.check(isAddedShown(world.game, &buildBench),"right clicking the bench did not open it");
+    world.check(isAddedShown(world.game, &buildBench), "right clicking the bench did not open it");
     world.check(world.game.chosen[0] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS) && world.game.chosen[1] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS + 1), "opening the bench did not mark the two strains of the bundle");
     uint flowers = world.game.inventory.countOf(world.game.named("base:flower"));
     world.check(world.cross(), "could not cross the flowers");
@@ -297,7 +297,7 @@ void geneQuickened(ref Script world) {
     while (receptor < body.receptors.length && !drives.catalysts.ptr[0].isOn(body.receptors.ptr[receptor])) {
         receptor += 1;
     }
-    world.check(drives.catalysts.length > 0 &&receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
+    world.check(drives.catalysts.length > 0 && receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
     if (!world.isFailed) {
         Molecule quickening = quickeningMolecule(*body, receptor);
         Lineage genes = Lineage([31, 32, 33, 34]);

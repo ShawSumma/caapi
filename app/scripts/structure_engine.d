@@ -1,17 +1,19 @@
 module app.scripts.structure_engine;
 
+import core.stdc.math : fabs;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.grounds : PortCensus, censusPorts, ensurePort, probeStartPort;
 import app.scripts.tests : SHIP_WEIGHT_AGREES, apartOn;
+import walk = app.scripts.walk;
+import app.voidsites : brokenTop;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot;
-import client.growing : collectWaitingGrowth, growthProblem;
+import client.growing : collectWaitingGrowth, growthProblem, placeWorldStructure, worldHost;
 import client.structures : StructureProblem;
-import client.growing : placeWorldStructure, worldHost;
-import common.worldgen.generation : Worldgen;
 import client.tilepaint : Census, FootprintCount;
 import client.tilework : TileWork;
 import common.character.controller : MovementMode;
@@ -20,16 +22,15 @@ import common.graph : Graph, NodeId, ROOT_NODE;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.generation : Worldgen;
 import common.worldgen.gravity : Gravity, ensureGravityAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
-import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
 import common.worldgen.strokes : PlacedStroke, StrokeForm, StrokeReached, StrokeWalk, placedStroke;
-import core.stdc.math : fabs;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import geometry.lorentz : Moved = Motion;
+import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
 import contract.material : Material;
 import contract.site : Turn;
-import walk = app.scripts.walk;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face;
+import geometry.lorentz : Moved = Motion;
 
 enum uint VERTEX_MARK_CELLS = 4;
 
@@ -154,7 +155,6 @@ struct RegionCells {
 }
 
 bool isInUpperVoid(ref Script world, Position at) {
-    import app.voidsites : brokenTop;
     Graph* graph = &world.game.world.graph;
     float edge = graph.view.edgeOf();
     float top = higherOf(graph.view.ensureUndersideAt(ROOT, at), cast(float)(brokenTop(*graph) * edge));
@@ -279,8 +279,8 @@ enum float EDGE_TOLERANCE = 0.01f;
 void structurePortRule(ref Script world) {
     world.structure(EVERY_PORT_RIG);
     walk.spawn(world);
-    Maybe!Position port = walk.ensurePort(world);
-    bool started = walk.probeStartPort(world);
+    Maybe!Position port = ensurePort(world);
+    bool started = probeStartPort(world);
     world.check(port.exists, "found no port near where the rig starts");
     if (!world.isFailed) {
         float away = apartOn(world, walk.ensureStartVertex(world), port.value);
@@ -295,7 +295,7 @@ enum uint FACED_VERTICES = 81;
 void structurePortFaces(ref Script world) {
     world.structure(FACED_PORT_RIG);
     walk.spawn(world);
-    walk.PortCensus census = walk.censusPorts(world, FACED_VERTICES);
+    PortCensus census = censusPorts(world, FACED_VERTICES);
     world.claim(Topic.structures, "A ground's rule is handed a site that lies in the ground, whichever way the asker stands: a rule that reads the four ground faces around a vertex answers an upright asker as it answers one lying in the ground.", census.asked == FACED_VERTICES && census.agreeing == census.asked && census.ports > 0 && census.ports < census.asked, Measure.of("vertices asked both ways", census.asked), Measure.of("answered the same", census.agreeing), Measure.of("ports among them", census.ports));
 }
 
@@ -304,7 +304,7 @@ enum string ROLLED_PORT_RIG = "rolledport";
 void structurePortRoll(ref Script world) {
     world.structure(ROLLED_PORT_RIG);
     world.check(!world.isFailed, "the rig with a port rule that rolls did not start");
-    walk.ensurePort(world);
+    ensurePort(world);
     world.step();
     bool refused = world.takeFailure();
     world.claim(Topic.structures, "A port rule that rolls is refused: once it is asked, the world stops with a message.", refused);

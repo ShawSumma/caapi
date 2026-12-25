@@ -1,5 +1,10 @@
 module app.scripts.items;
 
+import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed;
+import app.scripts.ship : stackConsoleSpot;
+import app.scripts.views : lookingHere, noclip, screen;
+import walk = app.scripts.walk : SETTLE_SECONDS;
+import app.scripts.walls : buildWall;
 import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
@@ -11,16 +16,12 @@ import plugins.game.bindings : Rules;
 import plugins.game.clones : toggleRecording;
 import plugins.game.crafts : craft;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.ui : Click, Screen, UiKind;
 import plugins.game.keys : Key;
 import plugins.game.stacking : MOST_FRAMES, addExposure, buildStack, chooseReference, plateSeed, trueReference;
-import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed;
+import plugins.game.ui : Click, Screen, UiKind;
 import plugins.pharmacology.compounds : chooseCompound, keepCompound;
 import plugins.pharmacology.panels : acting, buildBody;
 import plugins.pharmacology.state : organism, pharmacy;
-import app.scripts.ship : stackConsoleSpot;
-import app.scripts.views : lookingHere, noclip, screen;
-import walk = app.scripts.walk : SETTLE_SECONDS;
 
 enum double DOSED_SECONDS = 8;
 enum double COLLECTOR_WAIT_SECONDS = 40;
@@ -41,7 +42,7 @@ void bundle(ref Script world) {
     walk.spawn(world);
     Stack flowers;
     foreach (index, genes; BUNDLED_STRAINS) {
-        Stack run = Stack.ofLiving(world.game.named("base:flower"),BUNDLED_COUNTS[index], genes, VIEW_BRED);
+        Stack run = Stack.ofLiving(world.game.named("base:flower"), BUNDLED_COUNTS[index], genes, VIEW_BRED);
         run.pourInto(flowers);
     }
     world.game.inventory.slots[0] = flowers;
@@ -74,7 +75,7 @@ void minimapFixtures(ref Script view) {
 
 enum float FIXTURES_BACK = 1.5f;
 
-immutable string[3] DAYLIGHT_ROW = ["base:marble", "base:sunlight", "base:grey-brick"];
+immutable string[3] DAYLIGHT_ROW = ["base:marble", "base:sunlight", "base:fired-brick"];
 enum double DAYLIGHT_ROW_TURN = 22;
 enum double DAYLIGHT_ROW_PITCH = 50;
 enum float DAYLIGHT_ROW_BACK = 0.15f;
@@ -400,7 +401,7 @@ void floraView(string wanted)(ref Script view) {
     view.check(found.exists, "no %s stands within %u rings of where the world starts", wanted.ptr, FLORA_RINGS);
     if (found.exists) {
         view.game.placeAt(found.value, Length(0));
-        noclip(view, FLORA_RISE, Key.up);
+        noclip(view, FLORA_RISE, Key.jump);
         noclip(view, FLORA_BACK, Key.back);
         view.look(degrees(0), degrees(FLORA_PITCH));
     }
@@ -440,7 +441,7 @@ void blocks(ref Script view) {
 
 void corner(ref Script view) {
     view.plane(degrees(0));
-    walk.buildWall(view, 2);
+    buildWall(view, 2);
     view.press(0.5, Key.right);
     view.look(degrees(-35), degrees(0));
     view.step();
@@ -448,7 +449,7 @@ void corner(ref Script view) {
 
 void cubes(ref Script view) {
     view.plane(degrees(0));
-    walk.buildWall(view, 3);
+    buildWall(view, 3);
     view.press(0.3, Key.back);
     view.wait(SETTLE_SECONDS);
 }

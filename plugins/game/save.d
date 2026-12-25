@@ -8,8 +8,8 @@ import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.stdio : printed;
 import base.units : Angle, Length, Time;
-import client.camera : Quaternion;
 import base.vector3 : Vec3, ZERO_VECTOR;
+import client.camera : Quaternion;
 import common.character.controller : CharacterState;
 import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph, NodeId, ParentList, ROOT_NODE;
@@ -22,10 +22,10 @@ import geometry.lorentz : Motion;
 import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemNamed;
+import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Clone, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
-import plugins.game.beacons : Beacon;
 import plugins.game.game : Game, Label;
 import plugins.game.marks : MOST_MARKS, Mark;
 import plugins.game.names : worldNameOf;
@@ -159,7 +159,7 @@ struct SavedBeacon {
     Corner corner;
 }
 
-struct SavedPlace {
+struct SavedPosition {
     uint faces;
     Motion!float local;
 }
@@ -446,14 +446,14 @@ struct SaveData {
     Array!BlockRecord records;
     Array!SavedBeacon beacons;
     Array!Face beaconPaths;
-    Array!SavedPlace marks;
+    Array!SavedPosition marks;
     Array!Face markPaths;
     Array!Label markNames;
     MaybeIndex!uint led;
     Array!Tape tapes;
     Array!SavedClone clones;
     Array!Tape cloneTapes;
-    Array!SavedPlace cloneStarts;
+    Array!SavedPosition cloneStarts;
     Array!Face clonePaths;
     Array!ubyte extra;
 
@@ -623,20 +623,20 @@ void applySections(ref Game game, ref const SaveData data) {
     }
 }
 
-void putPlaces(ref Writer writer, ref const Graph graph, const(Position)[] places) {
+void putPositions(ref Writer writer, ref const Graph graph, const(Position)[] places) {
     uint count = cast(uint) places.length;
     writer.put(count);
     Array!Face path;
     foreach (place; places) {
         pathFromRoot(graph, graph.slotOf(place.node).value, path);
-        SavedPlace saved = SavedPlace(cast(uint) path.length, place.local);
+        SavedPosition saved = SavedPosition(cast(uint) path.length, place.local);
         writer.put(saved);
         writer.putAll(path.slice());
     }
     path.release();
 }
 
-bool readPlaces(T)(ref Reader reader, uint most, ref Array!T places, ref Array!Face paths) {
+bool readPositions(T)(ref Reader reader, uint most, ref Array!T places, ref Array!Face paths) {
     uint count;
     bool whole = reader.take(count) && count <= most;
     uint taken = 0;
@@ -686,7 +686,7 @@ bool readTapes(ref Reader reader, ref SaveData data) {
         whole = reader.takeTape(data.tapes.ptr[data.tapes.length - 1]);
         taken += 1;
     }
-    whole = whole && readPlaces(reader, uint.max, data.cloneStarts, data.clonePaths);
+    whole = whole && readPositions(reader, uint.max, data.cloneStarts, data.clonePaths);
     taken = 0;
     while (whole && taken < data.cloneStarts.length) {
         SavedClone clone;
@@ -769,7 +769,7 @@ void writeGame(ref const Game game, ref Writer writer) {
     foreach (ref mark; game.marks.slice()) {
         places.append(mark.at);
     }
-    writer.putPlaces(game.world.graph, places.slice());
+    writer.putPositions(game.world.graph, places.slice());
     foreach (ref mark; game.marks.slice()) {
         writer.put(mark.name);
     }
@@ -783,7 +783,7 @@ void writeGame(ref const Game game, ref Writer writer) {
     foreach (clone; game.clones.slice()) {
         places.append((*clone).tape.start.position);
     }
-    writer.putPlaces(game.world.graph, places.slice());
+    writer.putPositions(game.world.graph, places.slice());
     places.release();
     foreach (clone; game.clones.slice()) {
         SavedClone saved = SavedClone((*clone).inventory, (*clone).spool, (*clone).name, (*clone).tape.start.up, (*clone).id);
@@ -829,7 +829,7 @@ bool readCharacter(ref Reader reader, ref SaveData data) {
 }
 
 bool readMarks(ref Reader reader, ref SaveData data) {
-    return readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) && readMarkNames(reader, data) && reader.take(data.led) && !(data.led.exists && data.led.value > data.marks.length);
+    return readPositions(reader, MOST_MARKS, data.marks, data.markPaths) && readMarkNames(reader, data) && reader.take(data.led) && !(data.led.exists && data.led.value > data.marks.length);
 }
 
 bool readNoticed(ref Reader reader, ref SaveData data) {
@@ -875,7 +875,7 @@ bool readSteps(ref Reader reader, ref SaveData data) {
 
 bool readBeacons(ref Reader reader, ref SaveData data) {
     uint fitting = cast(uint)((reader.bytes.length - reader.at) / SavedBeacon.sizeof);
-    return readPlaces(reader, fitting, data.beacons, data.beaconPaths);
+    return readPositions(reader, fitting, data.beacons, data.beaconPaths);
 }
 
 bool readPath(ref Reader reader, ref SaveData data) {
@@ -1065,4 +1065,3 @@ void applyState(ref Game game, ref const SaveData data) {
         bringTogether(game, data.aside);
     }
 }
-

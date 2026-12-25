@@ -243,14 +243,26 @@ struct PlannedParams {
     ParamsEnd end;
 }
 
+struct NodeRun {
+    size_t first;
+    size_t end;
+}
+
 struct ParamsJob {
     Graph* graph;
     const(PlannedChunk)* chunks;
     PlannedParams* made;
+    const(NodeRun)* runs;
 }
 
-void computeParams(void* context, size_t index, uint worker) {
+void computeRun(void* context, size_t index, uint worker) {
     ParamsJob* job = cast(ParamsJob*) context;
+    foreach (chunk; job.runs[index].first .. job.runs[index].end) {
+        computeParams(job, chunk, worker);
+    }
+}
+
+void computeParams(ParamsJob* job, size_t index, uint worker) {
     GraphView* view = &job.graph.threadViews[worker];
     ChunkSlot chunk = job.chunks[index].chunk;
     PlannedParams* made = &job.made[index];
@@ -261,6 +273,7 @@ void computeParams(void* context, size_t index, uint worker) {
         made.params.materials = materialPassOf(made.params.materials, job.chunks[index].kind);
         if (view.isBlocked) {
             view.forget();
+            made.params.release();
             made.end = ParamsEnd.blocked;
         } else {
             made.end = ParamsEnd.made;
@@ -371,35 +384,30 @@ struct ScanJob {
     const(NearbyNode)* nodes;
     ScanFacts* facts;
     ScanRange range;
-}
 
-void gatherScanFacts(void* context, size_t item, uint worker) {
-    ScanJob* job = cast(ScanJob*) context;
-    NearbyNode nearbyNode = job.nodes[item];
-    if (job.streamer.isScanPending(nearbyNode.slot)) {
-        job.facts[item] = scanFacts(*job.graph, nearbyNode, job.range);
-        if (job.facts[item].freshInRange != 0) {
-            job.facts[item].exposure = exposureOf(job.graph, nearbyNode.slot, worker);
+    void gather(NearbyNode nearbyNode, ref ScanFacts found, uint worker) {
+        if (streamer.isScanPending(nearbyNode.slot)) {
+            found = scanFacts(*graph, nearbyNode, range);
+            if (found.freshInRange != 0) {
+                found.exposure = exposureOf(graph, nearbyNode.slot, worker);
+            }
         }
     }
 }
 
-struct ExposureJob {
-    Graph* graph;
-    const(Streamer)* streamer;
-    const(NearbyNode)* nodes;
-    const(uint)* indices;
-    Exposure* exposures;
-    ScanRange range;
+void gatherScanFacts(void* context, size_t item, uint worker) {
+    ScanJob* job = cast(ScanJob*) context;
+    job.gather(job.nodes[item], job.facts[item], worker);
 }
 
-void judgeExposure(void* context, size_t item, uint worker) {
-    ExposureJob* job = cast(ExposureJob*) context;
-    NearbyNode nearbyNode = job.nodes[job.indices[item]];
-    job.exposures[item] = Exposure.unjudged;
-    if (job.streamer.isScanPending(nearbyNode.slot) && scanFacts(*job.graph, nearbyNode, job.range).freshInRange != 0) {
-        job.exposures[item] = exposureOf(job.graph, nearbyNode.slot, worker);
-    }
+struct ListedJob {
+    ScanJob scan;
+    const(uint)* indices;
+}
+
+void gatherListedFacts(void* context, size_t item, uint worker) {
+    ListedJob* job = cast(ListedJob*) context;
+    job.scan.gather(job.scan.nodes[job.indices[item]], job.scan.facts[item], worker);
 }
 
 struct NearBands {
@@ -460,6 +468,7 @@ struct Streamer {
     Array!PendingBuilding urgentBuildingSlots;
     Array!PlannedChunk planned;
     Array!PlannedParams made;
+    Array!NodeRun runs;
     Array!BuildingPlan plans;
     Array!ScanFacts facts;
     Array!NextScan rescanAt;
@@ -469,7 +478,7 @@ struct Streamer {
     Array!uint unpainted;
     Array!uint restoring;
     Array!uint nearCamera;
-    Array!Exposure exposures;
+    Array!ScanFacts listed;
     RequiredChunks around;
     Integrator integrator;
     TaskQueues* queues;
@@ -535,15 +544,17 @@ struct Streamer {
             double arriving = integrator.pendingMilliseconds();
             size_t count = planCount(deadline, start);
             made.resize(count);
+            findRuns(count);
             graph.threadViews.begin(graph, ViewSet.graph, pool.participants(), Foresight.blocking);
-            ParamsJob context = ParamsJob(&graph, planned.ptr, made.ptr);
-            ParallelJob job = ParallelJob(&computeParams, &context, deadline, count);
+            ParamsJob context = ParamsJob(&graph, planned.ptr, made.ptr, runs.ptr);
+            ParallelJob job = ParallelJob(&computeRun, &context, deadline, runs.length);
             pool.run(&job);
             graph.threadViews.finish(graph);
+            count = runs.ptr[job.count - 1].end;
             uint pushed = 0;
             uint madeHere = 0;
             size_t kept = 0;
-            foreach (index; 0 .. job.count) {
+            foreach (index; 0 .. count) {
                 PlannedChunk plan = planned.ptr[index];
                 PlannedParams* result = &made.ptr[index];
                 if ((result.end == ParamsEnd.blocked && deadline.isBounded) || (result.end == ParamsEnd.unmade && madeHere > 0 && deadline.isOverdue(nowMilliseconds()))) {
@@ -561,12 +572,13 @@ struct Streamer {
                         pushed += 1;
                     } else {
                         integrator.arrivals.append(GenResult(result.generated, plan.chunk, GenKind.fresh));
+                        result.params.release();
                     }
                 }
             }
-            size_t left = planned.length - job.count;
+            size_t left = planned.length - count;
             foreach (index; 0 .. left) {
-                planned.ptr[kept + index] = planned.ptr[job.count + index];
+                planned.ptr[kept + index] = planned.ptr[count + index];
             }
             planned.length = kept + left;
             inFlight += pushed;
@@ -574,9 +586,19 @@ struct Streamer {
                 pool.signal();
             }
             integrator.run(graph, executor());
-            if (job.count >= LEAST_PLANNED) {
-                msPerPlanned = higherOf(nowMilliseconds() - start - arriving, 0.0) / job.count;
+            if (count >= LEAST_PLANNED) {
+                msPerPlanned = higherOf(nowMilliseconds() - start - arriving, 0.0) / count;
             }
+        }
+    }
+
+    void findRuns(size_t count) {
+        runs.clear();
+        foreach (index; 0 .. count) {
+            if (index == 0 || planned.ptr[index].chunk.slot != planned.ptr[index - 1].chunk.slot) {
+                runs.append(NodeRun(index, index));
+            }
+            runs.ptr[runs.length - 1].end = index + 1;
         }
     }
 
@@ -929,12 +951,16 @@ struct Streamer {
 
     void keepExposures(ref Graph graph, const(NearbyNode)[] nodes, ScanRange range) {
         foreach (offset, ref node; nodes) {
-            if (isScanPending(node.slot) && facts.ptr[offset].freshInRange != 0) {
-                Exposure settled = settleExposure(graph, node.slot, facts.ptr[offset].exposure);
-                if (settled != facts.ptr[offset].exposure) {
-                    facts.ptr[offset] = scanFacts(graph, node, range);
-                    facts.ptr[offset].exposure = settled;
-                }
+            keepExposure(graph, node, facts.ptr[offset], range);
+        }
+    }
+
+    void keepExposure(ref Graph graph, NearbyNode node, ref ScanFacts found, ScanRange range) {
+        if (isScanPending(node.slot) && found.freshInRange != 0) {
+            Exposure settled = settleExposure(graph, node.slot, found.exposure);
+            if (settled != found.exposure) {
+                found = scanFacts(graph, node, range);
+                found.exposure = settled;
             }
         }
     }
@@ -986,10 +1012,10 @@ struct Streamer {
 
     void judgeAndScanAwaited(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Deadline deadline) {
         double start = nowMilliseconds();
-        exposures.resize(awaitedIndices.length);
-        ExposureJob context = ExposureJob(&graph, &this, nearby.ptr, awaitedIndices.ptr, exposures.ptr, range);
+        listed.resize(awaitedIndices.length);
+        ListedJob context = ListedJob(ScanJob(&graph, &this, nearby.ptr, listed.ptr, range), awaitedIndices.ptr);
         graph.threadViews.begin(graph, ViewSet.graph, pool.participants(), Foresight.blocking);
-        ParallelJob job = ParallelJob(&judgeExposure, &context, Deadline.init, awaitedIndices.length);
+        ParallelJob job = ParallelJob(&gatherListedFacts, &context, Deadline.init, awaitedIndices.length);
         pool.run(&job);
         graph.threadViews.finish(graph);
         times.exposures += nowMilliseconds() - start;
@@ -999,9 +1025,8 @@ struct Streamer {
             uint index = awaitedIndices.ptr[item];
             uint slot = nearby[index].slot;
             if (isScanPending(slot) && !graph.structures.at(slot).isBuildingQueued) {
-                Exposure settled = settleExposure(graph, slot, exposures.ptr[item]);
-                ScanFacts found = scanFacts(graph, nearby[index], range);
-                found.exposure = settled;
+                keepExposure(graph, nearby[index], listed.ptr[item], range);
+                ScanFacts found = listed.ptr[item];
                 bool awaiting = probeAwaitingPaint(graph, slot, found, Ancestry.uncovered);
                 if (awaiting) {
                     uint[1] asked = [slot];
@@ -1112,16 +1137,16 @@ struct Streamer {
             size_t first = nearHead;
             size_t end = judgeNear(graph, nearby, range, first, lowerOf(first + SCAN_WINDOW, nearCamera.length), deadline);
             double covering = nowMilliseconds();
-            Ancestry ancestry = ancestryOf(coverNear(graph, nearby, range, first, end, deadline));
+            Ancestry ancestry = ancestryOf(coverNear(graph, nearby, first, end, deadline));
             times.cover += nowMilliseconds() - covering;
             while (progress == ScanProgress.through && nearHead < end) {
-                progress = scanNearHead(graph, nearby, range, budget, exposures.ptr[nearHead - first], ancestry, deadline);
+                progress = scanNearHead(graph, nearby, range, budget, listed.ptr[nearHead - first], ancestry, deadline);
             }
         }
         return progress;
     }
 
-    ScanProgress scanNearHead(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Exposure exposure, Ancestry ancestry, Deadline deadline) {
+    ScanProgress scanNearHead(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, ScanFacts found, Ancestry ancestry, Deadline deadline) {
         uint index = nearCamera.ptr[nearHead];
         if (!isScanPending(nearby[index].slot)) {
             nearHead += 1;
@@ -1133,8 +1158,6 @@ struct Streamer {
                 urgency = Urgency.urgent;
                 allowed = Maybe!uint.init;
             }
-            ScanFacts found = scanFacts(graph, nearby[index], range);
-            found.exposure = exposure;
             ScanProgress progress = scanOnceReady(graph, nearby, index, found, range, allowed, urgency, ancestry);
             if (progress == ScanProgress.through) {
                 nearHead += 1;
@@ -1146,13 +1169,13 @@ struct Streamer {
         }
     }
 
-    size_t coverNear(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, size_t first, size_t end, Deadline deadline) {
+    size_t coverNear(ref Graph graph, const(NearbyNode)[] nearby, size_t first, size_t end, Deadline deadline) {
         size_t uncovered = 0;
         unpainted.clear();
         foreach (at; first .. end) {
-            NearbyNode node = nearby[nearCamera.ptr[at]];
-            if (isScanPending(node.slot) && !graph.isFinished(node.slot) && scanFacts(graph, node, range).freshInRange != 0) {
-                unpainted.append(node.slot);
+            uint slot = nearby[nearCamera.ptr[at]].slot;
+            if (isScanPending(slot) && !graph.isFinished(slot) && listed.ptr[at - first].freshInRange != 0) {
+                unpainted.append(slot);
             }
         }
         if (unpainted.length > 0) {
@@ -1175,14 +1198,14 @@ struct Streamer {
     size_t judgeNear(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, size_t first, size_t end, Deadline deadline) {
         if (first < end) {
             double start = nowMilliseconds();
-            exposures.resize(end - first);
-            ExposureJob context = ExposureJob(&graph, &this, nearby.ptr, nearCamera.ptr + first, exposures.ptr, range);
+            listed.resize(end - first);
+            ListedJob context = ListedJob(ScanJob(&graph, &this, nearby.ptr, listed.ptr, range), nearCamera.ptr + first);
             graph.threadViews.begin(graph, ViewSet.graph, pool.participants(), Foresight.blocking);
-            ParallelJob job = ParallelJob(&judgeExposure, &context, leastDeadline(deadline, start), end - first);
+            ParallelJob job = ParallelJob(&gatherListedFacts, &context, leastDeadline(deadline, start), end - first);
             pool.run(&job);
             graph.threadViews.finish(graph);
-            foreach (item, ref judged; exposures.slice()[0 .. job.count]) {
-                judged = settleExposure(graph, nearby[nearCamera.ptr[first + item]].slot, judged);
+            foreach (item, ref found; listed.slice()[0 .. job.count]) {
+                keepExposure(graph, nearby[nearCamera.ptr[first + item]], found, range);
             }
             times.exposures += nowMilliseconds() - start;
             return first + job.count;
@@ -1353,6 +1376,7 @@ struct Streamer {
             if (request.kind != GenKind.fresh) {
                 return Maybe!float.of(keys.key);
             } else if (keys.key > coshf(reachOf(request.chunk.slot, keys.index))) {
+                request.params.release();
                 graph.chunks.existing(request.chunk).state = ChunkState.fresh;
                 graph.wakePutOff(awaitedChunk(request.chunk));
                 inFlight -= 1;
@@ -1477,11 +1501,12 @@ struct Streamer {
         urgentBuildingSlots.release();
         planned.release();
         made.release();
+        runs.release();
         plans.release();
         facts.release();
         nearCamera.release();
         nearAsked.release();
-        exposures.release();
+        listed.release();
         around.release();
         rescanAt.release();
         waiting.release();

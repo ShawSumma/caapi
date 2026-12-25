@@ -40,7 +40,7 @@ HudClick hudClickOf(uint button, ref const Controls controls) {
     Click click = Click.primary;
     if (button == RIGHT_BUTTON) {
         click = Click.secondary;
-    } else if (controls.held.has(Key.down)) {
+    } else if (controls.held.has(Key.sink)) {
         click = Click.quick;
     }
     return HudClick(pressed, click);

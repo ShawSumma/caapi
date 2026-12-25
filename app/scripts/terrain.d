@@ -1,13 +1,13 @@
 module app.scripts.terrain;
 
-import app.script : Script, degrees;
+import core.stdc.math : fabs;
+import app.script : Script;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : PLAIN_RELIEF, TALL_RELIEF;
 import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import common.graph : Graph;
 import common.worldgen.climate : Climate;
-import core.stdc.math : fabs;
 import geometry.honeycomb : FACE_COUNT, Face;
 
 enum uint SHAPE_WALKS = 2000;

@@ -1,6 +1,5 @@
 module plugins.escher.escher;
 
-import core.stdc.math : fabs, floor;
 import contract.api : Api, dataOf;
 import contract.binding : bound, settingsOf;
 import contract.content : Content, stateOf;
@@ -8,12 +7,12 @@ import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Down, Site, SitePart, Span, Spot, Weight;
 import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
-import plugins.turtle.turtle : Axis, CROSS, Flight, Found, Tread, Turtle, Way, Winding, along, backOf, boxOf, flightAt, higherOf, lowerOf, near, nearEndOf, negated, riseOf, roll, upwardFrom, verticalOf, wayOf, wound;
+import plugins.turtle.turtle : Axis, CROSS, Depth, Flight, Found, Tread, Turtle, Way, Winding, along, at, backOf, boxOf, centered, flightAt, higherOf, lowerOf, near, nearEndOf, negated, probeFootHash, riseOf, roll, upwardFrom, verticalOf, wayOf, wholeDepthOf, wound;
 
 enum string LOOK = "escher:look";
 enum KindTag ESCHER_TAG = kindNamed("escher:escher");
-enum uint ROOM_AREA = tagNamed("escher:room-area");
-enum uint BOX_AREA = tagNamed("escher:box-area");
+enum uint ROOM_AREA = tagNamed("escher:hall-area");
+enum uint BOX_AREA = tagNamed("escher:hanging-hall-area");
 immutable Spot ARRIVAL = Spot(4.5, 0.5, -3);
 immutable Spot ARRIVAL_TOWARD = Spot(8, 0.5, -3);
 enum double UPRIGHT_RISE = 0.999;
@@ -102,19 +101,15 @@ bool isHollow(Cube cube) {
     return cube == Cube.room || cube == Cube.box;
 }
 
-double levelsAt(Turtle at) {
-    return -at.openPen().height() / at.edgeCells();
-}
-
-Found rootedAt(Turtle at, ref const Root root, double levels) {
-    int depth = cast(int) floor(levels + 0.5);
-    if (depth < 0 || fabs(levels - depth) * at.edgeCells() > LEVEL_SLACK) {
+Found rootedAt(Turtle at, ref const Root root, double height) {
+    Depth depth = wholeDepthOf(height, at.edgeCells(), LEVEL_SLACK);
+    if (depth.found == Found.none || depth.edges < 0) {
         return Found.none;
     } else {
         Turtle up = upwardFrom(at);
-        if (depth > 0 && !(up.openPen().rise() > UPRIGHT_RISE)) {
+        if (depth.edges > 0 && !(up.openPen().rise() > UPRIGHT_RISE)) {
             return Found.none;
-        } else if (up.forward(depth).probeHash(SitePart.vertex) == root.vertex) {
+        } else if (up.forward(depth.edges).probeHash(SitePart.vertex) == root.vertex) {
             return Found.some;
         } else {
             return Found.none;
@@ -123,10 +118,11 @@ Found rootedAt(Turtle at, ref const Root root, double levels) {
 }
 
 Vertex vertexAt(Turtle at, ref const Root root) {
-    double levels = levelsAt(at);
+    double height = at.openPen().height();
+    double levels = -height / at.edgeCells();
     ulong hash = at.probeHash(SitePart.vertex);
-    Found rooted = rootedAt(at, root, levels);
-    if (levels * at.edgeCells() < -LEVEL_SLACK) {
+    Found rooted = rootedAt(at, root, height);
+    if (height > LEVEL_SLACK) {
         return Vertex(Cube.solid, rooted);
     } else if (levels < root.escher.tuning.rockEdges - BAND_SHARE) {
         if (rooted == Found.some || roll(hash, ROOM_SALT) < root.escher.tuning.roomOdds) {
@@ -331,7 +327,7 @@ void shaft(ref const Half half, ref const Materials materials, Cube cube, int lo
 
 void flights(ref const Half half, Material tread) {
     foreach (step; 0 .. FLIGHT_TREADS) {
-        Span x = Span(FLIGHT_FROM + step, FLIGHT_FROM + step);
+        Span x = at(FLIGHT_FROM + step);
         int top = FLOOR + 1 + step;
         int under = CEILING - 1 - step;
         layer(half, tread, x, FLOOR_FLIGHT, higherOf(top - 1, FLOOR + 1), top);
@@ -345,7 +341,7 @@ void lamps(ref const Half half, Material light) {
             Span wall = near(sign, SIDE, SIDE);
             layer(half, light, across, wall, MIDDLE - 1, MIDDLE);
         }
-        layer(half, light, Span(SIDE, SIDE), across, MIDDLE - 1, MIDDLE);
+        layer(half, light, at(SIDE), across, MIDDLE - 1, MIDDLE);
     }
     layer(half, light, WALL_FACE, LAMPS[0], MIDDLE - 1, MIDDLE);
 }
@@ -357,11 +353,11 @@ void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex
         shell = materials.plaster;
     }
     Found pit = Found.none;
-    if (vertex.rooted == Found.some && levelsAt(half.up) < BAND_SHARE) {
+    if (vertex.rooted == Found.some && -half.up.openPen().height() < BAND_SHARE * half.up.edgeCells()) {
         pit = Found.some;
     }
-    Span outer = Span(-SIDE - 1, SIDE);
-    Span inner = Span(-SIDE, SIDE - 1);
+    Span outer = centered(SIDE + 1);
+    Span inner = centered(SIDE);
     layer(half, shell, outer, outer, FLOOR, CEILING);
     layer(half, Material.none, inner, inner, FLOOR + 1, CEILING - 1);
     layer(half, materials.floor, inner, inner, FLOOR, FLOOR);
@@ -440,7 +436,7 @@ RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
     } else {
         Root root = given;
         if (risen.hasRisen) {
-            root = Root(Turtle(edge.api, risen.foot).probeHash(SitePart.vertex), given.escher);
+            root = Root(probeFootHash(edge.api, risen), given.escher);
         }
         Turtle frame = nearEndOf(edge);
         Spot at = frame.probeSpot();
@@ -457,7 +453,7 @@ void edge(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
         Turtle start = Turtle(api, site);
         Root root = dataOf!Root(data);
         if (risen.hasRisen) {
-            root = Root(Turtle(api, risen.foot).probeHash(SitePart.vertex), root.escher);
+            root = Root(probeFootHash(api, *risen), root.escher);
         }
         if (verticalOf(start) == Axis.z) {
             paintHalf(start, root);

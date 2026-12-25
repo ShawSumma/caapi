@@ -18,7 +18,7 @@ enum string INSIGHT_KIND = "insight";
 
 enum CompoundMark : ubyte {
     grown,
-    oxidised,
+    oxidized,
     finished,
 }
 
@@ -50,7 +50,7 @@ void buildGrounds(ref ContentGraph graph, ref const Palette palette, ref Grounds
                 made.gives.set(CompoundMark.grown);
             }
             if (graph.number(at, "oxidising") != 0) {
-                made.gives.set(CompoundMark.oxidised);
+                made.gives.set(CompoundMark.oxidized);
             }
             grounds.markingGrounds.append(made);
         } else if (graph.isKind(node, INSIGHT_KIND) && graph.number(at, "keyed") != 0) {
@@ -74,5 +74,5 @@ Flags!CompoundMark marksGivenAt(ref const Game game, Position at) {
 }
 
 bool isWhole(Flags!CompoundMark marks) {
-    return marks.has(CompoundMark.grown) && marks.has(CompoundMark.oxidised) && marks.has(CompoundMark.finished);
+    return marks.has(CompoundMark.grown) && marks.has(CompoundMark.oxidized) && marks.has(CompoundMark.finished);
 }

@@ -86,8 +86,8 @@ jobs:
       - run: ./build/caapi-headless claims
       - run: ./build/caapi-headless views
       - run: ./build/caapi-headless films
-      - run: ./build/caapi-headless --worldgen structure worlds check-repaint
-      - run: ./build/caapi-headless --worldgen structure lattice check-forget
+      - run: ./build/caapi-headless --worldgen world worlds check-repaint
+      - run: ./build/caapi-headless --worldgen world lattice check-forget
 
   windows:
     runs-on: windows-2025

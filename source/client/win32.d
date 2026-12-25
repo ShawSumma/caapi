@@ -7,7 +7,7 @@ import core.sys.windows.winbase : GetModuleHandleA;
 import core.sys.windows.windef : HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, UINT, WPARAM;
 import core.sys.windows.winuser;
 import base.maybe : Maybe;
-import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
+import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, PointerGrab, WindowEvents, WindowLife, WindowSize;
 
 enum string WINDOW_CLASS = "caapi";
 enum uint VIRTUAL_KEY_TO_SCAN_CODE = 0;
@@ -167,7 +167,7 @@ struct Win32Window {
         return WindowSize(inside.right, inside.bottom);
     }
 
-    void capturePointer() {
+    PointerGrab capturePointer() {
         RECT inside;
         GetClientRect(handle, &inside);
         POINT corner = POINT(0, 0);
@@ -175,6 +175,7 @@ struct Win32Window {
         OffsetRect(&inside, corner.x, corner.y);
         ClipCursor(&inside);
         ShowCursor(0);
+        return PointerGrab.held;
     }
 
     void releasePointer() {
@@ -285,11 +286,6 @@ struct Win32Window {
             events.onMotion(raw.data.mouse.lLastX, raw.data.mouse.lLastY);
         }
     }
-}
-
-enum WindowLife : ubyte {
-    closed,
-    opened,
 }
 
 extern (Windows) LRESULT windowProcedure(HWND handle, UINT kind, WPARAM first, LPARAM second) nothrow {

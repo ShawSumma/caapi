@@ -5,7 +5,7 @@ import contract.content : Content;
 import contract.material : Material;
 import contract.site : Box, Down, Span, Spot, Weight;
 import contract.tags : RoomTag, tagNamed;
-import plugins.turtle.turtle : Turtle, boxOf, higherOf, lowerOf, middle, upright;
+import plugins.turtle.turtle : Turtle, at, boxOf, centered, higherOf, lowerOf, middle, upright;
 
 enum int FOOTING = 8;
 enum int DOOR_HEIGHT = 3;
@@ -99,13 +99,13 @@ bool isLoopFace(int x, int row) {
     return !isInLoop(x, row) && (isInLoop(x - 1, row) || isInLoop(x + 1, row) || isInLoop(x, row - 1) || isInLoop(x, row + 1));
 }
 
-Seen alwaysUp(Turtle at, ref const Materials materials) {
-    Turtle tower = upright(at);
+Seen alwaysUp(Turtle site, ref const Materials materials) {
+    Turtle tower = upright(site);
     int outer = LOOP_HALF + LOOP_BAND;
     int top = 2 * LOOP_HALF;
-    Span wide = Span(-outer, outer - 1);
+    Span wide = centered(outer);
     Span walls = Span(LOOP_LANE.low - 1, LOOP_LANE.high + 1);
-    Span inside = Span(-LOOP_HALF, LOOP_HALF - 1);
+    Span inside = centered(LOOP_HALF);
     Span room = Span(0, top - 1);
     Span right = Span(0, LOOP_HALF - 1);
     Span left = Span(-LOOP_HALF, -1);
@@ -113,20 +113,20 @@ Seen alwaysUp(Turtle at, ref const Materials materials) {
     Span upper = Span(LOOP_HALF, top - 1);
     footing(tower, wide, walls, 0, materials);
     tower.paint(materials.stone, boxOf(wide, walls, Span(-LOOP_BAND, top + LOOP_BAND - 1)));
-    tower.paint(materials.glass, boxOf(inside, Span(walls.low, walls.low), room));
-    tower.paint(materials.glass, boxOf(inside, Span(walls.high, walls.high), room));
+    tower.paint(materials.glass, boxOf(inside, at(walls.low), room));
+    tower.paint(materials.glass, boxOf(inside, at(walls.high), room));
     foreach (row; -LOOP_HALF .. LOOP_HALF) {
         int half = loopHalfWidth(row);
-        tower.paint(Material.none, boxOf(Span(-half, half - 1), LOOP_LANE, Span(row + LOOP_HALF, row + LOOP_HALF)));
+        tower.paint(Material.none, boxOf(centered(half), LOOP_LANE, at(row + LOOP_HALF)));
     }
     foreach (row; -outer .. outer) {
         foreach (x; -outer .. outer) {
             if (isLoopFace(x, row)) {
-                tower.paint(materials.water, boxOf(Span(x, x), Span(LOOP_GUTTER, LOOP_GUTTER), Span(row + LOOP_HALF, row + LOOP_HALF)));
+                tower.paint(materials.water, boxOf(at(x), at(LOOP_GUTTER), at(row + LOOP_HALF)));
             }
         }
     }
-    tower.paint(Material.none, boxOf(LOOP_DOOR, Span(walls.low, walls.low), Span(0, DOOR_HEIGHT - 1)));
+    tower.paint(Material.none, boxOf(LOOP_DOOR, at(walls.low), Span(0, DOOR_HEIGHT - 1)));
     tower.room(boxOf(inside, LOOP_LANE, room), RoomTag.of(LOOP_AREA));
     tower.zone(boxOf(right, LOOP_LANE, lower), Down.zLow, WHOLE_WEIGHT);
     tower.zone(boxOf(right, LOOP_LANE, upper), Down.xHigh, WHOLE_WEIGHT);
@@ -147,8 +147,8 @@ Spot[LOOP_STOPS] loopStops() {
     return [Spot(2 - landing, lane, 0), Spot(landing - 1, lane, 0), Spot(half, lane, half - landing + 2), Spot(half, lane, half + landing - 1), Spot(landing - 2, lane, top), Spot(1 - landing, lane, top), Spot(-half, lane, half + landing - 2), Spot(-half, lane, half - landing + 1)];
 }
 
-void alwaysUpRoute(Turtle at) {
-    Turtle tower = upright(at);
+void alwaysUpRoute(Turtle site) {
+    Turtle tower = upright(site);
     Spot[LOOP_STOPS] stops = loopStops();
     foreach (lap; 0 .. LOOP_LAPS) {
         foreach (stop; stops) {
@@ -170,6 +170,7 @@ enum uint AXES = 3;
 enum Span HALL_DOOR = Span(6, 7);
 enum Span HALL_WINDOW = Span(-6, 5);
 enum Span HALL_WINDOW_HIGH = Span(4, 15);
+
 struct Flight {
     uint run;
     uint climb;
@@ -201,21 +202,21 @@ struct Flight {
     }
 }
 
-Seen threeDowns(Turtle at, ref const Materials materials) {
-    return threeDownsAt(at, 0, HALL_DOOR, materials);
+Seen threeDowns(Turtle site, ref const Materials materials) {
+    return threeDownsAt(site, 0, HALL_DOOR, materials);
 }
 
-Seen threeDownsAt(Turtle at, int floor, Span door, ref const Materials materials) {
-    Turtle tower = upright(at);
+Seen threeDownsAt(Turtle site, int floor, Span door, ref const Materials materials) {
+    Turtle tower = upright(site);
     int high = HALL_LOW + HALL_SIDE;
     Span shell = Span(HALL_LOW - 1, high);
     Span inside = Span(HALL_LOW, high - 1);
     footing(tower, shell, shell, floor, materials);
     tower.paint(materials.stone, boxOf(shell, shell, Span(floor - 1, floor + HALL_SIDE)));
     tower.paint(Material.none, boxOf(inside, inside, Span(floor, floor + HALL_SIDE - 1)));
-    tower.paint(materials.glass, boxOf(Span(high, high), HALL_WINDOW, Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
-    tower.paint(materials.glass, boxOf(HALL_WINDOW, Span(high, high), Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
-    tower.paint(Material.none, boxOf(door, Span(high, high), Span(floor, floor + DOOR_HEIGHT - 1)));
+    tower.paint(materials.glass, boxOf(at(high), HALL_WINDOW, Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
+    tower.paint(materials.glass, boxOf(HALL_WINDOW, at(high), Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
+    tower.paint(Material.none, boxOf(door, at(high), Span(floor, floor + DOOR_HEIGHT - 1)));
     tower.room(boxOf(inside, inside, Span(floor, floor + HALL_SIDE - 1)), RoomTag.of(HALL_AREA));
     foreach (set; 0 .. AXES) {
         Flight flight = Flight.of(set, floor);
@@ -236,8 +237,8 @@ Seen threeDownsAt(Turtle at, int floor, Span door, ref const Materials materials
     return Seen(tower, Spot(middle(door), high + 1.5f, floor + 2), Spot(middle(door), high - 4, floor + 2), Door(door, high, 1));
 }
 
-void threeDownsRoute(Turtle at) {
-    Turtle tower = upright(at);
+void threeDownsRoute(Turtle site) {
+    Turtle tower = upright(site);
     int high = HALL_LOW + HALL_SIDE;
     float lane = FLIGHT_AT + FLIGHT_WIDE / 2.0f;
     tower.stop(middle(HALL_DOOR), high - 2, 0);
@@ -263,23 +264,23 @@ enum int MOBIUS_WIRE = 2;
 enum int MOBIUS_LEVER = 0;
 enum int MOBIUS_LAMP = 2;
 
-Seen mobius(Turtle at, ref const Materials materials) {
-    Turtle tower = upright(at);
+Seen mobius(Turtle site, ref const Materials materials) {
+    Turtle tower = upright(site);
     Span column = tower.column();
     Span walls = Span(LANE.low - 1, LANE.high + 1);
     Span inside = Span(column.low + 1, column.high - 1);
     Span tall = Span(0, MOBIUS_CEILING);
     footing(tower, column, walls, 0, materials);
     tower.paint(materials.stone, boxOf(column, walls, Span(-1, MOBIUS_CEILING)));
-    tower.paint(materials.glass, boxOf(inside, Span(walls.low, walls.low), tall));
-    tower.paint(materials.glass, boxOf(inside, Span(walls.high, walls.high), tall));
+    tower.paint(materials.glass, boxOf(inside, at(walls.low), tall));
+    tower.paint(materials.glass, boxOf(inside, at(walls.high), tall));
     tower.paint(Material.none, boxOf(inside, LANE, tall));
-    tower.paint(materials.stone, boxOf(MOBIUS_ROOF, LANE, Span(MOBIUS_CEILING, MOBIUS_CEILING)));
-    tower.paint(materials.deck, boxOf(PLATE, LANE, Span(PLATE_CELL, PLATE_CELL)));
-    tower.paint(materials.wire, boxOf(PLATE, Span(MOBIUS_WIRE, MOBIUS_WIRE), Span(PLATE_CELL, PLATE_CELL)));
-    tower.paint(materials.lever, boxOf(Span(MOBIUS_LEVER, MOBIUS_LEVER), Span(walls.high, walls.high), Span(PLATE_CELL, PLATE_CELL)));
-    tower.paint(materials.signalLamp, boxOf(Span(MOBIUS_LAMP, MOBIUS_LAMP), Span(walls.high, walls.high), Span(PLATE_CELL, PLATE_CELL)));
-    tower.paint(Material.none, boxOf(MOBIUS_DOOR, Span(walls.low, walls.low), Span(0, DOOR_HEIGHT - 1)));
+    tower.paint(materials.stone, boxOf(MOBIUS_ROOF, LANE, at(MOBIUS_CEILING)));
+    tower.paint(materials.deck, boxOf(PLATE, LANE, at(PLATE_CELL)));
+    tower.paint(materials.wire, boxOf(PLATE, at(MOBIUS_WIRE), at(PLATE_CELL)));
+    tower.paint(materials.lever, boxOf(at(MOBIUS_LEVER), at(walls.high), at(PLATE_CELL)));
+    tower.paint(materials.signalLamp, boxOf(at(MOBIUS_LAMP), at(walls.high), at(PLATE_CELL)));
+    tower.paint(Material.none, boxOf(MOBIUS_DOOR, at(walls.low), Span(0, DOOR_HEIGHT - 1)));
     tower.room(boxOf(inside, LANE, tall), RoomTag.of(MOBIUS_AREA));
     tower.zone(boxOf(Span(MOBIUS_WELL.low, PLATE.high), LANE, Span(0, PLATE_CELL - 1)), Down.zHigh, WHOLE_WEIGHT);
     tower.zone(boxOf(MOBIUS_WELL, LANE, Span(PLATE_CELL, MOBIUS_CEILING - 1)), Down.zHigh, WHOLE_WEIGHT);
@@ -289,8 +290,8 @@ Seen mobius(Turtle at, ref const Materials materials) {
 enum Door ALWAYS_UP_DOOR = Door(LOOP_DOOR, LOOP_LANE.low - 1, -1);
 enum Door MOBIUS_ENTRY = Door(MOBIUS_DOOR, LANE.low - 1, -1);
 
-void mobiusRoute(Turtle at) {
-    Turtle tower = upright(at);
+void mobiusRoute(Turtle site) {
+    Turtle tower = upright(site);
     float top = PLATE_CELL + 1;
     float under = PLATE_CELL;
     float well = middle(MOBIUS_WELL);

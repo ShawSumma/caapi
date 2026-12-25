@@ -32,12 +32,12 @@ import plugins.pharmacology.drips : stepDrips;
 import plugins.pharmacology.drives : Drives, ailing, felt, feltThrough, lingering;
 import plugins.pharmacology.eating : bite, chew, letGo;
 import plugins.pharmacology.grounds : Decompression;
-import plugins.pharmacology.machines : Machines;
-import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.harvest : broke, livingReadingAt, placed;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.life : liveWild, releaseWilds;
 import plugins.pharmacology.living : blockPosition;
+import plugins.pharmacology.machines : Machines;
+import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.panels : buildBench, buildBody, buildCatalog, buildCollector;
 import plugins.pharmacology.plugin : NAME;
@@ -248,5 +248,5 @@ void toggleReceptors(ref Game game, uint index) {
 }
 
 immutable Extra EAT = Extra("eat", ActionInfo("Eat or drink the item in your hand (hold)", "f", Rules.survival), &bite, &letGo);
-immutable Extra DOSE = Extra("dose", ActionInfo("Take a test dose (Creative)", "o", Rules.creative), &doseNext, null);
+immutable Extra DOSE = Extra("dose", ActionInfo("Take a test dose", "o", Rules.creative), &doseNext, null);
 immutable Extra BODY = Extra("body", ActionInfo("Body", "x", Rules.survival), &toggleBody, null);

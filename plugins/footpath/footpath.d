@@ -7,7 +7,7 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Site, SitePart, Span;
 import box = plugins.box.box;
-import plugins.turtle.turtle : SKY_LOOK, Turtle, boxOf;
+import plugins.turtle.turtle : SKY_LOOK, Turtle, at, boxOf, centered;
 
 struct Materials {
     Material path;
@@ -51,7 +51,7 @@ struct Length {
 
 void pave(Turtle segment, Material path) {
     int length = segment.edgeCells();
-    segment.paint(path, boxOf(Span(-HALF_WIDTH, HALF_WIDTH - 1), Span(-1, -1), Span(-HALF_WIDTH, length + HALF_WIDTH - 1)));
+    segment.paint(path, boxOf(centered(HALF_WIDTH), at(-1), Span(-HALF_WIDTH, length + HALF_WIDTH - 1)));
     segment.stop(ROUTE_LANE, 0, length / 2.0f);
 }
 

@@ -10,7 +10,7 @@ import plugins.buildings.building : BuildingMaterials = Materials, Traits;
 import plugins.buildings.types : buildingsOf;
 import plugins.connector.connector : Connection;
 import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
-import plugins.turtle.turtle : Turtle, boxOf, higherOf, mixed, ownerAround, roll, strongestNear;
+import plugins.turtle.turtle : CORNER_WAYS, Turtle, boxOf, higherOf, mixed, ownerAround, roll, strongestNear;
 
 enum ulong DISTRICT_SALT = 0x7B1D0F29;
 enum ulong RIVER_SALT = 0x52495645;
@@ -19,7 +19,6 @@ enum size_t MOST_MARKS = 8;
 enum size_t MOST_BEDS = 8;
 enum size_t MOST_TYPES = 16;
 enum size_t MOST_DISTRICTS = 16;
-enum uint AROUND = 4;
 enum int ROAD_HALF = 2;
 enum int SIDEWALK_WIDTH = 2;
 enum int FRONT = ROAD_HALF + SIDEWALK_WIDTH;
@@ -152,23 +151,13 @@ struct Root {
     }
 }
 
-Turtle[AROUND] quartersOf(Turtle corner) {
-    Turtle[AROUND] quarters;
-    Turtle turtle = corner;
-    foreach (index; 0 .. AROUND) {
-        quarters[index] = turtle;
-        turtle = turtle.right();
-    }
-    return quarters;
-}
-
-bool probeOwner(ref const Turtle[AROUND] quarters) {
+bool probeOwner(ref const Turtle[CORNER_WAYS] quarters) {
     ulong mine = quarters[0].probeHash(SitePart.face);
     size_t index = 1;
-    while (index < AROUND && quarters[index].probeHash(SitePart.face) < mine) {
+    while (index < CORNER_WAYS && quarters[index].probeHash(SitePart.face) < mine) {
         index += 1;
     }
-    return index == AROUND;
+    return index == CORNER_WAYS;
 }
 
 double mostPortShare(ref const Zoning zoning) {

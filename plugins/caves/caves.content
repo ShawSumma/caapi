@@ -7,7 +7,7 @@ area caves-area { title: "Caves", under: caves:look }
 
 caves-materials materials {
     stair -> base:limestone
-    lining -> base:grey-brick
+    lining -> base:fired-brick
     drain -> base:spruce-wood
     rubble -> base:gravel
     wells -> [city-well backrooms-well vaults-well]
@@ -29,7 +29,7 @@ caves-theme culvert {
     ceiling-odds: 0.05
     vein-odds: 0.08
     lit -> base:light-panel
-    veined -> base:grey-brick
+    veined -> base:fired-brick
     formations -> [steel-beams]
 }
 
@@ -112,7 +112,7 @@ caves-theme crypt {
 
 caves-theme reliquary {
     floor-threshold: 0.45
-    patched -> base:red-sandstone
+    patched -> base:ferric-sandstone
     elsewhere -> base:marble
     ceiling-odds: 0.05
     vein-odds: 0.1
@@ -313,9 +313,9 @@ caves-formation stalks { growing: standing, material -> base:mushroom-stem, fewe
 caves-formation tide-stumps { growing: standing, material -> base:tide-stone, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
 caves-formation dolomite-stumps { growing: standing, material -> base:dolomite, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
 caves-formation basalt-columns { growing: standing, material -> base:basalt, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
-caves-formation sandstone-columns { growing: standing, material -> base:red-sandstone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation sandstone-columns { growing: standing, material -> base:ferric-sandstone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
 caves-formation ember-columns { growing: standing, material -> base:ember-stone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
-caves-formation brick-pillars { growing: standing, material -> base:grey-brick, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
+caves-formation brick-pillars { growing: standing, material -> base:fired-brick, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation concrete-pillars { growing: standing, material -> base:concrete, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation plaster-pillars { growing: standing, material -> base:plaster, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation marble-pillars { growing: standing, material -> base:marble, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }

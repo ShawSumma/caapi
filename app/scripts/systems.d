@@ -1,6 +1,10 @@
 module app.scripts.systems;
 
 import core.stdc.math : atanhf, exp, fabs, sinh, tanh, tanhf;
+import app.script : Script, degrees, extractOf, materialNamed, named, stationNamed;
+import app.scripts.claims : Measure, Topic, claim, link;
+import app.scripts.machines : openBeside, put, turnLever;
+import walk = app.scripts.walk;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length, Ratio, Time;
@@ -13,14 +17,14 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
+import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Point;
-import contract.material : Material;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, placedBlock;
 import plugins.game.air : Air;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.clones : Clone, Tape, slotHolding, startCloneOnSpool, toggleRecording;
 import plugins.game.found : FoundTape, foundAt;
 import plugins.game.game : Held;
@@ -42,10 +46,6 @@ import plugins.pharmacology.player : clearingAt;
 import plugins.pharmacology.state : Compound, compounds, organism, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesisBy, synthesized;
 import plugins.pharmacology.wild : Mixture, cellGenes, speciesGenes;
-import app.script : Script, degrees, extractOf, materialNamed, named, stationNamed;
-import app.scripts.claims : Measure, Topic, claim, link;
-import app.scripts.machines : openBeside, put, turnLever;
-import walk = app.scripts.walk;
 
 enum double SYSTEMS_PITCH = 60;
 enum float SYSTEMS_SLACK = 1e-3f;
@@ -216,7 +216,7 @@ void drip(ref Script world) {
 enum double CLEARING_SECONDS = 20;
 enum float LIGHT_PLACE = 0.5f;
 
-float bloodAfter(ref const Script world, Molecule molecule,float clearing, double seconds) {
+float bloodAfter(ref const Script world, Molecule molecule, float clearing, double seconds) {
     Organism body = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
     body.clearing = Ratio(clearing);
     body.body.dose(molecule, Ratio(1), Route.injected);
@@ -248,7 +248,7 @@ void placeDose(ref Script world) {
         MaybeIndex!uint oxidizing = world.game.pharmacy.syntheses.synthesisBy(Reaction.oxidize);
         world.check(oxidizing.exists, "no lab reaction oxidizes");
         if (!world.isFailed) {
-            Maybe!Molecule oxidized = world.game.pharmacy.syntheses.synthesized(breathed,Synthesis(cast(ubyte) oxidizing.value));
+            Maybe!Molecule oxidized = world.game.pharmacy.syntheses.synthesized(breathed, Synthesis(cast(ubyte) oxidizing.value));
             Dose altered = world.game.pharmacy.syntheses.breathedIn(reactive, breathed, Ratio(1));
             Dose plain = world.game.pharmacy.syntheses.breathedIn(Air.init, breathed, Ratio(1));
             world.link(Topic.air, Topic.chemistry, "Air that reacts oxidizes a compound as it is breathed in: what reaches the lungs is what a lab's oxidizer would make of it, and plain air leaves it as it was.", reactive.catalysis >= 1 && oxidized.exists && oxidized.value != breathed && altered.molecule == oxidized.value && plain.molecule == breathed, Measure.of("catalysis of the most reactive air there is", reactive.catalysis));
@@ -442,9 +442,9 @@ void foundSpools(ref Script world) {
             world.check(world.game.clones.length == 1, "the found walk started no clone");
             if (!world.isFailed) {
                 Clone* walker = world.game.clones.ptr[0];
-                float before = world.game.sightingOfPlace(walker.state.position).distance.value;
+                float before = world.game.sightingOfPosition(walker.state.position).distance.value;
                 world.wait(FOUND_WALK_SECONDS);
-                float after = world.game.sightingOfPlace(walker.state.position).distance.value;
+                float after = world.game.sightingOfPosition(walker.state.position).distance.value;
                 startCloneOnSpool(world.game, wornTape.value, spot.value.chunk, spot.value.coords, Placer.init);
                 world.check(world.game.clones.length == 2, "the worn copy started no clone");
                 if (!world.isFailed) {
@@ -580,7 +580,7 @@ void sky(ref Script world) {
         size_t found = world.game.marks.length;
         float away = 0;
         if (found > marks) {
-            away = world.game.sightingOfPlace(world.game.marks.ptr[found - 1].at).distance.value;
+            away = world.game.sightingOfPosition(world.game.marks.ptr[found - 1].at).distance.value;
         }
         world.claim(Topic.navigation, "A stack of exposures aligned on the right reference marks a place on the map when it holds its twenty-seventh, and one aligned on a wrong reference marks none.", astray == marks && early == marks && found == marks + 1, Measure.of("exposures that find", FRAMES_THAT_FIND), Measure.of("how far off the place it marked is", away));
     }

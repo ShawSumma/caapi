@@ -9,17 +9,17 @@ import app.worldcheck : STRUCTURE_DUMP_RADIUS, growWaiting, printProblem;
 import base.array : Array;
 import base.maybe : Maybe;
 import client.arguments : ExitStatus, exitStatus;
+import client.growing : growthProblem, placeWorldStructure;
 import client.hosting : probeBottom;
 import client.plugins : Worlds;
 import client.sights : Arrival, Probed, probeSight, sightAt, sightCount;
-import client.growing : growthProblem, placeWorldStructure;
 import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.material : MaterialSet, including, joined;
 import common.node : Voxels;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
-import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
+import common.worldgen.generation : GeneratedVoxels, StructureWorld, Worldgen, generatedAt;
 import common.worldgen.horospheres : Horosphere, HorosphereStage, ROOT;
 import common.worldgen.palette : GroundDress;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
@@ -68,7 +68,7 @@ MaterialSet onBottomRock(ref Graph graph) {
             Position at = graph.ensureNormalized(Position(graph.idAt(lower.node), Motion!float.shiftTo(point)));
             uint slot = graph.slotOf(at.node).value;
             foreach (corner; 0 .. CORNER_COUNT) {
-                GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+                GeneratedVoxels generated = generatedAt(graph.view, slot, cast(Corner) corner);
                 found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
                 generated.voxels.release();
             }
@@ -88,7 +88,7 @@ MaterialSet inNodeOf(ref Graph graph, Position at) {
     MaterialSet found;
     uint slot = graph.slotOf(at.node).value;
     foreach (corner; 0 .. CORNER_COUNT) {
-        GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+        GeneratedVoxels generated = generatedAt(graph.view, slot, cast(Corner) corner);
         found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
         generated.voxels.release();
     }
@@ -120,7 +120,7 @@ MaterialSet atDressedFeet(ref Graph graph) {
             NearbyNode[] around = scratch.collectAll(graph, Position(graph.idAt(ground.footNode), Motion!float.identity()), FOOT_SAMPLE_RADIUS);
             foreach (node; around) {
                 foreach (corner; 0 .. CORNER_COUNT) {
-                    GeneratedVoxels generated = ChunkParams.make(graph.view, node.slot, cast(Corner) corner).generateVoxels();
+                    GeneratedVoxels generated = generatedAt(graph.view, node.slot, cast(Corner) corner);
                     found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
                     generated.voxels.release();
                 }
@@ -180,7 +180,7 @@ MaterialSet aroundVertex(ref Graph graph, SiteFrame vertex) {
                 node = graph.view.ensureNeighborSlot(node, sides[axis]);
             }
         }
-        GeneratedVoxels generated = ChunkParams.make(graph.view, node, vertex.corner).generateVoxels();
+        GeneratedVoxels generated = generatedAt(graph.view, node, vertex.corner);
         found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
         generated.voxels.release();
     }

@@ -16,6 +16,7 @@ web_gl_resize_details
 web_gl_upload_details
 web_gl_begin
 web_gl_voxels
+web_gl_compose
 web_gl_highlight
 web_gl_marker
 web_gl_finish

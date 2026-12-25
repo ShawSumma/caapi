@@ -3,9 +3,9 @@ module plugins.blocks.subway;
 import contract.material : Material;
 import contract.site : Box, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import plugins.blocks.blocks : AROUND, Materials, Root, StationPalette, Tuning, inward, isOnRiver;
+import plugins.blocks.blocks : Materials, Root, StationPalette, Tuning, inward, isOnRiver;
 import plugins.buildings.building : Shop;
-import plugins.turtle.turtle : Along, Cell, FACE_CORNERS, Flight, PORT, Tread, Turtle, WELL_TREADS, Winding, boxOf, cornersOf, flightAt, floorMod, higherOf, isOnPlane, isWithin, mixed, probeTaken, roll, upright, upwardFrom, wellTreadAt;
+import plugins.turtle.turtle : Along, CORNER_WAYS, Cell, FACE_CORNERS, Flight, PORT, Tread, Turtle, WELL_TREADS, Winding, at, boxOf, cornersOf, flightAt, floorMod, higherOf, isOnPlane, isWithin, mixed, probeTaken, roll, upright, upwardFrom, wellTreadAt;
 
 enum ulong LINE_SALT = 0x4C494E45;
 enum ulong STATION_SALT = 0x53544154;
@@ -226,10 +226,6 @@ struct Arm {
     bool isRunning() const {
         return service == Service.running;
     }
-}
-
-Span at(int cell) {
-    return Span(cell, cell);
 }
 
 int pickIn(ulong rolled, Span span) {
@@ -546,7 +542,7 @@ RoomTag subwayRoomAt(Turtle vertex, ref const Root root) {
     if (isOnPlane(vertex)) {
         Turtle corner = upwardFrom(vertex).pitchDown();
         uint index = 0;
-        while (index < AROUND && !found.exists) {
+        while (index < CORNER_WAYS && !found.exists) {
             found = subwayIn(corner, root);
             corner = corner.right();
             index += 1;

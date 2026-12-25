@@ -5,10 +5,10 @@ import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : Box, Span, Spot;
 import contract.tags : MaybeIndex;
+import plugins.backrooms.levels : Biome, Hall, Level, MOST_LEVELS, Rooms, Tuning, Vents;
 import plugins.carve.carve : Choice;
 import plugins.connector.settings : Routing;
-import plugins.backrooms.levels : Biome, Hall, Level, MOST_LEVELS, Rooms, Tuning, Vents;
-import plugins.turtle.turtle : Cell, PERCENT, SIDES, Side, Turtle, boxOf, clamped, floorDiv, higherOf, lowerOf, middleCell, width;
+import plugins.turtle.turtle : Cell, PERCENT, SIDES, Side, Turtle, at, boxOf, clamped, floorDiv, higherOf, lowerOf, middleCell, width;
 
 enum int SEPARATION = 3;
 enum uint MAZE_CELLS = 4;
@@ -364,11 +364,11 @@ bool rollChance(ref const Frame f, double odds) {
     return f.tower.pick(PERCENT) + 1 <= odds * PERCENT;
 }
 
-Box line(Axis axis, int at, Span span, Span z) {
+Box line(Axis axis, int across, Span span, Span z) {
     if (axis == Axis.x) {
-        return boxOf(Span(at, at), span, z);
+        return boxOf(at(across), span, z);
     } else {
-        return boxOf(span, Span(at, at), z);
+        return boxOf(span, at(across), z);
     }
 }
 
@@ -479,34 +479,34 @@ void doorway(ref Frame f, Axis axis, int at, int door) {
     }
 }
 
-void wall(ref Frame f, Axis axis, int at, Span span, const(int)[] doors) {
-    foreach (piece; outsideLobby(f, at, span).slice()) {
-        f.paint(f.biome.wall, line(axis, at, piece, roomZ(f)));
+void wall(ref Frame f, Axis axis, int across, Span span, const(int)[] doors) {
+    foreach (piece; outsideLobby(f, across, span).slice()) {
+        f.paint(f.biome.wall, line(axis, across, piece, roomZ(f)));
         if (f.hasSkirting()) {
-            f.paint(f.biome.trim, line(axis, at, piece, Span(f.base + 1, f.base + 1)));
+            f.paint(f.biome.trim, line(axis, across, piece, at(f.base + 1)));
         }
         if (f.biome.vents == Vents.some) {
             bool vented = rollChance(f, f.tables.tuning.ventOdds);
             if (vented) {
                 int vent = f.tower.pickBetween(piece.low, piece.high);
-                f.paint(f.tables.rooms.vent, line(axis, at, Span(vent, vent), Span(f.base + f.room, f.base + f.room)));
+                f.paint(f.tables.rooms.vent, line(axis, across, at(vent), at(f.base + f.room)));
             }
         }
     }
     foreach (door; doors) {
-        doorway(f, axis, at, door);
+        doorway(f, axis, across, door);
     }
 }
 
 void slab(ref Frame f, Material material, Region area, int z) {
     foreach (piece; outsideShaft(f, area).slice()) {
-        f.paint(material, boxOf(piece.x, piece.y, Span(z, z)));
+        f.paint(material, boxOf(piece.x, piece.y, at(z)));
     }
 }
 
 void lid(ref Frame f, Material material, Region area, int z) {
     if (f.isTop() && f.hasWell()) {
-        f.paint(material, boxOf(area.x, area.y, Span(z, z)));
+        f.paint(material, boxOf(area.x, area.y, at(z)));
     } else {
         slab(f, material, area, z);
     }
@@ -572,13 +572,13 @@ Material frameMaterial(ref const Frame f) {
     }
 }
 
-void threshold(ref Frame f, Axis axis, int at, int door) {
+void threshold(ref Frame f, Axis axis, int across, int door) {
     Material frame = frameMaterial(f);
     Span opening = Span(f.base + 1, f.base + f.doorHeight);
     int lintel = f.base + f.doorHeight + 1;
-    f.paint(frame, line(axis, at, Span(door - 1, door - 1), opening));
-    f.paint(frame, line(axis, at, Span(door + DOOR_WIDTH, door + DOOR_WIDTH), opening));
-    f.paint(frame, line(axis, at, Span(door - 1, door + DOOR_WIDTH), Span(lintel, lintel)));
+    f.paint(frame, line(axis, across, at(door - 1), opening));
+    f.paint(frame, line(axis, across, at(door + DOOR_WIDTH), opening));
+    f.paint(frame, line(axis, across, Span(door - 1, door + DOOR_WIDTH), at(lintel)));
 }
 
 Forbid walls(ref Frame f, ref const Doors[4] lines, Owns borders) {
@@ -681,7 +681,7 @@ bool isShaft(ref const Frame f, int x, int y) {
 
 void light(ref Frame f, Material material, int x, int y) {
     if (material != Material.none && !isShaft(f, x, y)) {
-        f.paint(material, boxOf(Span(x, x), Span(y, y), Span(ceilingZ(f), ceilingZ(f))));
+        f.paint(material, boxOf(at(x), at(y), at(ceilingZ(f))));
     }
 }
 
@@ -716,7 +716,7 @@ void stack(ref Frame f, Region room, Material material, int least, int most) {
         if (!f.nearDoors[cells[0].x, cells[0].y] && !f.nearDoors[cells[1].x, cells[1].y]) {
             int top = f.base + f.tower.pickBetween(least, most);
             foreach (cell; cells) {
-                f.paint(material, boxOf(Span(cell.x, cell.x), Span(cell.y, cell.y), Span(f.base + 1, top)));
+                f.paint(material, boxOf(at(cell.x), at(cell.y), Span(f.base + 1, top)));
             }
         }
     }
@@ -726,7 +726,7 @@ void shelves(ref Frame f, Region room) {
     if (width(room.x) >= 5 && width(room.y) >= 5) {
         int y = room.y.low + 1;
         while (y <= room.y.high - 1) {
-            f.paint(f.biome.shelf, boxOf(Span(room.x.low + 1, room.x.high - 1), Span(y, y), Span(f.base + 1, f.base + f.doorHeight)));
+            f.paint(f.biome.shelf, boxOf(Span(room.x.low + 1, room.x.high - 1), at(y), Span(f.base + 1, f.base + f.doorHeight)));
             y += 2;
         }
     }
@@ -736,7 +736,7 @@ void furnish(ref Frame f, ref const Found found) {
     hallDoors(f, found);
     foreach (room; found.slice()) {
         if (f.biome.roomFloors.count > 0) {
-            f.paint(f.biome.roomFloors.items[f.tower.pick(f.biome.roomFloors.count)], boxOf(room.x, room.y, Span(f.base, f.base)));
+            f.paint(f.biome.roomFloors.items[f.tower.pick(f.biome.roomFloors.count)], boxOf(room.x, room.y, at(f.base)));
         }
         light(f, f.biome.light, middleCell(room.x), middleCell(room.y));
         if (f.biome.damp != Material.none) {
@@ -744,7 +744,7 @@ void furnish(ref Frame f, ref const Found found) {
             if (damp) {
                 int x = f.tower.pickBetween(room.x.low, room.x.high - 1);
                 int y = f.tower.pickBetween(room.y.low, room.y.high - 1);
-                f.paint(f.biome.damp, boxOf(Span(x, x + 1), Span(y, y + 1), Span(f.base, f.base)));
+                f.paint(f.biome.damp, boxOf(Span(x, x + 1), Span(y, y + 1), at(f.base)));
             }
         }
         if (f.biome.shelf != Material.none) {
@@ -786,11 +786,11 @@ Region mazeGap(ref const Frame f, Axis axis, int i, int j) {
     return lineRegion(axis, (i + 1) * MAZE_PITCH, mazeSpan(f, j));
 }
 
-Region lineRegion(Axis axis, int at, Span span) {
+Region lineRegion(Axis axis, int across, Span span) {
     if (axis == Axis.x) {
-        return Region(Span(at, at), span);
+        return Region(at(across), span);
     } else {
-        return Region(span, Span(at, at));
+        return Region(span, at(across));
     }
 }
 
@@ -897,7 +897,7 @@ void maze(ref Frame f, ref const Doors[4] lines) {
                 bool nowhere = rollChance(f, f.biome.nowhere);
                 if (nowhere) {
                     foreach (step; 1 .. NOWHERE_STEPS + 1) {
-                        f.paint(f.biome.stair, boxOf(Span(x.low + step - 1, x.low + step - 1), y, Span(f.base + 1, f.base + step)));
+                        f.paint(f.biome.stair, boxOf(at(x.low + step - 1), y, Span(f.base + 1, f.base + step)));
                     }
                 }
             }
@@ -922,14 +922,14 @@ void chapel(ref Frame f) {
     f.paint(f.biome.wall, boxOf(around.x, around.y, Span(floor, f.base)));
     f.paint(f.biome.wall, boxOf(around.x, around.y, Span(ceilingZ(f), top)));
     f.paint(Material.none, boxOf(region.x, region.y, Span(floor + 1, top - 1)));
-    f.paint(f.biome.floor, boxOf(region.x, region.y, Span(floor, floor)));
-    f.paint(f.biome.ceiling, boxOf(region.x, region.y, Span(top, top)));
+    f.paint(f.biome.floor, boxOf(region.x, region.y, at(floor)));
+    f.paint(f.biome.ceiling, boxOf(region.x, region.y, at(top)));
     const(Rooms)* rooms = &f.tables.rooms;
-    f.paint(rooms.roof, boxOf(around.x, around.y, Span(top + ROOF, top + ROOF)));
+    f.paint(rooms.roof, boxOf(around.x, around.y, at(top + ROOF)));
     Span steps = Span(region.y.low, region.y.low + 1);
     foreach (step; 1 .. depth) {
         int x = region.x.low + step - 1;
-        f.paint(f.biome.stair, boxOf(Span(x, x), steps, Span(floor + 1, f.base - step)));
+        f.paint(f.biome.stair, boxOf(at(x), steps, Span(floor + 1, f.base - step)));
     }
     foreach (_; 0 .. PODIUMS) {
         int x = f.tower.pickBetween(region.x.low + depth, region.x.high - PODIUM_SIZE + 1);
@@ -944,17 +944,17 @@ void chapel(ref Frame f) {
     Span windowX = Span(middleCell(region.x), middleCell(region.x) + 1);
     Span windowY = Span(middleCell(region.y), middleCell(region.y) + 1);
     if (f.isTop()) {
-        f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(top, top)));
+        f.paint(rooms.sunlight, boxOf(windowX, windowY, at(top)));
     } else {
-        f.paint(rooms.window, boxOf(windowX, windowY, Span(top, top)));
-        f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(top + ROOF, top + ROOF)));
+        f.paint(rooms.window, boxOf(windowX, windowY, at(top)));
+        f.paint(rooms.sunlight, boxOf(windowX, windowY, at(top + ROOF)));
     }
-    f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(floor, floor)));
+    f.paint(rooms.sunlight, boxOf(windowX, windowY, at(floor)));
     int farWall = region.y.high + 1;
     Span mural = Span(middleCell(region.x) - MURAL_HALF_WIDTH, middleCell(region.x) + MURAL_HALF_WIDTH);
-    f.paint(rooms.mural, boxOf(mural, Span(farWall, farWall), Span(f.base + 1, f.base + f.room)));
-    f.paint(rooms.muralLine, boxOf(mural, Span(farWall, farWall), Span(f.base + 2, f.base + 2)));
-    f.paint(rooms.muralLine, boxOf(Span(middleCell(region.x), middleCell(region.x)), Span(farWall, farWall), Span(f.base + 1, f.base + f.room)));
+    f.paint(rooms.mural, boxOf(mural, at(farWall), Span(f.base + 1, f.base + f.room)));
+    f.paint(rooms.muralLine, boxOf(mural, at(farWall), at(f.base + 2)));
+    f.paint(rooms.muralLine, boxOf(at(middleCell(region.x)), at(farWall), Span(f.base + 1, f.base + f.room)));
 }
 
 void rings(ref Frame f) {
@@ -990,7 +990,7 @@ void pillars(ref Frame f) {
     while (x < f.region.x.high) {
         int y = f.region.y.low + 1;
         while (y < f.region.y.high) {
-            f.paint(f.biome.wall, boxOf(Span(x, x), Span(y, y), roomZ(f)));
+            f.paint(f.biome.wall, boxOf(at(x), at(y), roomZ(f)));
             if (x + PILLAR_LIGHT < f.region.x.high && y + PILLAR_LIGHT < f.region.y.high) {
                 light(f, f.biome.light, x + PILLAR_LIGHT, y + PILLAR_LIGHT);
             }
@@ -1004,8 +1004,8 @@ void pool(ref Frame f) {
     Span x = Span(f.region.x.low + POOL_RIM, f.region.x.high - POOL_RIM);
     Span y = Span(f.region.y.low + POOL_RIM, f.region.y.high - POOL_RIM);
     if (width(x) >= 2 && width(y) >= 2) {
-        f.paint(f.tables.rooms.water, boxOf(x, y, Span(f.base, f.base)));
-        f.paint(f.biome.floor, boxOf(x, y, Span(f.base - 1, f.base - 1)));
+        f.paint(f.tables.rooms.water, boxOf(x, y, at(f.base)));
+        f.paint(f.biome.floor, boxOf(x, y, at(f.base - 1)));
     }
 }
 
@@ -1028,7 +1028,7 @@ void court(ref Frame f) {
     f.paint(rooms.lawn, boxOf(x, y, Span(lawn, f.base)));
     foreach (step, inset; COURT_STEPS) {
         int cleared = f.base - cast(int) step;
-        f.paint(Material.none, boxOf(Span(x.low + inset, x.high - inset), Span(y.low + inset, y.high - inset), Span(cleared, cleared)));
+        f.paint(Material.none, boxOf(Span(x.low + inset, x.high - inset), Span(y.low + inset, y.high - inset), at(cleared)));
     }
     int reach = lowerOf(COURT_CROWN, (lowerOf(width(x), width(y)) - 1) / 2);
     int crown = f.base + f.room;
@@ -1039,8 +1039,8 @@ void court(ref Frame f) {
     Span broad = Span(crown - COURT_CROWN_DEPTH, crown - 1);
     f.paint(rooms.leaves, boxOf(wideX, narrowY, broad));
     f.paint(rooms.leaves, boxOf(narrowX, wideY, broad));
-    f.paint(rooms.leaves, boxOf(narrowX, narrowY, Span(crown, crown)));
-    f.paint(rooms.trunk, boxOf(Span(treeX, treeX), Span(treeY, treeY), Span(lawn + 1, crown - 1)));
+    f.paint(rooms.leaves, boxOf(narrowX, narrowY, at(crown)));
+    f.paint(rooms.trunk, boxOf(at(treeX), at(treeY), Span(lawn + 1, crown - 1)));
 }
 
 void opened(ref Frame f, Plan plan) {
@@ -1073,7 +1073,7 @@ void stairs(ref Frame lower, ref Frame upper, Stair stair, Routing routing) {
         count += 1;
     }
     void tread(Span x, Span rows, int height) {
-        lower.paint(lower.biome.stair, boxOf(x, rows, Span(lower.base + height, lower.base + height)));
+        lower.paint(lower.biome.stair, boxOf(x, rows, at(lower.base + height)));
     }
     void enclose(Span x, Span y) {
         upper.paint(upper.biome.wall, boxOf(x, y, Span(upper.base + 1, upper.base + upper.room)));
@@ -1081,7 +1081,7 @@ void stairs(ref Frame lower, ref Frame upper, Stair stair, Routing routing) {
     lower.paint(Material.none, boxOf(Span(x0, x0 + first + 1), Span(y0, y0 + STAIR_ROWS - 1), Span(lower.base + 1, upper.base)));
     stop(x0 + 0.5f, y0 + 3, lower.base + 1);
     foreach (height; 1 .. first + 1) {
-        tread(Span(x0 + height - 1, x0 + height - 1), lowRows, height);
+        tread(at(x0 + height - 1), lowRows, height);
         stop(x0 + height - 0.5f, y0 + 1, lower.base + height + 1);
     }
     tread(Span(x0 + first, x0 + first + 1), Span(y0, y0 + STAIR_ROWS - 1), first);
@@ -1089,16 +1089,16 @@ void stairs(ref Frame lower, ref Frame upper, Stair stair, Routing routing) {
     stop(x0 + first + 1, y0 + 3, lower.base + first + 1);
     foreach (height; first + 1 .. rise + 1) {
         int x = x0 + 2 * first - height;
-        tread(Span(x, x), highRows, height);
+        tread(at(x), highRows, height);
         stop(x + 0.5f, y0 + 3, lower.base + height + 1);
     }
     int arrival = x0 + 2 * first - rise - 1;
     if (arrival >= x0) {
-        upper.paint(upper.biome.floor, boxOf(Span(x0, arrival), highRows, Span(upper.base, upper.base)));
+        upper.paint(upper.biome.floor, boxOf(Span(x0, arrival), highRows, at(upper.base)));
     }
-    enclose(Span(x0, x0), lowRows);
-    enclose(Span(x0 + 1, x0 + first + 1), Span(y0 + STAIR_ROWS, y0 + STAIR_ROWS));
-    enclose(Span(x0 + first + 2, x0 + first + 2), Span(y0, y0 + STAIR_ROWS - 1));
+    enclose(at(x0), lowRows);
+    enclose(Span(x0 + 1, x0 + first + 1), at(y0 + STAIR_ROWS));
+    enclose(at(x0 + first + 2), Span(y0, y0 + STAIR_ROWS - 1));
     stop(x0 + 0.5f, y0 + 3, upper.base + 1);
     stop(x0 + 0.5f, y0 + STAIR_ROWS + 0.5f, upper.base + 1);
     if (routing == Routing.routed) {
@@ -1155,7 +1155,7 @@ void stairwell(ref Frame f) {
         Span door = Span(1, DOOR_WIDTH);
         int lintel = f.base + f.doorHeight + 1;
         f.paint(Material.none, line(Axis.x, wall, door, Span(f.base + 1, f.base + f.doorHeight)));
-        f.paint(f.tables.rooms.sign, line(Axis.x, wall, door, Span(lintel, lintel)));
+        f.paint(f.tables.rooms.sign, line(Axis.x, wall, door, at(lintel)));
     }
 }
 

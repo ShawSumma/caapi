@@ -7,9 +7,9 @@ import base.numbers : clamped, higherOf;
 import base.stdio : printed;
 import base.units : Time;
 import base.vector3 : dot, magnitude;
+import client.drawing : ScreenPoint;
 import common.material : has;
 import common.perception : CHANNEL_COUNT, DIALS, MOST_SENSES;
-import client.drawing : ScreenPoint;
 import contract.material : Material;
 import plugins.crafting.crafting : Station;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory;
@@ -22,7 +22,7 @@ import plugins.game.cheats : MODE_TITLES;
 import plugins.game.clones : Taping, cloneIndexOf;
 import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isPlaceReady, isStationReady, timeOf;
 import plugins.game.game : AimKind, Game, Mineable, NOTE_SECONDS;
-import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, placeTitle, rgba, stackName, wrapLines;
+import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, goalTitle, rgba, stackName, wrapLines;
 import plugins.game.input : CAP_CAPACITY, Controls, keyCap, keyLabel;
 import plugins.game.journal : hasJournalNews;
 import plugins.game.marks : MARK_REACH, route;
@@ -37,7 +37,7 @@ import plugins.game.usables : USABLES, usableOf;
 import plugins.game.weighing : isWeighing, weightText;
 
 enum float BEACON_NEEDLE_SHARE = 0.7f;
-enum uint EFFECT_COLUMNS = 27;
+enum uint EFFECT_COLUMNS = 28;
 enum float COMPASS_SHARE = 0.07f;
 enum Time NOTE_FADE = Time(1);
 enum float MINING_RING_SHARE = 0.03f;
@@ -157,7 +157,7 @@ void buildCold(ref Hud hud, ref const Game game) {
 
 void buildUnseen(ref Hud hud, ref const Game game, ref const Controls controls) {
     if (hasUnseen(game)) {
-        unseenLine(hud, controls, "New on the map", Action.mark);
+        unseenLine(hud, controls, "New on the map", Action.map);
     }
     if (hasJournalNews(game)) {
         unseenLine(hud, controls, "New in the journal", Action.journal);
@@ -388,7 +388,7 @@ void buildToast(ref Hud hud, ref const Game game) {
         if (age < AREA_TOAST) {
             char[LINE_CAPACITY] storage;
             char[LINE_CAPACITY] buffer;
-            const(char)[] path = pathText(game.tables.areaKinds.slice(), toast.path, storage[]);
+            const(char)[] path = pathText(game.tables.areaKinds.slice(), toast.path.slice(), storage[]);
             const(char)[] line = path;
             uint color = WHITE;
             final switch (toast.finding) {
@@ -464,7 +464,7 @@ void buildCompass(ref Hud hud, ref const Game game, float band) {
         char[LINE_CAPACITY] buffer;
         float rise = riseOf(game, route.value);
         char[NAME_CAPACITY] named;
-        const(char)[] ledName = placeTitle(game, game.led.value, named[]);
+        const(char)[] ledName = goalTitle(game, game.led.value, named[]);
         const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, %.0f %s", cast(int) ledName.length, ledName.ptr, game.inBlocks(route.value.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down"));
         float wide = hud.textWidth(label) + 2 * hud.padding();
         ScreenPoint at = hud.place(Anchor.bottomRight, wide, hud.atlas.lineHeight);

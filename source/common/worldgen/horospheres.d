@@ -18,7 +18,7 @@ import common.look : Look;
 import common.node : Awaited, GROUND_PART;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
-import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere, applyStates;
+import common.view : Foresight, GraphView, PlaneKey, SlotCorner, WantedHorosphere, applyStates;
 import common.worldgen.climate : AROUND, Climate, UNDERSIDE_SWING, ensureNodesAround, smoothRamp, subsoilAt, swellBound;
 import common.worldgen.climatestats : ClimateSpread, SURFACE_DRAWS, drawnClimate;
 import common.worldgen.palette : Palette;
@@ -1355,13 +1355,26 @@ bool isClearOfAncestors(alias isClearOf)(ref GraphView view, uint face, Horosphe
 Plane ensurePlaneIn(ref GraphView view, HorosphereId horosphere, uint slot) {
     if (horosphere == ROOT) {
         return view.ensureState(slot).surface;
+    } else if (view.owner !is null) {
+        return view.planeAlongPath(horosphere, slot);
     } else {
-        const(Horosphere)* found = &view.horospheres.horosphere(horosphere);
-        Array!Face path = view.pathBetween(found.footNode, slot);
-        Plane carried = found.plane.carriedAlong(path.slice());
-        path.release();
-        return carried;
+        const(Plane)* known = view.planes.find(PlaneKey(slot, horosphere));
+        if (known !is null) {
+            return *known;
+        } else {
+            Plane carried = view.planeAlongPath(horosphere, slot);
+            view.planes.insert(PlaneKey(slot, horosphere), carried);
+            return carried;
+        }
     }
+}
+
+Plane planeAlongPath(ref const GraphView view, HorosphereId horosphere, uint slot) {
+    const(Horosphere)* found = &view.horospheres.horosphere(horosphere);
+    Array!Face path = view.pathBetween(found.footNode, slot);
+    Plane carried = found.plane.carriedAlong(path.slice());
+    path.release();
+    return carried;
 }
 
 bool isApart(Plane first, Plane second, float separation) {

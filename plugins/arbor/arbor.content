@@ -11,5 +11,5 @@ arbor-materials materials {
     vine -> base:willow-leaves
     ladder -> base:hangvine
     hut -> base:birch-wood
-    roof -> base:red-sandstone
+    roof -> base:ferric-sandstone
 }

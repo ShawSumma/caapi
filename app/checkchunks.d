@@ -11,7 +11,7 @@ import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.node : ChunkId;
 import common.view : Foresight, GraphView, ViewSet;
-import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
+import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen, generatedAt;
 import common.worldgen.store : Membership;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
 
@@ -45,6 +45,7 @@ void hashVirtualChunks(ref Graph graph, ref HashMap!(ChunkId, ulong) hashes, ref
                 hashes.insert(ChunkId(view.idAt(slot), cast(Corner) index), ContentHashes.fromVoxels(graph.materials(), cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first);
                 generated.voxels.release();
             }
+            params.release();
         }
     }
     graph.threadViews.finish(graph);
@@ -64,7 +65,7 @@ void compareRealChunks(ref Graph graph, ref const HashMap!(ChunkId, ulong) hashe
             foreach (index; 0 .. CORNER_COUNT) {
                 const(ulong)* known = hashes.find(ChunkId(graph.idAt(slot), cast(Corner) index));
                 if (known !is null) {
-                    GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) index).generateVoxels();
+                    GeneratedVoxels generated = generatedAt(graph.view, slot, cast(Corner) index);
                     count.compared += 1;
                     if (ContentHashes.fromVoxels(graph.materials(), cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first != *known) {
                         count.differing += 1;

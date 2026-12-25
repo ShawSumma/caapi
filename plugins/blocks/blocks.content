@@ -12,7 +12,7 @@ area warehouse-area { title: "Warehouse", within -> grounds:city-area }
 blocks-materials blocks:materials {
     road -> base:basalt
     sidewalk -> base:concrete
-    marking -> base:white-brick
+    marking -> base:lime-brick
     leaves -> base:oak-leaves
     trunk -> base:oak-wood
     basin -> base:marble
@@ -29,31 +29,31 @@ blocks-materials blocks:materials {
     ballast -> base:gravel
     rail -> base:steel
     platform -> base:concrete
-    platform-edge -> base:yellow-tile
+    platform-edge -> base:glazed-tile
     entrance -> base:steel
     stop -> base:lava
     go -> base:sunlight
     bench -> base:wood-planks
     tablet -> base:slate
-    letter -> base:white-brick
+    letter -> base:lime-brick
     rubble -> base:gravel
     quay -> base:limestone
-    bridge -> base:red-sandstone
+    bridge -> base:ferric-sandstone
     path -> base:sandy-loam
     outcrop -> base:shale
     pipe -> base:clay
     beds -> [base:petals base:pollen base:lush-grass base:cherry-leaves]
-    graffiti -> [base:red-sandstone base:clay base:slate base:dolomite]
+    graffiti -> [base:ferric-sandstone base:clay base:slate base:dolomite]
     palettes -> [blocks:local blocks:express blocks:uptown blocks:terminal blocks:crosstown]
     abandoned -> blocks:abandoned
 }
 
-subway-palette blocks:local { wall -> base:white-brick, band -> base:red-sandstone, trim -> base:steel }
-subway-palette blocks:express { wall -> base:white-brick, band -> base:slate, trim -> base:steel }
-subway-palette blocks:uptown { wall -> base:white-brick, band -> base:clay, trim -> base:basalt }
+subway-palette blocks:local { wall -> base:lime-brick, band -> base:ferric-sandstone, trim -> base:steel }
+subway-palette blocks:express { wall -> base:lime-brick, band -> base:slate, trim -> base:steel }
+subway-palette blocks:uptown { wall -> base:lime-brick, band -> base:clay, trim -> base:basalt }
 subway-palette blocks:terminal { wall -> base:marble, band -> base:dolomite, trim -> base:sandstone }
-subway-palette blocks:crosstown { wall -> base:limestone, band -> base:grey-brick, trim -> base:steel }
-subway-palette blocks:abandoned { wall -> base:wet-concrete, band -> base:grey-brick, trim -> base:basalt }
+subway-palette blocks:crosstown { wall -> base:limestone, band -> base:fired-brick, trim -> base:steel }
+subway-palette blocks:abandoned { wall -> base:wet-concrete, band -> base:fired-brick, trim -> base:basalt }
 
 connector-ground blocks:ground {
     tag: grounds:city

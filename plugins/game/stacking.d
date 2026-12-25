@@ -215,7 +215,7 @@ void markFound(ref Game game, ulong seed) {
     if (found.exists) {
         game.world.graph.reference(game.world.graph.slotOf(found.value.node).value);
         game.marks.append(Mark(found.value, labelOf(title)));
-        game.write(0, printed(buffer[], "The picture shows a place. Now marked on your map: %.*s.", cast(int) title.length, title.ptr));
+        game.write(0, printed(buffer[], "The picture shows a place that is now marked on your map: %.*s.", cast(int) title.length, title.ptr));
     } else {
         game.write(0, STACK_FOUND_NOTHING);
     }

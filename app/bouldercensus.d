@@ -92,7 +92,7 @@ struct BoulderShape {
 
 struct FoundBoulder {
     SiteFrame vertex;
-    Vec4!double centre;
+    Vec4!double center;
     BoulderShape shape;
     BoulderShape sphere;
     size_t touching;
@@ -252,7 +252,7 @@ FoundBoulder boulderIn(ref const Block block, SiteFrame vertex, double cell) {
             inBoulder.ptr[index] = block.cells.ptr[index] == Held.rock && rootOf(parents, index) == largest.value;
         }
         found.shape = shapeIn(block, inBoulder.slice(), cell);
-        found.centre = centroidIn(block, inBoulder.slice());
+        found.center = centroidIn(block, inBoulder.slice());
         foreach (index; 0 .. block.cells.length) {
             if (inBoulder.ptr[index]) {
                 foreach (step; STEPS) {
@@ -267,7 +267,7 @@ FoundBoulder boulderIn(ref const Block block, SiteFrame vertex, double cell) {
                 }
             }
         }
-        found.sphere = sphereLike(block, found.centre, found.shape.cells, cell);
+        found.sphere = sphereLike(block, found.center, found.shape.cells, cell);
         foreach (axis; 0 .. 3) {
             found.acrossFaces += changesAcross(block, inBoulder.slice(), axis, -1);
             found.besideFaces += changesAcross(block, inBoulder.slice(), axis, -2) + changesAcross(block, inBoulder.slice(), axis, 0);
@@ -289,22 +289,22 @@ Vec4!double centroidIn(ref const Block block, const(bool)[] chosen) {
     return sum.toPoint().v;
 }
 
-size_t countWithin(ref const Block block, Vec4!double centre, double coshRadius) {
+size_t countWithin(ref const Block block, Vec4!double center, double coshRadius) {
     size_t count = 0;
     foreach (point; block.points.slice()) {
-        if (-point.minkowski(centre) < coshRadius) {
+        if (-point.minkowski(center) < coshRadius) {
             count += 1;
         }
     }
     return count;
 }
 
-BoulderShape sphereLike(ref const Block block, Vec4!double centre, size_t cells, double cell) {
+BoulderShape sphereLike(ref const Block block, Vec4!double center, size_t cells, double cell) {
     double least = 1;
     double most = cosh(cast(double) block.half * cell * 2);
     foreach (_; 0 .. RADIUS_HALVINGS) {
         double middle = (least + most) / 2;
-        if (countWithin(block, centre, middle) < cells) {
+        if (countWithin(block, center, middle) < cells) {
             least = middle;
         } else {
             most = middle;
@@ -313,7 +313,7 @@ BoulderShape sphereLike(ref const Block block, Vec4!double centre, size_t cells,
     Array!bool inSphere;
     inSphere.resize(block.cells.length);
     foreach (index, point; block.points.slice()) {
-        inSphere.ptr[index] = -point.minkowski(centre) < most;
+        inSphere.ptr[index] = -point.minkowski(center) < most;
     }
     BoulderShape shape = shapeIn(block, inSphere.slice(), cell);
     inSphere.release();
@@ -470,7 +470,7 @@ void tallyDust(ref Script world, SiteFrame vertex, ref const BoulderMaterials ro
 size_t searchBoulders(ref Script world, size_t most, ref Array!FoundBoulder found) {
     Graph* graph = &world.game.world.graph;
     BoulderMaterials rocks = BoulderMaterials.read(world.game.loaded);
-    double cell =edgeLength(graph.layout).value / (2 * graph.layout.dimension);
+    double cell = edgeLength(graph.layout).value / (2 * graph.layout.dimension);
     Maybe!SiteFrame seed = seedUnderSpawn(*graph);
     world.check(seed.exists, "no vertex %d edges under a ground vertex near spawn lies in the open void", SEED_EDGES);
     size_t visited = 0;
@@ -496,8 +496,8 @@ size_t searchBoulders(ref Script world, size_t most, ref Array!FoundBoulder foun
     return visited;
 }
 
-Vec3!double tangentOf(ref const Motion!double toCentre, Vec4!double point) {
-    Vec4!double moved = toCentre * point;
+Vec3!double tangentOf(ref const Motion!double toCenter, Vec4!double point) {
+    Vec4!double moved = toCenter * point;
     double spread = sqrt(moved.c[0] * moved.c[0] + moved.c[1] * moved.c[1] + moved.c[2] * moved.c[2]);
     double factor = 1;
     if (spread > 0) {
@@ -570,15 +570,15 @@ bool isSurfaceIn(ref const Block block, const(bool)[] chosen, size_t index) {
 
 BoulderShape shapeIn(ref const Block block, const(bool)[] chosen, double cell) {
     BoulderShape shape;
-    Vec4!double centre = centroidIn(block, chosen);
-    Motion!double toCentre = Motion!double.shiftTo(Point!double(centre)).inverse();
+    Vec4!double center = centroidIn(block, chosen);
+    Motion!double toCenter = Motion!double.shiftTo(Point!double(center)).inverse();
     Array!(Vec3!double) spots;
     int[3] least = [block.half, block.half, block.half];
     int[3] most = [-block.half, -block.half, -block.half];
     foreach (index, isChosen; chosen) {
         if (isChosen) {
             shape.cells += 1;
-            Vec3!double spot = tangentOf(toCentre, block.points.ptr[index]);
+            Vec3!double spot = tangentOf(toCenter, block.points.ptr[index]);
             spots.append(spot);
             shape.reach = higherOf(shape.reach, sqrt(spot.x * spot.x + spot.y * spot.y + spot.z * spot.z));
             Vec3!int at = block.cellAt(index);
@@ -732,7 +732,7 @@ BoulderTally tallyBoulders(ref Script world, size_t most) {
 void printBoulderTally(FILE* output, ref const BoulderTally tally, const(const(char)[])[] materialNames) {
     size_t count = higherOf(tally.boulders, cast(size_t) 1);
     fprintf(output, "boulder-census: %zu vertices of the open void under spawn read (the block of cells around each, %u across), nearest first, leaving out vertices under a library and those whose block reaches within %.2f edges of the crust's underside or the bottom; %zu holding a boulder; a cell along an edge is %.4f units\n", tally.visited, tally.across, cast(double) BLOCK_CLEAR_EDGES, tally.boulders, tally.cell);
-    fprintf(output, "  cells a boulder: least %zu, mean %.0f, most %zu; reach from its centre: least %.3f, most %.3f units (%.1f to %.1f cells along an edge)\n", tally.leastCells, cast(double) tally.allCells / count, tally.mostCells, tally.leastReach, tally.mostReach, tally.leastReach / tally.cell, tally.mostReach / tally.cell);
+    fprintf(output, "  cells a boulder: least %zu, mean %.0f, most %zu; reach from its center: least %.3f, most %.3f units (%.1f to %.1f cells along an edge)\n", tally.leastCells, cast(double) tally.allCells / count, tally.mostCells, tally.leastReach, tally.mostReach, tally.leastReach / tally.cell, tally.mostReach / tally.cell);
     fprintf(output, "  boulders by reach, bins of %.3f units:", REACH_BIN);
     foreach (bin, reached; tally.reaches) {
         fprintf(output, " %.3f-%.3f: %zu", bin * REACH_BIN, (bin + 1) * REACH_BIN, reached);
@@ -740,16 +740,16 @@ void printBoulderTally(FILE* output, ref const BoulderTally tally, const(const(c
     fprintf(output, "\n");
     fprintf(output, "  elongation (root of the largest over the smallest principal moment): mean %.2f, most %.2f; %zu of %zu over %.1f\n", tally.elongations / count, tally.mostElongation, tally.elongated, tally.boulders, ELONGATED);
     size_t measured = higherOf(tally.measured, cast(size_t) 1);
-    fprintf(output, "  of the %zu boulders of at least %zu cells, surface cells on the faces of the boulder's bounding box in the block's grid: mean %.3f, most %.3f (a box squared to the grid: 1); a ball of the same cells about the same centre in the same grid: mean %.3f; most a boulder exceeds its ball by %.3f\n", tally.measured, LEAST_MEASURED_CELLS, tally.boxShares / measured, tally.mostBox, tally.sphereBoxShares / measured, tally.mostOverSphere);
+    fprintf(output, "  of the %zu boulders of at least %zu cells, surface cells on the faces of the boulder's bounding box in the block's grid: mean %.3f, most %.3f (a box squared to the grid: 1); a ball of the same cells about the same center in the same grid: mean %.3f; most a boulder exceeds its ball by %.3f\n", tally.measured, LEAST_MEASURED_CELLS, tally.boxShares / measured, tally.mostBox, tally.sphereBoxShares / measured, tally.mostOverSphere);
     fprintf(output, "  surface cells on the largest single face of that box: mean %.3f, most %.3f (a cube: 1/6); the ball: mean %.3f\n", tally.faceShares / measured, tally.mostFace, tally.sphereFaceShares / measured);
     fprintf(output, "  boulders with a cell beside a solid block of another material: %zu (%zu sides); sides of boulder cells on the block's boundary: %zu; sides beside a cell not generated: %zu; blocks holding more than one whole body of boulder material: %zu; bodies of it cut by the blocks' boundaries, left out as not a boulder: %zu\n", tally.touching, tally.touchingCells, tally.atBoundary, tally.unread, tally.broken, tally.cutBodies);
-    fprintf(output, "  neighbouring cells of which one is boulder and one is not, across the three node faces through each vertex: %zu; across the planes a cell to either side of them, per plane: %.1f\n", tally.acrossFaces, tally.besideFaces / 2.0);
+    fprintf(output, "  neighboring cells of which one is boulder and one is not, across the three node faces through each vertex: %zu; across the planes a cell to either side of them, per plane: %.1f\n", tally.acrossFaces, tally.besideFaces / 2.0);
     GrowthTally growth = tally.growth;
     fprintf(output, "  rock growth in the blocks read: %zu cells; taken by the wild life as standing on gabbro or regolith along the world's down: %zu; not taken: the cell below or above in another chunk %zu, the cell below not ground it grows on %zu, below its ground but the cell above not open %zu", growth.cells, growth.taken, growth.across, growth.offRock, growth.covered);
     foreach (id, covers; growth.coveredBy) {
         if (covers > 0) {
             const(char)[] name = materialNames[id];
-            fprintf(output, " %.*s x%zu",cast(int) name.length, name.ptr, covers);
+            fprintf(output, " %.*s x%zu", cast(int) name.length, name.ptr, covers);
         }
     }
     fprintf(output, "\n");
@@ -758,7 +758,7 @@ void printBoulderTally(FILE* output, ref const BoulderTally tally, const(const(c
     foreach (id, boulders; tally.dustedBoulders) {
         if (boulders > 0) {
             const(char)[] name = materialNames[id];
-            fprintf(output, " %.*s x%zu (%zu top cells)",cast(int) name.length, name.ptr, boulders, dust.byDust[id]);
+            fprintf(output, " %.*s x%zu (%zu top cells)", cast(int) name.length, name.ptr, boulders, dust.byDust[id]);
         }
     }
     fprintf(output, "\n");

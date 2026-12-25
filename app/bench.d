@@ -4,9 +4,11 @@ import core.stdc.math : acosh, coshf;
 import core.stdc.stdio : FILE, fclose, fflush, fopen, fprintf, snprintf, stderr;
 import app.bench_check : CENSUS_RADII, LoadedAround, MeshChecks, checkMeshes, printSettledSet, printUnsettled, printWaits;
 import app.bench_report : LateParts, SlowFrames, StageTimes, printLight, printMeshTally, printPassTally, printRebuilds, printStuckTiles, printTileCounts, printWorldStats;
+import app.linked : LINKAGE;
 import app.main : Arguments, Detail;
 import app.memory : denseChunkCount, printMemory, printMemoryParts, printShells;
 import app.script : NamedScript, Script, materialNamed;
+import app.scripts.claims : Ledger;
 import app.session : NULL_DEVICE, PATH_CAPACITY, grownStatus;
 import app.shots : placedStatus, withOffscreen;
 import base.clock : MILLISECONDS_PER_SECOND, PhaseTimes, nowMilliseconds, nowSeconds, threadCpuMilliseconds;
@@ -36,13 +38,11 @@ import common.graph : Graph;
 import common.neighbors : needsMesh;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Level, cellIndex;
 import common.traversal : NearbyNode, NearbyScratch;
+import contract.flags : Flags;
 import contract.material : Material;
 import geometry.cube : Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeCenter, cubeToNode;
 import geometry.lorentz : Point, Vec4;
-import contract.flags : Flags;
-import app.linked : LINKAGE;
-import app.scripts.claims : Ledger;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game, MOST_STEP_SECONDS;
 import plugins.game.keys : FrameInput, Key;
@@ -332,9 +332,9 @@ bool hasUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Point!floa
 bool isUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Corner corner, Point!float camera, float radius, Finish finish) {
     const(Graph)* graph = &world.graph;
     float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
-    Point!float centre = (node.transform.m * (cubeToNode(corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
+    Point!float center = (node.transform.m * (cubeToNode(corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
     float finishable = world.streamer.lastRange.rangeAt(graph.nodeAt(node.slot).content, node.transform * Point!float.origin()) - LIT_MARGIN;
-    if (centre.coshDistance(camera) < coshf(lowerOf(radius, higherOf(finishable, 0.0f)))) {
+    if (center.coshDistance(camera) < coshf(lowerOf(radius, higherOf(finishable, 0.0f)))) {
         ChunkSlot chunk = ChunkSlot(node.slot, corner);
         const(Chunk)* held = graph.chunks.at(chunk);
         return held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish));

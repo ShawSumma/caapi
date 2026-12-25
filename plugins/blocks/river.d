@@ -3,21 +3,26 @@ module plugins.blocks.river;
 import contract.material : Material;
 import contract.site : SitePart, Span;
 import plugins.blocks.blocks : FRONT, Materials, ROAD_HALF, Root, SIDEWALK_WIDTH, isRiver;
-import plugins.blocks.subway : Arm, Service, at;
-import plugins.turtle.turtle : Along, Turtle, mixed, roll, upright;
+import plugins.blocks.subway : Arm, Service;
+import plugins.turtle.turtle : Along, Turtle, at, mixed, roll, upright;
 
 enum ulong LANDING_SALT = 0x4C414E44;
-enum double LANDING_SHARE = 0.5;
+enum ulong BRIDGE_SALT = 0x42524944;
+enum double LANDING_ODDS = 0.5;
 enum int CHANNEL = 6;
 enum int BED = -6;
 enum Span WATER = Span(-5, -4);
 enum Span OVER_WATER = Span(-3, 0);
 enum Span UNDER_DECK = Span(-3, -2);
-enum int LANDING_TREADS = 4;
-enum int LANDING_TREAD = 2;
+enum int LANDING_STEPS = 4;
+enum int LANDING_DEPTH = 2;
 enum Span LANDING_WIDTH = Span(CHANNEL - 2, CHANNEL - 1);
 enum int CHORD = 4;
 enum int CHORD_END = 4;
+enum int PARAPET_PIER = 3;
+enum int PYLON = 7;
+enum int RAIL = 2;
+enum int LAMP_POST = 4;
 
 void bank(ref const Arm arm, int far, ref const Materials materials) {
     arm.paint(materials.quay, Span(0, CHANNEL), Span(0, far), Span(BED, 0));
@@ -34,18 +39,12 @@ void channel(ref const Arm arm, int far, ref const Materials materials) {
 }
 
 void landing(ref const Arm arm, ref const Materials materials) {
-    foreach (step; 0 .. LANDING_TREADS) {
-        int from = step * LANDING_TREAD;
-        arm.paint(materials.quay, LANDING_WIDTH, Span(from, from + LANDING_TREAD - 1), Span(BED, -step - 1));
+    foreach (step; 0 .. LANDING_STEPS) {
+        int from = step * LANDING_DEPTH;
+        arm.paint(materials.quay, LANDING_WIDTH, Span(from, from + LANDING_DEPTH - 1), Span(BED, -step - 1));
     }
-    arm.paint(Material.none, at(CHANNEL), Span(0, LANDING_TREAD - 1), at(1));
+    arm.paint(Material.none, at(CHANNEL), Span(0, LANDING_DEPTH - 1), at(1));
 }
-
-enum ulong BRIDGE_SALT = 0x42524944;
-enum int PARAPET_PIER = 3;
-enum int PYLON = 7;
-enum int RAIL = 2;
-enum int LAMP_POST = 4;
 
 enum BridgeKind : ubyte {
     truss,
@@ -141,7 +140,7 @@ void river(Turtle corner, ref const Root root) {
     foreach (index, ref arm; arms) {
         if (arm.isRunning()) {
             bridge(arm, far, bridgeKindOf(edges[index]), root.materials);
-            if (!arms[1 - index].isRunning() && roll(own, LANDING_SALT) < LANDING_SHARE) {
+            if (!arms[1 - index].isRunning() && roll(own, LANDING_SALT) < LANDING_ODDS) {
                 landing(arm, root.materials);
             }
         }

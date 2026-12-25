@@ -5,9 +5,9 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import plugins.game.altars : goToMark;
 import plugins.game.areas : AreaId, Place, areaTitle;
-import plugins.game.beacons : sightingOfPlace;
+import plugins.game.beacons : sightingOfPosition;
 import plugins.game.game : Game;
-import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, placeTitle;
+import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, goalTitle;
 import plugins.game.input : CLOSE_LABEL;
 import plugins.game.mapgraph : WAY_CAPACITY, markPlace;
 import plugins.game.overlays : inBlocks;
@@ -16,13 +16,13 @@ import plugins.game.widgets : actOn, buttonRow, titledIn, windowOf;
 
 enum uint ALTAR_COLUMNS = 64;
 enum string ALTAR_TITLE = "Altar: where do you want to go?";
-enum string ALTAR_HINT = "Click a place to go there. This uses up 1 votive.";
+enum string ALTAR_HINT = "Click a mark to go there. This uses up 1 votive.";
 enum string KEEP_HINT = "Close this to keep the votive.";
 
 const(char)[] destinationText(ref const Game game, uint mark, char[] buffer) {
     char[LINE_CAPACITY] named;
-    const(char)[] title = placeTitle(game, mark + 1, named[]);
-    float away = game.inBlocks(game.sightingOfPlace(game.marks.ptr[mark].at).distance.value);
+    const(char)[] title = goalTitle(game, mark + 1, named[]);
+    float away = game.inBlocks(game.sightingOfPosition(game.marks.ptr[mark].at).distance.value);
     Maybe!AreaId area = game.marks.ptr[mark].area;
     if (area.exists) {
         const(char)[] around = game.tables.areaKinds.slice().areaTitle(area.value);

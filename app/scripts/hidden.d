@@ -43,7 +43,7 @@ void hiddenRevealInside(ref Script world) {
     world.check(world.isOnGround(), "standing on a revealed tread");
     world.perceive("plain");
     world.mode(MovementMode.noclip);
-    world.press(SINK_INTO_TREAD / walk.NOCLIP_SPEED, Key.down);
+    world.press(SINK_INTO_TREAD / walk.NOCLIP_SPEED, Key.sink);
     world.perceive("base:mist-sight");
     world.link(Topic.perception, Topic.movement, "Hidden blocks that are revealed while the body is inside them stay passable.", !world.game.reveal.touchable.has(world.game.materialNamed("base:mist-stone")));
     world.mode(MovementMode.walk);

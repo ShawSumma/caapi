@@ -2,8 +2,8 @@ module app.scripts.strands;
 
 import core.stdc.math : fabs;
 import app.script : Script, degrees, materialNamed;
-import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.caves : descendBelowUnderside;
+import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.views : aimAt, noclip;
 import app.scripts.wilds : WILD_SETTLE_SECONDS, WILD_STEP, downAt, regenerate, settleWild;
 import base.array : Array;
@@ -20,20 +20,20 @@ import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.lineage : Heft, Lineage;
-import geometry.cube : DIRECTIONS, Direction;
 import contract.material : Material;
+import geometry.cube : DIRECTIONS, Direction;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.game : Held;
 import plugins.game.keys : Key;
+import plugins.game.records : PLANTED_RECORD;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
 import plugins.game.tags : Placer;
 import plugins.pharmacology.breeding : isHanging, strandOf;
 import plugins.pharmacology.cycles : Growing, Life, WildPlant, cycleTimeOf, hangingGrowingOf, lifeTimeOf;
 import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, tendWild;
-import plugins.game.records : PLANTED_RECORD;
 import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt, opposite;
 import plugins.pharmacology.state : pharma, pharmacy;
 
@@ -225,9 +225,9 @@ void levelUnderCrust(ref Script world) {
     float depth = -world.game.world.graph.view.ensurePlaneHeight(ROOT, here);
     float wanted = world.game.world.graph.view.ensureUndersideAt(ROOT, here) + CRUST_UNDER_EDGES * world.game.world.graph.view.edgeOf();
     if (depth > wanted) {
-        noclip(world, depth - wanted, Key.up);
+        noclip(world, depth - wanted, Key.jump);
     } else {
-        noclip(world, wanted - depth, Key.down);
+        noclip(world, wanted - depth, Key.sink);
     }
 }
 
@@ -732,7 +732,7 @@ void crustView(ref Script view) {
     view.check(found.length > 0, "no crust strand hangs near the body under the crust");
     if (!view.isFailed) {
         view.game.placeAt(blockPosition(view.game, found.ptr[0].chunk, found.ptr[0].cell), Length(0));
-        noclip(view, CRUST_VIEW_BELOW, Key.down);
+        noclip(view, CRUST_VIEW_BELOW, Key.sink);
         view.look(degrees(0), degrees(CRUST_VIEW_PITCH));
         view.wait(WILD_STEP.value * 2, WILD_STEP);
     }

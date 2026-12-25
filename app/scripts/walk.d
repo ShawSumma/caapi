@@ -1,33 +1,28 @@
 module app.scripts.walk;
 
 import core.stdc.math : atan2, ceil, cosf, sinf, sinh;
-import base.array : Array;
-import base.maybe : Maybe;
+import app.script : Script, StepHook, degrees;
+import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.walls : BUILD_LAYERS;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
 import client.camera : Camera;
-import client.hosting : ensureRisingTag;
-import client.sights : nearestBlock;
-import client.growing : probeWorldPort;
-import common.character.controller : Footing, MovementMode, movedBy, perpendicularTo;
+import client.sights : nearestBlock, sightNamed;
+import common.character.controller : Footing, MovementMode, perpendicularTo;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
-import common.material : isSeeThrough;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.gravity : ensureGravityAt;
-import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGroundNode, ensureHorosphereOver, ensureRise, ensureVertexClimate;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import geometry.lorentz : Point, Shift = Motion;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, moveToLevel, rootSite, sitePlacement, turnSite;
 import contract.material : Material;
 import contract.site : Turn;
-import contract.tags : KindTag, tagNamed;
+import geometry.honeycomb : Face;
+import geometry.lorentz : Point, Shift = Motion;
+import plugins.game.finding : startAtSight;
 import plugins.game.keys : Key;
-import app.script : Script, StepHook, degrees, materialNamed;
-import app.scripts.claims : Measure, Topic, claim;
 
 void snapToCell(ref Script world) {
     Camera kept = world.game.camera;
@@ -47,13 +42,6 @@ enum float ALTITUDE_TOLERANCE = 0.0001f;
 enum float FLY_SPEED = 0.4f;
 enum float NOCLIP_SPEED = 0.6f;
 enum double STRAIGHT_DOWN_DEGREES = 89;
-enum float WALL_HOVER_PER_BLOCK = 0.1f;
-enum float WALL_DISTANCE = 0.15f;
-enum float WALL_HALF_WIDTH = 0.075f;
-enum float ROW_STEP = 0.0125f;
-enum float STEP_DEPTH = 0.075f;
-enum string GROUND = "base:dirt";
-immutable BuildLayer[3] BUILD_LAYERS = [BuildLayer(1, "base:wood-planks"), BuildLayer(4, "base:grey-brick"), BuildLayer(5, "base:white-brick")];
 enum double TURN_SECONDS = 0.96;
 enum double SETTLE_SECONDS = 0.48;
 enum double LANDING_SECONDS = 2;
@@ -62,48 +50,12 @@ enum float MOST_BLOCK_EDGE = 0.077f;
 enum size_t MOST_PORT_SITES = 4096;
 enum float SEARCH_REACH = 0.6f;
 enum float HOP_DISTANCE = 0.6f;
-enum int BENEATH_EDGES = 3;
-enum float BENEATH_MARGIN_EDGES = 0.5f;
 enum int SHAFT_HALF = 4;
 enum int TREAD_REACH_CELLS = SHAFT_HALF + 2;
-enum float SIDED_REACH = 0.5f;
-enum string POLE_STEP = "base:wood-planks";
-enum int POLE_LINE_EDGES = 4;
-enum string SUBWAY_RAILING = "base:steel";
-enum string SUBWAY_RIM = "base:yellow-tile";
-enum int SUBWAY_RAILING_X = 3;
-enum int SUBWAY_RAILING_Z = 10;
-enum int SUBWAY_RIM_Z = 9;
-enum int SUBWAY_MIDDLE = 6;
-enum int SUBWAY_WALL_Z = 0;
-enum int SUBWAY_BED = -13;
-enum int SUBWAY_PLATFORM = -10;
-enum int SUBWAY_LOFT = -5;
-enum int SUBWAY_TRACK_Z = 10;
-enum int PIPE_X = 8;
-enum int PIPE_HEIGHT = -2;
-enum int PIPE_Z = 7;
-enum string PUMP_PIPE = "base:clay";
-enum uint MAZE_GROUND = tagNamed("lattice:maze");
-enum int MAZE_EDGES_AWAY = 5;
-enum float MAZE_ASIDE = 0.5f;
-enum float MAZE_ALONG = 8;
-enum string MAZE_DECK = "base:wood-planks";
-enum string SUBWAY_BALLAST = "base:gravel";
-enum int LOWEST_DOOR = -16;
-enum int HIGHEST_DOOR = -9;
-enum int DOOR_Z = 4;
-enum int DOOR_RUN = 5;
-enum string SUBWAY_ABANDONED_WALL = "base:wet-concrete";
-immutable string[2] STREET_MATERIALS =["base:basalt", "base:white-brick"];
-immutable string[7] TOWER_MATERIALS = ["base:concrete", "base:white-brick", "base:grey-brick", "base:sandstone", "base:wood-planks", "base:steel", "base:marble"];
-immutable string[5] BACKROOMS_FLOORS = ["base:carpet", "base:damp-carpet", "base:red-carpet", "base:concrete", "base:marble"];
-immutable string[6] BACKROOMS_CEILINGS = ["base:ceiling-tile", "base:light-panel", "base:concrete", "base:plaster", "base:white-brick", "base:sunlight"];
-
-struct BuildLayer {
-    uint slot;
-    string material;
-}
+immutable string[2] STREET_MATERIALS = ["base:basalt", "base:lime-brick"];
+immutable string[7] TOWER_MATERIALS = ["base:concrete", "base:lime-brick", "base:fired-brick", "base:sandstone", "base:wood-planks", "base:steel", "base:marble"];
+immutable string[5] BACKROOMS_FLOORS = ["base:carpet", "base:damp-carpet", "base:wool-carpet", "base:concrete", "base:marble"];
+immutable string[6] BACKROOMS_CEILINGS = ["base:ceiling-tile", "base:light-panel", "base:concrete", "base:plaster", "base:lime-brick", "base:sunlight"];
 
 Maybe!Position nearestAround(ref Script world, Position from, Material wanted) {
     world.game.generateWithin(from, Length(SEARCH_REACH));
@@ -133,11 +85,6 @@ Maybe!Position ensureNearest(ref Script world, Position from, Material wanted, u
         ring += 1;
     }
     return found;
-}
-
-enum Beneath : ubyte {
-    open,
-    rock,
 }
 
 enum ClimbGoal : ubyte {
@@ -198,210 +145,13 @@ Position ensureVertex(ref Graph graph, SiteFrame site) {
     return graph.ensureNormalized(Position(graph.idAt(site.node), Shift!float.shiftTo(vertex)));
 }
 
-Array!uint groundsAround(ref Script world, size_t most) {
-    Graph* graph = &world.game.world.graph;
-    Array!uint grounds;
-    grounds.append(graph.view.ensureGroundNode(graph.anchorSlot, ROOT));
-    size_t head = 0;
-    while (head < grounds.length) {
-        foreach (beside; graph.view.ensureGroundRing(grounds.ptr[head], Face.first)) {
-            size_t seen = 0;
-            while (seen < grounds.length && grounds.ptr[seen] != beside) {
-                seen += 1;
-            }
-            if (seen == grounds.length && grounds.length < most) {
-                grounds.append(beside);
-            }
-        }
-        head += 1;
-    }
-    return grounds;
-}
-
-enum size_t VALLEY_GROUNDS = 300;
-enum float VALLEY_DRY = 0.15f;
-enum float VALLEY_DROP = 0.3f;
-enum float SURFACE_SEARCH = 1.0f;
-enum uint PLANE_TURNS = 4;
-enum float VALLEY_ASIDE_ANGLE = PI / 4;
-enum float VALLEY_ASIDE_BLOCKS = 0.5f;
-
-struct Valley {
-    SiteFrame floor;
-    SiteFrame slope;
-    float relief = 0;
-    float depth = 0;
-}
-
-float reliefAtSite(ref Graph graph, SiteFrame site) {
-    SiteFrame at = graph.view.moveToLevel(site, 0);
-    return graph.view.ensureVertexClimate(graph.view.rootedCorner(at.node, at.corner).key.slot, at.corner).relief;
-}
-
-Maybe!Valley ensureValley(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    Array!uint grounds = groundsAround(world, VALLEY_GROUNDS);
-    Maybe!Valley best;
-    foreach (ground; grounds.slice()) {
-        foreach (index; 0 .. CORNER_COUNT) {
-            Corner corner = cast(Corner) index;
-            if (sideAxis(corner, Face.first) < 3) {
-                SiteFrame floor = groundSite(ground, corner, Face.first);
-                float relief = (*graph).reliefAtSite(floor);
-                if (relief > world.game.loaded.palette.shape.waterLevel + VALLEY_DRY) {
-                    SiteFrame turned = floor;
-                    SiteFrame slope = floor;
-                    float highest = -float.infinity;
-                    float around = 0;
-                    foreach (turn; 0 .. PLANE_TURNS) {
-                        turned = graph.view.turnSite(turned, Turn.right);
-                        SiteFrame next = graph.view.moveToLevel(forwarded(turned, 1), 0);
-                        float beside = (*graph).reliefAtSite(next);
-                        around += beside / PLANE_TURNS;
-                        if (beside > highest) {
-                            highest = beside;
-                            slope = next;
-                        }
-                    }
-                    if (!best.exists || around - relief > best.value.depth) {
-                        best = Maybe!Valley.of(Valley(floor, slope, relief, around - relief));
-                    }
-                }
-            }
-        }
-    }
-    grounds.release();
-    return best;
-}
-
-void standInValley(ref Script world, Valley valley) {
-    Position vertex = world.game.world.graph.ensureVertex(valley.floor);
-    Position spot = hopped(world, vertex, VALLEY_ASIDE_ANGLE, VALLEY_ASIDE_BLOCKS * world.game.blockLength().value);
-    float ground = surfaceAlong(world, spot, valley.relief);
-    world.mode(MovementMode.noclip);
-    world.game.placeAt(spot, Length(ground + VALLEY_DROP));
-    world.mode(MovementMode.walk);
-    world.wait(LANDING_SECONDS);
-}
-
-Position liftedAlong(ref Script world, Position from, Vec3!float up, float height) {
-    return world.game.world.graph.ensureNormalized(Position(from.node, (from.local * Shift!float.shift(up.scaled(height))).orthonormalized()));
-}
-
-bool isSolidAt(ref Script world, Position at) {
-    Maybe!Material held = generatedAt(world, at);
-    return held.exists && held.value != Material.none && !world.game.loaded.materials.isSeeThrough(held.value);
-}
-
-float surfaceAlong(ref Script world, Position vertex, float expected) {
-    Vec3!float up = world.game.world.graph.ensureGravityAt(vertex).up;
-    float step = world.game.blockLength().value / 2;
-    world.game.generateWithin(liftedAlong(world, vertex, up, expected), Length(SURFACE_SEARCH + step));
-    float height = expected + SURFACE_SEARCH;
-    while (height > expected - SURFACE_SEARCH && !isSolidAt(world, liftedAlong(world, vertex, up, height))) {
-        height -= step;
-    }
-    return height;
-}
-
-Maybe!Position ensureLastFlat(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    const(SiteFrame)[] flats = graph.structures.blueprint.flats.slice();
-    if (flats.length == 0) {
-        return Maybe!Position.init;
-    } else {
-        return Maybe!Position.of((*graph).ensureVertex(flats[$ - 1]));
-    }
-}
-
-Position ensureBelowVertex(ref Graph graph, SiteFrame site, int edges) {
-    SiteFrame down = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchUp), -edges), 0);
-    float center = graph.layout.dimension;
-    Point!float spot = sitePlacement(down, graph.layout) * columnPoint(graph.layout, ColumnSpot(center, center, -center));
-    return graph.ensureNormalized(Position(graph.idAt(down.node), Shift!float.shiftTo(spot)));
-}
-
-bool isBeneath(Beneath wanted, float depth, float underside, float margin) {
-    final switch (wanted) {
-        case Beneath.open:
-            return depth > underside + margin;
-        case Beneath.rock:
-            return depth < underside - margin;
-    }
-}
-
-Maybe!Position ensureUnderGround(ref Script world, Beneath wanted) {
-    Graph* graph = &world.game.world.graph;
-    float margin = BENEATH_MARGIN_EDGES * graph.view.edgeOf();
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
-    Maybe!Position found;
-    while (!found.exists && next < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        Position below = (*graph).ensureBelowVertex(site, BENEATH_EDGES);
-        float depth = -graph.view.ensurePlaneHeight(ROOT, below);
-        float underside = graph.view.ensureUndersideAt(ROOT, below);
-        if (isBeneath(wanted, depth, underside, margin)) {
-            found = Maybe!Position.of(below);
-        } else if (count + 3 <= MOST_PORT_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return found;
-}
-
 SiteFrame ensureStart(ref Script world) {
     Graph* graph = &world.game.world.graph;
     return graph.view.moveToLevel(rootSite(graph.anchorSlot), 0);
 }
 
-bool probeStartPort(ref Script world) {
-    return world.game.world.graph.probeWorldPort(siteOf(ensureStart(world)));
-}
-
 Position ensureStartVertex(ref Script world) {
     return world.game.world.graph.ensureVertex(ensureStart(world));
-}
-
-struct PortCensus {
-    uint asked;
-    uint agreeing;
-    uint ports;
-}
-
-PortCensus censusPorts(ref Script world, uint most) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    PortCensus census;
-    while (census.asked < most && census.asked < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[census.asked], 0);
-        bool lying = (*graph).probeWorldPort(siteOf(site));
-        bool upright = (*graph).probeWorldPort(siteOf(graph.view.turnSite(site, Turn.pitchUp)));
-        if (lying == upright) {
-            census.agreeing += 1;
-        }
-        if (lying) {
-            census.ports += 1;
-        }
-        if (count + 3 <= MOST_PORT_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-        census.asked += 1;
-    }
-    return census;
 }
 
 enum float CELL_SLACK = 1e-4f;
@@ -480,306 +230,16 @@ TreadSeen treadIn(ref Script world, SiteFrame up, Material stair, int z) {
     return TreadSeen(atan2(sumY, sumX) / RADIANS_PER_DEGREE, cells, other);
 }
 
-Maybe!int stairPairOn(ref Script world, SiteFrame line, Material step, int cells, int first, int last) {
-    Maybe!int found;
-    uint below = 0;
-    int edge = first;
-    while (!found.exists && edge <= last) {
-        if (treadIn(world, world.game.world.graph.view.moveToLevel(forwarded(line, edge), 0), step, cells / 2).cells > 0) {
-            below += 1;
-        } else {
-            below = 0;
-        }
-        if (below >= 2) {
-            found = Maybe!int.of(edge - 1);
-        }
-        edge += 1;
+void goToSight(ref Script world, const(char)[] title) {
+    MaybeIndex!uint index = sightNamed(world.game.world.graph, title);
+    world.check(index.exists, "the world declares no place called %.*s", cast(int) title.length, title.ptr);
+    if (index.exists) {
+        startAtSight(world.game, index.value);
     }
-    return found;
-}
-
-struct PoleStair {
-    SiteFrame line;
-    int edge;
-}
-
-Maybe!PoleStair ensurePoleStair(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    Material step = world.game.materialNamed(POLE_STEP);
-    int cells = edgeCells(graph.layout.dimension);
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
-    Maybe!PoleStair found;
-    while (!found.exists && next < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        SiteFrame line = graph.view.turnSite(site, Turn.pitchUp);
-        Maybe!int pair = stairPairOn(world, line, step, cells, 0, POLE_LINE_EDGES - 1);
-        if (pair.exists) {
-            found = Maybe!PoleStair.of(PoleStair(line, pair.value));
-        } else if (count + 3 <= MOST_PORT_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return found;
-}
-
-enum Mirror : ubyte {
-    same,
-    mirrored,
-}
-
-immutable Mirror[2] MIRRORS = [Mirror.same, Mirror.mirrored];
-
-int mirroredCell(Mirror mirror, int x) {
-    final switch (mirror) {
-        case Mirror.same:
-            return x;
-        case Mirror.mirrored:
-            return -x - 1;
-    }
-}
-
-float mirroredAt(Mirror mirror, float x) {
-    final switch (mirror) {
-        case Mirror.same:
-            return x;
-        case Mirror.mirrored:
-            return -x;
-    }
-}
-
-struct Sided {
-    SiteFrame site;
-    Mirror mirror;
-
-    Position spot(ref Script world, float x, float y, float z) const {
-        return columnPosition(world, site, mirroredAt(mirror, x), y, z);
-    }
-
-    bool holds(ref Script world, int x, int y, int z, string material) const {
-        Maybe!Material held = generatedAt(world, cellPosition(world, site, mirroredCell(mirror, x), y, z));
-        return held.exists && held.value == world.game.materialNamed(material);
-    }
-
-    bool isFilled(ref Script world, int x, int y, int z) const {
-        Maybe!Material held = generatedAt(world, cellPosition(world, site, mirroredCell(mirror, x), y, z));
-        return held.exists && held.value != Material.none;
-    }
-}
-
-bool isTrack(ref Script world, Sided end) {
-    return end.holds(world, 0, SUBWAY_BED, SUBWAY_TRACK_Z, SUBWAY_BALLAST);
-}
-
-bool isPumpRoom(ref Script world, Sided end) {
-    return end.holds(world, PIPE_X, PIPE_HEIGHT, PIPE_Z, PUMP_PIPE) && !isStation(world, end);
-}
-
-bool isArcade(ref Script world, Sided end) {
-    return hasRailing(world, end) && !end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_LOFT + 2, SUBWAY_MIDDLE) && end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_PLATFORM + 2, SUBWAY_MIDDLE) && !isPumpRoom(world, end);
-}
-
-bool isPassing(ref Script world, Sided end) {
-    return isTrack(world, end) && end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_BED + 1, SUBWAY_MIDDLE);
-}
-
-bool isStation(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_MIDDLE, SUBWAY_PLATFORM, SUBWAY_RIM_Z, SUBWAY_RIM);
-}
-
-bool isEntrance(ref Script world, Sided end) {
-    return isStation(world, end) && hasRailing(world, end);
-}
-
-bool hasRailing(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_RAILING_X, 0, SUBWAY_RAILING_Z, SUBWAY_RAILING);
-}
-
-enum string RIVER_WATER = "base:water";
-enum string PARK_PATH = "base:sandy-loam";
-enum int RIVER_LOW = -5;
-enum int RIVER_ASIDE = 2;
-enum int PARK_EYE = 10;
-
-bool isUnderBridge(ref Script world, Sided end) {
-    return end.holds(world, RIVER_ASIDE, RIVER_LOW, SUBWAY_TRACK_Z, RIVER_WATER) && !end.holds(world, SUBWAY_TRACK_Z, RIVER_LOW, RIVER_ASIDE, RIVER_WATER);
-}
-
-bool isParkPath(ref Script world, Sided end) {
-    return end.holds(world, PARK_EYE, 0, PARK_EYE, PARK_PATH);
-}
-
-bool isAbandonedStation(ref Script world, Sided end) {
-    return isStation(world, end) && end.holds(world, SUBWAY_MIDDLE, SUBWAY_BED + 1, SUBWAY_WALL_Z, SUBWAY_ABANDONED_WALL);
-}
-
-bool isKeptStation(ref Script world, Sided end) {
-    return isStation(world, end) && !isAbandonedStation(world, end);
-}
-
-int floorUp(ref Script world, Sided end, int z) {
-    int y = LOWEST_DOOR;
-    while (y < HIGHEST_DOOR && end.isFilled(world, 0, y, z)) {
-        y += 1;
-    }
-    return y;
-}
-
-bool isWellDoor(ref Script world, Sided end) {
-    return world.game.world.graph.probeWorldPort(siteOf(end.site)) && end.holds(world, 0, SUBWAY_BED, DOOR_Z + DOOR_RUN, SUBWAY_BALLAST) && !end.isFilled(world, 0, floorUp(world, end, DOOR_Z), DOOR_Z);
-}
-
-Maybe!Sided ensureSided(alias matches)(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
-    Maybe!Sided found;
-    while (!found.exists && next < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        world.game.generateWithin(ensureVertex(*graph, site), Length(SIDED_REACH));
-        SiteFrame[4] ways = [site, graph.view.turnSite(site, Turn.right), graph.view.turnSite(graph.view.turnSite(site, Turn.right), Turn.right), graph.view.turnSite(site, Turn.left)];
-        foreach (way; ways) {
-            foreach (mirror; MIRRORS) {
-                if (!found.exists && matches(world, Sided(way, mirror))) {
-                    found = Maybe!Sided.of(Sided(way, mirror));
-                }
-            }
-        }
-        if (!found.exists && count + 3 <= MOST_PORT_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return found;
-}
-
-Maybe!SiteFrame ensureRisingFrom(ref Script world, SiteFrame from, HorosphereId over, KindTag wanted) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = from;
-    size_t count = 1;
-    size_t next = 0;
-    Maybe!SiteFrame found;
-    while (!found.exists && next < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        if (graph.view.ensureRisingTag(siteOf(site), over) == wanted) {
-            found = Maybe!SiteFrame.of(site);
-        } else if (count + 3 <= sites.length) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return found;
-}
-
-struct RisenGround {
-    SiteFrame foot;
-    HorosphereId ground;
-}
-
-Maybe!RisenGround ensureRisen(ref Script world, uint tag) {
-    Graph* graph = &world.game.world.graph;
-    Maybe!SiteFrame rising = ensureRisingFrom(world, rootSite(graph.anchorSlot), ROOT, KindTag.of(tag));
-    world.check(rising.exists, "no ground of that kind rises among the ground vertices searched from spawn");
-    if (!rising.exists) {
-        return Maybe!RisenGround.init;
-    } else {
-        SiteFrame site = rising.value;
-        Rise rise = graph.view.ensureRise(site.node, site.corner, ROOT);
-        SiteFrame top = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchUp), rise.edges), 0);
-        Face label = top.zSide();
-        SiteFrame foot = groundSite(graph.view.ensureAirSideNode(top.node, top.corner, label), top.corner, label);
-        Maybe!HorosphereId ground = graph.view.ensureHorosphereOver(site.node, site.corner, ROOT);
-        world.check(ground.exists, "the ground that rises from the vertex found has no horosphere");
-        if (!ground.exists) {
-            return Maybe!RisenGround.init;
-        } else {
-            return Maybe!RisenGround.of(RisenGround(foot, ground.value));
-        }
-    }
-}
-
-Maybe!HorosphereId ensureMaze(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame turned = graph.view.turnSite(graph.view.turnSite(rootSite(graph.anchorSlot), Turn.left), Turn.left);
-    SiteFrame site = graph.view.moveToLevel(forwarded(turned, MAZE_EDGES_AWAY), 0);
-    world.check(graph.view.ensureRisingTag(siteOf(site), ROOT) == KindTag.of(MAZE_GROUND), "the vertex %d edges from spawn where the default world hangs its maze has none", MAZE_EDGES_AWAY);
-    if (world.isFailed) {
-        return Maybe!HorosphereId.init;
-    } else {
-        return graph.view.ensureHorosphereOver(site.node, site.corner, ROOT);
-    }
-}
-
-Position ensureOnMaze(ref Graph graph, SiteFrame site, ColumnSpot spot) {
-    Point!float point = sitePlacement(site, graph.layout) * columnPoint(graph.layout, spot);
-    return graph.ensureNormalized(Position(graph.idAt(site.node), Shift!float.shiftTo(point)));
 }
 
 SiteFrame[4] waysAt(ref Graph graph, SiteFrame foot) {
     return [foot, graph.view.turnSite(foot, Turn.right), graph.view.turnSite(graph.view.turnSite(foot, Turn.right), Turn.right), graph.view.turnSite(foot, Turn.left)];
-}
-
-Maybe!Position ensureMazeDeck(ref Script world, HorosphereId maze) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[4] ways = waysAt(*graph, graph.horospheres.horosphere(maze).foot);
-    Maybe!Position found;
-    size_t index = 0;
-    while (!found.exists && index < ways.length) {
-        found = nearestAround(world, (*graph).ensureOnMaze(ways[index], ColumnSpot(MAZE_ASIDE, MAZE_ASIDE, MAZE_ALONG)), world.game.materialNamed(MAZE_DECK));
-        index += 1;
-    }
-    return found;
-}
-
-Maybe!Position ensurePort(ref Script world) {
-    Maybe!SiteFrame site = ensurePortSite(world);
-    if (site.exists) {
-        return Maybe!Position.of(world.game.world.graph.ensureVertex(site.value));
-    } else {
-        return Maybe!Position.init;
-    }
-}
-
-Maybe!SiteFrame ensurePortSite(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[MOST_PORT_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
-    Maybe!SiteFrame found;
-    while (!found.exists && next < count) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        bool port = (*graph).probeWorldPort(siteOf(site));
-        if (port) {
-            found = Maybe!SiteFrame.of(site);
-        } else if (count + 3 <= MOST_PORT_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return found;
 }
 
 void onSlope(ref Script world, double tilt, double heading) {
@@ -824,13 +284,13 @@ void climbForward(ref Script world, double seconds, Time dt, ClimbGoal goal, flo
         world.step(dt);
         reached = probeReached(world, goal, standing);
     }
-    world.release(Key.forward, Key.up);
+    world.release(Key.forward, Key.jump);
 }
 
 void jumpIfBlocked(ref Script world) {
-    world.release(Key.up);
+    world.release(Key.jump);
     if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED) {
-        world.hold(Key.up);
+        world.hold(Key.jump);
     }
 }
 
@@ -882,120 +342,13 @@ void checkOnStep(ref Script world, float standing, const(char)* what) {
     world.check(rise > LEAST_BLOCK_EDGE / 2, "%s: rose %.4f", what, rise);
     Maybe!Material below = lookBelow(world);
     const(char)[] name = world.nameOf(below);
-    world.check(world.isMaterial(below, BUILD_LAYERS[0].material),"%s: standing on %.*s", what, cast(int) name.length, name.ptr);
+    world.check(world.isMaterial(below, BUILD_LAYERS[0].material), "%s: standing on %.*s", what, cast(int) name.length, name.ptr);
 }
 
 void checkStanding(ref Script world, const(char)* what) {
     float altitude = world.altitude().value;
     world.check(world.isOnGround(), "%s: on ground", what);
     world.check(altitude - STANDING_ALTITUDE <= ALTITUDE_TOLERANCE && STANDING_ALTITUDE - altitude <= ALTITUDE_TOLERANCE, "%s: standing at altitude %.5f (expected %.5f)", what, altitude, STANDING_ALTITUDE);
-}
-
-void fly(ref Script world, float distance, Key key) {
-    world.press(distance / FLY_SPEED, key);
-}
-
-void strafe(ref Script world, float distance) {
-    if (distance > 0) {
-        fly(world, distance, Key.right);
-    } else if (distance < 0) {
-        fly(world, -distance, Key.left);
-    }
-}
-
-Key opposite(Key key) {
-    if (key == Key.forward) {
-        return Key.back;
-    } else if (key == Key.back) {
-        return Key.forward;
-    } else if (key == Key.left) {
-        return Key.right;
-    } else {
-        return Key.left;
-    }
-}
-
-void buildLayer(ref Script world, string below, Key key, uint steps) {
-    uint step = 0;
-    while (step <= steps && !world.isFailed) {
-        world.look(degrees(0), degrees(STRAIGHT_DOWN_DEGREES));
-        if (world.isMaterial(world.targetMaterial(), below)) {
-            bool placed = world.placeBlock();
-            world.check(placed, "placed a block on %.*s %u steps along the row", cast(int) below.length, below.ptr, step);
-        }
-        world.look(degrees(0), degrees(-STRAIGHT_DOWN_DEGREES));
-        if (step < steps) {
-            fly(world, ROW_STEP, key);
-        }
-        step += 1;
-    }
-}
-
-void buildRow(ref Script world, uint blocks, Key key, float length) {
-    uint steps = cast(uint) ceil(length / ROW_STEP);
-    string below = GROUND;
-    foreach (layer; 0 .. blocks) {
-        world.material(BUILD_LAYERS[layer].slot);
-        buildLayer(world, below, key, steps);
-        below = BUILD_LAYERS[layer].material;
-        if (layer + 1 < blocks) {
-            fly(world, steps * ROW_STEP, opposite(key));
-        }
-    }
-    world.material(BUILD_LAYERS[0].slot);
-}
-
-void hover(ref Script world, uint blocks) {
-    world.mode(MovementMode.fly);
-    fly(world, WALL_HOVER_PER_BLOCK * blocks, Key.up);
-}
-
-void land(ref Script world) {
-    world.step();
-    world.mode(MovementMode.walk);
-    world.wait(LANDING_SECONDS);
-}
-
-void buildWall(ref Script world, uint blocks) {
-    hover(world, blocks);
-    fly(world, WALL_DISTANCE, Key.forward);
-    strafe(world, -WALL_HALF_WIDTH);
-    buildRow(world, blocks, Key.right, 2 * WALL_HALF_WIDTH);
-    strafe(world, -WALL_HALF_WIDTH);
-    fly(world, WALL_DISTANCE, Key.back);
-    land(world);
-}
-
-void buildStep(ref Script world) {
-    hover(world, 1);
-    fly(world, WALL_DISTANCE, Key.forward);
-    strafe(world, -WALL_HALF_WIDTH);
-    Key key = Key.right;
-    uint rows = cast(uint) ceil(STEP_DEPTH / ROW_STEP);
-    foreach (row; 0 .. rows + 1) {
-        buildRow(world, 1, key, 2 * WALL_HALF_WIDTH);
-        key = opposite(key);
-        if (row < rows) {
-            fly(world, ROW_STEP, Key.forward);
-        }
-    }
-    if (key == Key.right) {
-        strafe(world, WALL_HALF_WIDTH);
-    } else {
-        strafe(world, -WALL_HALF_WIDTH);
-    }
-    fly(world, WALL_DISTANCE + rows * ROW_STEP, Key.back);
-    land(world);
-}
-
-void buildCorner(ref Script world, uint blocks) {
-    hover(world, blocks);
-    fly(world, WALL_DISTANCE, Key.forward);
-    strafe(world, -WALL_HALF_WIDTH);
-    buildRow(world, blocks, Key.right, 2 * WALL_HALF_WIDTH);
-    buildRow(world, blocks, Key.back, WALL_DISTANCE);
-    strafe(world, -WALL_HALF_WIDTH);
-    land(world);
 }
 
 Across acrossSlope(ref Script world, double tilt, double heading, double seconds, float minFraction) {

@@ -6,7 +6,7 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Box, Rhythm, Site, Span;
 import box = plugins.box.box;
-import plugins.turtle.turtle : Along, FACE_CORNERS, SKY_LOOK, STORY, Turtle, boxOf, cornersOf, line, upright;
+import plugins.turtle.turtle : Along, FACE_CORNERS, SKY_LOOK, STORY, Turtle, at, boxOf, centered, cornersOf, line, upright;
 
 enum int HEIGHT_EDGES = 2;
 enum int HALL_ROOF = 2 * STORY;
@@ -50,13 +50,13 @@ void openToHall(Turtle tower, box.Palette palette) {
 }
 
 void doors(Turtle tower) {
-    Span face = Span(box.HALF_WIDTH - 1, box.HALF_WIDTH - 1);
+    Span face = at(box.HALF_WIDTH - 1);
     Span terrace = Span(HALL_ROOF + 1, HALL_ROOF + box.DOOR);
     Span bridge = Span(tower.edgeCells() + 1, tower.edgeCells() + box.DOOR);
     tower.paint(Material.none, boxOf(face, Span(1, 2), terrace));
     tower.paint(Material.none, boxOf(Span(1, 2), face, terrace));
-    tower.paint(Material.none, boxOf(face, Span(-1, 0), bridge));
-    tower.paint(Material.none, boxOf(Span(-1, 0), face, bridge));
+    tower.paint(Material.none, boxOf(face, centered(1), bridge));
+    tower.paint(Material.none, boxOf(centered(1), face, bridge));
 }
 
 Box onFace(Along along, Span outward, Span sideways, Span heights) {
@@ -72,7 +72,7 @@ void balcony(Turtle tower, box.Palette palette, Along along, int sideLow, int st
     int floor = (story % 2) * STORY;
     Span heights = Span(story * STORY, top - 1);
     Box slab = onFace(along, Span(-box.HALF_WIDTH - BALCONY_DEPTH, -box.HALF_WIDTH - 1), Span(sideLow, sideLow + BALCONY_WIDTH - 1), heights);
-    Box door = onFace(along, Span(-box.HALF_WIDTH, -box.HALF_WIDTH), Span(sideLow + 1, sideLow + BALCONY_WIDTH - 2), heights);
+    Box door = onFace(along, at(-box.HALF_WIDTH), Span(sideLow + 1, sideLow + BALCONY_WIDTH - 2), heights);
     tower.paint(palette.floor, slab, Rhythm(everyOtherStory, floor, 1));
     tower.paint(Material.none, door, Rhythm(everyOtherStory, floor + 1, box.DOOR));
 }
@@ -91,7 +91,7 @@ Turtle bridgeBehind(Turtle corner) {
 }
 
 void deck(Turtle bridge, box.Palette palette) {
-    bridge.paint(palette.floor, boxOf(Span(-1, 0), Span(0, 0), Span(box.HALF_WIDTH, bridge.edgeCells())));
+    bridge.paint(palette.floor, boxOf(centered(1), at(0), Span(box.HALF_WIDTH, bridge.edgeCells())));
 }
 
 void archRoute(Turtle from, Turtle to) {

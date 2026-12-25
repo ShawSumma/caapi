@@ -17,7 +17,7 @@ import common.node : cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.blueprint : Blueprint, EdgeUses;
-import common.worldgen.generation : ChunkParams, GeneratedVoxels, Worldgen;
+import common.worldgen.generation : GeneratedVoxels, Worldgen, generatedAt;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.store : dropTile;
 import common.worldgen.structure : ColumnSpot, SiteFrame, altitude, columnPoint, edgeLength, forwarded, rootSite, sitePlacement, turnSite;
@@ -36,7 +36,7 @@ enum uint FORGET_SWEEPS = 4000;
 size_t countFilled(ref Graph graph, uint slot) {
     size_t filled = 0;
     foreach (cornerIndex; 0 .. CORNER_COUNT) {
-        GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) cornerIndex).generateVoxels();
+        GeneratedVoxels generated = generatedAt(graph.view, slot, cast(Corner) cornerIndex);
         foreach (x; 0 .. graph.layout.dimension) {
             foreach (y; 0 .. graph.layout.dimension) {
                 foreach (z; 0 .. graph.layout.dimension) {
@@ -269,7 +269,7 @@ Material generateAt(ref Graph graph, SiteFrame tower, Vec3!int cell) {
     foreach (axis; 0 .. 3) {
         voxel[axis] = cast(int) floorf(graph.layout.cubeToGrid(inChunk.coords[axis]));
     }
-    GeneratedVoxels generated = ChunkParams.make(graph.view, slot, inChunk.corner).generateVoxels();
+    GeneratedVoxels generated = generatedAt(graph.view, slot, inChunk.corner);
     Material material = generated.voxels.at(cellIndex(graph.layout.dimension, voxel.x, voxel.y, voxel.z));
     generated.voxels.release();
     return material;
@@ -278,7 +278,7 @@ Material generateAt(ref Graph graph, SiteFrame tower, Vec3!int cell) {
 ulong hashGenerated(ref Graph graph, uint slot) {
     ulong hash = 0;
     foreach (cornerIndex; 0 .. CORNER_COUNT) {
-        GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) cornerIndex).generateVoxels();
+        GeneratedVoxels generated = generatedAt(graph.view, slot, cast(Corner) cornerIndex);
         hash += ContentHashes.fromVoxels(graph.materials(), cast(Corner) cornerIndex, generated.voxels, graph.layout.dimension).materials.first;
         generated.voxels.release();
     }

@@ -4,7 +4,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.units : Length;
 import common.position : Position;
 import plugins.game.areas : AreaId;
-import plugins.game.beacons : BeaconSighting, sightingOfPlace;
+import plugins.game.beacons : BeaconSighting, sightingOfPosition;
 import plugins.game.game : Game;
 import plugins.game.naming : Label, Naming;
 import plugins.game.notes : Note, NoteKind;
@@ -18,7 +18,7 @@ struct Mark {
     Maybe!AreaId area;
 }
 
-Maybe!Position placeOf(ref const Game game, uint index) {
+Maybe!Position goalPosition(ref const Game game, uint index) {
     if (index == 0) {
         return game.home;
     } else {
@@ -28,7 +28,7 @@ Maybe!Position placeOf(ref const Game game, uint index) {
 
 Maybe!Position ledTo(ref const Game game) {
     if (game.led.exists) {
-        return game.placeOf(game.led.value);
+        return game.goalPosition(game.led.value);
     } else {
         return Maybe!Position.init;
     }
@@ -39,13 +39,13 @@ Maybe!BeaconSighting route(ref const Game game) {
     if (!target.exists) {
         return Maybe!BeaconSighting.init;
     } else {
-        return Maybe!BeaconSighting.of(game.sightingOfPlace(target.value));
+        return Maybe!BeaconSighting.of(game.sightingOfPosition(target.value));
     }
 }
 
 MaybeIndex!uint markWithin(ref const Game game, Length reach) {
     uint index = 0;
-    while (index < game.marks.length && game.sightingOfPlace(game.marks.ptr[index].at).distance > reach) {
+    while (index < game.marks.length && game.sightingOfPosition(game.marks.ptr[index].at).distance > reach) {
         index += 1;
     }
     if (index < game.marks.length) {
@@ -101,11 +101,11 @@ void leadToNextMark(ref Game game) {
     }
 }
 
-void leadTo(ref Game game, MaybeIndex!uint place) {
-    game.led = place;
+void leadTo(ref Game game, MaybeIndex!uint goal) {
+    game.led = goal;
     Note made = {kind: NoteKind.leading};
-    if (place.exists) {
-        made.amount = place.value;
+    if (goal.exists) {
+        made.amount = goal.value;
         made.code = 1;
     }
     game.post(made);

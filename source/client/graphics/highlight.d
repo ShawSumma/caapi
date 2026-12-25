@@ -1,6 +1,7 @@
 module client.graphics.highlight;
 
 import bindings.platform : VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_SHADER_STAGE_VERTEX_BIT, VkCommandBuffer, VkDescriptorSet, VkDescriptorSetLayout, VkDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRenderPass, VkShaderModule, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdPushConstants, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyShaderModule;
+import client.graphics.base : SURFACE_SUBPASS;
 import client.graphics.core : SCENE_SAMPLES;
 import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, createGraphicsPipeline, createPipelineLayout, createShader;
 import client.graphics.uniforms : HighlightTarget;
@@ -29,11 +30,11 @@ struct HighlightPipeline {
             vertexShader,
             fragmentShader,
             VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
-            0,
+            SURFACE_SUBPASS,
             Blend.opaque,
             Depth.tested,
             Culling.none,
-            Outputs.colorKeepingThrough,
+            Outputs.color,
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);

@@ -85,11 +85,7 @@ struct Stack {
         while (index < strainCount && strains[index].genes.seeds != wanted.seeds) {
             index += 1;
         }
-        if (index < strainCount) {
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
-        }
+        return MaybeIndex!uint.within(index, strainCount);
     }
 
     MaybeIndex!uint placeFor(Lineage arriving) const {

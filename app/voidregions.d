@@ -22,7 +22,7 @@ import contract.tags : MaybeIndex;
 import plugins.lattice.regions : Memo, Nearest, REGION_REACH, kindIndexOf, nearestOf;
 import plugins.turtle.turtle : Found;
 
-immutable string[16] BUILT_OF = ["base:steel", "base:concrete", "base:wood-planks", "base:marble", "base:grey-brick", "base:andesite", "base:grass", "base:granite", "base:hangvine", "base:oak-leaves", "base:red-sandstone", "base:rockglow", "base:ring-lamp", "base:bead-lamp", "base:light-panel", "base:sunlight"];
+immutable string[16] BUILT_OF = ["base:steel", "base:concrete", "base:wood-planks", "base:marble", "base:fired-brick", "base:andesite", "base:grass", "base:granite", "base:hangvine", "base:oak-leaves", "base:ferric-sandstone", "base:rockglow", "base:ring-lamp", "base:bead-lamp", "base:light-panel", "base:sunlight"];
 
 double sharedBuild(ushort first, ushort second) {
     return cast(double) popcnt(first & second) / popcnt(first | second);

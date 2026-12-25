@@ -1,8 +1,10 @@
 module app.scripts.structure_buildings;
 
 import app.script : Script, StepHook, degrees, materialNamed;
-import app.scripts.claims : Measure, Place, Topic, Way, claim, passage;
+import app.scripts.claims : Measure, Place, Topic, Trip, claim, passage;
+import climb = app.scripts.climb;
 import app.scripts.tests : highestHook, sightTitled;
+import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
@@ -10,8 +12,6 @@ import common.position : Position;
 import contract.material : Material;
 import plugins.game.finding : startAtSight;
 import plugins.game.keys : Key;
-import walk = app.scripts.walk;
-import climb = app.scripts.climb;
 
 enum string WATCH_LAMP = "worlds:watch-lamp";
 enum uint WATCH_RINGS = 8;
@@ -39,7 +39,7 @@ void structureHiddenVaults(ref Script world) {
     world.wait(walk.SETTLE_SECONDS);
     float start = world.altitude().value;
     Maybe!Material door = walk.lookBelow(world);
-    const(char)[] doorName = walk.nameOf(world,door);
+    const(char)[] doorName = walk.nameOf(world, door);
     world.claim(Topic.structures, "Nothing plain is laid at the foot of a hidden stair: the body stands on its own ground or on mist stone.", door.exists && doorName != "base:concrete", Measure.of("under the lower door", doorName));
     climb.follow(world, Maybe!size_t.init);
     world.takeFailure();
@@ -58,9 +58,9 @@ void structureHiddenVaultsClimb(ref Script world) {
     climb.follow(world, Maybe!size_t.init);
     world.wait(walk.SETTLE_SECONDS);
     float dosed = world.altitude().value - start;
-    const(char)[] floor = walk.nameOf(world,walk.lookBelow(world));
-    world.claim(Topic.structures, "With mist sight a body follows the hidden stair up and stands on the vaults.", world.isOnGround() && dosed > VAULTS_RISE,Measure.of("height gained", dosed), Measure.of("standing on", floor));
-    world.passage(Place.flatGround, Place.risenVaults, Way.walked, world.isOnGround() && dosed > VAULTS_RISE);
+    const(char)[] floor = walk.nameOf(world, walk.lookBelow(world));
+    world.claim(Topic.structures, "With mist sight a body follows the hidden stair up and stands on the vaults.", world.isOnGround() && dosed > VAULTS_RISE, Measure.of("height gained", dosed), Measure.of("standing on", floor));
+    world.passage(Place.flatGround, Place.risenVaults, Trip.walked, world.isOnGround() && dosed > VAULTS_RISE);
 }
 
 immutable float[4] AXIS_HEIGHTS = [0.25f, 1.0f, 2.0f, 3.0f];

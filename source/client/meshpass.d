@@ -2,15 +2,15 @@ module client.meshpass;
 
 import core.atomic : atomicLoad;
 import base.array : Array;
-import base.clock : Deadline, PhaseTimes, nowMilliseconds;
 import base.bits : Bits;
+import base.clock : Deadline, PhaseTimes, nowMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : higherOf;
 import base.parallel : Help, Pace, ParallelJob;
 import base.splitmix : SplitMix;
 import client.lightpass : LIGHT_STEP, RERANK_TRAVEL, isLightAwaited;
 import client.meshing : Blended, CORNERS_PER_FACE, Meshed, Mesher, Quad;
-import client.ranks : MACHINE_RANK, PLAYER_RANK, Ranking, Vantage, sortByRank;
+import client.ranks : MACHINE_RANK, PLAYER_RANK, Ranking, Vantage, resortByRank;
 import client.streaming : Streamer;
 import client.world : LocalWorld;
 import common.chunks : Cause, ChunkStore, Registration;
@@ -24,8 +24,7 @@ import common.traversal : NearbyScratch;
 import geometry.cube : DIRECTIONS;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 
-enum uint MOST_DEFERRED = 1 << 16;
-enum size_t RANKED_EACH_PASS = 1 << 13;
+enum uint MOST_PUT_OFF = 1 << 16;
 
 struct MeshRecord {
     ChunkSlot slot;
@@ -135,7 +134,7 @@ struct WorkerMeshes {
     Array!ChunkSlot dropped;
     Array!Awaited awaited;
     Array!Awaiting awaiting;
-    Array!PutOff deferred;
+    Array!PutOff putOff;
     Array!ChunkSlot unapplied;
 
     void clear() {
@@ -149,7 +148,7 @@ struct WorkerMeshes {
         dropped.clear();
         awaited.clear();
         awaiting.clear();
-        deferred.clear();
+        putOff.clear();
         unapplied.clear();
     }
 
@@ -163,7 +162,7 @@ struct WorkerMeshes {
         dropped.release();
         awaited.release();
         awaiting.release();
-        deferred.release();
+        putOff.release();
         unapplied.release();
     }
 }
@@ -173,15 +172,14 @@ struct MeshBatch {
     const(Graph)* graph;
     const(Streamer)* streamer;
     const(NearbyScratch)* nearby;
-    Array!PutOff held;
+    Array!PutOff putOff;
     Array!ChunkSlot caused;
     Ranking ranking;
     double rankedTravel = 0;
-    size_t rankedLeft;
     size_t playerCount;
     Bits gone;
     Deadline deadline;
-    uint heldVersion;
+    uint putOffVersion;
     DetailZone zone;
     DetailZone fine;
     DetailZone keptFine;
@@ -194,10 +192,12 @@ struct MeshBatch {
 
     void sort(ref LocalWorld world) {
         playerCount = 0;
-        if (isRankDue(world)) {
-            rank(world);
+        if (world.streamer.travel - rankedTravel >= RERANK_TRAVEL) {
+            ranking.forget();
             rankedTravel = world.streamer.travel;
-            rankedLeft = world.graph.chunks.pending().length;
+        }
+        if (world.graph.chunks.hasCauses() || ranking.ranks.length < world.graph.chunks.pending().length) {
+            rank(world);
         }
     }
 
@@ -210,10 +210,19 @@ struct MeshBatch {
         stage = MeshStage.open;
     }
 
-    bool isRankDue(ref const LocalWorld world) const {
-        size_t length = world.graph.chunks.pending().length;
-        size_t unranked = length - lowerOf(rankedLeft, length);
-        return length <= RANKED_EACH_PASS || world.graph.chunks.hasCauses() || world.streamer.travel - rankedTravel >= RERANK_TRAVEL || unranked > higherOf(rankedLeft / 4, RANKED_EACH_PASS);
+    void rankCaused(ref const ChunkStore chunks) {
+        foreach (index, ref rank; ranking.ranks.slice()) {
+            final switch (chunks.causeOf(chunks.pending()[index])) {
+                case Cause.player:
+                    rank = PLAYER_RANK;
+                    break;
+                case Cause.loading:
+                    break;
+                case Cause.machine:
+                    rank = MACHINE_RANK;
+                    break;
+            }
+        }
     }
 
     void rank(ref LocalWorld world) {
@@ -229,7 +238,10 @@ struct MeshBatch {
                     return MACHINE_RANK;
             }
         }
-        playerCount = sortByRank!rankOf(ranking, world.graph.chunks.pending());
+        if (chunks.hasCauses()) {
+            rankCaused(*chunks);
+        }
+        playerCount = resortByRank!rankOf(ranking, world.graph.chunks.pending());
     }
 
     void forgetCauses(ref Graph target) {
@@ -249,10 +261,10 @@ struct MeshBatch {
                 caused.append(taken);
             }
         }
-        rankedLeft -= lowerOf(rankedLeft, job.count);
+        ranking.forgetFirst(job.count);
         tallyPass(nowMilliseconds() - began);
         settleWaits(target, scanner);
-        settleDeferred(target, listVersion);
+        settlePutOff(target, listVersion);
         settleGlow(target);
         requeueWaiting(target);
         forgetCauses(target);
@@ -303,24 +315,24 @@ struct MeshBatch {
         }
     }
 
-    void settleDeferred(ref Graph target, uint listVersion) {
-        if (listVersion != heldVersion) {
+    void settlePutOff(ref Graph target, uint listVersion) {
+        if (listVersion != putOffVersion) {
             size_t kept = 0;
-            foreach (entry; held.slice()) {
+            foreach (entry; putOff.slice()) {
                 if (isComing(entry.coming)) {
-                    held.ptr[kept] = entry;
+                    putOff.ptr[kept] = entry;
                     kept += 1;
                 } else if (target.chunks.at(entry.coming).state != ChunkState.populated) {
                     target.markChanged(entry.waiter);
                 }
             }
-            held.length = kept;
-            heldVersion = listVersion;
+            putOff.length = kept;
+            putOffVersion = listVersion;
         }
         foreach (ref worker; workers.slice()) {
-            foreach (entry; worker.deferred.slice()) {
-                if (held.length < MOST_DEFERRED) {
-                    held.append(entry);
+            foreach (entry; worker.putOff.slice()) {
+                if (putOff.length < MOST_PUT_OFF) {
+                    putOff.append(entry);
                 }
             }
         }
@@ -356,8 +368,8 @@ struct MeshBatch {
             foreach (entry; worker.awaiting.slice()) {
                 foreach (awaited; worker.awaited.ptr[entry.offset .. entry.offset + entry.count]) {
                     Registration registration = Registration.meshed;
-                    if (entry.registration == Registration.deferred && awaited.part < CORNER_COUNT && isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
-                        registration = Registration.deferred;
+                    if (entry.registration == Registration.putOff && awaited.part < CORNER_COUNT && isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
+                        registration = Registration.putOff;
                     }
                     target.chunks.waits.await(awaited, entry.waiter, registration);
                     if (awaited.part < CORNER_COUNT && isAwaitingScan(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
@@ -394,13 +406,13 @@ struct MeshBatch {
                 gone.set(released.slot);
             }
             size_t kept = 0;
-            foreach (entry; held.slice()) {
+            foreach (entry; putOff.slice()) {
                 if (!isGone(entry.waiter.slot) && !isGone(entry.coming.slot)) {
-                    held.ptr[kept] = entry;
+                    putOff.ptr[kept] = entry;
                     kept += 1;
                 }
             }
-            held.length = kept;
+            putOff.length = kept;
             foreach (released; unloaded) {
                 gone.clear(released.slot);
             }
@@ -412,7 +424,8 @@ struct MeshBatch {
     }
 
     void forgetWorld() {
-        held.clear();
+        putOff.clear();
+        ranking.forget();
     }
 
     void settleGlow(ref Graph target) {
@@ -430,7 +443,7 @@ struct MeshBatch {
             worker.release();
         }
         workers.release();
-        held.release();
+        putOff.release();
         caused.release();
         ranking.release();
         gone.release();
@@ -538,7 +551,7 @@ void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, Mes
     if (lacked.length > 0) {
         Registration registration = Registration.meshed;
         if (!applied && chunk.drawn != Drawn.whole) {
-            registration = Registration.deferred;
+            registration = Registration.putOff;
         }
         output.awaiting.append(Awaiting(slot, cast(uint) output.awaited.length, cast(uint) lacked.length, registration));
         output.awaited.appendAll(lacked);
@@ -554,7 +567,7 @@ void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, Mes
         }
         output.records.append(record);
     } else if (chunk.drawn != Drawn.whole) {
-        output.deferred.append(PutOff(slot, awaitedComing.value));
+        output.putOff.append(PutOff(slot, awaitedComing.value));
         output.unapplied.append(slot);
     } else {
         output.unapplied.append(slot);

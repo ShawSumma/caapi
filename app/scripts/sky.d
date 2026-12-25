@@ -1,31 +1,32 @@
 module app.scripts.sky;
 
 import core.stdc.math : asinhf, coshf, sinhf;
+import app.script : Script, degrees;
+import climb = app.scripts.climb;
+import app.scripts.grounds : VALLEY_GROUNDS, Valley, ensureRisingFrom, ensureValley, groundsAround, standInValley;
+import app.scripts.structure_climb : STRAIGHT_SCENE;
+import app.scripts.structure_straight : LEAST_SWEEP_STOPS, SweepPath;
+import app.scripts.tests : nthSweep;
+import app.scripts.views : SPAWN_GROUNDS, aimAt, followRoute, noclip;
+import walk = app.scripts.walk : FLY_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
+import client.hosting : ensureRisingTag;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : RouteStop;
 import common.worldgen.horospheres : HorosphereId, ROOT, Rise, ensureHorosphereOver, ensureRise, ensureVertexClimate;
 import common.worldgen.structure : SiteFrame, forwarded, groundSite, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import geometry.lorentz : Motion, Point;
 import contract.grounds : HorosphereForm;
 import contract.site : Turn;
 import contract.tags : KindTag, tagNamed;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face;
+import geometry.lorentz : Motion, Point;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import app.script : Script, degrees;
-import app.scripts.structure_climb : STRAIGHT_SCENE;
-import app.scripts.structure_straight : LEAST_SWEEP_STOPS, SweepPath;
-import app.scripts.tests : nthSweep;
-import app.scripts.views : SPAWN_GROUNDS, aimAt, followRoute, noclip;
-import climb = app.scripts.climb;
-import client.hosting : ensureRisingTag;
-import walk = app.scripts.walk : FLY_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 
 enum float LANDMARK_APART = 1.5f;
 
@@ -48,7 +49,7 @@ void flightAside(string scene, double yaw)(ref Script view) {
         noclip(view, toward.horizontal.value / 2, Key.forward);
         view.look(degrees(90 + yaw), degrees(0));
         noclip(view, FLIGHT_VIEW_BACK, Key.back);
-        noclip(view, FLIGHT_VIEW_RISE, Key.up);
+        noclip(view, FLIGHT_VIEW_RISE, Key.jump);
         aimAt(view, crest);
     }
     view.wait(1);
@@ -82,7 +83,7 @@ enum float SWEEP_DOOR_LIFT = 0.3f;
 enum float SWEEP_ASIDE_LIFT = 0.8f;
 
 void landBelow(ref Script view, float lift) {
-    noclip(view, lift, Key.up);
+    noclip(view, lift, Key.jump);
     view.mode(MovementMode.walk);
     uint waits = 0;
     while (waits < SWEEP_LANDING_WAITS && !view.isOnGround()) {
@@ -110,7 +111,7 @@ void sweepAside(uint flight, double yaw)(ref Script view) {
         noclip(view, toward.horizontal.value / 2, Key.forward);
         view.look(degrees(yaw), degrees(0));
         noclip(view, SWEEP_VIEW_ASIDE, Key.back);
-        noclip(view, SWEEP_ASIDE_LIFT, Key.up);
+        noclip(view, SWEEP_ASIDE_LIFT, Key.jump);
         aimAt(view, crest);
     }
     path.release();
@@ -179,7 +180,7 @@ struct FootVertex {
 
 Maybe!FootVertex steepestFoot(ref Script view, Relieved wanted) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
+    Array!uint grounds = groundsAround(view, SPAWN_GROUNDS);
     Maybe!FootVertex best;
     foreach (ground; grounds.slice()) {
         foreach (index; 0 .. CORNER_COUNT) {
@@ -228,7 +229,7 @@ void aloft(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
     view.mode(MovementMode.noclip);
-    noclip(view, ALOFT_RISE, Key.up);
+    noclip(view, ALOFT_RISE, Key.jump);
     view.look(degrees(0), degrees(ALOFT_PITCH));
     view.step();
 }
@@ -238,10 +239,10 @@ enum double VALLEY_PITCH = -8;
 void valleyFloor(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
-    Maybe!(walk.Valley) valley = walk.ensureValley(view);
-    view.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    Maybe!Valley valley = ensureValley(view);
+    view.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", VALLEY_GROUNDS);
     if (valley.exists) {
-        walk.standInValley(view, valley.value);
+        standInValley(view, valley.value);
         view.look(climb.waypointTo(view, walk.ensureVertex(view.game.world.graph, valley.value.slope)).yaw, degrees(VALLEY_PITCH));
     }
     view.step();
@@ -285,7 +286,7 @@ void backroomsTop(ref Script view) {
     view.structure("stair tower plain backrooms one-way");
     followRoute(view, Maybe!size_t.init);
     view.mode(MovementMode.noclip);
-    noclip(view, 0.7f, Key.up);
+    noclip(view, 0.7f, Key.jump);
     view.look(degrees(120), degrees(0));
     view.step();
 }
@@ -303,7 +304,7 @@ void bigtree(ref Script view) {
     view.mode(MovementMode.noclip);
     view.game.placeAt((*graph).ensureNormalized(Position(graph.idAt(tree.node), Motion!float.shiftTo(foot))), Length(0));
     noclip(view, BIG_TREE_BACK, Key.back);
-    noclip(view, BIG_TREE_RISE, Key.up);
+    noclip(view, BIG_TREE_RISE, Key.jump);
     view.look(degrees(0), degrees(BIG_TREE_PITCH));
     view.step();
 }
@@ -326,7 +327,7 @@ void climbTower(ref Script view) {
 void far(ref Script view) {
     view.look(degrees(180), degrees(0));
     view.mode(MovementMode.fly);
-    view.press(3, Key.up);
+    view.press(3, Key.jump);
     view.press(10.0f / FLY_SPEED, Key.forward);
     view.look(degrees(0), degrees(60));
     view.step();
@@ -338,7 +339,7 @@ void flight(ref Script view) {
     view.live();
     view.look(degrees(180), degrees(0));
     view.mode(MovementMode.fly);
-    view.press(3, Key.up);
+    view.press(3, Key.jump);
     view.press(8, Key.forward);
     view.look(degrees(0), degrees(FLIGHT_PITCH));
     view.step();
@@ -358,7 +359,7 @@ enum uint RISINGS_GROUND = tagNamed("grounds:city");
 void risings(float back, double pitch)(ref Script view) {
     view.defaultWorld();
     Graph* graph = &view.game.world.graph;
-    Maybe!SiteFrame rising = walk.ensureRisingFrom(view, rootSite(graph.anchorSlot), ROOT, KindTag.of(RISINGS_GROUND));
+    Maybe!SiteFrame rising = ensureRisingFrom(view, rootSite(graph.anchorSlot), ROOT, KindTag.of(RISINGS_GROUND));
     view.check(rising.exists, "no city rises among the ground vertices searched from spawn");
     if (rising.exists) {
         Point!float foot = sitePlacement(rising.value, graph.layout) * Point!float.origin();
@@ -367,7 +368,8 @@ void risings(float back, double pitch)(ref Script view) {
         noclip(view, back, Key.back);
         view.look(degrees(0), degrees(pitch));
     }
-    view.step();}
+    view.step();
+}
 
 void showcase(float height, double yaw, double pitch)(ref Script view) {
     view.structure("showcase");
@@ -385,7 +387,7 @@ void streetFar(ref Script view) {
     view.structure("city");
     view.mode(MovementMode.noclip);
     view.look(degrees(STREET_YAW), degrees(0));
-    noclip(view, STREET_RISE, Key.up);
+    noclip(view, STREET_RISE, Key.jump);
     view.look(degrees(0), degrees(STREET_PITCH));
     view.step();
 }
@@ -393,7 +395,7 @@ void streetFar(ref Script view) {
 void skyline(ref Script view) {
     view.structure("city");
     view.mode(MovementMode.noclip);
-    noclip(view, 0.45f, Key.up);
+    noclip(view, 0.45f, Key.jump);
     view.look(degrees(330), degrees(5));
     view.step();
 }
@@ -426,7 +428,7 @@ void footpath(ref Script view) {
     view.structure("footpath");
     view.enterRoute();
     view.mode(MovementMode.noclip);
-    noclip(view, 0.7f, Key.up);
+    noclip(view, 0.7f, Key.jump);
     view.look(degrees(0), degrees(75));
     view.step();
 }
@@ -435,7 +437,7 @@ enum double TREES_YAW = 90;
 
 void trees(ref Script view) {
     view.mode(MovementMode.fly);
-    view.press(1, Key.up);
+    view.press(1, Key.jump);
     view.look(degrees(TREES_YAW), degrees(0));
     view.press(5, Key.forward);
     view.look(degrees(0), degrees(20));
@@ -479,7 +481,7 @@ void landmarkOf(uint wanted, double pitch = 30)(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
     landmarkStop(view, wanted);
-    noclip(view, 0.9f, Key.up);
+    noclip(view, 0.9f, Key.jump);
     noclip(view, 1.2f, Key.back);
     view.look(degrees(0), degrees(pitch));
     view.step();
@@ -492,7 +494,7 @@ enum double TERRACES_PITCH = 35;
 
 Maybe!SiteFrame risingOnGrounds(ref Script view, KindTag wanted) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
+    Array!uint grounds = groundsAround(view, SPAWN_GROUNDS);
     Maybe!SiteFrame found;
     size_t index = 0;
     while (!found.exists && index < grounds.length) {
@@ -523,7 +525,8 @@ void terracesRising(ref Script view) {
         noclip(view, TERRACES_BACK, Key.back);
         view.look(degrees(0), degrees(TERRACES_PITCH));
     }
-    view.step();}
+    view.step();
+}
 
 enum float FAR_FLIGHT_AHEAD = 9.6f;
 enum double FAR_FLIGHT_PITCH = 5;
@@ -535,7 +538,8 @@ void farFlight(ref Script view) {
     view.look(degrees(0), degrees(0));
     noclip(view, FAR_FLIGHT_AHEAD, Key.forward);
     view.look(degrees(0), degrees(FAR_FLIGHT_PITCH));
-    view.step();}
+    view.step();
+}
 
 enum float LAWN_RISE = 0.5f;
 enum double LAWN_PITCH = 60;
@@ -545,7 +549,7 @@ void lawnView(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
     view.mode(MovementMode.noclip);
-    noclip(view, LAWN_RISE, Key.up);
+    noclip(view, LAWN_RISE, Key.jump);
     view.look(degrees(0), degrees(LAWN_PITCH));
     view.live();
     view.wait(LAWN_LOAD_SECONDS);
@@ -558,7 +562,7 @@ void planeRimView(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
     view.mode(MovementMode.noclip);
-    noclip(view, RIM_RISE, Key.up);
+    noclip(view, RIM_RISE, Key.jump);
     view.look(degrees(0), degrees(RIM_PITCH));
     view.live();
     view.wait(LAWN_LOAD_SECONDS);
@@ -583,7 +587,7 @@ void horizonView(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
     view.mode(MovementMode.noclip);
-    noclip(view, HORIZON_RISE, Key.up);
+    noclip(view, HORIZON_RISE, Key.jump);
     view.look(degrees(0), degrees(HORIZON_PITCH));
     view.step();
 }

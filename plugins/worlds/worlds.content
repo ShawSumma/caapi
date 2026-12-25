@@ -52,8 +52,8 @@ look drift { }
 look branch { }
 
 area upper-area { title: "Upper void", under: worlds:upper }
-area drift-area { title: "Middle void", under: worlds:drift }
-area branch-area { title: "Deep void", under: worlds:branch }
+area middle-area { title: "Middle void", under: worlds:drift }
+area deep-area { title: "Deep void", under: worlds:branch }
 area book-void-area { title: "Endless library", ground: library:library, under: lattice:look }
 area bottom-rock-area { title: "Bottom rock" }
 area geode-area { title: "Geode" }
@@ -61,7 +61,7 @@ area bunker-area { title: "Buried bunker" }
 area lab-area { title: "Buried lab" }
 area ruin-area { title: "Ruin", within -> bottom-rock-area }
 area watchtower-area { title: "Watchtower" }
-area crown-area { title: "Ring of towers" }
+area tower-ring-area { title: "Ring of towers" }
 area palace-area { title: "Palace" }
 
 worlds-fixtures worlds:fixtures {
@@ -154,7 +154,7 @@ recipe worlds:bake-selenite {
 
 insight worlds:rumor-geode {
     title: "Geodes"
-    notice: "Under the hills, a short dig down, there are round hollows lined with glowing crystal. One crystal cuts into {worlds:cut-crystal.produces.yield} lenses at a workbench."
+    notice: "Under the hills, a short dig down, there are round hollows lined with glowing crystal. 1 crystal cuts into {worlds:cut-crystal.produces.yield} lenses at a workbench."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -166,7 +166,7 @@ insight worlds:rumor-deep {
 
 insight worlds:rumor-bunkers {
     title: "Buried bunkers"
-    notice: "There are sealed concrete rooms under the land. Each has a lamp and a sieve. A few are labs, with a lab bench inside."
+    notice: "There are sealed concrete rooms under the land. Each has a lamp, a sieve and a recorded spool. Others are labs, with labs to work at and a book finder."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -179,7 +179,7 @@ finds-materials worlds:finds {
     lab-wall -> base:plaster
     pane -> base:glass
     lab -> pharmacology:lab
-    catalog -> pharmacology:catalog
+    catalog -> pharmacology:book-finder
     crystal -> worlds:crystal
     spool -> game:spool
     made-ground -> worlds:made-ground

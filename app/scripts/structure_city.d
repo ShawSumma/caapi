@@ -2,14 +2,18 @@ module app.scripts.structure_city;
 
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import climb = app.scripts.climb;
+import app.scripts.grounds : ensurePort;
 import app.scripts.tests : apartOn, stopCount;
+import walk = app.scripts.walk;
+import app.scripts.walls : GROUND;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.units : Length;
+import client.hosting : ensureRisingTag;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
-import client.hosting : ensureRisingTag;
 import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureHorosphereOver;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
@@ -18,8 +22,6 @@ import contract.site : Turn;
 import contract.tags : KindTag, tagNamed;
 import plugins.game.keys : Key;
 import plugins.pharmacology.collector : SEALED_GAIN, sealedGainAt;
-import walk = app.scripts.walk;
-import climb = app.scripts.climb;
 
 enum float SEALED_DIVE = 2.6f;
 enum float SEALED_REACH = 0.1f;
@@ -35,7 +37,7 @@ void structureSealedAir(ref Script world) {
     walk.spawn(world);
     float surface = sealedGainHere(world);
     world.mode(MovementMode.noclip);
-    world.press(SEALED_DIVE / walk.NOCLIP_SPEED, Key.down);
+    world.press(SEALED_DIVE / walk.NOCLIP_SPEED, Key.sink);
     float sealed = sealedGainHere(world);
     world.claim(Topic.air, "Sealed means kept: under a built ground, below where its sealed caves begin, a collector gathers the air at the sealed gain, and on the street above it at none.", surface == 1 && sealed == SEALED_GAIN.value, Measure.of("gain on the street", surface), Measure.of("gain this far down", SEALED_DIVE), Measure.of("gain there", sealed), Measure.of("the sealed gain", SEALED_GAIN.value));
 }
@@ -227,8 +229,8 @@ void structureCity(ref Script world) {
     world.structure("city");
     walk.spawn(world);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] spawned = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isOneOf(world,world.targetMaterial(), walk.STREET_MATERIALS[]), "spawned on %.*s instead of the street", cast(int) spawned.length, spawned.ptr);
+    const(char)[] spawned = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isOneOf(world, world.targetMaterial(), walk.STREET_MATERIALS[]), "spawned on %.*s instead of the street", cast(int) spawned.length, spawned.ptr);
     world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
@@ -252,8 +254,8 @@ void structureEndless(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.step();
         Maybe!Material below = world.targetMaterial();
-        const(char)[] name = walk.nameOf(world,below);
-        world.claim(Topic.structures, "Flying over the city there is always city below, and never bare ground.", below.exists && !walk.isMaterial(world,below, walk.GROUND), Measure.of("flown", sample * ENDLESS_FLIGHT / ENDLESS_SAMPLES), Measure.of("below", name));
+        const(char)[] name = walk.nameOf(world, below);
+        world.claim(Topic.structures, "Flying over the city there is always city below, and never bare ground.", below.exists && !walk.isMaterial(world, below, GROUND), Measure.of("flown", sample * ENDLESS_FLIGHT / ENDLESS_SAMPLES), Measure.of("below", name));
         world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     }
 }
@@ -267,8 +269,8 @@ void structureRoad(ref Script world) {
     world.check(world.isOnGround(), "standing on the road after %zu waypoints", reached);
     world.check(!world.routeWaypoint(reached + 1).exists, "stopped after %zu waypoints", reached);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isOneOf(world,world.targetMaterial(), walk.STREET_MATERIALS[]), "standing on %.*s instead of the road", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isOneOf(world, world.targetMaterial(), walk.STREET_MATERIALS[]), "standing on %.*s instead of the road", cast(int) below.length, below.ptr);
     world.claim(Topic.structures, "A road can be walked to its end along its route, standing on its paving.", !world.isFailed, Measure.of("waypoints", reached), Measure.of("standing on", below));
 }
 
@@ -289,8 +291,8 @@ void structureFootpath(ref Script world) {
     float walked = world.traveled().value - start;
     world.check(back < MOST_STRAIGHTNESS * walked, "the trail ran straight: %.3f back to its start after walking %.3f", back, walked);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world,world.targetMaterial());
-    world.check(walk.isMaterial(world,world.targetMaterial(), "base:gravel"), "standing on %.*s instead of the trail", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world, world.targetMaterial());
+    world.check(walk.isMaterial(world, world.targetMaterial(), "base:gravel"), "standing on %.*s instead of the trail", cast(int) below.length, below.ptr);
     world.claim(Topic.structures, "A footpath grows as it is walked, winds rather than running straight, and is gravel underfoot.", !world.isFailed, Measure.of("stops walked", reached), Measure.of("stops built at first", built), Measure.of("now", stopCount(world)), Measure.of("back to its start", back), Measure.of("walked", walked));
 }
 
@@ -299,7 +301,7 @@ enum float PIT_WIDTH = 0.36f;
 
 void structureCityPort(ref Script world) {
     world.structure("city");
-    Maybe!Position port = walk.ensurePort(world);
+    Maybe!Position port = ensurePort(world);
     world.check(port.exists, "found no port among the vertices nearest the city's start");
     if (!world.isFailed) {
         Maybe!Position steel = walk.ensureNearest(world, port.value, world.game.materialNamed(PORT_FRAME), 0);

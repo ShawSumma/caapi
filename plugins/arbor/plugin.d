@@ -5,7 +5,7 @@ import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyO
 import contract.grounds : HorosphereForm, RisingKind;
 import contract.registry : Registry;
 import plugins.arbor.arbor : ARBOR_KIND, ARBOR_TAG, Arbor, KeptPlans, ROOT_SHARE, landmark, resolve, tile, treeRoom, world;
-import plugins.grounds.grounds : TREE_HEIGHTS, TREE_KIND;
+import plugins.tree.tree : TREE_HEIGHTS, TREE_KIND;
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("grounds")];
 immutable Manifest MANIFEST = Manifest("arbor", FIRST_VERSION, NEEDS[], null, &resolve, null, null, import("plugins/arbor/arbor.decl"), import("plugins/arbor/arbor.content"), Arbor.sizeof);

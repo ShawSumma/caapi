@@ -10,7 +10,7 @@ import contract.site : Box, Site, SitePart, Span, Spot;
 import contract.tags : KindTag, kindNamed;
 import plugins.connector.connector : Connection, connect, probeUnderFlight;
 import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
-import plugins.turtle.turtle : Along, FACE_CORNERS, Turtle, boxOf, cornersOf, line, mixed, probeTaken, roll, strongestAround, upright;
+import plugins.turtle.turtle : Along, FACE_CORNERS, Turtle, at, boxOf, cornersOf, line, mixed, probeTaken, roll, strongestAround, upright;
 
 enum KindTag TERRACES_TAG = kindNamed("skies:terraces");
 enum KindTag GARDEN_TAG = kindNamed("skies:garden");
@@ -152,10 +152,6 @@ Box bay(int low, int far, Span z) {
     return boxOf(Span(low, far), Span(low, far), z);
 }
 
-Span level(int z) {
-    return Span(z, z);
-}
-
 bool probeKept(Turtle corner, ref const Risen risen, ref const Root root) {
     return probeTaken(corner, risen) || probeUnderFlight(corner, risen, root.skies.connector);
 }
@@ -197,7 +193,7 @@ Terrace terraceOf(Turtle face, ulong hash, ref const Risen risen, ref const Root
 void ziggurat(Turtle quarter, Palette palette, int steps, int beacon) {
     int far = quarter.column().high;
     foreach (step; 1 .. steps + 1) {
-        quarter.paint(banded(palette, step), bay(step, far, level(step - 1)));
+        quarter.paint(banded(palette, step), bay(step, far, at(step - 1)));
     }
     if (beacon > 0) {
         quarter.paint(palette.light, bay(far, far, Span(steps, steps + beacon - 1)));
@@ -207,10 +203,10 @@ void ziggurat(Turtle quarter, Palette palette, int steps, int beacon) {
 void pit(Turtle quarter, Palette palette, int steps) {
     int far = quarter.column().high;
     foreach (step; 1 .. steps + 1) {
-        quarter.paint(Material.none, bay(step, far, level(-step)));
-        quarter.paint(banded(palette, step), bay(step, far, level(-step - 1)));
+        quarter.paint(Material.none, bay(step, far, at(-step)));
+        quarter.paint(banded(palette, step), bay(step, far, at(-step - 1)));
     }
-    quarter.paint(palette.light, bay(far, far, level(-steps - 1)));
+    quarter.paint(palette.light, bay(far, far, at(-steps - 1)));
 }
 
 void terraces(const(Api)* api, Site site, ref const Risen risen, ref const Root root) {
@@ -225,7 +221,7 @@ void terraces(const(Api)* api, Site site, ref const Risen risen, ref const Root 
     }
     foreach (corner; cornersOf(face)) {
         Turtle quarter = upright(corner);
-        quarter.paint(palette.floor, bay(0, quarter.column().high, level(FLOOR)));
+        quarter.paint(palette.floor, bay(0, quarter.column().high, at(FLOOR)));
         final switch (shape) {
             case Terrace.plaza:
                 break;
@@ -241,7 +237,7 @@ void terraces(const(Api)* api, Site site, ref const Risen risen, ref const Root 
 
 void monolith(Turtle quarter, Palette palette, int tall) {
     quarter.paint(palette.step, boxOf(MONOLITH_X, MONOLITH_Y, Span(0, MONOLITH + tall)));
-    quarter.paint(palette.light, boxOf(MONOLITH_X, MONOLITH_Y, level(MONOLITH + tall + 1)));
+    quarter.paint(palette.light, boxOf(MONOLITH_X, MONOLITH_Y, at(MONOLITH + tall + 1)));
 }
 
 void arch(Turtle quarter, Palette palette, int tall) {
@@ -256,15 +252,15 @@ void cube(Turtle quarter, Palette palette, int tall) {
     int lift = CUBE_LIFT + tall / 2;
     Span across = Span(CUBE_AT, CUBE_AT + side);
     quarter.paint(palette.accent, boxOf(across, across, Span(lift, lift + side)));
-    quarter.paint(palette.light, boxOf(across, across, level(lift + side + 1)));
+    quarter.paint(palette.light, boxOf(across, across, at(lift + side + 1)));
 }
 
 void flight(Turtle quarter, Palette palette, int tall) {
     int count = LEAST_FLIGHT + tall % cast(int) FLIGHT_CHOICES;
     foreach (index; 0 .. count) {
-        quarter.paint(palette.step, boxOf(level(FLIGHT_START + index), FLIGHT_WIDTH, Span(0, index)));
+        quarter.paint(palette.step, boxOf(at(FLIGHT_START + index), FLIGHT_WIDTH, Span(0, index)));
     }
-    quarter.paint(palette.light, boxOf(level(FLIGHT_START + count), FLIGHT_WIDTH, level(count - 1)));
+    quarter.paint(palette.light, boxOf(at(FLIGHT_START + count), FLIGHT_WIDTH, at(count - 1)));
 }
 
 void pillars(Turtle quarter, Palette palette, ulong spot) {
@@ -274,7 +270,7 @@ void pillars(Turtle quarter, Palette palette, ulong spot) {
             int tall = LEAST_PILLAR + cast(int)(mixed(spot, PILLAR_SALT + index) % PILLAR_CHOICES);
             quarter.paint(palette.step, boxOf(Span(x, x + 1), Span(y, y + 1), Span(0, tall)));
             if (index == 0) {
-                quarter.paint(palette.light, boxOf(Span(x, x + 1), Span(y, y + 1), level(tall + 1)));
+                quarter.paint(palette.light, boxOf(Span(x, x + 1), Span(y, y + 1), at(tall + 1)));
             }
             index += 1;
         }
@@ -287,7 +283,7 @@ void spire(Turtle quarter, Palette palette, int tall) {
     quarter.paint(palette.step, boxOf(SPIRE_BASE, SPIRE_BASE, Span(0, SPIRE_PLINTH)));
     quarter.paint(palette.accent, boxOf(SPIRE_SHAFT, SPIRE_SHAFT, Span(SPIRE_PLINTH + 1, shaft)));
     quarter.paint(palette.step, boxOf(SPIRE_TIP, SPIRE_TIP, Span(shaft + 1, tip)));
-    quarter.paint(palette.light, boxOf(SPIRE_TIP, SPIRE_TIP, level(tip + 1)));
+    quarter.paint(palette.light, boxOf(SPIRE_TIP, SPIRE_TIP, at(tip + 1)));
 }
 
 void form(Turtle quarter, Palette palette, ulong spot) {
@@ -323,7 +319,7 @@ void garden(const(Api)* api, Site site, ref const Risen risen, ref const Root ro
     Palette palette = paletteOf(materials.garden, face);
     foreach (corner; cornersOf(face)) {
         Turtle quarter = upright(corner);
-        quarter.paint(palette.floor, bay(0, quarter.column().high, level(FLOOR)));
+        quarter.paint(palette.floor, bay(0, quarter.column().high, at(FLOOR)));
         ulong spot = corner.probeHash(SitePart.vertex) ^ hash;
         bool taken = probeKept(corner, risen, root);
         if (!taken && hash != root.plain && roll(spot, FORM_SALT) < tuning.formShare) {
@@ -336,19 +332,19 @@ void garden(const(Api)* api, Site site, ref const Risen risen, ref const Root ro
 
 void bed(Turtle quarter, Palette palette, Material plant) {
     int far = quarter.column().high - BED_KERB;
-    quarter.paint(palette.step, bay(BED_KERB, far, level(0)));
-    quarter.paint(plant, bay(BED_KERB + 1, far - 1, level(0)));
+    quarter.paint(palette.step, bay(BED_KERB, far, at(0)));
+    quarter.paint(plant, bay(BED_KERB + 1, far - 1, at(0)));
 }
 
 void catwalk(Turtle quarter, Palette palette, Along along, ulong hash, double stairOdds) {
     int far = quarter.column().high;
     if (roll(hash, STAIR_SALT) < stairOdds) {
         foreach (index; 0 .. DECK - 1) {
-            quarter.paint(palette.step, line(along, level(STAIR_START + index), level(index)));
+            quarter.paint(palette.step, line(along, at(STAIR_START + index), at(index)));
         }
-        quarter.paint(palette.accent, line(along, Span(STAIR_START + DECK - 1, far), level(DECK - 1)));
+        quarter.paint(palette.accent, line(along, Span(STAIR_START + DECK - 1, far), at(DECK - 1)));
     } else {
-        quarter.paint(palette.accent, line(along, Span(1, far), level(DECK - 1)));
+        quarter.paint(palette.accent, line(along, Span(1, far), at(DECK - 1)));
     }
 }
 
@@ -366,19 +362,19 @@ void trellis(const(Api)* api, Site site, ref const Risen risen, ref const Root r
         Turtle quarter = upright(corner);
         int far = quarter.column().high;
         ulong vertex = corner.probeHash(SitePart.vertex);
-        quarter.paint(floor, bay(1, far, level(FLOOR)));
-        quarter.paint(palette.accent, line(Along.x, Span(0, far), level(FLOOR)));
-        quarter.paint(palette.accent, line(Along.y, Span(1, far), level(FLOOR)));
+        quarter.paint(floor, bay(1, far, at(FLOOR)));
+        quarter.paint(palette.accent, line(Along.x, Span(0, far), at(FLOOR)));
+        quarter.paint(palette.accent, line(Along.y, Span(1, far), at(FLOOR)));
         bool taken = probeKept(corner, risen, root);
         if (!taken) {
-            quarter.paint(palette.accent, boxOf(level(0), level(0), Span(0, DECK - 1)));
+            quarter.paint(palette.accent, boxOf(at(0), at(0), Span(0, DECK - 1)));
             if (roll(vertex, LANTERN_SALT) < tuning.lanternOdds) {
-                quarter.paint(palette.light, boxOf(level(0), level(0), level(DECK)));
+                quarter.paint(palette.light, boxOf(at(0), at(0), at(DECK)));
             }
             catwalk(quarter, palette, Along.x, corner.probeHash(SitePart.edge) ^ vertex, tuning.stairOdds);
             catwalk(quarter, palette, Along.y, corner.right().probeHash(SitePart.edge) ^ vertex, tuning.stairOdds);
             if (decked) {
-                quarter.paint(palette.step, bay(1, far, level(DECK - 1)));
+                quarter.paint(palette.step, bay(1, far, at(DECK - 1)));
             }
         }
     }

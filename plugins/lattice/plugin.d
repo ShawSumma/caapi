@@ -6,10 +6,10 @@ import contract.grounds : GroundKind, HorosphereForm;
 import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart, Spot;
 import contract.tags : KindTag, kindNamed;
-import plugins.lattice.lattice : LOOK, REGIONS, edge, regional, regionalLamps, resolveLattice;
+import plugins.lattice.lattice : LOOK, REGIONS, edge, regional, resolveLattice;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.weave : Lattice, Root;
-import plugins.turtle.turtle : Lie, Turtle, upright;
+import plugins.turtle.turtle : Lie, Pass, Turtle, upright;
 
 enum KindTag LATTICE_TAG = kindNamed("lattice:lattice");
 immutable Spot SPAWN = Spot(19, 2, -3);
@@ -28,8 +28,8 @@ void world(const(Declare)* declare, Site at, const(void)* data) {
     upright(root).entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
-void voidOf(alias fill)(const(Api)* api, Site edge, double near, double far, double abyss, ulong ground, const(void)* state, void* memo) {
-    fill(Turtle(api, edge), Lie(near, far), abyss, ground, cast(const(Lattice)*) state, cast(Memo*) memo);
+void voidOf(Pass pass)(const(Api)* api, Site edge, double near, double far, double abyss, ulong ground, const(void)* state, void* memo) {
+    regional(Turtle(api, edge), Lie(near, far), abyss, ground, cast(const(Lattice)*) state, cast(Memo*) memo, pass);
 }
 
 immutable Manifest MANIFEST = Manifest("lattice", FIRST_VERSION, ON_BASE[], null, &resolveLattice, null, import("plugins/lattice/settings.conf"), import("plugins/lattice/lattice.decl"), import("plugins/lattice/lattice.content"), Lattice.sizeof);
@@ -37,6 +37,6 @@ immutable Manifest MANIFEST = Manifest("lattice", FIRST_VERSION, ON_BASE[], null
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "lattice", "Lattice", &world);
-    registry.addVoid(registry, REGIONS, &voidOf!regional, Memo.sizeof);
-    registry.addVoidLamps(registry, REGIONS, &voidOf!regionalLamps);
+    registry.addVoid(registry, REGIONS, &voidOf!(Pass.paint), Memo.sizeof);
+    registry.addVoidLamps(registry, REGIONS, &voidOf!(Pass.lamps));
 }

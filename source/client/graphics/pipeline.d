@@ -134,6 +134,7 @@ enum Outputs : ubyte {
     colorAndThrough,
     colorAndHistory,
     colorKeepingThrough,
+    throughAlone,
     colorOverUnkept,
 }
 
@@ -173,6 +174,14 @@ struct PipelineSettings {
         }
     }
 
+    VkPipelineColorBlendAttachmentState firstAttachment() const {
+        if (outputs == Outputs.throughAlone) {
+            return VkPipelineColorBlendAttachmentState.init;
+        } else {
+            return blendAttachment();
+        }
+    }
+
     uint colorAttachmentCount() const {
         if (outputs == Outputs.color) {
             return 1;
@@ -186,6 +195,8 @@ struct PipelineSettings {
             return opaqueAttachment();
         } else if (outputs == Outputs.colorAndThrough) {
             return blendAttachment();
+        } else if (outputs == Outputs.throughAlone) {
+            return summedAttachment();
         } else {
             return VkPipelineColorBlendAttachmentState.init;
         }
@@ -206,6 +217,14 @@ VkPipelineColorBlendAttachmentState blendedAttachment(VkBlendFactor sourceFactor
     attachment.colorBlendOp = VK_BLEND_OP_ADD;
     attachment.alphaBlendOp = VK_BLEND_OP_ADD;
     attachment.colorWriteMask = COLOR_WRITE_RGB;
+    return attachment;
+}
+
+VkPipelineColorBlendAttachmentState summedAttachment() {
+    VkPipelineColorBlendAttachmentState attachment = blendedAttachment(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
+    attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    attachment.colorWriteMask = COLOR_WRITE_RGBA;
     return attachment;
 }
 
@@ -264,7 +283,7 @@ VkPipeline createGraphicsPipeline(VkDevice device, PipelineSettings settings) {
     }
     depthStencil.depthCompareOp = VK_COMPARE_OP_GREATER;
     VkPipelineColorBlendAttachmentState[MOST_COLOR_ATTACHMENTS] blendAttachments = [
-        settings.blendAttachment(),
+        settings.firstAttachment(),
         settings.secondAttachment(),
     ];
     VkPipelineColorBlendStateCreateInfo colorBlend;

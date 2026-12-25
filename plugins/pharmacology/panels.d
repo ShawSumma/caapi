@@ -28,24 +28,24 @@ import plugins.game.ui : Act, UiAction, UiKind;
 import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, WINDOW_COLUMNS, barRow, buttonRow, centered, frame, heading, typedName;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
 import plugins.pharmacology.assay : SCREENING_TEXTS, hasBit, screeningOf;
-import plugins.pharmacology.breeding : Habits, expressionIn, isPlant, productOf;
-import plugins.pharmacology.drips : dripNear, loadDrip;
-import plugins.pharmacology.genome : GeneKind, MOST_GENES, Receptor, enzymeOf;
-import plugins.pharmacology.kinetics : Species, clearanceOf;
-import plugins.pharmacology.metabolism : OPERATION_WORK;
-import plugins.pharmacology.catalog : CALL_DIGITS, CELL_STATES, callNumber, digitOf;
-import plugins.pharmacology.drives : SIGNAL_NAMES;
-import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule, Property, fragmentAt, fragmentCount, isConjugated, rotated;
-import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
-import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
-import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.bench : choose, crossChosen, isBreedable, isChosenBreedable, mutationOddsAt, runOfPick, slotOfPick, spliceChosen, strainPick;
+import plugins.pharmacology.breeding : Habits, expressionIn, isPlant, productOf;
+import plugins.pharmacology.catalog : CALL_DIGITS, CELL_STATES, callNumber, digitOf;
 import plugins.pharmacology.collector : COLLECTION_RATE, MOST_COLLECTED_SECONDS, breatheMachine;
 import plugins.pharmacology.compounds : DOSE_SIZE, PLANT_DOSE, chooseCompound, extractionAt, isKnownProduct, isPressable, moleculeName, pressLiving, synthesize, takeDose, testCompound;
+import plugins.pharmacology.drips : dripNear, loadDrip;
+import plugins.pharmacology.drives : SIGNAL_NAMES;
 import plugins.pharmacology.eating : eatingShare, mixtureText;
+import plugins.pharmacology.genome : GeneKind, MOST_GENES, Receptor, enzymeOf;
+import plugins.pharmacology.kinetics : Species, clearanceOf;
 import plugins.pharmacology.living : blockPosition;
+import plugins.pharmacology.metabolism : OPERATION_WORK;
+import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule, Property, fragmentAt, fragmentCount, isConjugated, rotated;
+import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.player : toggleReceptors;
+import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.search : FoundCompound, cycleCatalogCell, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleCatalogConjugation, toggleShape;
+import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.state : CHOSEN_PLANTS, Compound, HISTORY_SAMPLES, LivingReading, Pharma, ReceptorsShown, Ripeness, ShapeFilter, Sight, chosen, chosenCompound, compounds, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
@@ -123,21 +123,21 @@ const(char)[] receptorName(ref const Receptor receptor, char[] buffer) {
     return buffer[0 .. 2];
 }
 
-enum Way : ubyte {
+enum Push : ubyte {
     up,
     down,
     blocked,
 }
 
-immutable string[Way.max + 1] WAY_NAMES = [Way.up: "up", Way.down: "down", Way.blocked: "blocked"];
+immutable string[Push.max + 1] PUSH_NAMES = [Push.up: "up", Push.down: "down", Push.blocked: "blocked"];
 
-Way wayOf(float efficacy) {
+Push pushOf(float efficacy) {
     if (efficacy > 0) {
-        return Way.up;
+        return Push.up;
     } else if (efficacy < 0) {
-        return Way.down;
+        return Push.down;
     } else {
-        return Way.blocked;
+        return Push.blocked;
     }
 }
 
@@ -167,8 +167,8 @@ const(char)[] bindsOf(Ratio dose, const(Ratio)[] affinity, const(Ratio)[] effica
             if (length == opening.length) {
                 joining = "";
             }
-            string way = WAY_NAMES[wayOf(efficacy[index].value)];
-            length += printed(buffer[length .. $], "%.*s %c%c %.*s", cast(int) joining.length, joining.ptr, name[0], name[1], cast(int) way.length, way.ptr).length;
+            string push = PUSH_NAMES[pushOf(efficacy[index].value)];
+            length += printed(buffer[length .. $], "%.*s %c%c %.*s", cast(int) joining.length, joining.ptr, name[0], name[1], cast(int) push.length, push.ptr).length;
         }
     }
     if (length == opening.length && !(danger.value > 0)) {
@@ -221,9 +221,9 @@ size_t listed(const(char)[] label, size_t length, char[] buffer) {
     }
 }
 
-const(char)[] receptorEffects(ref const Game game, ref const Receptor receptor, Way way, char[] buffer) {
+const(char)[] receptorEffects(ref const Game game, ref const Receptor receptor, Push push, char[] buffer) {
     float sign = 1;
-    if (way == Way.down) {
+    if (push == Push.down) {
         sign = -1;
     }
     size_t length = 0;
@@ -234,21 +234,21 @@ const(char)[] receptorEffects(ref const Game game, ref const Receptor receptor, 
         }
     }
     foreach (ref drive; game.pharmacy.drives.catalysts.slice()) {
-        if (drive.isOn(receptor) && way != Way.down) {
+        if (drive.isOn(receptor) && push != Push.down) {
             length += listed("plants near you grow faster", length, buffer);
         }
     }
     return buffer[0 .. length];
 }
 
-void effectRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Receptor receptor, Way way) {
+void effectRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Receptor receptor, Push push) {
     char[EFFECTS_CAPACITY] effects;
     char[EFFECTS_CAPACITY] buffer;
     char[2] named;
-    const(char)[] shown = receptorEffects(game, receptor, way, effects[]);
+    const(char)[] shown = receptorEffects(game, receptor, push, effects[]);
     if (shown.length > 0) {
         receptorName(receptor, named[]);
-        string which = WAY_NAMES[way];
+        string which = PUSH_NAMES[push];
         hud.row(panel, printed(buffer[], "%c%c %.*s: %.*s", named[0], named[1], cast(int) which.length, which.ptr, cast(int) shown.length, shown.ptr), DIM);
     }
 }
@@ -411,7 +411,7 @@ void compoundDetail(ref Hud hud, ref const Game game, ref Panel panel) {
             hud.row(panel, bindsOf(DOSE_SIZE, affinity, efficacy, receptors, compound.danger, buffer[]), DIM);
             foreach (index; 0 .. affinity.length) {
                 if (occupancyAt(DOSE_SIZE, affinity[index]) > BINDS_SHOWN && efficacy[index].value != 0) {
-                    effectRow(hud, game, panel, receptors[index], wayOf(efficacy[index].value));
+                    effectRow(hud, game, panel, receptors[index], pushOf(efficacy[index].value));
                 }
             }
         } else {
@@ -480,7 +480,7 @@ void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
     uint shown = 0;
     foreach (index, ref compound; found.slice()) {
         if (isFoundBy(game, compound.molecule)) {
-            buttonRow(hud, panel, foundLabel(game, compound, buffer[]),Maybe!UiAction.of(acting(&takeFound, cast(uint) index)));
+            buttonRow(hud, panel, foundLabel(game, compound, buffer[]), Maybe!UiAction.of(acting(&takeFound, cast(uint) index)));
             shown += 1;
         }
     }
@@ -853,16 +853,16 @@ void receptorRows(ref Hud hud, ref const Game game, ref Panel panel) {
     }
     heading(hud, panel, "Receptors");
     if (resting < body.receptors.length) {
-        hud.row(panel, "Each bar shows how full a receptor is. The gold strip shows how strongly it is switched. White outlines mark the pieces it changes.", DIM);
+        hud.row(panel, "Each bar shows how full a receptor is. The strip along its bottom shows how strongly it is switched. White outlines mark the pieces it changes.", DIM);
     }
     foreach (index; 0 .. body.receptors.length) {
         if (shown == ReceptorsShown.all || isWorking(body, index)) {
             receptorRow(hud, panel, body, cast(uint) index);
-            Way way = Way.up;
+            Push push = Push.up;
             if (body.activity.ptr[index].value < 0) {
-                way = Way.down;
+                push = Push.down;
             }
-            effectRow(hud, game, panel, body.receptors.ptr[index], way);
+            effectRow(hud, game, panel, body.receptors.ptr[index], push);
         }
     }
     final switch (shown) {

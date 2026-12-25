@@ -8,24 +8,24 @@ import common.material : MaterialSet, has, including, isEmpty, materialCount;
 import common.perception : Sense, isLens;
 import common.worldgen.palette : Palette;
 import contract.material : Material;
-import plugins.crafting.plugin : CRAFTING_NAME = NAME;
 import plugins.crafting.crafting : CraftingTables, HAND, IdSet, Insight, Product, Recipe, Station, StationInfo, Trigger;
 import plugins.crafting.inventory : Wears, wearsOf;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemOf, wareItem;
-import plugins.game.plugin : GAME_NAME = NAME;
+import plugins.crafting.plugin : CRAFTING_NAME = NAME;
 import plugins.game.mining : tierOf;
 import plugins.game.pipes : Conveys;
+import plugins.game.plugin : GAME_NAME = NAME;
 import plugins.game.ranging : baselineOf;
 import plugins.game.roles : Roles;
 import plugins.game.signals : isSignalBlock;
 import plugins.game.storage : isContainer;
 import plugins.game.tables : GameTables;
 import plugins.game.turning : restingForm;
-import plugins.pharmacology.plugin : PHARMACOLOGY_NAME = NAME;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : SignalDrive;
 import plugins.pharmacology.grounds : CompoundMark, MarkingGround;
 import plugins.pharmacology.machines : Machines;
+import plugins.pharmacology.plugin : PHARMACOLOGY_NAME = NAME;
 import plugins.pharmacology.synthesis : DoseRoute, SynthesisRule, actsOnCompounds;
 import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.tilt.plugin : TILT_NAME = NAME;
@@ -164,7 +164,7 @@ struct Reach {
     }
 
     bool canKey(uint insight) const {
-        return (*tables).isKeyed(insight) && (*tables).isMarkGiven(CompoundMark.grown) && (*tables).isMarkGiven(CompoundMark.oxidised) && canFinish();
+        return (*tables).isKeyed(insight) && (*tables).isMarkGiven(CompoundMark.grown) && (*tables).isMarkGiven(CompoundMark.oxidized) && canFinish();
     }
 
     uint notice() {
