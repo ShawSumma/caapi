@@ -362,16 +362,9 @@ void buildQuestPanel(ref Hud hud, ref const Game game, ref const Controls contro
         char[LINE_CAPACITY] hinted;
         const(Quest)* quest = &game.tables.guide.quests.ptr[current.value];
         const(char)[] text = withKeys(quest.text, controls, game.linkage.extras, buffer[]);
-        uint others = 0;
-        foreach (index; 0 .. cast(uint) game.tables.guide.quests.length) {
-            if (isQuestOpen(game, index)) {
-                others += 1;
-            }
-        }
-        const(char)[] hint = withKeys("Press {guide} for the guide.", controls, game.linkage.extras, hinted[]);
-        if (others > 1) {
-            char[LINE_CAPACITY] counted;
-            hint = withKeys(printed(counted[], "Press {guide} for the guide and other quests (%u).", others - 1), controls, game.linkage.extras, hinted[]);
+        const(char)[] hint = "";
+        if (isQuestOpen(game, 0)) {
+            hint = withKeys("Press {guide} for the guide.", controls, game.linkage.extras, hinted[]);
         }
         float wide = hud.panelWidth(hud.columns(QUEST_COLUMNS));
         Panel panel = hud.openPanel(Anchor.topLeft, hud.columns(QUEST_COLUMNS), hud.linesIn(quest.title, wide) + hud.linesIn(text, wide) + hud.linesIn(hint, wide));

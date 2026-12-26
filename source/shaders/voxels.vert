@@ -16,7 +16,8 @@ const uint FIRST_SOLID_MATERIAL = 1u;
 const uint BITS_PER_WORD = 32u;
 const uint BITS_PER_VECTOR = 128u;
 const float TURNED_GLOW = 2.0;
-const float SIGN_GLOW = 4.0;
+const float LEVEL_GLOW = 4.0;
+const float SIGN_GLOW = 8.0;
 const float FADE_STARTS = 0.75;
 const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
@@ -143,16 +144,17 @@ float edge_length(vec3 middle, vec3 edge) {
     return sqrt(dot(edge, edge) + along * along / (1.0 - dot(middle, middle)));
 }
 
-vec2 subpixels_on(uvec3 low, uvec3 across, uvec3 along) {
+vec2 subpixels_on(uvec3 low, uvec3 across, uvec3 along, uint size) {
+    float most = subpixels * float(size);
     if (subpixel_fit != FIT_SQUARE || subpixels == 0.0) {
-        return vec2(subpixels);
+        return vec2(most);
     } else {
         vec3 near = cube_scale * cube_of(low);
         vec3 far = cube_scale * cube_of(low + across + along);
         vec3 middle = 0.5 * (near + far);
         vec3 span = far - near;
         vec2 lengths = vec2(edge_length(middle, span * vec3(across)), edge_length(middle, span * vec3(along)));
-        return max(round(subpixels * lengths / max(lengths.x, lengths.y)), vec2(1.0));
+        return max(round(most * lengths / max(lengths.x, lengths.y)), vec2(1.0));
     }
 }
 
@@ -165,9 +167,22 @@ bool is_in_other_pass(uint material) {
     return (((clear_word >> (material % BITS_PER_WORD)) & 1u) != 0u) != (clear_pass != CLEAR_SOLID);
 }
 
-bool is_across_upright(uint lit) {
+float turned_glow(uint lit) {
     uint plane = lit & LIT_NONE;
-    return plane != LIT_NONE && abs(minkowski(lit_normals[plane], across_face)) > abs(minkowski(lit_normals[plane], along_face));
+    if (plane == LIT_NONE) {
+        return 0.0;
+    } else {
+        float up_across = abs(minkowski(lit_normals[plane], across_face));
+        float up_along = abs(minkowski(lit_normals[plane], along_face));
+        float up_out = abs(minkowski(lit_normals[plane], face_normal));
+        if (up_out > up_across && up_out > up_along) {
+            return LEVEL_GLOW;
+        } else if (up_across > up_along) {
+            return TURNED_GLOW;
+        } else {
+            return 0.0;
+        }
+    }
 }
 
 void show_face(Face face, uint material, uint vertex_index) {
@@ -179,7 +194,7 @@ void show_face(Face face, uint material, uint vertex_index) {
     vec4 beyond = draw.transform * vec4(cube_of(grid + step_along(axis) * face_size(face)), 1.0);
     vec2 on_layer = vec2(corner);
     uint window = face_window(face);
-    grain_tile = vec3(subpixels_on(grid, step_along((axis + 1u) % 3u) * face_size(face), step_along((axis + 2u) % 3u) * face_size(face)), float(window));
+    grain_tile = vec3(subpixels_on(grid, step_along((axis + 1u) % 3u) * face_size(face), step_along((axis + 2u) % 3u) * face_size(face), face_size(face)), float(window));
     if (is_lettered(face)) {
         on_layer = letters_at(window, corner, draw.reversed.x == 0.0);
     } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
@@ -267,9 +282,7 @@ void show_face(Face face, uint material, uint vertex_index) {
         light *= 1.0 - CORNER_SHADE * float(face_closed(face, place));
     }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
-    if (is_across_upright(draw.lit.x)) {
-        glowing += TURNED_GLOW;
-    }
+    glowing += turned_glow(draw.lit.x);
     if (is_lettered(face)) {
         glowing += SIGN_GLOW * float(face_sign(face));
     } else {

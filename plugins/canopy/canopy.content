@@ -1,23 +1,19 @@
-look air { glow: #b6d6ee, strength: 2, glows-from: -9 }
-
-look depths { }
-
-area canopy-area { title: "Canopy", ground: canopy:canopy }
+area canopy-area { title: "Canopy", within -> grounds:great-tree-area }
 
 canopy-materials materials {
     turf -> base:lush-grass
     soil -> base:dirt
     stone -> base:sandstone
-    limb -> base:oak-wood
+    limb -> base:oak-log
     leaves -> base:oak-leaves
     plank -> base:wood-planks
-    rail -> base:spruce-wood
+    rail -> base:spruce-planks
     vine -> base:hangvine
     water -> base:water
     pane -> base:glass
     door -> game:door
     lantern -> base:light-panel
-    seat -> base:spruce-wood
+    seat -> base:spruce-planks
     bedding -> base:carpet
     chest -> hamper
     workbench -> game:workbench
@@ -25,19 +21,18 @@ canopy-materials materials {
     bench -> pharmacology:bench
     press -> pharmacology:press
     sieve -> game:sieve
-    shelf -> base:spruce-wood
+    shelf -> base:spruce-planks
     books -> library:linen-books
     pamphlet -> game:pamphlet
     plants -> [base:fern base:flower base:moss base:berries base:thornbush]
     timbers -> [
-        { wall -> base:birch-wood, post -> base:spruce-wood, roof -> base:ferric-sandstone }
-        { wall -> base:wood-planks, post -> base:oak-wood, roof -> base:spruce-wood }
-        { wall -> base:plaster, post -> base:cherry-wood, roof -> base:slate }
-        { wall -> base:maple-wood, post -> base:jungle-wood, roof -> base:oak-leaves }
-        { wall -> base:acacia-wood, post -> base:birch-wood, roof -> base:cherry-wood }
+        { wall -> base:birch-planks, post -> base:spruce-log, roof -> base:slate }
+        { wall -> base:wood-planks, post -> base:oak-log, roof -> base:spruce-planks }
+        { wall -> base:plaster, post -> base:cherry-log, roof -> base:slate }
+        { wall -> base:maple-planks, post -> base:jungle-log, roof -> base:oak-leaves }
+        { wall -> base:acacia-planks, post -> base:birch-log, roof -> base:cherry-planks }
     ]
     trees -> [island-oak island-cherry island-spruce island-palm island-maple island-mushroom]
-    trunk -> stem
     crown -> bough
 }
 
@@ -60,26 +55,12 @@ material hamper {
 
 insight rumor-canopy {
     title: "The canopy"
-    notice: "All the islands of the canopy hang in 1 tree. Its trunk goes down under the island where the stairs come up, and the limbs get thinner the farther they are from it."
+    notice: "Some great trees carry islands in their limbs, high over the land. A vine by the trunk climbs to the first ones and on to those above, and bridges join the islands of each height."
     noticed: reading { read -> game:pamphlet }
 }
 
-great-tree stem {
-    wood -> base:oak-wood
-    leaves -> base:oak-leaves
-    girth: 8
-    uneven: 0.2
-    roots -> { count: 9, around: 40, angle: 100, spread: 12, length: 3.6, width: 0.4, tip: 0.2, wander: 9, elevation: -70, steer: 4 }
-    limbs -> [
-        { }
-        { count: 6, around: 63, angle: 58, spread: 8, length: 1.35, shorter: 0.35, width: 0.45, tip: 0.35, wander: 5, elevation: 30, steer: 2 }
-        { count: 5, from: 0.3, angle: 45, spread: 10, length: 0.5, shorter: 0.4, width: 0.6, tip: 0.5, wander: 8, elevation: 30, steer: 4, tip-leaves: 4.5 }
-        { count: 3, from: 0.3, angle: 50, spread: 10, length: 0.55, width: 0.6, tip: 0.6, twig-leaves: 3.2, tip-leaves: 4 }
-    ]
-}
-
 great-tree bough {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     uneven: 0.25
     limbs -> [
@@ -90,7 +71,7 @@ great-tree bough {
 }
 
 great-tree island-oak {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     least-trunk: 8
     most-trunk: 13
@@ -103,7 +84,7 @@ great-tree island-oak {
 }
 
 great-tree island-cherry {
-    wood -> base:cherry-wood
+    wood -> base:cherry-log
     leaves -> base:cherry-leaves
     least-trunk: 6
     most-trunk: 9
@@ -116,7 +97,7 @@ great-tree island-cherry {
 }
 
 great-tree island-spruce {
-    wood -> base:spruce-wood
+    wood -> base:spruce-log
     leaves -> base:spruce-leaves
     least-trunk: 13
     most-trunk: 19
@@ -128,7 +109,7 @@ great-tree island-spruce {
 }
 
 great-tree island-palm {
-    wood -> base:jungle-wood
+    wood -> base:jungle-log
     leaves -> base:jungle-leaves
     least-trunk: 9
     most-trunk: 14
@@ -140,7 +121,7 @@ great-tree island-palm {
 }
 
 great-tree island-maple {
-    wood -> base:maple-wood
+    wood -> base:maple-log
     leaves -> base:maple-leaves
     least-trunk: 9
     most-trunk: 14
@@ -162,15 +143,4 @@ great-tree island-mushroom {
         { tip: 0.7, tip-leaves: 2.4 }
         { count: 7, from: 1, around: 51.4, angle: 98, length: 0.45, width: 1.8, made: leaves }
     ]
-}
-
-connector-ground ground {
-    tag: canopy:canopy
-    above: 25
-    leaving: 25
-    dress: trunk
-}
-
-extend connector-materials connector:materials {
-    grounds += ground
 }

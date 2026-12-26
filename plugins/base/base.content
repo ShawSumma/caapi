@@ -11,10 +11,10 @@ table noise [pattern: finest: fine: broad: broadest:] {
     cracks [veined 0 0.8 1.1 0]
     pores [pitted 0.8 0.7 0.3 0]
     vugs [pitted 0 0.4 1.4 0.9]
-    beds [layered 0.3 0.9 1.4 2]
+    beds [layered 0.8 1.2 1 0.7]
     laminae [layered 1.5 1.4 0.6 0.5]
-    boards [layered 0.7 0.8 1.3 1.8]
-    bark [streaked 0.7 1.5 1.3 0.3]
+    boards [planked 0.6 0.6 0.3 0.2]
+    bark [barked 0.6 1.4 1.4 0.6]
     brushed [streaked 2.4 0.7 0 0.2]
     weave [cloudy 2.6 0.2 0 0.4]
 }
@@ -44,25 +44,25 @@ table material [color: grain: noise ->] {
     shale [#5f5f64 0.14 laminae]
     slate [#4b505a 0.11 laminae]
     sandstone [#cdaf7d 0.08 beds]
-    ferric-sandstone [#aa5037 0.12 beds]
+    ferric-sandstone [#aa5037 0.09 beds]
     marble [#ebebe6 0.09 veins]
-    granite [#a59691 0.16 coarse-crystals]
-    diorite [#c8c8c3 0.2 crystals]
-    andesite [#828282 0.08 crystals]
-    gabbro [#3c3c3c 0.26 coarse-crystals]
-    basalt [#323237 0.16 pores]
-    olivine [#6e823c 0.2 crystals]
+    granite [#a59691 0.08 coarse-crystals]
+    diorite [#c8c8c3 0.08 crystals]
+    andesite [#828282 0.06 crystals]
+    gabbro [#3c3c3c 0.11 coarse-crystals]
+    basalt [#323237 0.1 pores]
+    olivine [#6e823c 0.1 crystals]
 }
 
 material water { color: #1f5866, grain: 0.04, fluid, clear, transmits: #9ccad0, refraction: 1.333 }
 material lava { color: #dc5014, grain: 0.3, noise -> cracks, glows, fluid }
 
 table material [color: grain: noise ->] {
-    oak-wood [#694b2d 0.16 bark]
+    oak-log [#694b2d 0.16 bark]
     oak-leaves [#5c7d3c 0.2 foliage]
-    birch-wood [#d7d2c3 0.1 laminae]
+    birch-log [#d7d2c3 0.1 bark]
     birch-leaves [#93ab58 0.18 foliage]
-    spruce-wood [#503a26 0.2 bark]
+    spruce-log [#503a26 0.2 bark]
     spruce-leaves [#465f42 0.22 foliage]
     wood-planks [#b48c5a 0.08 boards]
     fired-brick [#828287 0.07 pores]
@@ -74,13 +74,13 @@ table material [color: grain: noise ->] {
 material glass { color: #a5cde1, see-through }
 
 table material [color: grain: noise ->] {
-    jungle-wood [#7d5f37 0.13 bark]
+    jungle-log [#7d5f37 0.13 bark]
     jungle-leaves [#4a7c38 0.2 foliage]
-    acacia-wood [#8c735f 0.15 bark]
+    acacia-log [#8c735f 0.15 bark]
     acacia-leaves [#8f9448 0.2 foliage]
-    cherry-wood [#7a4238 0.12 laminae]
+    cherry-log [#7a4238 0.12 bark]
     cherry-leaves [#eeb4c4 0.14 foliage]
-    maple-wood [#a98a68 0.1 bark]
+    maple-log [#a98a68 0.1 bark]
     maple-leaves [#cc7440 0.18 foliage]
     willow-leaves [#9fab5e 0.2 foliage]
     cactus [#46823c 0.1 brushed]
@@ -90,6 +90,16 @@ table material [color: grain: noise ->] {
     damp-carpet [#847648 0.1 drifts]
     ceiling-tile [#e0dac2 0.05 pores]
 }
+
+table material [color: laid-make ->] {
+    birch-planks [#d8c494 of-birch]
+    spruce-planks [#7d5b3a of-spruce]
+    cherry-planks [#c98d7c of-cherry]
+    maple-planks [#d3a877 of-maple]
+    acacia-planks [#b8623a of-acacia]
+}
+
+extend material [birch-planks spruce-planks cherry-planks maple-planks acacia-planks] { grain: 0.08, noise -> boards }
 
 material light-panel { color: #fcfaec, glows }
 material dyed-carpet { color: #802428, grain: 0.08, noise -> weave, laid-dye -> berry-dyed }
@@ -140,13 +150,13 @@ extend material [wood-planks carpet damp-carpet dyed-carpet wallpaper stained-wa
 extend material [wood-planks carpet fired-brick] { takes-make }
 
 table make [title: shown: against -> source ->] {
-    of-oak ["oak" #b48c5a wood-planks oak-wood]
-    of-birch ["birch" #d8c494 wood-planks birch-wood]
-    of-spruce ["spruce" #7d5b3a wood-planks spruce-wood]
-    of-jungle ["jungle" #a87a50 wood-planks jungle-wood]
-    of-acacia ["acacia" #b8623a wood-planks acacia-wood]
-    of-cherry ["cherry" #c98d7c wood-planks cherry-wood]
-    of-maple ["maple" #d3a877 wood-planks maple-wood]
+    of-oak ["oak" #b48c5a wood-planks oak-log]
+    of-birch ["birch" #d8c494 wood-planks birch-log]
+    of-spruce ["spruce" #7d5b3a wood-planks spruce-log]
+    of-jungle ["jungle" #a87a50 wood-planks jungle-log]
+    of-acacia ["acacia" #b8623a wood-planks acacia-log]
+    of-cherry ["cherry" #c98d7c wood-planks cherry-log]
+    of-maple ["maple" #d3a877 wood-planks maple-log]
     of-mushroom ["mushroom" #d9cdb6 wood-planks mushroom-stem]
     of-stem ["flower stem" #8ba05a wood-planks flower-stem]
     of-fern ["fern" #8a9460 carpet fern]
@@ -255,17 +265,17 @@ table rock-layer [band: wetness-class: warmth-class: lays ->] {
 }
 
 table tree [shape: trunk: trunk-choices: reach: wood -> leaves -> heart -> grows-on ->] {
-    oak ["round" 4 2 2 oak-wood oak-leaves _ plant-ground]
-    birch ["round" 5 2 2 birch-wood birch-leaves _ plant-ground]
-    spruce ["cone" 5 3 2 spruce-wood spruce-leaves _ plant-ground]
-    big-oak ["broad" 5 2 3 oak-wood oak-leaves _ plant-ground]
-    cherry ["round" 4 2 2 cherry-wood cherry-leaves _ plant-ground]
-    maple ["round" 4 3 2 maple-wood maple-leaves _ plant-ground]
-    willow ["weeping" 5 2 2 oak-wood willow-leaves _ [plant-ground mud]]
-    jungle ["tall" 7 3 2 jungle-wood jungle-leaves _ plant-ground]
-    acacia ["flat" 3 2 3 acacia-wood acacia-leaves _ plant-ground]
-    shrub ["bush" _ _ _ oak-wood oak-leaves _ [plant-ground mud]]
-    snag ["bare" 3 3 _ spruce-wood _ _ [plant-ground snow gravel]]
+    oak ["round" 4 2 2 oak-log oak-leaves _ plant-ground]
+    birch ["round" 5 2 2 birch-log birch-leaves _ plant-ground]
+    spruce ["cone" 5 3 2 spruce-log spruce-leaves _ plant-ground]
+    big-oak ["broad" 5 2 3 oak-log oak-leaves _ plant-ground]
+    cherry ["round" 4 2 2 cherry-log cherry-leaves _ plant-ground]
+    maple ["round" 4 3 2 maple-log maple-leaves _ plant-ground]
+    willow ["weeping" 5 2 2 oak-log willow-leaves _ [plant-ground mud]]
+    jungle ["tall" 7 3 2 jungle-log jungle-leaves _ plant-ground]
+    acacia ["flat" 3 2 3 acacia-log acacia-leaves _ plant-ground]
+    shrub ["bush" _ _ _ oak-log oak-leaves _ [plant-ground mud]]
+    snag ["bare" 3 3 _ spruce-log _ _ [plant-ground snow gravel]]
     cactus-tree ["column" 2 3 _ cactus _ _ [sand ferric-sand]]
     giant-mushroom ["cap" 4 3 3 mushroom-stem mushroom-cap _ [plant-ground mud]]
     giant-flower ["bloom" 5 3 2 flower-stem petals pollen plant-ground]

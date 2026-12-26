@@ -55,4 +55,5 @@ kind ship-materials {
     crops: some -> material
     light-shop: some -> material
     middle-shop: some -> material
+    arch: one -> great-tree "the limbs that arch over Ochre and what grows from their sides"
 }

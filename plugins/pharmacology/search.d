@@ -12,8 +12,8 @@ import plugins.pharmacology.air : GAS_COUNT, GAS_MOLECULES;
 import plugins.pharmacology.breeding : isLiving, mixtureOf;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.compounds : keepCompound, moleculeName;
-import plugins.pharmacology.molecule : GRID_CELLS, Molecule, ROTATION_COUNT, fragmentAt, rotated;
-import plugins.pharmacology.state : Compound, NAME_CAPACITY, ShapeFilter, pharma, pharmacy;
+import plugins.pharmacology.molecule : Molecule;
+import plugins.pharmacology.state : Compound, NAME_CAPACITY, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture, speciesGenes;
 
 enum uint FOUND_DOSES = 3;
@@ -95,48 +95,13 @@ bool isWithinText(const(char)[] wanted, const(char)[] text) {
     return found;
 }
 
-bool isShapeWithin(Molecule shape, Molecule molecule) {
-    uint cell = 0;
-    while (cell < GRID_CELLS && !(shape.fragmentAt(cell).isPresent && !molecule.fragmentAt(cell).isPresent)) {
-        cell += 1;
-    }
-    return cell == GRID_CELLS;
-}
-
-bool holdsShape(Molecule molecule, Molecule shape) {
-    uint rotation = 0;
-    while (rotation < ROTATION_COUNT && !isShapeWithin(rotated(shape, rotation), molecule)) {
-        rotation += 1;
-    }
-    return rotation < ROTATION_COUNT;
-}
-
 bool isFoundBy(ref const Game game, Molecule molecule) {
     char[NAME_CAPACITY] storage;
-    bool shaped = true;
-    final switch (pharma(game).shape) {
-        case ShapeFilter.any:
-            break;
-        case ShapeFilter.drawn:
-            shaped = holdsShape(molecule, pharma(game).catalog.molecule);
-            break;
-    }
-    return shaped && isWithinText(searchedText(game), moleculeName(molecule, storage[]));
+    return isWithinText(searchedText(game), moleculeName(molecule, storage[]));
 }
 
 void startSearch(ref Game game, uint index) {
     game.startNaming(NameOwner.search, 0, game.search);
-}
-
-void toggleShape(ref Game game, uint index) {
-    final switch (pharma(game).shape) {
-        case ShapeFilter.any:
-            pharma(game).shape = ShapeFilter.drawn;
-            break;
-        case ShapeFilter.drawn:
-            pharma(game).shape = ShapeFilter.any;
-            break;
-    }
 }
 
 void takeFound(ref Game game, uint index) {

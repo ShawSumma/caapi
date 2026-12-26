@@ -86,9 +86,11 @@ group game:sulfur-hosts {
 }
 
 group game:woods {
-    label: "wood"
-    member -> [base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:cherry-wood base:maple-wood base:mushroom-stem base:flower-stem]
+    label: "log"
+    member -> [base:oak-log base:birch-log base:spruce-log base:jungle-log base:acacia-log base:cherry-log base:maple-log base:mushroom-stem base:flower-stem]
 }
+
+extend material [base:birch-planks base:spruce-planks base:cherry-planks base:maple-planks base:acacia-planks] { title: "wood planks", unsignaled -> base:wood-planks }
 
 group game:sands {
     label: "sand"
@@ -207,10 +209,10 @@ ware clockwork { color: #b8995a, icon: part, fills -> clockwork-role, about: "Wo
 
 table ware [color: mining-tier: equips: about:] {
     wooden-pickaxe [#a67c48 1 tool "Breaks stone. Put it in the tool slot and it works whatever you hold."]
-    stone-pickaxe [#807e7a 2 tool "Breaks everything a wooden pickaxe does, and also copper ore and sulfur. It is faster."]
-    copper-pickaxe [#c87846 3 tool "Breaks everything a stone pickaxe does, and also iron ore. It is faster."]
-    iron-pickaxe [#afafb4 4 tool "Breaks everything a copper pickaxe does, and also steel. It is faster."]
-    steel-pickaxe [#737882 5 tool "Breaks everything an iron pickaxe does. It is faster."]
+    stone-pickaxe [#807e7a 2 tool "Breaks everything a wooden pickaxe does, and also copper ore and sulfur."]
+    copper-pickaxe [#c87846 3 tool "Breaks everything a stone pickaxe does, and also iron ore."]
+    iron-pickaxe [#afafb4 4 tool "Breaks everything a copper pickaxe does, and also steel."]
+    steel-pickaxe [#737882 5 tool "Breaks everything an iron pickaxe does."]
 }
 
 insight charring {
@@ -284,7 +286,7 @@ recipe game:make-workbench {
     consumes -> base:wood-planks { count: 9 }
 }
 
-ware chisel { color: #96826e, icon: tool, fills -> chisel-role, about: "Hold it and mine bare rock to cut off small pieces. The rest of the block stays. A better pickaxe makes it faster too." }
+ware chisel { color: #96826e, icon: tool, fills -> chisel-role, about: "Hold it and mine bare rock to cut off small pieces. The rest of the block stays." }
 
 recipe game:make-chisel {
     seconds: 1
@@ -446,7 +448,7 @@ recipe game:make-steel-pickaxe {
     consumes -> base:wood-planks { count: 3 }
 }
 
-ware shears { color: #a8a49c, icon: tool, fills -> shears-role, about: "Hold it and mine cloth, carpet or paper to cut off pieces. The rest of the block stays. A better pickaxe makes it faster too." }
+ware shears { color: #a8a49c, icon: tool, fills -> shears-role, about: "Hold it and mine cloth, carpet or paper to cut off pieces. The rest of the block stays." }
 
 recipe game:make-shears {
     seconds: 1.5
@@ -714,7 +716,7 @@ quest quest-planks {
 
 quest quest-workbench {
     title: "Make a workbench"
-    text: "Make it in your inventory ({inventory}) from {game:make-workbench.consumes.count} planks. If you have wood, the missing planks are made first."
+    text: "Make it in your inventory ({inventory}) from {game:make-workbench.consumes.count} planks. If you have logs, the missing planks are made first."
     made -> workbench
     after -> quest-planks
 }

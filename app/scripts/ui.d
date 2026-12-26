@@ -50,7 +50,6 @@ import plugins.game.marks : START_MARK, toggleMark;
 import plugins.game.menuscreen : unfold;
 import plugins.game.mining : highestMiningTier, toolFor;
 import plugins.game.names : NAME_CAPACITY, itemName;
-import plugins.game.naming : Label;
 import plugins.game.notes : NoteKind, describe;
 import plugins.game.restart : pickWorldName, restartGame, worldgenOf;
 import plugins.game.save : Remap, Writer;
@@ -73,12 +72,12 @@ import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCom
 import plugins.pharmacology.doses : consume, doseOf, dosesHeld;
 import plugins.pharmacology.eating : mixtureText;
 import plugins.pharmacology.kinetics : Route;
-import plugins.pharmacology.molecule : Molecule, rotated;
+import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
 import plugins.pharmacology.panels : acting, compoundTold, buildBench, buildBody, buildCatalog, buildCollector;
 import plugins.pharmacology.player : BODY, toggleReceptors;
 import plugins.pharmacology.search : FoundCompound, gatherCompounds, isFoundBy, isWithinText, takeFound;
-import plugins.pharmacology.state : ReceptorsShown, ShapeFilter, chosenCompound, compounds, organism, pharma, pharmacy;
+import plugins.pharmacology.state : ReceptorsShown, chosenCompound, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
 
 enum uint CHAT_POSTED = 10;
@@ -652,7 +651,6 @@ void uiStartMenu(ref Script world) {
 }
 
 enum float SEARCH_LEAK_SHARE = 0.3f;
-enum uint SEARCH_TURN = 5;
 
 void uiCompoundSearch(ref Script world) {
     world.plane(degrees(0));
@@ -686,16 +684,6 @@ void uiCompoundSearch(ref Script world) {
             }
         }
         world.claim(Topic.screens, "In creative the Body screen finds compounds by part of their name, among those held, the gases and what each living thing makes where you stand.", isFoundBy(world.game, wanted.molecule) && wrong == 0, Measure.of("candidates", found.length), Measure.of("made by living things here", living), Measure.of("matching the name", matched), Measure.of("shown against the name", wrong));
-        world.game.search = Label.init;
-        pharma(world.game).catalog.molecule = wanted.molecule.rotated(SEARCH_TURN);
-        pharma(world.game).shape = ShapeFilter.drawn;
-        uint shaped = 0;
-        foreach (ref compound; found.slice()) {
-            if (isFoundBy(world.game, compound.molecule)) {
-                shaped += 1;
-            }
-        }
-        world.claim(Topic.screens, "Searching by shape finds a compound whose pieces sit where the shape drawn at a book finder has them, however the drawing is turned.", isFoundBy(world.game, wanted.molecule) && shaped <= found.length, Measure.of("candidates", found.length), Measure.of("holding the shape", shaped));
         uint before = cast(uint) world.game.compounds.length;
         takeFound(world.game, cast(uint) found.length - 1);
         MaybeIndex!uint taken = compoundIndexOf(world.game, wanted.molecule);
@@ -908,7 +896,7 @@ void uiGuide(ref Script world) {
     controls.keyDown(world.game, "h", KeyStroke.first);
     world.claim(Topic.screens, "The guide key opens the guide and closes it.", opened && world.game.screen == Screen.none);
     MaybeIndex!uint first = currentQuest(world.game);
-    world.game.store(Stack(world.game.named("base:oak-wood"), 1));
+    world.game.store(Stack(world.game.named("base:oak-log"), 1));
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.step();
@@ -960,7 +948,7 @@ void uiCraftable(ref Script world) {
     uint workbench = world.game.recipeNamed("game:make-workbench");
     world.game.startOver();
     Craftable before = standingOf(world.game, planks);
-    world.game.store(Stack(world.game.named("base:oak-wood"), 1));
+    world.game.store(Stack(world.game.named("base:oak-log"), 1));
     foreach (_; 0 .. world.game.crafting.recipes.length) {
         world.step();
     }

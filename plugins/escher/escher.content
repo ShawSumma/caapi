@@ -12,7 +12,7 @@ escher-materials materials {
     beam -> base:limestone
     water -> base:water
     soil -> base:silt
-    wood -> base:birch-wood
+    wood -> base:birch-log
     leaves -> base:willow-leaves
     stoneworks -> [limestone-hall marble-hall plaster-hall andesite-hall sandstone-hall]
 }

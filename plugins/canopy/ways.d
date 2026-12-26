@@ -62,7 +62,7 @@ struct Course {
     }
 
     Drawing at(double share) const {
-        return raised(start.forward(share * cells), from + rise * share + bend * sin(PI * share)).lift(-QUARTER_TURN);
+        return raised(start.forward(share * cells), from + rise * share + bend * sin(PI * share)).turn(0, -QUARTER_TURN);
     }
 }
 
@@ -138,7 +138,7 @@ void besideFloor(Drawing pen, double length, WayKind kind, uint piece, ref const
             rails(pen, length, materials.vine);
             break;
         case WayKind.bough:
-            pen.lift(QUARTER_TURN).forward(-BOUGH_GIRTH).lift(-QUARTER_TURN).limbFilled(materials.limb, length, BOUGH_GIRTH, BOUGH_GIRTH);
+            pen.turn(0, QUARTER_TURN).forward(-BOUGH_GIRTH).turn(0, -QUARTER_TURN).limbFilled(materials.limb, length, BOUGH_GIRTH, BOUGH_GIRTH);
             break;
         case WayKind.stones:
             break;
@@ -158,7 +158,7 @@ void rails(Drawing pen, double length, Material rail) {
 
 void lamps(Drawing pen, ref const Materials materials) {
     foreach (index; 0 .. 2) {
-        Drawing foot = pen.turn(QUARTER_TURN + index * HALF_TURN, 0).forward(WAY_HALF + ROPE_THICK / 2).lift(QUARTER_TURN);
+        Drawing foot = pen.turn(QUARTER_TURN + index * HALF_TURN, 0).forward(WAY_HALF + ROPE_THICK / 2).turn(0, QUARTER_TURN);
         Drawing top = foot.limbBuilt(materials.rail, POST_TALL, POST_GIRTH, POST_GIRTH);
         top.limbBuilt(materials.lantern, 0, POST_GIRTH, POST_GIRTH);
     }
@@ -166,7 +166,7 @@ void lamps(Drawing pen, ref const Materials materials) {
 
 void stones(ref const Course course, uint count, ref const Materials materials) {
     foreach (index; 0 .. count + 1) {
-        Drawing top = course.at(course.leaves + (course.lands - course.leaves) * index / count).lift(QUARTER_TURN);
+        Drawing top = course.at(course.leaves + (course.lands - course.leaves) * index / count).turn(0, QUARTER_TURN);
         top.forward(-1).disc(materials.turf, 1, STONE_RADIUS, STONE_RADIUS, Limb.built);
         top.forward(-1).turn(0, HALF_TURN).dome(materials.stone, STONE_RADIUS, STONE_DEEP, Limb.built);
     }

@@ -129,16 +129,19 @@ bool isStandingAround(Turtle corner, ref const Land land) {
     return index < CORNER_WAYS;
 }
 
+bool isStoodOn(Turtle corner, ref const Land land) {
+    return land.standing.contains(corner.probeHash(SitePart.vertex)) || homesteadAt(upright(corner), land) != Homestead.none || isStandingAround(corner, land);
+}
+
 bool isClearing(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
     Turtle corner = Turtle(api, vertex);
-    ulong hash = corner.probeHash(SitePart.vertex);
     if (corner.probeRising().exists || corner.probePort()) {
         return true;
     } else if (risen.hasRisen) {
         return false;
     } else {
-        return land.standing.contains(hash) || caves.isRolledMouth(hash, land.root) || homesteadAt(upright(corner), *land) != Homestead.none || isStandingAround(corner, *land);
+        return caves.isRolledMouth(corner.probeHash(SitePart.vertex), land.root) || isStoodOn(corner, *land);
     }
 }
 

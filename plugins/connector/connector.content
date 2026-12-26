@@ -2,7 +2,7 @@ connector-materials materials {
     landing -> base:concrete
     window -> base:glass
     light -> base:light-panel
-    knot -> base:spruce-wood
+    knot -> base:spruce-log
     tree -> stair-tree
     rock -> base:andesite
     sea -> base:terrain
@@ -16,7 +16,7 @@ connector-materials materials {
 }
 
 great-tree stair-tree {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     girth: 5.5
     uneven: 0.2
@@ -58,7 +58,7 @@ table connector-palette [wall -> trim -> floor ->] {
     steel [base:limestone base:steel base:concrete]
     fired [base:fired-brick base:lime-brick base:concrete]
     hidden [base:mist-stone base:mist-light base:mist-stone]
-    trunk [base:oak-wood base:oak-leaves base:wood-planks]
+    trunk [base:oak-log base:oak-leaves base:wood-planks]
     stairwell [base:plaster base:light-panel base:concrete]
-    shelves [base:spruce-wood base:dyed-carpet base:wood-planks]
+    shelves [base:spruce-planks base:dyed-carpet base:wood-planks]
 }

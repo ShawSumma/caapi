@@ -5,7 +5,7 @@ import contract.material : Material;
 import contract.site : SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
 import plugins.blocks.blocks : District, FRONT, Materials, Root, Streets, Zoning, isOnRiver, probeOwner, probeRootVertex;
-import plugins.blocks.parks : districtBeside, isParkland;
+import plugins.blocks.parks : districtBeside, isParkland, streetTree;
 import plugins.blocks.river : UNDER_DECK;
 import plugins.buildings.building : Form, Palette, Plot, Spec, Traits, pickCrown, widened;
 import types = plugins.buildings.types;
@@ -33,13 +33,14 @@ enum int STONE_HALF = 2;
 enum int MOST_STONE = 4;
 
 struct Area {
+    Turtle site;
     Turtle tower;
     Span side;
 }
 
 Area areaOf(Turtle site) {
     Turtle tower = upright(site);
-    return Area(tower, sideOf(tower, FRONT));
+    return Area(site, tower, sideOf(tower, FRONT));
 }
 
 Span sideOf(Turtle tower, int front) {
@@ -47,11 +48,17 @@ Span sideOf(Turtle tower, int front) {
     return Span(column.low + front, column.high - front);
 }
 
-void tree(Turtle tower, int x, int y, ref const Materials materials) {
-    tower.paint(materials.leaves, boxOf(Span(x - 2, x + 2), Span(y - 1, y + 1), Span(5, 7)));
-    tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 2, y + 2), Span(5, 7)));
-    tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 1, y + 1), Span(8, 9)));
-    tower.paint(materials.trunk, boxOf(at(x), at(y), Span(1, 7)));
+void tree(Turtle site, int x, int y, ref const Materials materials) {
+    Turtle[CORNER_WAYS] quarters = aroundCorner(site);
+    if (x >= 0 && y >= 0) {
+        streetTree(quarters[0], x, y, materials);
+    } else if (y >= 0) {
+        streetTree(quarters[1], y, -x - 1, materials);
+    } else if (x < 0) {
+        streetTree(quarters[2], -x - 1, -y - 1, materials);
+    } else {
+        streetTree(quarters[3], -y - 1, x, materials);
+    }
 }
 
 void pave(Area area, Material material) {
@@ -87,7 +94,7 @@ void plant(Area area, ref const Materials materials) {
     int high = area.side.high - TREE_INSET + 1;
     foreach (x; [low, high]) {
         foreach (y; [low, high]) {
-            tree(area.tower, x, y, materials);
+            tree(area.site, x, y, materials);
         }
     }
 }
@@ -130,7 +137,7 @@ void grove(Area area, ref const Materials materials) {
     foreach (across; -1 .. 2) {
         foreach (along; -1 .. 2) {
             if (across != 0 || along != 0) {
-                tree(area.tower, across * GROVE_SPACING, along * GROVE_SPACING, materials);
+                tree(area.site, across * GROVE_SPACING, along * GROVE_SPACING, materials);
             }
         }
     }
@@ -163,8 +170,11 @@ void parking(Area area, ref const Materials materials) {
 void yard(Area area, ref const Materials materials) {
     Span half = Span(0, area.side.high);
     area.tower.paint(materials.park, boxOf(half, area.side, Span(-1, 0)));
-    tree(area.tower, FRONT, area.side.low + TREE_INSET, materials);
-    tree(area.tower, FRONT, area.side.high - TREE_INSET, materials);
+}
+
+void yardTrees(Area area, ref const Materials materials) {
+    tree(area.site, FRONT, area.side.low + TREE_INSET, materials);
+    tree(area.site, FRONT, area.side.high - TREE_INSET, materials);
 }
 
 enum Division : ubyte {
@@ -448,12 +458,11 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
             break;
         case Holding.port:
             paveAroundPort(area, materials.plaza);
-            plant(area, materials);
             portFrame(area.tower, materials);
             break;
         case Holding.lawn:
+        case Holding.grove:
             pave(area, materials.park);
-            plant(area, materials);
             break;
         case Holding.pond:
             pave(area, materials.park);
@@ -463,10 +472,6 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
             pave(area, materials.park);
             garden(area, seed, materials);
             break;
-        case Holding.grove:
-            pave(area, materials.park);
-            grove(area, materials);
-            break;
         case Holding.outcrop:
             pave(area, materials.park);
             outcrop(area, seed, materials);
@@ -474,11 +479,9 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
         case Holding.square:
         case Holding.open:
             pave(area, materials.plaza);
-            plant(area, materials);
             break;
         case Holding.fountain:
             pave(area, materials.plaza);
-            plant(area, materials);
             fountain(area.tower, materials);
             break;
         case Holding.parking:
@@ -486,6 +489,35 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
             break;
         case Holding.building:
             paintBuildings(area, made, materials);
+            break;
+    }
+}
+
+void plantLot(ref const LotPlan made, ref const Materials materials) {
+    Area area = areaOf(made.site);
+    final switch (made.holding) {
+        case Holding.port:
+        case Holding.lawn:
+        case Holding.square:
+        case Holding.open:
+        case Holding.fountain:
+            plant(area, materials);
+            break;
+        case Holding.grove:
+            grove(area, materials);
+            break;
+        case Holding.building:
+            if (made.chosen.division == Division.yard) {
+                yardTrees(area, materials);
+            }
+            break;
+        case Holding.plaza:
+        case Holding.river:
+        case Holding.pond:
+        case Holding.garden:
+        case Holding.outcrop:
+        case Holding.parking:
+        case Holding.parkland:
             break;
     }
 }

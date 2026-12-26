@@ -102,19 +102,22 @@ void addCity(const(Declare)* declare, KindTag tag, double odds, City city) {
     declare.look(declare, tag, CITY_LOOK);
 }
 
+void declareTree(const(Declare)* declare, double odds, const(GreatTree)* shape) {
+    GroundKind tree = {tag: TREE_TAG, form: HorosphereForm.upright, odds: odds, tile: &typedTile!(treeTile, const(GreatTree)*), data: &shape, size: shape.sizeof};
+    declare.horosphere(declare, &tree);
+    declare.heights(declare, TREE_TAG, TREE_HEIGHTS);
+}
+
 void addKinds(const(Declare)* declare, double odds, double treeOdds, const(Connection)* how, layout.Shaft backroomsShaft, const(GroundTables)* tables) {
     Rooms rooms = Rooms(*how, backroomsShaft, &tables.backrooms);
     declareWild(declare, odds);
     addCity(declare, CITY_TAG, odds, City(*how, &tables.city));
     declareBackrooms(declare, odds, &typedTile!(backroomsTile, Rooms), rooms, &tables.backrooms);
-    const(GreatTree)* shape = &tables.tree;
-    GroundKind tree = {tag: TREE_TAG, form: HorosphereForm.upright, odds: treeOdds, tile: &typedTile!(treeTile, const(GreatTree)*), data: &shape, size: shape.sizeof};
-    declare.horosphere(declare, &tree);
+    declareTree(declare, treeOdds, &tables.tree);
     declare.foot(declare, WILD_TAG, &footTile, how, Connection.sizeof, footSpread());
     declare.foot(declare, BACKROOMS_TAG, &footTile, how, Connection.sizeof, spreadFor(*how));
     declare.heights(declare, WILD_TAG, WILD_HEIGHTS);
     declare.heights(declare, BACKROOMS_TAG, BACKROOMS_HEIGHTS);
-    declare.heights(declare, TREE_TAG, TREE_HEIGHTS);
     declare.look(declare, WILD_TAG, SKY_LOOK);
     declare.look(declare, BACKROOMS_TAG, BACKROOMS_LOOK);
 }

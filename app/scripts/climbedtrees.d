@@ -2,14 +2,14 @@ module app.scripts.climbedtrees;
 
 import core.stdc.math : cosf, sinf, sqrt;
 import app.script : Script, degrees, materialNamed;
-import app.scripts.canopy : BridgeWalk, COUNTED_VERTICES, STAND_OVER, isPlankAt, loadAround, materialAt, towerSpot, underFeet, walkBridgeTo;
+import app.scripts.canopy : STAND_OVER, loadAround, materialAt, towerSpot, underFeet;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk;
 import base.maybe : Maybe;
-import base.numbers : PI;
+import base.numbers : PI, higherOf, lowerOf;
 import base.units : Length;
-import base.vector3 : Vec3, dot, magnitude, scaled;
+import base.vector3 : Vec3, dot, magnitude, minus, scaled;
 import client.hosting : PenFrame, clearanceBelow;
 import client.sights : Corners, nearestBlock;
 import common.character.controller : MovementMode, movedBy, wayTo;
@@ -26,6 +26,68 @@ import plugins.game.beacons : sightingOfPosition;
 import plugins.game.keys : Key;
 import plugins.tree.tree : Growth, THIRD_ODDS, hasThirdTrunk, isEnding, isGrownAt, isSplitAt;
 import plugins.turtle.turtle : mixed;
+
+enum uint COUNTED_VERTICES = 600;
+enum uint BRIDGE_STEPS = 1200;
+enum float LOOK_AHEAD_BLOCKS = 2;
+enum float STILL_AHEAD = 1;
+enum float LEAST_CROSSING_BLOCKS = 3;
+
+bool isPlankAt(ref Script world, Position at) {
+    return walk.isMaterial(world, materialAt(world, at), "base:wood-planks");
+}
+
+struct BridgeWalk {
+    float crossed;
+    float left;
+    Maybe!Material under;
+    float highest;
+    float lowest;
+}
+
+bool isOffBridge(ref Script world, Maybe!Material under, Material plank) {
+    return world.isOnGround() && under.exists && under.value != Material.none && under.value != plank;
+}
+
+BridgeWalk walkBridgeTo(ref Script world, Position goal, Material plankMaterial) {
+    float block = world.game.blockLength().value;
+    Position startedAt = world.game.characterState.position;
+    float setOff = world.traveled().value;
+    Maybe!Material under = underFeet(world);
+    uint steps = 0;
+    float began = world.altitude().value;
+    float highest = 0;
+    float lowest = 0;
+    world.hold(Key.forward);
+    while (steps < BRIDGE_STEPS && !((world.traveled().value - setOff) / block > LEAST_CROSSING_BLOCKS && isOffBridge(world, under, plankMaterial))) {
+        Position body = world.game.characterState.position;
+        Position aim = goal;
+        Maybe!(Vec3!float) way = world.game.world.graph.wayTo(body, goal);
+        if (way.exists) {
+            Vec3!float up = gravityAt(world.game.world.graph, body).up;
+            Vec3!float level = way.value.minus(up.scaled(way.value.dot(up)));
+            Position ahead = world.game.world.graph.movedBy(body, level.scaled(LOOK_AHEAD_BLOCKS * block / magnitude(level)));
+            Maybe!Position plank = nearestBlock(world.game.world.graph, ahead, plankMaterial, Length(LOOK_AHEAD_BLOCKS * block));
+            if (plank.exists && climb.waypointTo(world, plank.value).horizontal.value > STILL_AHEAD * block) {
+                aim = world.game.world.graph.movedBy(plank.value, gravityAt(world.game.world.graph, plank.value).up.scaled(STAND_OVER * block));
+            }
+        }
+        world.look(climb.waypointTo(world, aim).yaw, degrees(0));
+        world.step();
+        world.release(Key.jump);
+        if (world.isOnGround() && world.horizontalSpeed().value < walk.BLOCKED_SPEED) {
+            world.hold(Key.jump);
+        }
+        steps += 1;
+        under = underFeet(world);
+        float rise = (world.altitude().value - began) / block;
+        highest = higherOf(highest, rise);
+        lowest = lowerOf(lowest, rise);
+    }
+    world.release(Key.forward, Key.jump);
+    world.wait(walk.SETTLE_SECONDS);
+    return BridgeWalk(world.game.sightingOfPosition(startedAt).distance.value / block, world.game.sightingOfPosition(goal).distance.value / block, underFeet(world), highest, lowest);
+}
 
 enum uint MOST_DECKS = 6;
 enum int DECK_SEGMENTS = 3;

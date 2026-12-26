@@ -88,6 +88,7 @@ struct GroundKind {
     size_t size;
     KindTag under;
     uint edgesUnder;
+    double crownEdges = 0;
 }
 
 struct RisingKind {

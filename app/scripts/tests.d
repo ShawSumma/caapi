@@ -26,6 +26,7 @@ import app.scripts.content;
 import app.scripts.cover : coverFaces;
 import app.scripts.creative;
 import app.scripts.demo;
+import app.scripts.doors : connectorDoors;
 import escher = app.scripts.escher;
 import app.scripts.falls;
 import finds = app.scripts.finds;
@@ -57,6 +58,7 @@ import ruins = app.scripts.ruins;
 import app.scripts.save;
 import app.scripts.ship;
 import signs = app.scripts.signs;
+import app.scripts.shipviews : ochreArches;
 import app.scripts.sky;
 import app.scripts.slope;
 import staircases = app.scripts.staircases;
@@ -360,6 +362,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("terrain/shape", &terrainShape),
     NamedScript("terrain/climate", &terrainClimate),
     NamedScript("moon/ochre-caves", &ochreCaves),
+    NamedScript("moon/ochre-arches", &ochreArches),
     NamedScript("moon/tower-stair", &ochreTowerStair),
     NamedScript("moon/town-walk", &moonTownWalk),
     NamedScript("plant/ochre-weight", &plantOchreWeight),
@@ -385,6 +388,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/backroomsworld", &structureBackroomsWorld),
     NamedScript("structure/backroomsworlds", &structureBackroomsInWorlds),
     NamedScript("structure/chain", &structureChain),
+    NamedScript("structure/doors", &connectorDoors),
     NamedScript("structure/city", &structureCity),
     NamedScript("structure/bastion", &structureBastion),
     NamedScript("structure/endless", &structureEndless),
@@ -484,7 +488,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/wellflight", &wellFlight!("backrooms", "base:concrete")),
     NamedScript("structure/vaultwellflight", &wellFlight!("vaults", "base:marble")),
     NamedScript("structure/citywellflight", &wellFlight!("city", "base:steel")),
-    NamedScript("structure/wildwellflight", &wildWellFlight!("base:spruce-wood")),
+    NamedScript("structure/wildwellflight", &wildWellFlight!("base:spruce-planks")),
     NamedScript("structure/latticeflight", &structureLatticeFlight),
     NamedScript("structure/voidflight", &structureVoidFlight),
     NamedScript("structure/voidstairs", &voidStairs),
@@ -555,8 +559,6 @@ immutable NamedScript[] TESTS = [
     NamedScript("zones/jump", &zonesJump),
     NamedScript("zones/wall", &zonesWall),
     NamedScript("zones/conditioning", &bodyConditioning),
-    NamedScript("zones/strip", &bodyStrip),
-    NamedScript("zones/turnsick", &zonesTurnsick),
     NamedScript("zones/spool", &zonesSpool),
     NamedScript("zones/ramp", &zonesRamp),
     NamedScript("zones/clone", &zonesClone),
@@ -602,9 +604,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("escher/balcony", &escher.overBalcony),
     NamedScript("canopy/root-island", &canopy.rootIsland),
     NamedScript("canopy/islands", &canopy.islandShare),
-    NamedScript("canopy/worlds", &canopyclimb.startInWorlds),
-    NamedScript("canopy/climb", &canopyclimb.climbConnector),
-    NamedScript("canopy/worlds-climb", &canopyclimb.climbInWorlds),
+    NamedScript("canopy/worlds", &canopyclimb.foundInWorlds),
     NamedScript("zones/ship-spins", &shipSpins),
     NamedScript("escher/worlds", &escher.inWorlds),
     NamedScript("escher/under-backrooms", &escher.onlyUnderBackrooms),
@@ -612,18 +612,15 @@ immutable NamedScript[] TESTS = [
     NamedScript("escher/staircases", &escher.sownStaircases),
     NamedScript("escher/staircase-door", &escher.intoStaircase),
     NamedScript("escher/three-downs", &escher.threeDownsInEscher),
-    NamedScript("canopy/from-start", &canopyclimb.walkFromStart),
     NamedScript("canopy/buildings", &canopy.buildings),
     NamedScript("canopy/ways", &canopy.crossWays),
     NamedScript("canopy/fall", &canopy.fallBeside),
     NamedScript("canopy/trunk-climb", &canopy.climbTrunk),
-    NamedScript("canopy/riser-climb", &canopyclimb.climbFromCanopy),
     NamedScript("arbor/balcony", &climbedtrees.crossBalcony),
     NamedScript("arbor/vines", &climbedtrees.deckVines),
     NamedScript("arbor/ladder", &climbedtrees.climbLadder),
     NamedScript("arbor/hut", &climbedtrees.enterDeckHut),
     NamedScript("trees/census", &climbedtrees.treeCensus),
-    NamedScript("canopy/risers", &canopyclimb.rareRisers),
     NamedScript("systems/lens-truth", &truths.lensTruth),
     NamedScript("systems/assay", &systems.assay),
     NamedScript("systems/drip", &systems.drip),
@@ -2121,8 +2118,6 @@ void zonesJump(ref Script world) {
 }
 
 enum uint SPUN_ZONE = 1;
-enum uint STILL_ZONE = 4;
-enum float STILL_ZONE_STAND = -8.5f;
 
 void shipSpins(ref Script world) {
     world.structure("ship");
@@ -2137,39 +2132,7 @@ void shipSpins(ref Script world) {
             still += 1;
         }
     }
-    world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, hinges, cables and trunk declare their down as spinning, so turning fast there turns the stomach.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
-}
-
-enum double STRIP_WAIT_SECONDS = 600;
-
-float jumpRise(ref Script world, Position stand) {
-    world.game.placeAt(stand, Length(0));
-    world.wait(ZONE_SETTLE_SECONDS);
-    float rest = world.altitude().value;
-    float highest = rest;
-    world.onStep(StepHook(&highestHook, &highest));
-    world.press(world.timestep.value, Key.jump);
-    world.wait(ZONE_JUMP_SECONDS);
-    world.onStep(StepHook.init);
-    return highest - rest;
-}
-
-void bodyStrip(ref Script world) {
-    world.structure("weights");
-    Position stand = zonePosition(world, 0.5f, ZONE_STAND_CELLS, (SPUN_ZONE + 0.5f) * ZONE_CELLS);
-    float bare = jumpRise(world, stand);
-    float sick = slidingAfter(world, SICK_FAST_SECONDS);
-    world.wait(SICK_PASSES_SECONDS);
-    world.game.inventory = Inventory.init;
-    world.game.store(Stack(world.game.named("pharmacology:motion-strip"), 1));
-    world.material(1);
-    bool used = world.interact();
-    float steady = slidingAfter(world, SICK_FAST_SECONDS);
-    float lower = jumpRise(world, stand);
-    uint left = world.game.inventory.countOf(world.game.named("pharmacology:motion-strip"));
-    world.wait(STRIP_WAIT_SECONDS, CONDITIONING_STEP);
-    float after = jumpRise(world, stand);
-    world.link(Topic.body, Topic.perception, "A motion strip put on stops turnsick and takes a fifth off the height of a jump, uses the strip up, and wears off after ten minutes.", used && left == 0 && sick > 0 && steady == 0 && fabs(lower - bare * 0.8f) < ZONE_JUMP_AGREES && fabs(after - bare) < ZONE_JUMP_AGREES, Measure.of("sliding without", sick), Measure.of("sliding with it", steady), Measure.of("jump before", bare), Measure.of("jump with it", lower), Measure.of("jump once worn off", after));
+    world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, hinges, cables and trunk declare their down as spinning.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
 }
 
 enum double CONDITIONING_WAIT_SECONDS = 600;
@@ -2190,15 +2153,12 @@ void bodyConditioning(ref Script world) {
     Position stand = zonePosition(world, 0.5f, ZONE_STAND_CELLS, (SPUN_ZONE + 0.5f) * ZONE_CELLS);
     world.game.placeAt(stand, Length(0));
     world.wait(ZONE_SETTLE_SECONDS);
-    float fresh = slidingAfter(world, SICK_FAST_SECONDS);
     Time slow = world.game.breakTimeOf(world.game.materialNamed(CONDITIONING_STONE));
-    world.wait(SICK_PASSES_SECONDS);
     float used = conditionedAfter(world, CONDITIONING_WAIT_SECONDS);
-    float later = slidingAfter(world, SICK_FAST_SECONDS);
     Time quicker = world.game.breakTimeOf(world.game.materialNamed(CONDITIONING_STONE));
     float expected = 1 - cast(float) exp(-world.game.time.value / 480);
     float elsewhere = world.game.conditioning.at(HEAVY_ZONE_WEIGHT);
-    world.claim(Topic.perception, "Turnsick is at its worst in the first minutes at a weight and fades as the body gets used to it; another weight is still new.", used > 0.5f && later < fresh / 2 && elsewhere == 0, Measure.of("sliding at first", fresh), Measure.of("sliding ten minutes on", later), Measure.of("used to 1.4", used), Measure.of("used to 1.8", elsewhere));
+    world.claim(Topic.gravity, "A body gets used to the weight it stands under, and another weight is still new to it.", used > 0.5f && elsewhere == 0, Measure.of("used to 1.4 after ten minutes", used), Measure.of("used to 1.8", elsewhere));
     world.link(Topic.gravity, Topic.blocks, "In a spun place heavier than a ground, mining is slow until the body is used to the weight.", quicker < slow, Measure.of("seconds for granite at first", slow.value), Measure.of("ten minutes on", quicker.value));
     world.check(fabs(used - expected) < CONDITIONED_AGREES, "after %.0f seconds the body is %.3f used to the weight, and the time says %.3f", world.game.time.value, used, expected);
     float bare = gainedStanding(world, stand);
@@ -2217,41 +2177,6 @@ float gainedStanding(ref Script world, Position stand) {
     float before = world.game.conditioning.at(SPUN_ZONE_WEIGHT);
     float after = conditionedAfter(world, TRACK_WAIT_SECONDS);
     return (after - before) / (1 - before);
-}
-
-enum double SICK_TURN_DEGREES = 90;
-enum double SICK_FAST_SECONDS = 0.2;
-enum double SICK_SLOW_SECONDS = 3;
-enum double SICK_PASSES_SECONDS = 3;
-
-float slidingAfter(ref Script world, double seconds) {
-    world.turn(degrees(SICK_TURN_DEGREES), degrees(0), seconds);
-    return world.game.world.view.afterimageTime.value;
-}
-
-void zonesTurnsick(ref Script world) {
-    world.structure("weights");
-    world.game.placeAt(zonePosition(world, 0.5f, ZONE_STAND_CELLS, (SPUN_ZONE + 0.5f) * ZONE_CELLS), Length(0));
-    world.wait(ZONE_SETTLE_SECONDS);
-    float fast = slidingAfter(world, SICK_FAST_SECONDS);
-    float warped = world.game.world.view.warp.strength;
-    world.wait(SICK_PASSES_SECONDS);
-    float passed = world.game.world.view.afterimageTime.value;
-    float slow = slidingAfter(world, SICK_SLOW_SECONDS);
-    world.game.comfort = Ratio(0);
-    float comforted = slidingAfter(world, SICK_FAST_SECONDS);
-    world.game.comfort = Ratio(1);
-    world.game.placeAt(zonePosition(world, STILL_ZONE_STAND, ZONE_STAND_CELLS, (STILL_ZONE + 0.5f) * ZONE_CELLS), Length(0));
-    world.wait(ZONE_SETTLE_SECONDS);
-    world.wait(SICK_PASSES_SECONDS);
-    float still = slidingAfter(world, SICK_FAST_SECONDS);
-    bool held = world.game.characterState.hold == Hold.declared;
-    world.game.placeAt(zonePosition(world, 0.5f, ZONE_STAND_CELLS, -0.5f * ZONE_CELLS), Length(0));
-    world.wait(ZONE_SETTLE_SECONDS);
-    float onGround = slidingAfter(world, SICK_FAST_SECONDS);
-    world.claim(Topic.perception, "Only a spinning place turns the stomach: in a zone that declares a down but does not spin, as on the Escher stairs, a fast turn leaves no trail.", held && fast > 0 && still == 0, Measure.of("trail in the spinning zone", fast), Measure.of("trail in the still zone", still));
-    world.claim(Topic.perception, "Turning the view fast in a place with a declared weight leaves it sliding and warped for a moment, and then it settles.", fast > 0 && warped > 0 && passed == 0, Measure.of("trail after a fast turn", fast), Measure.of("warp", warped), Measure.of("trail seconds later", passed));
-    world.claim(Topic.perception, "A slow turn does not, nor does a fast one with the comfort setting at nothing, nor one on open ground.", slow == 0 && comforted == 0 && onGround == 0, Measure.of("after a slow turn", slow), Measure.of("with no comfort effects", comforted), Measure.of("on open ground", onGround));
 }
 
 enum float SPOOL_WEIGHT_AGREES = 0.002f;

@@ -148,7 +148,7 @@ struct ClientConfig {
     Ratio backdropShade = Ratio(0.5f);
     Ratio renderScale = Ratio(2.0f);
     Subpixels subpixels;
-    BlockShape blockShape;
+    BlockShape blockShape = BlockShape.evenEdges;
     PitchAxis pitchAxis;
 
     float valueOf(Setting setting) const {

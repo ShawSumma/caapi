@@ -5,13 +5,11 @@ import contract.content : Content, FIRST_VERSION, Manifest, ON_BASE, stateOf;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.registry : Entered, Registry;
-import contract.sights : Sight, SightKind, Sighting;
-import contract.site : Site, SitePart, Spot, Turn;
+import contract.site : Site, SitePart, Turn;
 import plugins.palace.palace : DOOR_X, FaceHashes, GROUND, Halls, Materials, halls, palaceOf;
 import plugins.turtle.turtle : Turtle, grass, middle;
 
 enum string LOOK = "base:sky";
-enum float DOOR_AHEAD = 4;
 
 struct Lawn {
     FaceHashes hashes;
@@ -36,10 +34,7 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
 }
 
 void landmark(const(Declare)* declare, Site site, const(void)* data) {
-    Halls built = halls(Turtle(&declare.api, site), *palaceIn(data));
-    float door = middle(DOOR_X);
-    Sight sight = {title: "Palace near the start", kind: SightKind.place, at: Sighting(built.entranceRun.near.site, Spot(door, -DOOR_AHEAD, GROUND + 2), Spot(door, 1, GROUND + 2))};
-    declare.sight(declare, &sight);
+    halls(Turtle(&declare.api, site), *palaceIn(data));
 }
 
 void world(const(Declare)* declare, Site site, const(void)* data) {

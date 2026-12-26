@@ -11,7 +11,6 @@ enum string BEACON_ROLE = "game:beacon-role";
 enum string LENS_ROLE = "game:lens-role";
 enum string SPOOL_ROLE = "game:spool-role";
 enum string SPOOL_EDITOR_ROLE = "game:spool-editor-role";
-enum string MOTION_STRIP_ROLE = "game:motion-strip-role";
 enum string COLLATING_DESK_ROLE = "game:collating-desk-role";
 enum string CHISEL_ROLE = "game:chisel-role";
 enum string SHEARS_ROLE = "game:shears-role";
@@ -29,7 +28,6 @@ struct Roles {
     Item lensItem;
     Item spoolItem;
     Item gliderItem;
-    Item motionStripItem;
     Item chiselItem;
     Item shearsItem;
     Item tagReaderItem;
@@ -39,7 +37,7 @@ struct Roles {
     MaterialSet altarBlocks;
 }
 
-immutable string[14] ROLE_NAMES = [SHEARS_ROLE, TAG_READER_ROLE, AIR_CELL_ROLE, GLIDER_ROLE, LENS_ROLE, SPOOL_ROLE, MOTION_STRIP_ROLE, CHISEL_ROLE, VOTIVE_ROLE, CLOCKWORK_ROLE, BEACON_ROLE, SPOOL_EDITOR_ROLE, COLLATING_DESK_ROLE, ALTAR_ROLE];
+immutable string[13] ROLE_NAMES = [SHEARS_ROLE, TAG_READER_ROLE, AIR_CELL_ROLE, GLIDER_ROLE, LENS_ROLE, SPOOL_ROLE,CHISEL_ROLE, VOTIVE_ROLE, CLOCKWORK_ROLE, BEACON_ROLE, SPOOL_EDITOR_ROLE, COLLATING_DESK_ROLE, ALTAR_ROLE];
 
 MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
     MaterialSet filling;
@@ -65,7 +63,6 @@ void buildRoles(ref ContentGraph graph, ref Roles made) {
     made.lensItem = fillerOf(graph, LENS_ROLE);
     made.spoolItem = fillerOf(graph, SPOOL_ROLE);
     made.gliderItem = fillerOf(graph, GLIDER_ROLE);
-    made.motionStripItem = fillerOf(graph, MOTION_STRIP_ROLE);
     made.chiselItem = fillerOf(graph, CHISEL_ROLE);
     made.shearsItem = fillerOf(graph, SHEARS_ROLE);
     made.tagReaderItem = fillerOf(graph, TAG_READER_ROLE);

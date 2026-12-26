@@ -35,6 +35,10 @@ enum uint CELL_SEED_SHIFT = 2;
 enum uint MATERIAL_SEED_SHIFT = 48;
 enum uint GRAIN_VARIANT_BITS = WINDOW_BITS / 2;
 static assert(WINDOW_BITS - GRAIN_VARIANT_BITS == CORNERS_PER_FACE);
+enum uint GROWN_MASK = 3;
+enum uint GROWN_UNKNOWN = AXIS_COUNT;
+immutable int[2] RUN_STEPS = [-1, 1];
+static assert(GROWN_UNKNOWN <= GROWN_MASK && GROWN_MASK < 1 << GRAIN_VARIANT_BITS);
 enum ulong VERTEX_SALT = 0xD6E8FEB86659FD93;
 enum uint VERTEX_COORD_BITS = 8;
 enum uint HIGH_MASKS = 1 << AXIS_COUNT;
@@ -558,6 +562,45 @@ struct ChunkCells {
         return window / WINDOWS_PER_SIDE * WINDOWS_PER_SIDE + columnOfJoins(joined);
     }
 
+    uint runAlong(Vec3!int solid, size_t axis, Material material) const {
+        uint run = 1;
+        foreach (step; RUN_STEPS) {
+            Vec3!int at = solid;
+            at[axis] += step;
+            while (!isOutside(dimension, at[axis]) && padded[paddedIndex(dimension, at)] == material) {
+                run += 1;
+                at[axis] += step;
+            }
+        }
+        return run;
+    }
+
+    bool isLongerRun(uint run, uint other) const {
+        return 2 * run > 3 * other;
+    }
+
+    uint grownAxis(Vec3!int solid, Material material) const {
+        uint[AXIS_COUNT] runs;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            runs[axis] = runAlong(solid, axis, material);
+        }
+        uint grown = cast(uint) riseAxis();
+        if (grown == GROWN_UNKNOWN) {
+            foreach (uint axis; 0 .. AXIS_COUNT) {
+                if (isLongerRun(runs[axis], runs[(axis + 1) % AXIS_COUNT]) && isLongerRun(runs[axis], runs[(axis + 2) % AXIS_COUNT])) {
+                    grown = axis;
+                }
+            }
+        } else {
+            foreach (uint axis; 0 .. AXIS_COUNT) {
+                if (isLongerRun(runs[axis], runs[grown])) {
+                    grown = axis;
+                }
+            }
+        }
+        return grown;
+    }
+
     DeepCell heldAt(Vec3!int solid, size_t axis) const {
         if (isInside(graph.layout.dimension, solid)) {
             return DeepCell(chunk, solid);
@@ -627,6 +670,11 @@ struct ChunkCells {
                 Vec3!int solid = voxel;
                 solid[axis] -= 1 - solidSideStep(facing);
                 window = markWindow(window, solid, axis, material);
+            }
+            if (graph.materials.barked.has(material)) {
+                Vec3!int solid = voxel;
+                solid[axis] -= 1 - solidSideStep(facing);
+                window = window & ~GROWN_MASK | grownAxis(solid, material);
             }
             if (graph.materials.lettered.has(material)) {
                 window = letteringWindow(axis, facing);

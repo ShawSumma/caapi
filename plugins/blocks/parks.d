@@ -21,7 +21,7 @@ enum ulong SPOT_SALT = 0x5350_4F54;
 enum ulong PLANT_SALT = 0x504C_4E54;
 enum ulong VERGE_SALT = 0x5645_5247;
 enum double SUNK_ODDS = 0.65;
-enum int SUNK_CELLS = 4;
+enum int SUNK_CELLS = 2;
 enum double HILL_CELLS = 3;
 enum double HILL_FADES = 5;
 enum double MAIN_HALF = 2;
@@ -294,7 +294,7 @@ struct Lie {
         int low = floorAt(x, y);
         double far = away(x, y);
         if (isOnWalk(x, y)) {
-            return Column(low, Cover.path);
+            return Column(low + 1, Cover.path);
         } else if (open && far < reachOf(feature)) {
             return featured(low, far, x, y);
         } else if (open && hills.atCell(x + 0.5, y + 0.5, cells) < -LITTER_ABOVE) {
@@ -391,13 +391,11 @@ void land(ref const Lie lie, ref const Materials materials) {
     }
 }
 
-void streetTree(Turtle tower, int x, int y, ref const Materials materials) {
-    tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 1, y + 1), Span(5, 7)));
-    tower.paint(materials.leaves, boxOf(at(x), at(y), at(8)));
-    tower.paint(materials.trunk, boxOf(at(x), at(y), Span(1, 6)));
+void streetTree(Turtle corner, int x, int y, ref const Materials materials) {
+    grownTree(Painter(Lifter.over(corner).lifted(x + 0.5, y + 0.5, 1), Rooting.inBuilt), materials.streetTree);
 }
 
-void terrace(ref const Lie lie, double trees, ref const Materials materials) {
+void terrace(ref const Lie lie, ref const Materials materials) {
     Span rim = Span(TERRACE - SIDEWALK_WIDTH, TERRACE - 1);
     Span whole = Span(0, TERRACE - 1);
     Span wall = Span(-1 - lie.sunk, -2);
@@ -415,9 +413,13 @@ void terrace(ref const Lie lie, double trees, ref const Materials materials) {
             lie.tower.paint(materials.frame, boxOf(at(along), at(TERRACE - 1), at(1)));
         }
     }
-    if (roll(lie.hash, PARK_TREE_SALT) < trees) {
-        streetTree(lie.tower, rim.low, TERRACE / 2, materials);
-        streetTree(lie.tower, TERRACE / 2, rim.low, materials);
+}
+
+void terraceTrees(ref const Lie lie, double odds, ref const Materials materials) {
+    int rim = TERRACE - SIDEWALK_WIDTH;
+    if (roll(lie.hash, PARK_TREE_SALT) < odds) {
+        streetTree(lie.corner, rim, TERRACE / 2, materials);
+        streetTree(lie.corner, TERRACE / 2, rim, materials);
     }
 }
 
@@ -586,7 +588,7 @@ void furnish(ref const Lie lie, ref const Materials materials) {
     }
 }
 
-void parkland(ref const Turtle[FACE_CORNERS] corners, ref const District district, ref const Root root) {
+void parkland(ref const Turtle[FACE_CORNERS] corners, ref const Root root) {
     Park park = Park.of(corners, root);
     foreach (index; 0 .. FACE_CORNERS) {
         Lie lie = Lie.of(corners, index, park);
@@ -595,9 +597,20 @@ void parkland(ref const Turtle[FACE_CORNERS] corners, ref const District distric
             furnish(lie, root.materials);
             plants(lie, root.materials);
             verges(lie, root.materials);
-            trees(lie, root.materials);
         } else {
-            terrace(lie, district.streetTrees, root.materials);
+            terrace(lie, root.materials);
+        }
+    }
+}
+
+void parkTrees(ref const Turtle[FACE_CORNERS] corners, ref const District district, ref const Root root) {
+    Park park = Park.of(corners, root);
+    foreach (index; 0 .. FACE_CORNERS) {
+        Lie lie = Lie.of(corners, index, park);
+        if (lie.open) {
+            trees(lie, root.materials);
+        } else if (!probeTaken(corners[index], root.risen)) {
+            terraceTrees(lie, district.streetTrees, root.materials);
         }
     }
 }

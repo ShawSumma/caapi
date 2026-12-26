@@ -20,10 +20,11 @@ import plugins.game.game : Game;
 import plugins.game.hud : LINE_CAPACITY;
 
 enum string GREAT_TREE_AREA = "grounds:great-tree-area";
+enum string GREAT_TREE_SIGHT = "Great tree";
 enum string DECK_AREA = "arbor:deck-area";
 enum string STAIR_AREA = "arbor:stair-area";
 enum uint TREE_GROUND = tagNamed("grounds:tree");
-enum string BARK = "base:oak-wood";
+enum string BARK = "base:oak-log";
 enum int LIMB_LOWEST = 11;
 enum int LIMB_HIGHEST = 72;
 enum int LIMB_NEAREST = 6;
@@ -83,8 +84,9 @@ bool isInGreatTree(ref const Game game, ref const AreaPath path) {
 void greatTree(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
+    walk.goToSight(world, GREAT_TREE_SIGHT);
     Maybe!TreeColumn tree = treeNear(world, world.game.characterState.position);
-    world.check(tree.exists, "no great tree stands near Worlds' start");
+    world.check(tree.exists, "no great tree stands where the sight of one leads");
     Maybe!Position limb;
     if (!world.isFailed) {
         limb = limbBark(world, tree.value);
@@ -99,9 +101,9 @@ void greatTree(ref Script world) {
         char[LINE_CAPACITY] besideShown;
         char[LINE_CAPACITY] awayShown;
         char[LINE_CAPACITY] spawnShown;
-        world.claim(Topic.navigation, "The great tree by Worlds' start is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, treetop among its crown; on the ground beside its trunk, forty cells off its axis and at the start under it, the area names no great tree.", isInGreatTree(world.game, inside) && !isInGreatTree(world.game, beside) && !isInGreatTree(world.game, away) && !isInGreatTree(world.game, spawned), Measure.of("on a limb", shown(world.game, inside, insideShown[])), Measure.of("beside the trunk", shown(world.game, beside, besideShown[])), Measure.of("forty cells off its axis", shown(world.game, away, awayShown[])), Measure.of("at the start", shown(world.game, spawned, spawnShown[])));
+        world.claim(Topic.navigation, "A great tree of Worlds is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, treetop among its crown; on the ground beside its trunk and forty cells off its axis the area names no great tree.", isInGreatTree(world.game, inside) && !isInGreatTree(world.game, beside) && !isInGreatTree(world.game, away) && !isInGreatTree(world.game, spawned), Measure.of("on a limb", shown(world.game, inside, insideShown[])), Measure.of("beside the trunk", shown(world.game, beside, besideShown[])), Measure.of("forty cells off its axis", shown(world.game, away, awayShown[])), Measure.of("where the sight leads", shown(world.game, spawned, spawnShown[])));
         Cost cost = costAt(world, limb.value);
-        world.claim(Topic.navigation, "Telling that the body is in the great tree costs a few microseconds a call once the tree's plan is known: on a limb of the tree at Worlds' start, the least of five rounds of forty calls.", cost.place < CHECK_MICROSECONDS, Measure.of("microseconds a call", cost.place), Measure.of("places deep", cost.depth));
+        world.claim(Topic.navigation, "Telling that the body is in the great tree costs a few microseconds a call once the tree's plan is known: on a limb of a great tree of Worlds, the least of five rounds of forty calls.", cost.place < CHECK_MICROSECONDS, Measure.of("microseconds a call", cost.place), Measure.of("places deep", cost.depth));
     }
 }
 

@@ -320,7 +320,7 @@ void collectorView(ref Script view) {
 
 void recipeTipView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.store(Stack(view.game.named("base:oak-wood"), 6));
+    view.game.store(Stack(view.game.named("base:oak-log"), 6));
     view.game.store(Stack(view.game.named("base:sand"), 5));
     view.open(Screen.inventory);
     view.hover(UiKind.craft, view.game.recipeNamed("game:make-workbench"));
@@ -358,7 +358,7 @@ enum double SIGNALS_SETTLE_SECONDS = 0.2;
 
 void craftingView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.store(Stack(view.game.named("base:oak-wood"), 6));
+    view.game.store(Stack(view.game.named("base:oak-log"), 6));
     view.game.store(Stack(view.game.named("base:sand"), 5));
     view.game.store(Stack(view.game.named("base:iron-ore"), 2));
     view.game.craft(1);
@@ -378,7 +378,7 @@ void stationPlaced(string station)(ref Script view) {
 
 void workbenchView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.store(Stack(view.game.named("base:oak-wood"), 3));
+    view.game.store(Stack(view.game.named("base:oak-log"), 3));
     view.game.store(Stack(view.game.named("base:granite"), 9));
     stationPlaced!("game:workbench")(view);
     view.game.craft(3);
@@ -460,7 +460,7 @@ void blocks(ref Script view) {
 }
 
 immutable string[5] STONE_SAMPLES = ["base:marble", "base:granite", "base:slate", "base:sandstone", "base:basalt"];
-immutable string[5] GROWN_SAMPLES = ["base:oak-wood", "base:wood-planks", "base:oak-leaves", "base:grass", "base:gravel"];
+immutable string[5] GROWN_SAMPLES = ["base:oak-log", "base:wood-planks", "base:oak-leaves", "base:grass", "base:gravel"];
 enum double SAMPLE_TURN = 26;
 enum double SAMPLE_PITCH = 38;
 enum float SAMPLES_BACK = 0.03f;

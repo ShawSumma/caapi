@@ -41,7 +41,8 @@ const float ATLAS_TEXELS = 256.0;
 const float WINDOWS_PER_SIDE = 16.0;
 const float WINDOW_SLACK = 1e-3;
 const float TURNED_GLOW = 2.0;
-const float SIGN_GLOW = 4.0;
+const float LEVEL_GLOW = 4.0;
+const float SIGN_GLOW = 8.0;
 const float SIGN_SLOTS = 64.0;
 const uint NOISE_PATTERN_BITS = 3u;
 const uint NOISE_WEIGHT_BITS = 6u;
@@ -52,10 +53,21 @@ const uint PATTERN_VEINED = 2u;
 const uint PATTERN_PITTED = 3u;
 const uint PATTERN_LAYERED = 4u;
 const uint PATTERN_STREAKED = 5u;
+const uint PATTERN_PLANKED = 6u;
+const uint PATTERN_BARKED = 7u;
+const uint GROWN_MASK = 3u;
+const uint GROWN_UNKNOWN = 3u;
+const float BOARDS_PER_BLOCK = 4.0;
+const float BOARD_BLOCKS = 2.0;
+const float BOARD_TONE = 1.0;
+const float SEAM_DARK = 2.0;
 const float SPARSE_GAIN = 2.6;
-const float STREAK_GAIN = 1.8;
-const float FLECK_FROM = 0.3;
-const float FLECK_TO = 0.45;
+const float FLECK_GAIN = 0.9;
+const float STREAK_GAIN = 0.85;
+const float STREAK_BLOCKS = 1.0;
+const float LONG_STREAK_BLOCKS = 3.0;
+const float FLECK_FROM = 0.0;
+const float FLECK_TO = 0.5;
 const float VEIN_HALF = 0.16;
 const float VEIN_MEAN = 0.2;
 const float PIT_FROM = -0.2;
@@ -123,59 +135,124 @@ vec2 grain_spot(vec2 across) {
     return (0.5 + across * TEXELS_PER_BLOCK) * GRAIN_TEXEL;
 }
 
-vec2 subpixel_middle() {
-    vec2 counts = grain_tile.xy;
-    vec2 at = face_uv * counts - 0.5;
-    vec2 low = floor(at);
-    vec2 widths = fwidth(face_uv) * counts;
-    if (counts.x > 0.0) {
-        vec2 blended = clamp((at - low - 0.5) / max(widths, vec2(LEAST_SEEN)) + 0.5, 0.0, 1.0);
-        return grain_spot((clamp(low + blended, vec2(0.0), counts - 1.0) + 0.5) / counts);
+struct Slopes {
+    vec2 right;
+    vec2 down;
+};
+
+Slopes slopes_here() {
+    return Slopes(dFdx(face_uv), dFdy(face_uv));
+}
+
+uint face_axis() {
+    return uint(round(fract(sight_seed.x) / AXIS_SEED));
+}
+
+float face_blocks() {
+    if (exposed != 0u) {
+        return 2.0;
     } else {
-        return grain_spot(face_uv);
+        return 1.0;
     }
 }
 
-vec4 grain_at(vec2 middle, float scale, float widened) {
+vec4 grain_at(vec2 middle, float scale, float widened, Slopes slopes) {
     float stretch = TEXELS_PER_BLOCK * GRAIN_TEXEL * scale * widened;
-    return textureGrad(grain_noise, vec3(middle * scale, grain_tile.z), dFdx(face_uv) * stretch, dFdy(face_uv) * stretch);
+    return textureGrad(grain_noise, vec3(middle * scale, grain_tile.z), slopes.right * stretch, slopes.down * stretch);
 }
 
-vec4 grain_octaves(float bias) {
-    vec2 middle = subpixel_middle();
-    float widened = exp2(bias);
+vec4 grain_octaves(vec2 across, float widened, Slopes slopes) {
+    vec2 middle = grain_spot(across);
     if (grain_scales == vec4(1.0)) {
-        return grain_at(middle, 1.0, widened) * 2.0 - 1.0;
+        return grain_at(middle, 1.0, widened, slopes) * 2.0 - 1.0;
     } else {
         vec4 made = vec4(
-            grain_at(middle, grain_scales.x, widened).x,
-            grain_at(middle, grain_scales.y, widened).y,
-            grain_at(middle, grain_scales.z, widened).z,
-            grain_at(middle, grain_scales.w, widened).w
+            grain_at(middle, grain_scales.x, widened, slopes).x,
+            grain_at(middle, grain_scales.y, widened, slopes).y,
+            grain_at(middle, grain_scales.z, widened, slopes).z,
+            grain_at(middle, grain_scales.w, widened, slopes).w
         );
         return made * 2.0 - 1.0;
     }
 }
 
-vec4 streaks_along(vec2 middle, vec2 across, float widened) {
-    vec4 near = vec4(
-        grain_at(middle * (1.0 - across), grain_scales.x, widened).x,
-        grain_at(middle * (1.0 - across), grain_scales.y, widened).y,
-        grain_at(middle * (1.0 - across), grain_scales.z, widened).z,
-        grain_at(middle * (1.0 - across), grain_scales.w, widened).w
-    );
-    vec2 far_edge = across * (0.5 + TEXELS_PER_BLOCK) * GRAIN_TEXEL;
-    vec4 far = vec4(
-        grain_at(middle * (1.0 - across) + far_edge, grain_scales.x, widened).x,
-        grain_at(middle * (1.0 - across) + far_edge, grain_scales.y, widened).y,
-        grain_at(middle * (1.0 - across) + far_edge, grain_scales.z, widened).z,
-        grain_at(middle * (1.0 - across) + far_edge, grain_scales.w, widened).w
-    );
-    return mix(near, far, dot(face_uv, across)) * 2.0 - 1.0;
+bool is_across_upright() {
+    return mod(glowing, LEVEL_GLOW) >= TURNED_GLOW;
 }
 
-bool is_across_upright() {
-    return mod(glowing, SIGN_GLOW) >= TURNED_GLOW;
+bool is_level() {
+    return mod(glowing, SIGN_GLOW) >= LEVEL_GLOW;
+}
+
+float tone_at(vec3 key) {
+    return 2.0 * hashed(key) - 1.0;
+}
+
+float streak_tone(float line, float along, float depth, float pixels) {
+    float whole = max(round(pixels), 1.0);
+    float shift = floor(hashed(vec3(line, depth, whole)) * whole);
+    return tone_at(vec3(line, floor((along + shift) / whole), depth + whole * CELL_SEED));
+}
+
+float board_shade(float line, float along, float depth, float blocks_line, float blocks_along) {
+    float width = max(floor(blocks_line / BOARDS_PER_BLOCK), 1.0);
+    float board = floor(line / width);
+    float whole = BOARD_BLOCKS * blocks_along;
+    float start = along + floor(hashed(vec3(board, depth, whole)) * whole);
+    float shade = BOARD_TONE * tone_at(vec3(board, floor(start / whole), depth));
+    if (width > 1.0 && mod(line, width) >= width - 1.0) {
+        shade -= SEAM_DARK;
+    }
+    return shade;
+}
+
+float lined_shade(uint pattern, vec4 gains, vec2 counts, vec2 pixel) {
+    uint axis = face_axis();
+    vec3 corner = sight_seed.xyz - float(axis) * AXIS_SEED;
+    float depth = round(corner[axis]);
+    vec2 per_block = counts / face_blocks();
+    vec2 place = round(vec2(corner[(axis + 1u) % 3u], corner[(axis + 2u) % 3u])) * per_block + pixel;
+    float speck = tone_at(vec3(place, depth));
+    uint grown = uint(grain_tile.z) & GROWN_MASK;
+    bool is_ended = pattern == PATTERN_BARKED && is_level();
+    bool is_run_across = is_across_upright() == (pattern == PATTERN_STREAKED || pattern == PATTERN_BARKED);
+    if (pattern == PATTERN_BARKED && grown != GROWN_UNKNOWN) {
+        is_ended = grown == axis;
+        is_run_across = grown == (axis + 1u) % 3u;
+    }
+    float line = place.x;
+    float along = place.y;
+    vec2 blocks = per_block;
+    if (is_run_across) {
+        line = place.y;
+        along = place.x;
+        blocks = per_block.yx;
+    }
+    if (is_ended) {
+        return STREAK_GAIN * (gains.x + gains.y) * speck;
+    } else if (pattern == PATTERN_LAYERED) {
+        if (is_level()) {
+            line = depth * blocks.x;
+        }
+        float stone = float(layer_here());
+        return STREAK_GAIN * dot(gains, vec4(
+            speck,
+            tone_at(vec3(line, 0.0, stone)),
+            tone_at(vec3(floor(line / 2.0), 1.0, stone)),
+            tone_at(vec3(floor(line / blocks.x), 2.0, stone))
+        ));
+    } else {
+        float shade = STREAK_GAIN * dot(gains, vec4(
+            speck,
+            streak_tone(line, along, depth, STREAK_BLOCKS * blocks.y / grain_scales.y),
+            streak_tone(line, along, depth, LONG_STREAK_BLOCKS * blocks.y / grain_scales.z),
+            tone_at(vec3(floor(line / 2.0), 3.0, depth))
+        ));
+        if (pattern == PATTERN_PLANKED) {
+            shade += board_shade(line, along, depth, blocks.x, blocks.y);
+        }
+        return shade;
+    }
 }
 
 float glow_here() {
@@ -205,6 +282,19 @@ vec4 flecks_in(vec4 noise) {
     return smoothstep(vec4(FLECK_FROM), vec4(FLECK_TO), noise) - smoothstep(vec4(FLECK_FROM), vec4(FLECK_TO), -noise);
 }
 
+float noise_shade(uint pattern, vec4 gains, vec2 across, float widened, float seen, Slopes slopes) {
+    vec4 noise = grain_octaves(across, widened, slopes);
+    if (pattern == PATTERN_SPECKLED) {
+        return FLECK_GAIN * dot(gains, flecks_in(noise));
+    } else if (pattern == PATTERN_VEINED) {
+        return SPARSE_GAIN * seen * dot(gains, vec4(VEIN_MEAN) - (1.0 - smoothstep(vec4(0.0), vec4(VEIN_HALF), abs(noise))));
+    } else if (pattern == PATTERN_PITTED) {
+        return SPARSE_GAIN * seen * dot(gains, vec4(PIT_MEAN) - smoothstep(vec4(-PIT_FROM), vec4(-PIT_TO), -noise));
+    } else {
+        return dot(gains, noise);
+    }
+}
+
 float grain_shade(float bias) {
     uint noise = word_of(noises[layer_here() / 4u], layer_here() % 4u);
     uint pattern = noise & ((1u << NOISE_PATTERN_BITS) - 1u);
@@ -217,26 +307,51 @@ float grain_shade(float bias) {
         float((weights >> (3u * NOISE_WEIGHT_BITS)) & most)
     );
     float widened = exp2(bias);
-    float seen = 1.0 - smoothstep(1.0, 4.0, TEXELS_PER_BLOCK * widened * max(fwidth(face_uv.x), fwidth(face_uv.y)));
-    if (pattern == PATTERN_SPECKLED) {
-        return SPARSE_GAIN * dot(gains, flecks_in(grain_octaves(bias)));
-    } else if (pattern == PATTERN_VEINED) {
-        return SPARSE_GAIN * seen * dot(gains, vec4(VEIN_MEAN) - (1.0 - smoothstep(vec4(0.0), vec4(VEIN_HALF), abs(grain_octaves(bias)))));
-    } else if (pattern == PATTERN_PITTED) {
-        return SPARSE_GAIN * seen * dot(gains, vec4(PIT_MEAN) - smoothstep(vec4(-PIT_FROM), vec4(-PIT_TO), -grain_octaves(bias)));
-    } else if (pattern == PATTERN_LAYERED || pattern == PATTERN_STREAKED) {
-        vec2 across = vec2(1.0, 0.0);
-        if (is_across_upright() == (pattern == PATTERN_LAYERED)) {
-            across = vec2(0.0, 1.0);
-        }
-        return STREAK_GAIN * dot(gains, streaks_along(subpixel_middle(), across, widened));
-    } else {
-        return dot(gains, grain_octaves(bias));
+    Slopes slopes = slopes_here();
+    vec2 spread = abs(slopes.right) + abs(slopes.down);
+    float seen = 1.0 - smoothstep(1.0, 4.0, TEXELS_PER_BLOCK * widened * max(spread.x, spread.y));
+    bool is_lined = pattern >= PATTERN_LAYERED;
+    vec2 counts = grain_tile.xy;
+    if (counts.x == 0.0 && is_lined) {
+        counts = vec2(TEXELS_PER_BLOCK * face_blocks());
     }
+    vec2 widths = spread * counts;
+    float width = max(widths.x, widths.y);
+    if (!is_lined && (counts.x == 0.0 || width >= 1.0)) {
+        return noise_shade(pattern, gains, face_uv, widened, seen, slopes);
+    }
+    vec2 at = face_uv * counts - 0.5;
+    vec2 low = floor(at);
+    vec2 beyond = clamp((at - low - 0.5) / max(widths, vec2(LEAST_SEEN)) + 0.5, 0.0, 1.0);
+    float shade = 0.0;
+    for (int place = 0; place < 4; place += 1) {
+        vec2 step_on = vec2(float(place & 1), float(place >> 1));
+        vec2 shares = mix(1.0 - beyond, beyond, step_on);
+        float share = shares.x * shares.y;
+        if (share > 0.0) {
+            vec2 pixel = clamp(low + step_on, vec2(0.0), counts - 1.0);
+            if (is_lined) {
+                shade += share * lined_shade(pattern, gains, counts, pixel);
+            } else {
+                shade += share * noise_shade(pattern, gains, (pixel + 0.5) / counts, widened, seen, slopes);
+            }
+        }
+    }
+    if (is_lined) {
+        shade *= 1.0 - smoothstep(1.0, 3.0, widened * width);
+    }
+    return shade;
 }
 
 vec3 surface_at(vec3 flat_color, float amplitude, float bias) {
-    return decoded(clamp(encoded(flat_color) * (1.0 + amplitude * grain_shade(bias)), 0.0, 1.0));
+    vec3 plain = encoded(flat_color);
+    float shade = amplitude * grain_shade(bias);
+    if (shade < 0.0) {
+        return decoded(max(plain + dot(plain, LUMA) * shade, vec3(0.0)));
+    } else {
+        float brightest = max(max(plain.r, plain.g), max(plain.b, LEAST_SEEN));
+        return decoded(clamp(plain * min(1.0 + shade, max(1.0 / brightest, 1.0)), 0.0, 1.0));
+    }
 }
 
 vec2 sharp_spot() {
@@ -316,13 +431,9 @@ vec2 ripple_slope() {
 }
 
 vec3 grid_here() {
-    uint axis = uint(round(fract(sight_seed.x) / AXIS_SEED));
-    float size = 1.0;
-    if (exposed != 0u) {
-        size = 2.0;
-    }
+    uint axis = face_axis();
     vec3 corner = vec3(step_along((axis + 1u) % 3u)) * face_uv.x + vec3(step_along((axis + 2u) % 3u)) * face_uv.y;
-    return sight_seed.xyz - float(axis) * AXIS_SEED + corner * size;
+    return sight_seed.xyz - float(axis) * AXIS_SEED + corner * face_blocks();
 }
 
 float paired(vec3 waves) {

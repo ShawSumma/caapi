@@ -11,7 +11,8 @@ import client.structures : KeptSight, StructureHost, copied, mainApi;
 import common.graph : Graph, NodeId;
 import common.look : Look, lookNamed;
 import common.worldgen.blueprint : Under;
-import common.worldgen.horospheres : Fill, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
+import common.worldgen.gravity : COLUMN_GRAVITY_REACH;
+import common.worldgen.horospheres : COLUMN_REACH_EDGES, Fill, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
 import common.worldgen.measure : ensureColumnSite;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
@@ -172,6 +173,8 @@ void declareHorosphere(const(Declare)* declare, const(GroundKind)* kind) {
         host.refuse("too many kinds of horosphere");
     } else if (kind.form == HorosphereForm.hanging && (kind.edgesUnder < LOWEST_RISE_EDGES || kind.edgesUnder > ubyte.max)) {
         host.refuse("a ground hangs at least two edges under the ground it hangs from");
+    } else if (!(kind.crownEdges >= 0) || unitsOf(declare, kind.crownEdges) + COLUMN_GRAVITY_REACH > unitsOf(declare, COLUMN_REACH_EDGES)) {
+        host.refuse("a trunk's pull widens round its crown by at least zero edges and no further than the trunk is known");
     } else {
         HorosphereKind made;
         made.odds = kind.odds;
@@ -179,6 +182,7 @@ void declareHorosphere(const(Declare)* declare, const(GroundKind)* kind) {
         made.tag = kind.tag;
         made.under = kind.under;
         made.hang = cast(ubyte) kind.edgesUnder;
+        made.crown = unitsOf(declare, kind.crownEdges);
         horospheres.kinds.append(made);
         host.calls.kinds.append(TileCall(kind.tile, copied(kind.data, kind.size)));
         host.lamps.kinds.append(TileCall.init);

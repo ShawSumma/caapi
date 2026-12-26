@@ -5,8 +5,8 @@ import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Site, SitePart, Span;
 import plugins.blocks.blocks : District, FRONT, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, bend, districtAt, inward;
-import plugins.blocks.lots : Planning, TilePlan, planTile;
-import plugins.blocks.parks : parkland, streetTree;
+import plugins.blocks.lots : Planning, TilePlan, planTile, plantLot;
+import plugins.blocks.parks : parkTrees, parkland, streetTree;
 import plugins.blocks.river : river;
 import plugins.blocks.service : service;
 import plugins.blocks.subway : Below, Five, belowOf, entrancesOf, hasEntrances, subway;
@@ -36,11 +36,18 @@ void crossing(Turtle tower, ref const Root root) {
     }
 }
 
-void paved(Turtle corner, ref const District district, Kerbside kerbside, ref const Root root) {
+Span sidewalkOf(Turtle tower) {
+    return inward(tower, ROAD_HALF, FRONT - 1);
+}
+
+ulong quarterHash(Turtle corner) {
+    return mixed(corner.probeHash(SitePart.vertex), corner.probeHash(SitePart.face));
+}
+
+void paved(Turtle corner, Kerbside kerbside, ref const Root root) {
     Turtle tower = upright(corner);
     Span road = inward(tower, 0, ROAD_HALF - 1);
-    Span sidewalk = inward(tower, ROAD_HALF, FRONT - 1);
-    ulong hash = mixed(corner.probeHash(SitePart.vertex), corner.probeHash(SitePart.face));
+    Span sidewalk = sidewalkOf(tower);
     bend(tower, root.materials.sidewalk, sidewalk, Span(-1, 0));
     bend(tower, root.materials.road, road, at(-1));
     tower.paint(Material.none, boxOf(at(sidewalk.high), at(sidewalk.high), at(0)));
@@ -48,11 +55,7 @@ void paved(Turtle corner, ref const District district, Kerbside kerbside, ref co
     crossing(tower, root);
     final switch (kerbside) {
         case Kerbside.free:
-            if (roll(hash, TREES_SALT) < district.streetTrees) {
-                streetTree(tower, sidewalk.high, TREE_ALONG, root.materials);
-                streetTree(tower, TREE_ALONG, sidewalk.high, root.materials);
-            }
-            if (roll(hash, LAMP_SALT) < root.tuning.lampOdds) {
+            if (roll(quarterHash(corner), LAMP_SALT) < root.tuning.lampOdds) {
                 streetLamp(tower, sidewalk.low, root);
             }
             break;
@@ -61,13 +64,27 @@ void paved(Turtle corner, ref const District district, Kerbside kerbside, ref co
     }
 }
 
-void streets(ref const Turtle[FACE_CORNERS] corners, ref const District district, Five entrances, ref const Root root) {
+Kerbside kerbsideAt(Turtle corner, uint index, Five entrances, ref const Root root) {
+    if (entrances.has(index) || probeTaken(corner, root.risen)) {
+        return Kerbside.kept;
+    } else {
+        return Kerbside.free;
+    }
+}
+
+void streets(ref const Turtle[FACE_CORNERS] corners, Five entrances, ref const Root root) {
     foreach (index, corner; corners) {
-        Kerbside kerbside = Kerbside.free;
-        if (entrances.has(cast(uint) index) || probeTaken(corner, root.risen)) {
-            kerbside = Kerbside.kept;
+        paved(corner, kerbsideAt(corner, cast(uint) index, entrances, root), root);
+    }
+}
+
+void streetTrees(ref const Turtle[FACE_CORNERS] corners, ref const District district, Five entrances, ref const Root root) {
+    foreach (index, corner; corners) {
+        if (kerbsideAt(corner, cast(uint) index, entrances, root) == Kerbside.free && roll(quarterHash(corner), TREES_SALT) < district.streetTrees) {
+            int kerb = sidewalkOf(upright(corner)).high;
+            streetTree(corner, kerb, TREE_ALONG, root.materials);
+            streetTree(corner, TREE_ALONG, kerb, root.materials);
         }
-        paved(corner, district, kerbside, root);
     }
 }
 
@@ -85,10 +102,10 @@ void tileAt(Turtle face, ref const Root root) {
     }
     final switch (district.streets) {
         case Streets.paved:
-            streets(corners, *district, entrances, root);
+            streets(corners, entrances, root);
             break;
         case Streets.paths:
-            parkland(corners, *district, root);
+            parkland(corners, root);
             break;
     }
     foreach (index, corner; corners) {
@@ -98,4 +115,15 @@ void tileAt(Turtle face, ref const Root root) {
     }
     TilePlan plan;
     planTile!(Planning.painting)(corners, *district, root, plan);
+    final switch (district.streets) {
+        case Streets.paved:
+            streetTrees(corners, *district, entrances, root);
+            break;
+        case Streets.paths:
+            parkTrees(corners, *district, root);
+            break;
+    }
+    foreach (ref lot; plan.slice()) {
+        plantLot(lot, root.materials);
+    }
 }

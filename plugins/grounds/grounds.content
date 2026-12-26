@@ -8,7 +8,7 @@ area great-tree-area { title: "Great tree" }
 area tree-crown-area { title: "Treetop", within -> great-tree-area }
 
 great-tree tree {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     girth: 4
     flare: 4

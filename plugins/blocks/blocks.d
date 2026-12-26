@@ -68,6 +68,10 @@ const(District)* districtAt(Turtle face, ref const Zoning zoning) {
     return &zoning.districts.items[mixed(strongestNear(face), DISTRICT_SALT) % zoning.districts.count];
 }
 
+bool hasPaths(Turtle face, ref const Zoning zoning) {
+    return districtAt(face, zoning).streets == Streets.paths;
+}
+
 bool isRiver(Turtle along, ref const Tuning tuning) {
     return roll(along.probeHash(SitePart.line), RIVER_SALT) < tuning.riverOdds;
 }
@@ -80,7 +84,6 @@ struct Materials {
     Material road;
     Material sidewalk;
     Material marking;
-    Material leaves;
     Material trunk;
     Material basin;
     Material water;
@@ -126,6 +129,7 @@ struct Materials {
     List!(Material, MOST_CRYSTALS) crystals;
     List!(Material, MOST_SHRUBS) shrubs;
     List!(GreatTree, MOST_PARK_TREES) parkTrees;
+    GreatTree streetTree;
     List!(Material, MOST_BEDS) beds;
     List!(Material, MOST_MARKS) graffiti;
     List!(StationPalette, MOST_PALETTES) palettes;

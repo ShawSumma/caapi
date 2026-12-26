@@ -33,7 +33,7 @@ enum SubpixelFit : ubyte {
 }
 
 struct Subpixels {
-    ubyte perEdge = 8;
+    ubyte perEdge = 4;
     SubpixelFit fit;
 }
 

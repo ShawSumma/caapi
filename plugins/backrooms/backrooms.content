@@ -18,7 +18,7 @@ backrooms-materials materials {
     mural-line -> base:lime-brick
     water -> base:water
     lawn -> base:grass
-    trunk -> base:oak-wood
+    trunk -> base:oak-log
     leaves -> base:oak-leaves
     sign -> base:sunlight
     levels -> [offices houses mazes works]
@@ -140,7 +140,7 @@ rooms-biome padded-room {
     floor -> base:dyed-carpet
     ceiling -> base:plaster
     light -> base:sunlight
-    trim -> base:spruce-wood
+    trim -> base:spruce-planks
     stair -> base:dyed-carpet
     big: 0.5
     open: 0.3
@@ -261,7 +261,7 @@ rooms-biome atrium {
     floor -> base:wood-planks
     ceiling -> base:plaster
     light -> base:sunlight
-    trim -> base:spruce-wood
+    trim -> base:spruce-planks
     stair -> base:wood-planks
     big: 0.5
     plans -> [pillar-hall { weight: 0.15 } courtyard { weight: 0.7 } plain-rooms { weight: 0.15 }]
@@ -305,7 +305,7 @@ rooms-biome parlor {
     floor -> base:wood-planks
     ceiling -> base:plaster
     light -> base:light-panel
-    trim -> base:spruce-wood
+    trim -> base:spruce-planks
     stair -> base:wood-planks
     room-floors -> [base:wood-planks { weight: 2 } base:carpet]
     big: 0.35
@@ -314,14 +314,14 @@ rooms-biome parlor {
 }
 
 rooms-biome study {
-    wall -> base:birch-wood
+    wall -> base:birch-planks
     floor -> base:wood-planks
     ceiling -> base:plaster
     light -> base:light-panel
-    trim -> base:spruce-wood
-    stair -> base:spruce-wood
-    shelf -> base:spruce-wood
-    room-floors -> [base:wood-planks base:spruce-wood]
+    trim -> base:spruce-planks
+    stair -> base:spruce-planks
+    shelf -> base:spruce-planks
+    room-floors -> [base:wood-planks base:spruce-planks]
     big: 0.3
     grandeur: 0.4..
     darkness: 0.67..
@@ -329,13 +329,13 @@ rooms-biome study {
 
 rooms-biome attic {
     wall -> base:plaster
-    floor -> base:spruce-wood
+    floor -> base:spruce-planks
     ceiling -> base:plaster
     light -> base:light-panel
     trim -> base:wood-planks
     damp -> base:damp-carpet
-    stair -> base:spruce-wood
-    room-floors -> [base:spruce-wood base:carpet base:damp-carpet]
+    stair -> base:spruce-planks
+    room-floors -> [base:spruce-planks base:carpet base:damp-carpet]
     uses -> pallets
     big: 0.4
     grandeur: ..0.4

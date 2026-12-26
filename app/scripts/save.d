@@ -204,7 +204,7 @@ void saveQueue(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.rules = Rules.creative;
-    Item wood = world.game.named("base:spruce-wood");
+    Item wood = world.game.named("base:spruce-log");
     Item planks = world.game.named("base:wood-planks");
     Item dirt = world.game.named("base:dirt");
     queuePlanksTwice(world, wood);
@@ -261,7 +261,7 @@ void saveQueue(ref Script world) {
 void saveLostRecipe(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Item wood = world.game.named("base:spruce-wood");
+    Item wood = world.game.named("base:spruce-log");
     queuePlanksTwice(world, wood);
     world.step();
     world.check(world.game.crafts.length == 2 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.inventory.countOf(wood) == 0, "the first planks did not start with both woods out of the inventory");

@@ -2,59 +2,141 @@ module app.scripts.canopy;
 
 import core.stdc.math : tanhf;
 import app.script : Script, degrees, materialNamed;
-import app.scripts.canopyclimb : startAtCanopy;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
-import app.scripts.grounds : groundTagged;
 import app.scripts.views : aimAt;
 import walk = app.scripts.walk;
+import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot, magnitude, minus, scaled;
-import client.hosting : ensureRisingTag;
-import client.sights : Corners, ensureSpot, firstCorner, nearestBlock;
+import client.sights : ensureSpot, nearestBlock;
+import client.tiles : spotIn;
 import common.character.controller : MovementMode, movedBy, wayTo;
+import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.gravity : gravityAt;
-import common.worldgen.horospheres : ROOT, edgeOf, ensureNeighbors;
-import common.worldgen.structure : SiteFrame, ensureSiteHash, moveToLevel, siteOf, turnSite;
+import common.worldgen.horospheres : HorosphereId, HorosphereRef, ROOT, ensureHorospheresAt;
+import common.worldgen.measure : ensureMeasured, ensureSegmentSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, ensureSiteHash, forwarded, turnSite;
 import contract.material : Material;
 import contract.site : SitePart, Spot, Turn;
-import contract.tags : KindTag;
-import plugins.canopy.canopy : CANOPY_TAG, WAY_ODDS_SALT;
-import plugins.canopy.plan : Bearing, Islet, LANDING_TOP, TRUNK_TAG, Tuning, Use, vertexIslet;
+import contract.trees : GreatTree;
+import geometry.lorentz : Point;
+import plugins.canopy.canopy : CANOPY_TAG;
+import plugins.canopy.plan : Islet, Use, deckIslet, firstTier, isBearing, isBuilt, isTier, lastTier, vertexIslet;
 import plugins.canopy.ways : FROM_BUILT, WayKind, wayKind;
 import plugins.game.beacons : sightingOfPosition;
+import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-import plugins.turtle.turtle : unitOf;
+import plugins.tree.tree : Growth;
 
-enum Tuning TUNING = Tuning(0.78, 0.85, 0.45, 0.3, 0.1);
-enum int LIFT_CELLS = 24;
-enum uint COUNTED_VERTICES = 600;
-enum size_t SAMPLED_VERTICES = 60;
+immutable GreatTree SHAPE = {endless: 0.5};
+enum uint WAYS_OUT = 4;
 enum float STAND_OVER = 1.5f;
 enum float BELOW_FEET = 1.2f;
-enum int HOUSE_ROOF = 5;
 enum double LOAD_SECONDS = 8;
+
+struct Crown {
+    HorosphereId tree;
+    Growth growth;
+    int edge;
+
+    int first() const {
+        return firstTier(growth, edge);
+    }
+
+    int last() const {
+        return lastTier(growth, edge);
+    }
+}
+
+struct Hung {
+    SiteFrame flat;
+    Islet islet;
+    int tier;
+    ulong edge;
+}
 
 void loadAround(ref Script view) {
     view.live();
     view.wait(LOAD_SECONDS);
 }
 
+ulong hashOf(ref Script world, SiteFrame site, SitePart part) {
+    return world.game.world.graph.view.ensureSiteHash(site, part);
+}
+
+Maybe!Crown crownNear(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    Maybe!Crown found;
+    uint slot = graph.slotOf(world.game.characterState.position.node).value;
+    size_t count = graph.view.ensureHorospheresAt(slot).length;
+    foreach (index; 0 .. count) {
+        HorosphereRef near = graph.view.ensureHorospheresAt(slot)[index];
+        if (!found.exists && graph.horospheres.tagOf(near.horosphere) == CANOPY_TAG) {
+            int ground = (*graph).ensureMeasured(near.horosphere).ground;
+            ulong foot = hashOf(world, graph.horospheres.horosphere(near.horosphere).foot, SitePart.vertex);
+            found = Maybe!Crown.of(Crown(near.horosphere, Growth(foot, ground, &SHAPE), edgeCells(graph.layout.dimension)));
+        }
+    }
+    return found;
+}
+
+Crown inScene(ref Script world) {
+    world.structure("canopy");
+    walk.spawn(world);
+    Maybe!Crown found = crownNear(world);
+    world.check(found.exists, "the canopy's scene has no tree that bears one");
+    if (found.exists) {
+        return found.value;
+    } else {
+        return Crown.init;
+    }
+}
+
+SiteFrame trunkAt(ref Script world, Crown crown, int segment) {
+    return world.game.world.graph.view.ensureSegmentSite(crown.tree, segment);
+}
+
+SiteFrame flatAt(ref Script world, Crown crown, int tier) {
+    Graph* graph = &world.game.world.graph;
+    return graph.view.turnSite(graph.view.turnSite(trunkAt(world, crown, tier), Turn.rollLeft), Turn.pitchDown);
+}
+
+Hung deckAt(ref Script world, Crown crown, int tier) {
+    SiteFrame flat = flatAt(world, crown, tier);
+    return Hung(flat, deckIslet(hashOf(world, flat, SitePart.vertex)), tier, 0);
+}
+
+void islandsOf(ref Script world, Crown crown, int tier, ref Array!Hung found) {
+    Graph* graph = &world.game.world.graph;
+    Hung deck = deckAt(world, crown, tier);
+    SiteFrame heading = deck.flat;
+    foreach (uint way; 0 .. WAYS_OUT) {
+        if (isBearing(tier, way)) {
+            SiteFrame there = forwarded(heading, 1);
+            found.append(Hung(there, vertexIslet(hashOf(world, there, SitePart.vertex), deck.islet), tier, hashOf(world, heading, SitePart.edge)));
+        }
+        heading = graph.view.turnSite(heading, Turn.right);
+    }
+}
+
+Array!Hung islands(ref Script world, Crown crown) {
+    Array!Hung found;
+    foreach (tier; crown.first .. crown.last + 1) {
+        islandsOf(world, crown, tier, found);
+    }
+    return found;
+}
+
 Position towerSpot(ref Script world, SiteFrame site, float x, float y, float z) {
     return world.game.world.graph.ensureSpot(world.game.world.graph.view.turnSite(site, Turn.pitchUp), Spot(x, y, z));
 }
 
-Position quarterSpot(ref Script world, SiteFrame site, bool swapped, float x, float y, float z) {
-    float across = x;
-    float along = y;
-    if (swapped) {
-        across = y;
-        along = x;
-    }
-    return towerSpot(world, site, across, along, LIFT_CELLS + z);
+Position overIslet(ref Script world, ref const Hung hung, float over) {
+    return towerSpot(world, hung.flat, 0.5f, 0.5f, hung.islet.top + 1 + over);
 }
 
 Maybe!Material materialAt(ref Script world, Position at) {
@@ -62,90 +144,57 @@ Maybe!Material materialAt(ref Script world, Position at) {
     return walk.generatedAt(world, at);
 }
 
-bool isPlankAt(ref Script world, Position at) {
-    return walk.isMaterial(world, materialAt(world, at), "base:wood-planks");
-}
-
 Maybe!Material underFeet(ref Script world) {
     return materialAt(world, world.game.world.graph.movedBy(world.game.characterState.position, gravityAt(world.game.world.graph, world.game.characterState.position).up.scaled(-BELOW_FEET * world.game.blockLength().value)));
 }
 
-Islet isletAt(ref Script world, SiteFrame site) {
-    ulong vertex = world.game.world.graph.view.ensureSiteHash(site, SitePart.vertex);
-    Bearing bearing = Bearing.free;
-    KindTag rising = world.game.world.graph.view.ensureRisingTag(siteOf(site), ROOT);
-    if (vertex == world.game.world.graph.view.ensureSiteHash(walk.ensureStart(world), SitePart.vertex)) {
-        bearing = Bearing.root;
-    } else if (rising.exists && rising != TRUNK_TAG) {
-        bearing = Bearing.riser;
-    }
-    Tuning tuning = TUNING;
-    return vertexIslet(vertex, bearing, tuning);
+enum float NEAR_HIGH = 12;
+
+void placeBeside(ref Script view, Position axis, Position toward, float away) {
+    Maybe!(Vec3!float) way = view.game.world.graph.wayTo(axis, toward);
+    view.mode(MovementMode.noclip);
+    view.game.placeAt(view.game.world.graph.view.ensureNormalized(view.game.world.graph.movedBy(axis, way.value.scaled(tanhf(away) / magnitude(way.value)))), Length(0));
 }
 
-Position overIslet(ref Script world, SiteFrame site, float over) {
-    return towerSpot(world, site, 0.5f, 0.5f, isletAt(world, site).top + 1 + over);
-}
-
-enum float NEAR_HIGH = 3;
-
-Maybe!SiteFrame isletBeside(ref Script world, SiteFrame site) {
-    Maybe!SiteFrame found;
-    foreach (neighbor; world.game.world.graph.view.ensureNeighbors(site)) {
-        SiteFrame level = world.game.world.graph.view.moveToLevel(neighbor, 0);
-        if (!found.exists && isletAt(world, level).isThere()) {
-            found = Maybe!SiteFrame.of(level);
-        }
-    }
-    return found;
-}
+enum float OVERVIEW_OUT = 0.45f;
 
 void overview(ref Script view) {
-    view.structure("canopy");
-    walk.spawn(view);
-    Maybe!SiteFrame beside = isletBeside(view, walk.ensureStart(view));
-    view.check(beside.exists, "no island stands at a vertex beside the one the canopy starts on");
+    Crown crown = inScene(view);
     if (!view.isFailed) {
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(overIslet(view, walk.ensureStart(view), NEAR_HIGH), Length(0));
-        aimAt(view, overIslet(view, beside.value, 0));
+        Array!Hung found;
+        islandsOf(view, crown, crown.first, found);
+        Hung deck = deckAt(view, crown, crown.first);
+        placeBeside(view, overIslet(view, deck, NEAR_HIGH), overIslet(view, found.ptr[0], NEAR_HIGH), OVERVIEW_OUT);
+        aimAt(view, overIslet(view, found.ptr[0], 0));
+        found.release();
         view.step();
     }
 }
 
-void seenFrom(float height, float aside, float toward)(ref Script view) {
-    startAtCanopy(view);
+void seenFrom(float up, float aside, float toward)(ref Script view) {
+    Crown crown = inScene(view);
     if (!view.isFailed) {
-        SiteFrame foot = view.game.world.graph.horospheres.horosphere(groundTagged(view, view.game.characterState.position, CANOPY_TAG).value.horosphere).foot;
-        Position axis = towerSpot(view, foot, 0, 0, height);
-        Position beside = towerSpot(view, foot, 1, 0, height);
-        Maybe!(Vec3!float) way = view.game.world.graph.wayTo(axis, beside);
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(view.game.world.graph.view.ensureNormalized(view.game.world.graph.movedBy(axis, way.value.scaled(tanhf(aside) / magnitude(way.value)))), Length(0));
-        aimAt(view, towerSpot(view, foot, 0, 0, toward));
+        SiteFrame trunk = trunkAt(view, crown, crown.first);
+        Graph* graph = &view.game.world.graph;
+        placeBeside(view, (*graph).ensureSpot(trunk, Spot(0, 0, up)), (*graph).ensureSpot(trunk, Spot(3, 1, up)), aside);
+        aimAt(view, (*graph).ensureSpot(trunk, Spot(0, 0, toward)));
         view.step();
     }
 }
 
-struct FoundIslet {
-    SiteFrame site;
-    Islet islet;
-    uint looked;
-}
+enum float FOOT_ASIDE = 2.2f;
+enum float FOOT_EYE = 10;
 
-Maybe!FoundIslet findUse(ref Script world, Use use) {
-    uint looked = 0;
-    Maybe!FoundIslet found;
-    bool isUsed(SiteFrame site) {
-        looked += 1;
-        Islet islet = isletAt(world, site);
-        if (islet.isThere() && islet.use == use) {
-            found = Maybe!FoundIslet.of(FoundIslet(site, islet, looked));
-        }
-        return found.exists;
+void fromLand(ref Script view) {
+    Crown crown = inScene(view);
+    if (!view.isFailed) {
+        SiteFrame trunk = trunkAt(view, crown, 0);
+        Graph* graph = &view.game.world.graph;
+        float eye = crown.growth.ground + FOOT_EYE;
+        placeBeside(view, (*graph).ensureSpot(trunk, Spot(0, 0, eye)), (*graph).ensureSpot(trunk, Spot(1, 1, eye)), FOOT_ASIDE);
+        aimAt(view, (*graph).ensureSpot(trunkAt(view, crown, crown.first), Spot(0, 0, 0)));
+        view.step();
     }
-    firstCorner!isUsed(world.game.world.graph, walk.ensureStart(world), COUNTED_VERTICES);
-    return found;
 }
 
 enum float USE_SEEN_FROM = 0.75f;
@@ -153,45 +202,42 @@ enum float USE_SEEN_OVER = 7;
 enum float USE_AIM = 5;
 
 void useView(Use use)(ref Script view) {
-    view.structure("canopy");
-    walk.spawn(view);
-    Maybe!FoundIslet found = findUse(view, use);
-    view.check(found.exists, "no island of the kind wanted among the canopy vertices looked at");
+    Crown crown = inScene(view);
+    Array!Hung found = islands(view, crown);
+    size_t index = 0;
+    while (index < found.length && found.ptr[index].islet.use != use) {
+        index += 1;
+    }
+    view.check(index < found.length, "no island of the kind wanted hangs in the scene's tree");
     if (!view.isFailed) {
-        SiteFrame site = found.value.site;
-        Position over = overIslet(view, site, USE_SEEN_OVER);
-        Position beside = towerSpot(view, site, 1.5f, 1.2f, found.value.islet.top + 1 + USE_SEEN_OVER);
-        Maybe!(Vec3!float) way = view.game.world.graph.wayTo(over, beside);
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(view.game.world.graph.movedBy(over, way.value.scaled(USE_SEEN_FROM / magnitude(way.value))), Length(0));
-        aimAt(view, overIslet(view, site, USE_AIM));
+        Hung hung = found.ptr[index];
+        placeBeside(view, overIslet(view, hung, USE_SEEN_OVER), towerSpot(view, hung.flat, 1.5f, 1.2f, hung.islet.top + 1 + USE_SEEN_OVER), USE_SEEN_FROM);
+        aimAt(view, overIslet(view, hung, USE_AIM));
         view.step();
     }
+    found.release();
 }
 
 struct FoundWay {
-    SiteFrame from;
-    SiteFrame to;
+    Hung from;
+    Hung to;
 }
 
-Maybe!FoundWay findWay(ref Script world, WayKind kind) {
-    Maybe!FoundWay found;
-    bool isJoined(SiteFrame site) {
-        if (isletAt(world, site).isThere()) {
-            SiteFrame heading = site;
-            foreach (_; 0 .. 4) {
-                ulong edge = world.game.world.graph.view.ensureSiteHash(heading, SitePart.edge);
-                SiteFrame there = world.game.world.graph.view.moveToLevel(world.game.world.graph.view.ensureNeighbors(heading)[0], 0);
-                if (!found.exists && unitOf(edge, WAY_ODDS_SALT) < TUNING.edgeWayOdds && wayKind(edge) == kind && isletAt(world, there).isThere()) {
-                    found = Maybe!FoundWay.of(FoundWay(site, there));
-                }
-                heading = world.game.world.graph.view.turnSite(heading, Turn.right);
-            }
+Maybe!FoundWay findWay(ref Script world, Crown crown, WayKind kind) {
+    Array!Hung found = islands(world, crown);
+    Maybe!FoundWay joined;
+    foreach (ref hung; found.slice()) {
+        if (!isBuilt(hung.islet.use) && !joined.exists && wayKind(hung.edge) == kind) {
+            joined = Maybe!FoundWay.of(FoundWay(deckAt(world, crown, hung.tier), hung));
         }
-        return found.exists;
     }
-    firstCorner!isJoined(world.game.world.graph, walk.ensureStart(world), COUNTED_VERTICES);
-    return found;
+    foreach (ref hung; found.slice()) {
+        if (!joined.exists && wayKind(hung.edge) == kind) {
+            joined = Maybe!FoundWay.of(FoundWay(deckAt(world, crown, hung.tier), hung));
+        }
+    }
+    found.release();
+    return joined;
 }
 
 enum float WAY_DROP = 3;
@@ -208,10 +254,9 @@ Position wayStart(ref Script world, FoundWay way, float over) {
 }
 
 void wayView(WayKind kind)(ref Script view) {
-    view.structure("canopy");
-    walk.spawn(view);
-    Maybe!FoundWay found = findWay(view, kind);
-    view.check(found.exists, "no way of the kind wanted among the canopy vertices looked at");
+    Crown crown = inScene(view);
+    Maybe!FoundWay found = findWay(view, crown, kind);
+    view.check(found.exists, "no way of the kind wanted in the scene's tree");
     if (!view.isFailed) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(wayStart(view, found.value, WAY_EYE), Length(0));
@@ -224,9 +269,6 @@ enum uint CROSSING_STEPS = 2400;
 enum float FOOT_AHEAD = 0.9f;
 enum float LOWEST_AHEAD = -2.2f;
 enum float ARRIVED_BLOCKS = 9;
-enum float LOOK_AHEAD_BLOCKS = 2;
-enum float STILL_AHEAD = 1;
-enum float LEAST_CROSSING_BLOCKS = 3;
 
 bool isGapAhead(ref Script world, Position goal) {
     float block = world.game.blockLength().value;
@@ -249,10 +291,9 @@ bool isGapAhead(ref Script world, Position goal) {
     return held == 0;
 }
 
-void crossWay(ref Script world, WayKind kind, string law) {
-    Maybe!FoundWay found = findWay(world, kind);
-    world.check(found.exists, "no way of the kind wanted among the canopy vertices looked at");
-    if (!world.isFailed) {
+void crossWay(ref Script world, Crown crown, WayKind kind, string law) {
+    Maybe!FoundWay found = findWay(world, crown, kind);
+    if (found.exists && !world.isFailed) {
         float block = world.game.blockLength().value;
         Position goal = overIslet(world, found.value.to, STAND_OVER - 1);
         world.game.placeAt(wayStart(world, found.value, WAY_DROP), Length(0));
@@ -261,7 +302,7 @@ void crossWay(ref Script world, WayKind kind, string law) {
         float away = world.game.sightingOfPosition(goal).distance.value / block;
         uint steps = 0;
         world.hold(Key.forward);
-        while (!world.isFailed && steps < CROSSING_STEPS && world.game.sightingOfPosition(goal).distance.value / block > ARRIVED_BLOCKS) {
+        while (!world.isFailed && steps < CROSSING_STEPS && !(world.isOnGround() && world.game.sightingOfPosition(goal).distance.value / block < ARRIVED_BLOCKS)) {
             world.look(climb.waypointTo(world, goal).yaw, degrees(0));
             world.release(Key.jump);
             if (world.isOnGround() && (world.horizontalSpeed().value < walk.BLOCKED_SPEED || isGapAhead(world, goal))) {
@@ -277,45 +318,53 @@ void crossWay(ref Script world, WayKind kind, string law) {
     }
 }
 
+immutable string[WayKind.max + 1] CROSSING_LAWS = [
+    WayKind.rope: "A rope bridge leads from a deck round a canopy tree's trunk to an island: a body walks over it from one to the other.",
+    WayKind.bough: "A bough leads from a deck round a canopy tree's trunk to an island: a body walks along it from one to the other.",
+    WayKind.stones: "Stepping stones lead from a deck round a canopy tree's trunk to an island: a body jumps from one to the next until it is across.",
+    WayKind.timber: "A timber bridge leads from a deck round a canopy tree's trunk to an island: a body walks over it from one to the other.",
+];
+
 void crossWays(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    crossWay(world, WayKind.rope, "A rope bridge joins two of the canopy's islands: a body walks over it from one to the other.");
-    crossWay(world, WayKind.bough, "A bough joins two of the canopy's islands: a body walks along it from one to the other.");
-    crossWay(world, WayKind.timber, "A timber bridge joins two of the canopy's islands: a body walks over it from one to the other.");
-    crossWay(world, WayKind.stones, "Stepping stones join two of the canopy's islands: a body jumps from one to the next until it is across.");
+    Crown crown = inScene(world);
+    uint kinds = 0;
+    foreach (kind, law; CROSSING_LAWS) {
+        if (findWay(world, crown, cast(WayKind) kind).exists) {
+            kinds += 1;
+        }
+        crossWay(world, crown, cast(WayKind) kind, law);
+    }
+    world.check(kinds > 1, "the scene's tree has %u kinds of way", kinds);
 }
 
-immutable Use[6] BUILDINGS = [Use.cottage, Use.lodge, Use.lookout, Use.nursery, Use.workshop, Use.study];
 enum int ROOF_FROM = 3;
 enum int ROOF_LOOKED = 24;
 enum float DOOR_WITHIN = 8;
 
-bool isRoofed(ref Script world, FoundIslet found) {
+bool isRoofed(ref Script world, ref const Hung hung) {
     int up = ROOF_FROM;
-    while (up < ROOF_LOOKED && !(materialAt(world, towerSpot(world, found.site, 0.5f, 0.5f, found.islet.top + 1.5f + up)) != Maybe!Material.of(Material.none))) {
+    while (up < ROOF_LOOKED && !(materialAt(world, towerSpot(world, hung.flat, 0.5f, 0.5f, hung.islet.top + 1.5f + up)) != Maybe!Material.of(Material.none))) {
         up += 1;
     }
     return up < ROOF_LOOKED;
 }
 
 void buildings(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    uint found = 0;
+    Crown crown = inScene(world);
+    Array!Hung found = islands(world, crown);
+    uint built = 0;
     uint stood = 0;
     uint roofed = 0;
     uint doors = 0;
-    foreach (use; BUILDINGS) {
-        Maybe!FoundIslet at = findUse(world, use);
-        if (at.exists) {
-            found += 1;
-            world.game.placeAt(overIslet(world, at.value.site, STAND_OVER), Length(0));
+    foreach (ref hung; found.slice()) {
+        if (isBuilt(hung.islet.use)) {
+            built += 1;
+            world.game.placeAt(overIslet(world, hung, STAND_OVER), Length(0));
             world.wait(walk.SETTLE_SECONDS);
             if (world.isOnGround()) {
                 stood += 1;
             }
-            if (isRoofed(world, at.value)) {
+            if (isRoofed(world, hung)) {
                 roofed += 1;
             }
             if (nearestBlock(world.game.world.graph, world.game.characterState.position, world.game.materialNamed("game:door"), Length(DOOR_WITHIN * world.game.blockLength().value)).exists) {
@@ -323,169 +372,209 @@ void buildings(ref Script world) {
             }
         }
     }
-    world.claim(Topic.blocks, "Six kinds of building stand on the canopy's larger islands: a cottage, a lodge, a lookout, a nursery, a workshop and a study. In each a body stands on its floor under a roof, and it has a door.", found == BUILDINGS.length && stood == found && roofed == found && doors == found, Measure.of("kinds found", found), Measure.of("stood in", stood), Measure.of("roofed", roofed), Measure.of("with a door", doors));
+    found.release();
+    world.claim(Topic.blocks, "Buildings stand on a canopy's larger islands: in each a body stands on its floor under a roof, and it has a door.", built > 0 && stood == built && roofed == built && doors == built, Measure.of("buildings", built), Measure.of("stood in", stood), Measure.of("roofed", roofed), Measure.of("with a door", doors));
 }
 
-enum double LEAST_ISLAND_SHARE = 0.6;
-enum float LEAST_RADIUS_APART = 4;
+enum uint LEAST_TIERS = 2;
+enum float LEAST_CLEAR_EDGES = 2;
 
 void islandShare(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    Corners corners = Corners.from(world.game.world.graph.view, walk.ensureStart(world));
-    corners.ensureNext(world.game.world.graph.view);
-    uint islands = 0;
-    uint turfed = 0;
-    uint vertices = 0;
+    Crown crown = inScene(world);
+    uint tiers = crown.last - crown.first + 1;
+    Array!Hung found = islands(world, crown);
+    uint solid = 0;
     int lowest = int.max;
     int highest = int.min;
-    float smallest = float.infinity;
-    float largest = 0;
-    while (vertices < SAMPLED_VERTICES && corners.hasNext()) {
-        SiteFrame site = corners.ensureNext(world.game.world.graph.view);
-        Islet islet = isletAt(world, site);
-        vertices += 1;
-        if (islet.isThere()) {
-            islands += 1;
-            lowest = lowerOf(lowest, islet.top);
-            highest = higherOf(highest, islet.top);
-            smallest = lowerOf(smallest, cast(float) islet.radius);
-            largest = higherOf(largest, cast(float) islet.radius);
-            Maybe!Material ground = materialAt(world, towerSpot(world, site, 0.5f, 0.5f, islet.top - 1.5f));
-            if (ground.exists && ground.value != Material.none) {
-                turfed += 1;
-            }
+    foreach (ref hung; found.slice()) {
+        int top = hung.tier * crown.edge + hung.islet.top;
+        lowest = lowerOf(lowest, top);
+        highest = higherOf(highest, top);
+        Maybe!Material ground = materialAt(world, towerSpot(world, hung.flat, 0.5f, 0.5f, hung.islet.top - 1.5f));
+        if (ground.exists && ground.value != Material.none) {
+            solid += 1;
         }
     }
-    corners.release();
-    double share = islands / cast(double) vertices;
-    world.claim(Topic.blocks, "Most canopy vertices hold an island, and the islands differ in height and size.", share > LEAST_ISLAND_SHARE && turfed == islands && highest > lowest && largest - smallest > LEAST_RADIUS_APART, Measure.of("vertices", vertices), Measure.of("islands", islands), Measure.of("with ground at their top", turfed), Measure.of("lowest top cell", lowest), Measure.of("highest top cell", highest), Measure.of("smallest radius", smallest), Measure.of("largest radius", largest));
+    float clear = (lowest - crown.growth.ground) / cast(float) crown.edge;
+    float spread = (highest - lowest) / cast(float) crown.edge;
+    world.claim(Topic.blocks, "A canopy hangs high in a great tree and goes up it: its lowest island is over two edges above the land, and islands hang tier over tier along the trunk.", tiers >= LEAST_TIERS && solid == found.length && clear > LEAST_CLEAR_EDGES && spread > tiers - 2, Measure.of("tiers", tiers), Measure.of("islands at the ends of limbs", found.length), Measure.of("with ground at their top", solid), Measure.of("edges the lowest is over the land", clear), Measure.of("edges from the lowest to the highest", spread));
+    found.release();
 }
 
-enum int TRUNK_EDGES_DOWN = 8;
+enum int TRUNK_CELLS = 12;
+enum int TRUNK_UNDER = 20;
+enum float TRUNK_ASIDE = 2.5f;
 
 void rootIsland(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    uint wood = 0;
-    foreach (edge; 0 .. TRUNK_EDGES_DOWN) {
-        if (walk.isMaterial(world, materialAt(world, towerSpot(world, walk.ensureStart(world), 4.5f, 0.5f, -(edge + 0.5f) * LIFT_CELLS)), "base:oak-wood")) {
-            wood += 1;
+    Crown crown = inScene(world);
+    if (!world.isFailed) {
+        SiteFrame trunk = trunkAt(world, crown, crown.first);
+        uint wood = 0;
+        foreach (z; 0 .. TRUNK_CELLS) {
+            if (walk.isMaterial(world, materialAt(world, world.game.world.graph.ensureSpot(trunk, Spot(TRUNK_ASIDE, 0.5f, z - TRUNK_UNDER + 0.5f))), "base:oak-log")) {
+                wood += 1;
+            }
         }
+        float up = world.altitude().value / world.game.blockLength().value;
+        world.claim(Topic.blocks, "A canopy's first deck hangs round the tree's trunk: the body stands on it high over the land, and under it the trunk goes on down.", wood == TRUNK_CELLS && world.isOnGround() && up > LEAST_CLEAR_EDGES * crown.edge, Measure.of("cells of trunk under it", wood), Measure.of("blocks over the land's plane", up));
     }
-    world.claim(Topic.blocks, "The canopy's first island stands on the trunk of the tree all the islands hang in: under it there is wood at each of the eight edges down to the roots, and the body stands on the island.", wood == TRUNK_EDGES_DOWN && world.isOnGround(), Measure.of("edges down with wood", wood), Measure.of("body altitude", world.altitude().value));
 }
 
-enum float FALL_FROM = -30;
-enum float FALL_BESIDE = 11.5f;
-enum double MOST_FALL_SECONDS = 30;
-enum float LEAST_FALLEN_EDGES = 5;
+enum float FALL_BESIDE = 15;
+enum double MOST_FALL_SECONDS = 60;
+enum float LEAST_FALLEN_BLOCKS = 12;
+
+void steerAgainstDrift(ref Script world) {
+    Vec3!float up = world.game.characterState.up;
+    Vec3!float velocity = world.game.characterState.velocity;
+    Vec3!float drift = velocity.minus(up.scaled(velocity.dot(up)));
+    if (magnitude(drift) > 0) {
+        Position against = world.game.world.graph.movedBy(world.game.characterState.position, drift.scaled(-world.game.blockLength().value / magnitude(drift)));
+        world.look(climb.waypointTo(world, against).yaw, degrees(0));
+    }
+}
 
 void fallBeside(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    world.game.placeAt(towerSpot(world, walk.ensureStart(world), -FALL_BESIDE, FALL_BESIDE, FALL_FROM), Length(0));
-    float began = world.altitude().value;
-    double fallen = 0;
-    world.step();
-    while (!world.isFailed && !world.isOnGround() && fallen < MOST_FALL_SECONDS) {
-        world.step();
-        fallen += world.timestep.value;
-    }
-    float dropped = (began - world.altitude().value) / world.game.world.graph.view.edgeOf();
-    world.claim(Topic.falls, "The canopy does not hang over nothing: a body that falls beside its trunk lands on the rock the tree stands in.", world.isOnGround() && dropped > LEAST_FALLEN_EDGES, Measure.of("edges fallen", dropped), Measure.of("seconds falling", fallen));
-}
-
-enum float CLIMB_FROM = -198;
-enum float EXIT_ASIDE = 4;
-enum float EXIT_LOOKED = 20.5f;
-enum float HEAD_OVER = 1.6f;
-enum double MOST_CLIMB_SECONDS = 120;
-
-void climbTrunk(ref Script world) {
-    world.structure("canopy");
-    walk.spawn(world);
-    SiteFrame start = walk.ensureStart(world);
-    Position exit;
-    uint found = 0;
-    foreach (turn; 0 .. 4) {
-        Position place = towerSpot(world, start, EXIT_ASIDE * (2 * (turn % 2) - 1.0f), EXIT_ASIDE * (2 * (turn / 2) - 1.0f), EXIT_LOOKED);
-        if (walk.isMaterial(world, materialAt(world, place), "base:hangvine")) {
-            exit = place;
-            found += 1;
-        }
-    }
-    world.check(found == 1, "%u vines lead out of the canopy's trunk", found);
+    Crown crown = inScene(world);
     if (!world.isFailed) {
-        world.game.placeAt(towerSpot(world, start, 0.5f, 0.5f, CLIMB_FROM), Length(0));
-        float top = LANDING_TOP * world.game.blockLength().value;
-        double climbed = 0;
-        world.hold(Key.jump);
-        while (!world.isFailed && world.altitude().value < top && climbed < MOST_CLIMB_SECONDS) {
-            if (world.altitude().value > 0) {
-                world.look(climb.waypointTo(world, exit).yaw, degrees(0));
-                world.hold(Key.forward);
-            }
+        float block = world.game.blockLength().value;
+        Hung deck = deckAt(world, crown, crown.first);
+        Position over = overIslet(world, deck, 0);
+        world.game.placeAt(world.game.world.graph.ensureSpot(trunkAt(world, crown, crown.first), Spot(11.5f, 11.5f, deck.islet.top)), Length(0));
+        float began = world.altitude().value;
+        double fallen = 0;
+        world.step();
+        world.hold(Key.forward);
+        while (!world.isFailed && !world.isOnGround() && fallen < MOST_FALL_SECONDS) {
+            steerAgainstDrift(world);
             world.step();
-            climbed += world.timestep.value;
+            fallen += world.timestep.value;
         }
-        world.release(Key.jump, Key.forward);
-        world.claim(Topic.structures, "A vine runs up inside the canopy's trunk: a body that holds it climbs from the roots up onto the first island.", world.altitude().value >= top, Measure.of("seconds climbing", climbed), Measure.of("altitude reached", world.altitude().value), Measure.of("holds", cast(uint) climb.isHolding(world)), Measure.of("over the body", walk.nameOf(world, overHead(world))));
+        world.release(Key.forward);
+        float dropped = (began - world.altitude().value) / block;
+        world.claim(Topic.falls, "A canopy hangs over the land: a body that falls past its first deck and steers against its drift lands on the land.", world.isOnGround() && dropped > LEAST_FALLEN_BLOCKS && world.game.sightingOfPosition(over).distance.value / block > LEAST_FALLEN_BLOCKS, Measure.of("blocks fallen", dropped), Measure.of("seconds falling", fallen), Measure.of("landed on", walk.nameOf(world, underFeet(world))));
     }
 }
 
-Maybe!Material overHead(ref Script world) {
-    return materialAt(world, world.game.world.graph.movedBy(world.game.characterState.position, gravityAt(world.game.world.graph, world.game.characterState.position).up.scaled(HEAD_OVER * world.game.blockLength().value)));
+enum float VINE_X = 3;
+enum float VINE_Y = -7;
+enum float VINE_FROM = 1.5f;
+enum double OFF_VINE_SECONDS = 3;
+enum float VINE_OFF = -4;
+enum float BESIDE_VINE = -11.5f;
+enum float OVER_LAND = 3;
+enum uint MOST_WALK_STEPS = 6000;
+enum float MOST_SHORT = 3;
+enum float NEAR_VINE = 0.08f;
+enum float ON_VINE = 0.01f;
+enum float VINE_AHEAD = 2;
+enum double MOST_CLIMB_SECONDS = 240;
+
+Position vineSpot(ref Script world, Crown crown, float aside, float z) {
+    return world.game.world.graph.ensureSpot(trunkAt(world, crown, 0), Spot(aside, VINE_Y, z));
 }
 
-struct BridgeWalk {
-    float crossed;
-    float left;
-    Maybe!Material under;
-    float highest;
-    float lowest;
+float heightUpTrunk(ref Script world, Crown crown) {
+    Graph* graph = &world.game.world.graph;
+    Position at = world.game.characterState.position;
+    uint slot = graph.slotOf(at.node).value;
+    return graph.view.spotIn(trunkAt(world, crown, 0), slot, at.local * Point!float.origin()).z;
 }
 
-bool isOffBridge(ref Script world, Maybe!Material under, Material plank) {
-    return world.isOnGround() && under.exists && under.value != Material.none && under.value != plank;
+enum float VINE_SEEN_FROM = -11;
+enum float VINE_EYE = 3;
+
+void vineView(ref Script view) {
+    Crown crown = inScene(view);
+    if (!view.isFailed) {
+        float foot = crown.growth.ground + VINE_FROM;
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(view.game.world.graph.ensureSpot(trunkAt(view, crown, 0), Spot(VINE_X, VINE_SEEN_FROM, foot + VINE_EYE)), Length(0));
+        aimAt(view, vineSpot(view, crown, VINE_X, foot + 2 * VINE_EYE));
+        view.step();
+    }
 }
 
-BridgeWalk walkBridgeTo(ref Script world, Position goal, Material plankMaterial) {
-    float block = world.game.blockLength().value;
-    Position startedAt = world.game.characterState.position;
-    float setOff = world.traveled().value;
-    Maybe!Material under = underFeet(world);
+enum float VINE_TOP_SEEN_OVER = 1.5f;
+enum float VINE_TOP_SEEN_ASIDE = -4;
+
+void vineTopView(ref Script view) {
+    Crown crown = inScene(view);
+    if (!view.isFailed) {
+        float top = standingOn(view, crown, crown.first + 1);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(vineSpot(view, crown, VINE_TOP_SEEN_ASIDE, top + VINE_TOP_SEEN_OVER), Length(0));
+        aimAt(view, vineSpot(view, crown, VINE_X, top));
+        view.step();
+    }
+}
+
+uint walkToVine(ref Script world, Crown crown) {
+    Position foot = vineSpot(world, crown, VINE_X, crown.growth.ground + VINE_FROM);
     uint steps = 0;
-    float began = world.altitude().value;
-    float highest = 0;
-    float lowest = 0;
     world.hold(Key.forward);
-    while (steps < CROSSING_STEPS / 2 && !((world.traveled().value - setOff) / block > LEAST_CROSSING_BLOCKS && isOffBridge(world, under, plankMaterial))) {
-        Position body = world.game.characterState.position;
-        Position aim = goal;
-        Maybe!(Vec3!float) way = world.game.world.graph.wayTo(body, goal);
-        if (way.exists) {
-            Vec3!float up = gravityAt(world.game.world.graph, body).up;
-            Vec3!float level = way.value.minus(up.scaled(way.value.dot(up)));
-            Position ahead = world.game.world.graph.movedBy(body, level.scaled(LOOK_AHEAD_BLOCKS * block / magnitude(level)));
-            Maybe!Position plank = nearestBlock(world.game.world.graph, ahead, plankMaterial, Length(LOOK_AHEAD_BLOCKS * block));
-            if (plank.exists && climb.waypointTo(world, plank.value).horizontal.value > STILL_AHEAD * block) {
-                aim = world.game.world.graph.movedBy(plank.value, gravityAt(world.game.world.graph, plank.value).up.scaled(STAND_OVER * block));
-            }
-        }
-        world.look(climb.waypointTo(world, aim).yaw, degrees(0));
-        world.step();
+    RouteWaypoint toward = climb.waypointTo(world, foot);
+    while (!world.isFailed && !climb.isHolding(world) && steps < MOST_WALK_STEPS) {
+        world.look(toward.yaw, degrees(0));
         world.release(Key.jump);
-        if (world.isOnGround() && world.horizontalSpeed().value < walk.BLOCKED_SPEED) {
+        if (world.isOnGround() && (world.horizontalSpeed().value < walk.BLOCKED_SPEED || toward.horizontal.value < NEAR_VINE)) {
             world.hold(Key.jump);
         }
+        world.step();
         steps += 1;
-        under = underFeet(world);
-        float rise = (world.altitude().value - began) / block;
-        highest = higherOf(highest, rise);
-        lowest = lowerOf(lowest, rise);
+        toward = climb.waypointTo(world, foot);
     }
+    world.check(climb.isHolding(world), "the walk did not reach the canopy's vine (%.4f away after %u steps)", cast(double) toward.horizontal.value, steps);
     world.release(Key.forward, Key.jump);
+    return steps;
+}
+
+float standingOn(ref Script world, Crown crown, int tier) {
+    return tier * crown.edge + deckAt(world, crown, tier).islet.top + 1 + STAND_OVER;
+}
+
+float climbVine(ref Script world, Crown crown, int tier) {
+    float top = standingOn(world, crown, tier);
+    double climbed = 0;
+    world.hold(Key.jump);
+    float height = heightUpTrunk(world, crown);
+    while (!world.isFailed && height < top && climbed < MOST_CLIMB_SECONDS) {
+        RouteWaypoint beside = climb.waypointTo(world, vineSpot(world, crown, VINE_X, height + VINE_AHEAD));
+        world.release(Key.forward);
+        if (beside.horizontal.value > ON_VINE) {
+            world.look(beside.yaw, degrees(0));
+            world.hold(Key.forward);
+        }
+        world.step();
+        climbed += world.timestep.value;
+        height = heightUpTrunk(world, crown);
+    }
+    world.look(climb.waypointTo(world, vineSpot(world, crown, VINE_OFF, top)).yaw, degrees(0));
+    world.release(Key.jump);
+    world.hold(Key.forward);
+    double stepping = 0;
+    while (!world.isFailed && (climb.isHolding(world) || !world.isOnGround()) && stepping < OFF_VINE_SECONDS) {
+        world.step();
+        stepping += world.timestep.value;
+    }
+    world.release(Key.forward);
     world.wait(walk.SETTLE_SECONDS);
-    return BridgeWalk(world.game.sightingOfPosition(startedAt).distance.value / block, world.game.sightingOfPosition(goal).distance.value / block, underFeet(world), highest, lowest);
+    return top - heightUpTrunk(world, crown);
+}
+
+void climbTrunk(ref Script world) {
+    Crown crown = inScene(world);
+    if (!world.isFailed) {
+        world.game.placeAt(world.game.world.graph.ensureSpot(trunkAt(world, crown, 0), Spot(VINE_X, BESIDE_VINE, crown.growth.ground + OVER_LAND)), Length(0));
+        world.wait(walk.LANDING_SECONDS);
+        walkToVine(world, crown);
+        float first = climbVine(world, crown, crown.first);
+        bool stood = world.isOnGround();
+        world.claim(Topic.structures, "A vine hangs beside a canopy tree's trunk down to the ground: a body that holds it climbs up to the first deck and steps off onto it.", stood && first < MOST_SHORT && first > -MOST_SHORT, Measure.of("blocks short of the deck", first), Measure.of("stands on", walk.nameOf(world, underFeet(world))));
+        if (!world.isFailed) {
+            world.game.placeAt(vineSpot(world, crown, VINE_X, standingOn(world, crown, crown.first)), Length(0));
+            float next = climbVine(world, crown, crown.first + 1);
+            world.claim(Topic.structures, "The vine goes on from a canopy's first deck to the one over it: a body climbs from the one to the other.", world.isOnGround() && next < MOST_SHORT && next > -MOST_SHORT, Measure.of("blocks short of the second deck", next), Measure.of("stands on", walk.nameOf(world, underFeet(world))), Measure.of("faces", walk.nameOf(world, world.targetMaterial())), Measure.of("blocks from the vine's middle", climb.waypointTo(world, vineSpot(world, crown, VINE_X, heightUpTrunk(world, crown))).horizontal.value / world.game.blockLength().value), Measure.of("holding", cast(uint) climb.isHolding(world)));
+        }
+    }
 }

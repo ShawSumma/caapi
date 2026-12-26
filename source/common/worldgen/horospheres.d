@@ -50,7 +50,7 @@ enum float DESCENT_ALTITUDE = 2.0f;
 enum float DESCENT_TOLERANCE = 1e-3f;
 enum double DESCENT_TIE_SLACK = 1 + 1e-3;
 enum double DESCENT_TIE_FLOOR = 1e-3;
-enum float COLUMN_REACH_EDGES = 1.5f;
+enum float COLUMN_REACH_EDGES = 2.0f;
 enum ulong REDRAW_SALT = 0x5245_4452_4157;
 enum float THIN_SHIELD = -0.1f;
 enum float THICK_SHIELD = 0.1f;
@@ -137,6 +137,7 @@ struct HorosphereKind {
     MaybeIndex!ubyte dropsKind;
     ubyte dropsEdges;
     float footSpread = 0;
+    float crown = 0;
 }
 
 HorosphereKind plainKind(Fill fill) {

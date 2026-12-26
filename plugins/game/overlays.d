@@ -8,6 +8,7 @@ import base.stdio : printed;
 import base.units : Time;
 import base.vector3 : dot, magnitude;
 import client.drawing : ScreenPoint;
+import common.character.controller : MovementMode;
 import common.material : has;
 import common.perception : CHANNEL_COUNT, DIALS, MOST_SENSES;
 import contract.material : Material;
@@ -25,7 +26,7 @@ import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isPlaceReady
 import plugins.game.finishing : finishAt, finishedName;
 import plugins.game.game : AimKind, Game, Mineable, NOTE_SECONDS;
 import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, FINISHED_CAPACITY, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, markTitle, rgba, stackName, wrapLines;
-import plugins.game.input : CAP_CAPACITY, Controls, keyCap, keyLabel;
+import plugins.game.input : CAP_CAPACITY, Controls, keyCap;
 import plugins.game.journal : hasJournalNews;
 import plugins.game.marks : MARK_REACH, route;
 import plugins.game.mining : requiredTierOf, toolFor;
@@ -156,21 +157,28 @@ void buildCold(ref Hud hud, ref const Game game) {
 }
 
 void buildUnseen(ref Hud hud, ref const Game game, ref const Controls controls) {
+    char[LINE_CAPACITY] buffer;
+    size_t length = 0;
     if (hasUnseen(game)) {
-        unseenLine(hud, controls, "New on the map", Action.map);
+        length += unseenKey(controls, "Map", Action.map, buffer[]).length;
     }
     if (hasJournalNews(game)) {
-        unseenLine(hud, controls, "New in the journal", Action.journal);
+        if (length > 0) {
+            length += printed(buffer[length .. $], "  ").length;
+        }
+        length += unseenKey(controls, "Journal", Action.journal, buffer[length .. $]).length;
+    }
+    if (length > 0) {
+        const(char)[] line = buffer[0 .. length];
+        Panel panel = hud.openPanel(Anchor.topRight, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
+        hud.row(panel, line, DIM);
     }
 }
 
-void unseenLine(ref Hud hud, ref const Controls controls, const(char)[] what, Action opens) {
-    char[LINE_CAPACITY] buffer;
+const(char)[] unseenKey(ref const Controls controls, const(char)[] what, Action opens, char[] buffer) {
     char[CAP_CAPACITY] cap;
     const(char)[] key = keyCap(controls.bindings.keys[opens].slice(), cap[]);
-    const(char)[] line = printed(buffer[], "%.*s %.*s", cast(int) what.length, what.ptr, cast(int) key.length, key.ptr);
-    Panel panel = hud.openPanel(Anchor.topRight, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
-    hud.row(panel, line, GOLD);
+    return printed(buffer, "%.*s %.*s", cast(int) what.length, what.ptr, cast(int) key.length, key.ptr);
 }
 
 void buildMiningRing(ref Hud hud, ref const Game game) {
@@ -189,18 +197,26 @@ void buildMiningRing(ref Hud hud, ref const Game game) {
 void buildMode(ref Hud hud, ref const Game game) {
     if (game.rules == Rules.creative) {
         char[LINE_CAPACITY] buffer;
-        string mode = MODE_TITLES[game.mode];
-        size_t length = printed(buffer[], "Creative, %.*s", cast(int) mode.length, mode.ptr).length;
+        size_t length = 0;
+        if (game.mode != MovementMode.walk) {
+            string mode = MODE_TITLES[game.mode];
+            length = printed(buffer[], "%.*s", cast(int) mode.length, mode.ptr).length;
+        }
         foreach (index, ref preset; game.loaded.lenses.presets.slice()) {
             if (index > 0 && game.isSeeing(cast(uint) index)) {
                 char[NAME_CAPACITY] named;
                 const(char)[] name = displayName(preset.name, named[]);
-                length += printed(buffer[length .. $], ", %.*s", cast(int) name.length, name.ptr).length;
+                if (length > 0) {
+                    length += printed(buffer[length .. $], ", ").length;
+                }
+                length += printed(buffer[length .. $], "%.*s", cast(int) name.length, name.ptr).length;
             }
         }
-        const(char)[] line = buffer[0 .. length];
-        Panel panel = hud.openPanel(Anchor.topLeft, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
-        hud.row(panel, line, DIM);
+        if (length > 0) {
+            const(char)[] line = buffer[0 .. length];
+            Panel panel = hud.openPanel(Anchor.topLeft, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
+            hud.row(panel, line, DIM);
+        }
     }
 }
 
@@ -417,7 +433,7 @@ void buildCarried(ref Hud hud, ref const Game game) {
     }
 }
 
-float buildHotbar(ref Hud hud, ref const Game game, ref const Controls controls) {
+float buildHotbar(ref Hud hud, ref const Game game) {
     const(Inventory)* inventory = &game.inventory;
     float side = hud.hotbarSide();
     float gap = hud.padding();
@@ -427,8 +443,6 @@ float buildHotbar(ref Hud hud, ref const Game game, ref const Controls controls)
     foreach (slot; 0 .. HOTBAR_SLOTS) {
         Box box = Box(left + slot * (side + gap), top, side, side);
         hud.stackCell(box, inventory.slots[slot], PANEL);
-        const(char)[] key = hud.fitting(keyLabel(controls.bindings.keys[Action.slot1 + slot].slice()), side / 2);
-        hud.text(box.x + gap, box.y, key, faded(WHITE, 0.6f));
         if (slot == inventory.selected) {
             hud.outline(box, NEEDLE_THICKNESS * hud.scale, GOLD);
         }

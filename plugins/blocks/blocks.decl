@@ -30,7 +30,6 @@ kind blocks-materials {
     road: one -> material
     sidewalk: one -> material
     marking: one -> material
-    leaves: one -> material
     trunk: one -> material
     basin: one -> material
     water: one -> material
@@ -76,6 +75,7 @@ kind blocks-materials {
     crystals: some -> material "what the hollows under the service rooms are lined with"
     shrubs: some -> material
     park-trees: some -> great-tree "what is planted in the great parks"
+    street-tree: one -> great-tree "what is planted along the streets and on the squares"
     beds: some -> material
     graffiti: some -> material
     palettes: some -> subway-palette

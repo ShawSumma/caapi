@@ -39,6 +39,8 @@ enum float GRAVITY_FALLOFF = 0.15f;
 enum float COLUMN_GRAVITY_REACH = 0.8f;
 enum float COLUMN_GRAVITY_FULL = 0.55f;
 enum float COLUMN_GRAVITY_RISE = 0.3f;
+enum float CROWN_GRAVITY_FROM = 2.5f;
+enum float CROWN_GRAVITY_WHOLE = 2.8f;
 enum float HANGING_HOLD = 1.5f;
 enum float HANGING_RELEASE = 0.5f;
 enum float HANGING_FADE = 0.1f;
@@ -204,7 +206,8 @@ float columnGravityShare(ref const Horospheres horospheres, ref const Horosphere
         if (horospheres.isSunken(near.horosphere)) {
             height = -height;
         }
-        return smoothRamp(height, 0, COLUMN_GRAVITY_RISE) * (1 - smoothRamp(columnDistanceOf(near, point), COLUMN_GRAVITY_FULL, COLUMN_GRAVITY_REACH));
+        float widened = horospheres.recordOf(near.horosphere).crown * smoothRamp(height, CROWN_GRAVITY_FROM, CROWN_GRAVITY_WHOLE);
+        return smoothRamp(height, 0, COLUMN_GRAVITY_RISE) * (1 - smoothRamp(columnDistanceOf(near, point), COLUMN_GRAVITY_FULL + widened, COLUMN_GRAVITY_REACH + widened));
     }
 }
 

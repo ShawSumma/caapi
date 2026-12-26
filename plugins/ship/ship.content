@@ -208,7 +208,7 @@ recipe stalk-planks { seconds: 1, at -> game:workbench-station, produces -> base
 recipe stalk-charcoal { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> fern-stalk }
 
 great-tree ochre-oak {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     least-trunk: 11
     most-trunk: 16
@@ -220,7 +220,7 @@ great-tree ochre-oak {
 }
 
 great-tree ochre-birch {
-    wood -> base:birch-wood
+    wood -> base:birch-log
     leaves -> base:birch-leaves
     least-trunk: 10
     most-trunk: 15
@@ -350,7 +350,7 @@ insight three-moon-compound {
 }
 
 recipe forge-meteoric-steel { seconds: 3, at -> game:anvil-station, produces -> base:steel, consumes -> meteoric-iron { count: 3 } }
-ware meteor-pickaxe { color: #9c988c, mining-tier: 6, equips: tool, about: "Faster than a steel pickaxe. Breaks everything a steel pickaxe does." }
+ware meteor-pickaxe { color: #9c988c, mining-tier: 6, equips: tool, about: "Breaks everything a steel pickaxe does." }
 recipe make-meteor-pickaxe { seconds: 27, at -> game:anvil-station, produces -> meteor-pickaxe, consumes -> [meteoric-iron { count: 81 } base:steel { count: 27 }] }
 recipe smelt-meteoric-iron { seconds: 2, at -> game:furnace-station, produces -> game:iron-bar { yield: 3 }, consumes -> meteoric-iron }
 
@@ -520,7 +520,7 @@ ship-materials materials {
     signal-lamp -> game:signal-lamp
     weight-band -> weight-band
     decks -> [base:sandstone base:wood-planks base:basalt]
-    furnitures -> [base:birch-wood base:oak-wood base:gabbro]
+    furnitures -> [base:birch-planks base:wood-planks base:gabbro]
     seats -> [base:dyed-carpet base:dyed-carpet base:slate]
     metals -> [base:steel base:steel base:steel]
     papers -> [base:limestone base:plaster base:ferric-sandstone]
@@ -544,7 +544,7 @@ ship-materials materials {
     mast-stone -> base:gabbro
     tower-stone -> base:dolomite
     sunlight -> base:sunlight
-    grove-wood -> base:birch-wood
+    grove-wood -> base:birch-log
     grove-leaves -> base:birch-leaves
     town-wall -> base:steel
     town-roof -> base:concrete
@@ -568,4 +568,16 @@ ship-materials materials {
     crops -> [base:fern base:flower base:moss base:thornbush]
     light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:book-finder]
     middle-shop -> [game:workbench game:furnace game:anvil]
+    arch -> ochre-arch
+}
+
+great-tree ochre-arch {
+    wood -> base:oak-log
+    leaves -> base:oak-leaves
+    uneven: 0.25
+    limbs -> [
+        { }
+        { angle: 62, spread: 14, length: 1, width: 0.55, tip: 0.5, wander: 7, elevation: 12, steer: 5, tip-leaves: 4.2 }
+        { count: 3, from: 0.35, angle: 48, spread: 12, length: 0.55, shorter: 0.3, width: 0.6, tip: 0.7, twig-leaves: 2.8, tip-leaves: 3.8 }
+    ]
 }

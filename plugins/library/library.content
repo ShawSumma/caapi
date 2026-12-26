@@ -19,10 +19,10 @@ area hall-area { title: "Reading hall", within -> library-area }
 area atrium-area { title: "Atrium", within -> library-area }
 
 library-materials materials {
-    frame -> base:spruce-wood
+    frame -> base:spruce-planks
     ceiling -> base:plaster
     lamp -> base:light-panel
-    table -> base:oak-wood
+    table -> base:wood-planks
     stair -> base:marble
     well -> base:glass
     partition -> base:plaster
@@ -48,7 +48,7 @@ library-materials materials {
     weight -> base:steel
     placed -> base:ferric-sandstone
     tallies -> [tally-none tally-once tally-twice tally-thrice]
-    floors -> [base:wood-planks base:spruce-wood base:marble base:dyed-carpet]
+    floors -> [base:wood-planks base:spruce-planks base:marble base:dyed-carpet]
     books -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
     rooms -> [
         timber-room
@@ -75,7 +75,7 @@ library-materials materials {
 }
 
 library-void void-materials {
-    shelf -> base:spruce-wood
+    shelf -> base:spruce-planks
     step -> base:wood-planks
     lamp -> base:light-panel
     star -> base:light-panel
@@ -113,10 +113,10 @@ library-room timber-room {
         { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
-        { material -> base:oak-wood, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
-        { material -> base:birch-wood, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
-        { material -> base:spruce-wood, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
-        { material -> base:maple-wood, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:oak-log, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:birch-log, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:spruce-log, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:maple-log, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
         { material -> base:wood-planks, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
     ]
 }
@@ -130,9 +130,9 @@ library-room hardwood-room {
         { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
         { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
-        { material -> base:cherry-wood, x: 1, y: 2, wide: 6, z: 2, tall: 2 }
-        { material -> base:jungle-wood, x: 1, y: 4, wide: 6, z: 2, tall: 2 }
-        { material -> base:acacia-wood, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
+        { material -> base:cherry-log, x: 1, y: 2, wide: 6, z: 2, tall: 2 }
+        { material -> base:jungle-log, x: 1, y: 4, wide: 6, z: 2, tall: 2 }
+        { material -> base:acacia-log, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
     ]
 }
 
@@ -272,9 +272,9 @@ library-room reading-room {
     floor -> base:carpet
     light -> base:light-panel
     pieces -> [
-        { material -> base:spruce-wood, x: 1, y: 1, wide: 7, tall: 3 }
+        { material -> base:spruce-planks, x: 1, y: 1, wide: 7, tall: 3 }
         { x: 1, y: 1, wide: 7, z: 2 }
-        { material -> base:oak-wood, x: 3, y: 4, wide: 3 }
+        { material -> base:wood-planks, x: 3, y: 4, wide: 3 }
         { material -> base:dyed-carpet, x: 2, y: 4 }
         { material -> base:dyed-carpet, x: 6, y: 4 }
         pamphlet
@@ -290,8 +290,8 @@ library-room childrens-corner {
         { x: 1, y: 1, wide: 7 }
         { x: 1, y: 2, deep: 4 }
         { material -> base:carpet, x: 3, y: 4, wide: 3, deep: 2, z: 0 }
-        { material -> base:birch-wood, x: 3, y: 4 }
-        { material -> base:birch-wood, x: 5, y: 5 }
+        { material -> base:birch-planks, x: 3, y: 4 }
+        { material -> base:birch-planks, x: 5, y: 5 }
     ]
 }
 
@@ -302,8 +302,8 @@ library-room meeting-room {
     light -> base:light-panel
     pieces -> [
         { material -> base:lime-brick, x: 2, y: 3, wide: 5, deep: 3 }
-        { material -> base:spruce-wood, x: 3, y: 2, wide: 3 }
-        { material -> base:spruce-wood, x: 3, y: 6, wide: 3 }
+        { material -> base:spruce-planks, x: 3, y: 2, wide: 3 }
+        { material -> base:spruce-planks, x: 3, y: 6, wide: 3 }
         pamphlet
     ]
 }
@@ -314,10 +314,10 @@ library-room carrels {
     floor -> base:wood-planks
     light -> base:light-panel
     pieces -> [
-        { material -> base:oak-wood, x: 1, y: 2, deep: 6 }
-        { material -> base:oak-wood, x: 2, y: 1, wide: 6 }
-        { material -> base:spruce-wood, x: 1, y: 4, wide: 2, tall: 2 }
-        { material -> base:spruce-wood, x: 4, y: 1, deep: 2, tall: 2 }
+        { material -> base:wood-planks, x: 1, y: 2, deep: 6 }
+        { material -> base:wood-planks, x: 2, y: 1, wide: 6 }
+        { material -> base:spruce-planks, x: 1, y: 4, wide: 2, tall: 2 }
+        { material -> base:spruce-planks, x: 4, y: 1, deep: 2, tall: 2 }
     ]
 }
 
@@ -328,8 +328,8 @@ library-room office {
     light -> base:light-panel
     pieces -> [
         { material -> base:steel, x: 1, y: 1, wide: 3, tall: 2 }
-        { material -> base:oak-wood, x: 3, y: 4, wide: 3 }
-        { material -> base:spruce-wood, x: 4, y: 5 }
+        { material -> base:wood-planks, x: 3, y: 4, wide: 3 }
+        { material -> base:spruce-planks, x: 4, y: 5 }
         { material -> base:steel, x: 1, y: 5, deep: 2, tall: 2 }
         pamphlet
     ]
@@ -357,10 +357,10 @@ library-room storage {
     floor -> base:concrete
     light -> base:light-panel
     pieces -> [
-        { material -> base:oak-wood, x: 1, y: 1, wide: 2, deep: 2, tall: 2 }
-        { material -> base:spruce-wood, x: 5, y: 1, wide: 2 }
-        { material -> base:oak-wood, x: 1, y: 5, deep: 2, tall: 3 }
-        { material -> base:spruce-wood, x: 3, y: 6 }
+        { material -> base:wood-planks, x: 1, y: 1, wide: 2, deep: 2, tall: 2 }
+        { material -> base:spruce-planks, x: 5, y: 1, wide: 2 }
+        { material -> base:wood-planks, x: 1, y: 5, deep: 2, tall: 3 }
+        { material -> base:spruce-planks, x: 3, y: 6 }
     ]
 }
 
@@ -409,12 +409,12 @@ library-room stairs-deeper {
 }
 
 library-piece pamphlet { material -> game:pamphlet, x: 4, y: 4, z: 2 }
-library-piece shelf-row-1 { material -> base:spruce-wood, x: 1, y: 2, wide: 6, tall: 3 }
+library-piece shelf-row-1 { material -> base:spruce-planks, x: 1, y: 2, wide: 6, tall: 3 }
 library-piece shelf-books-1 { x: 1, y: 2, wide: 6, z: 2 }
-library-piece shelf-row-2 { material -> base:spruce-wood, x: 1, y: 4, wide: 6, tall: 3 }
+library-piece shelf-row-2 { material -> base:spruce-planks, x: 1, y: 4, wide: 6, tall: 3 }
 library-piece shelf-books-2 { x: 1, y: 4, wide: 6, z: 2 }
-library-piece shelf-row-3 { material -> base:spruce-wood, x: 1, y: 6, wide: 6, tall: 3 }
+library-piece shelf-row-3 { material -> base:spruce-planks, x: 1, y: 6, wide: 6, tall: 3 }
 library-piece shelf-books-3 { x: 1, y: 6, wide: 6, z: 2 }
-library-piece stair-shelf { material -> base:spruce-wood, x: 1, y: 7, wide: 3, tall: 3 }
+library-piece stair-shelf { material -> base:spruce-planks, x: 1, y: 7, wide: 3, tall: 3 }
 library-piece stair-books { x: 1, y: 7, wide: 3, z: 2 }
 library-piece stair-rail { material -> base:limestone, x: 2, y: 4, wide: 4 }

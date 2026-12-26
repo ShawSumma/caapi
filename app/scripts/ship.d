@@ -63,7 +63,7 @@ void shipGardens(ref Script world) {
             if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), "engine:air")) {
                 open += 1;
             }
-            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-wood")) {
+            if (walk.isMaterial(world, generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-log")) {
                 trees += 1;
             }
         }

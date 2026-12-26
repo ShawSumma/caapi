@@ -7,6 +7,7 @@ import contract.material : Material;
 import contract.sights : Leg, Sight, SightKind, SightRule, Sighting;
 import contract.site : Site, SitePart, Spot;
 import contract.tags : KindTag, kindNamed;
+import plugins.canopy.canopy : CANOPY_TAG, arrivalOver;
 import caves = plugins.caves.graph;
 import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
@@ -88,9 +89,13 @@ Sighting mouthSighting(Turtle vertex) {
     return Sighting(upright(vertex).site, Spot(BESIDE_MOUTH, BESIDE_MOUTH, height), Spot(0, 0, height - 2 * SIGHT_LIFT));
 }
 
-void declareMouth(const(Declare)* declare, Turtle vertex, const(char)[] title) {
-    Sight sight = {title: title, kind: SightKind.place, at: mouthSighting(vertex)};
+void declarePlace(const(Declare)* declare, const(char)[] title, Sighting at) {
+    Sight sight = {title: title, kind: SightKind.place, at: at};
     declare.sight(declare, &sight);
+}
+
+void declareMouth(const(Declare)* declare, Turtle vertex, const(char)[] title) {
+    declarePlace(declare, title, mouthSighting(vertex));
 }
 
 Sighting doorSighting(Turtle up) {
@@ -205,6 +210,16 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
     }
 }
 
+bool probeCanopy(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Turtle vertex = Turtle(api, site);
+    if (vertex.probeRising() != CANOPY_TAG) {
+        return false;
+    } else {
+        *seen = arrivalOver(vertex, dataOf!(const(Worlds)*)(data).canopy);
+        return true;
+    }
+}
+
 struct Sought {
     Find find;
     Land land;
@@ -286,6 +301,7 @@ void declareSought(const(Declare)* declare, ref const Land land) {
     seek(declare, "Ring of towers", &probeCrown, land);
     seek(declare, "Watchtower", &probeWatchtower, land);
     seek(declare, "Sinkhole", &probeSinkhole, land);
+    seek(declare, "Canopy", &probeCanopy, worlds);
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
     immutable string[3] titles = ["Buried bunker", "Buried lab", "Geode"];
     foreach (index, kind; kinds) {

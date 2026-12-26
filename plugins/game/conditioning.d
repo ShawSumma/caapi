@@ -19,9 +19,6 @@ enum Time CONDITIONING_DECAYS = Time(3600);
 enum float HEAVY_FROM = 1.0f;
 enum float HEAVIEST = 1.8f;
 enum float HEAVY_MINING_SLOWING = 0.5f;
-enum Time STRIP_LASTS = Time(600);
-enum float STRIP_JUMP_SHARE = 0.8f;
-enum string STRIP_WORN = "Motion strip on. You do not get dizzy, but you jump lower.";
 
 void buildConditioning(ref ContentGraph graph, ref Array!float paces) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
@@ -37,19 +34,6 @@ uint bandOf(float weight) {
 
 struct Conditioning {
     float[WEIGHT_BANDS] levels = 0;
-    Time stripLeft = Time(0);
-
-    bool isStripWorn() const {
-        return stripLeft > Time(0);
-    }
-
-    void wearOff(Time dt) {
-        if (stripLeft > dt) {
-            stripLeft = stripLeft - dt;
-        } else {
-            stripLeft = Time(0);
-        }
-    }
 
     float at(float weight) const {
         return levels[bandOf(weight)];

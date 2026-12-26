@@ -5,6 +5,7 @@ import contract.api : Api;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
+import plugins.ship.arches : arches, isArchGrove;
 import plugins.ship.auroras : MONU_SKIES, OCHRE_SKIES, auroras;
 import plugins.ship.clouds : clouds;
 import plugins.ship.materials : Materials;
@@ -496,6 +497,9 @@ void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const M
         ulong vertex = corner.probeHash(SitePart.vertex);
         if (!isFootAt(corner, risen) && !isTowerAt(vertex) && roll(vertex, HAZE_SALT) < HAZE_ODDS) {
             hazeBank(corner, vertex, vertex ^ hash, *moon.materials);
+        }
+        if (corner.probeOwns(SitePart.vertex) && corner.probeRelief() > 0 && !isFootAt(corner, risen) && !isTowerAt(vertex) && isArchGrove(corner)) {
+            arches(corner, moon.materials.arch);
         }
     }
     foreach (corner; cornersOf(face)) {

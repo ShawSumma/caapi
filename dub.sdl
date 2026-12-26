@@ -571,7 +571,7 @@ subPackage {
 	sourcePaths "plugins/ship"
 	excludedSourceFiles "plugins/ship/plugin.d"
 	importPaths
-	dependency "caapi:turtle" version="*"
+	dependency "caapi:tree" version="*"
 }
 
 subPackage {

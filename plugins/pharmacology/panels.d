@@ -44,9 +44,9 @@ import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.player : toggleReceptors;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
-import plugins.pharmacology.search : FoundCompound, cycleCatalogCell, gatherCompounds, isFoundBy, isWithinText, searchedText, startSearch, takeFound, toggleCatalogConjugation, toggleShape;
+import plugins.pharmacology.search : FoundCompound, cycleCatalogCell, gatherCompounds, isFoundBy, isWithinText, searchedText, startSearch, takeFound, toggleCatalogConjugation;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.state : CHOSEN_PLANTS, Compound, HISTORY_SAMPLES, LivingReading, Pharma, ReceptorsShown, Ripeness, ShapeFilter, Sight, chosen, chosenCompound, compounds, hasAssay, organism, pharma, pharmacy;
+import plugins.pharmacology.state : CHOSEN_PLANTS, Compound, HISTORY_SAMPLES, LivingReading, Pharma, ReceptorsShown, Ripeness, Sight, chosen, chosenCompound, compounds, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 import plugins.pharmacology.taps : TAP_HOLDS, Tapped;
@@ -85,6 +85,7 @@ enum Ratio HELD_SHOWN = Ratio(0.01f);
 enum Ratio TRACE_SHOWN = Ratio(0.05f);
 enum uint PLANTS_SHOWN = 3;
 enum uint LEAST_FEELING_BAR = 6;
+enum uint MOST_FOUND_SHOWN = 6;
 enum string WIDEST_HELD = "9.9 doses in the stomach, half gone in 999 s";
 enum string WIDEST_RECEPTOR = "100% full, sensitivity 100%, aftereffect 100%";
 immutable uint[SIGNAL_COUNT] SIGNAL_COLORS = [rgba(170, 200, 255, 255), rgba(255, 140, 200, 255), rgba(255, 210, 100, 255)];
@@ -505,34 +506,36 @@ const(char)[] foundLabel(ref const Game game, ref const FoundCompound found, cha
 
 void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, "Find a compound");
     const(char)[] wanted = searchedText(game);
     if (game.naming.exists && game.naming.value.owner == NameOwner.search) {
         buttonRow(hud, panel, typedName(game, buffer[]), Maybe!UiAction.init);
     } else if (wanted.length == 0) {
-        buttonRow(hud, panel, "Name: any", Maybe!UiAction.of(acting(&startSearch, 0)));
+        buttonRow(hud, panel, "Find a compound by name", Maybe!UiAction.of(acting(&startSearch, 0)));
     } else {
         buttonRow(hud, panel, printed(buffer[], "Name contains \"%.*s\"", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.of(acting(&startSearch, 0)));
     }
-    final switch (pharma(game).shape) {
-        case ShapeFilter.any:
-            buttonRow(hud, panel, "Shape: any", Maybe!UiAction.of(acting(&toggleShape, 0)));
-            break;
-        case ShapeFilter.drawn:
-            buttonRow(hud, panel, "Shape: as drawn at a book finder", Maybe!UiAction.of(acting(&toggleShape, 0)));
-            break;
+    if (wanted.length > 0) {
+        foundRows(hud, game, panel);
     }
+}
+
+void foundRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
     Array!FoundCompound found;
     gatherCompounds(game, found);
-    uint shown = 0;
+    uint matching = 0;
     foreach (index, ref compound; found.slice()) {
         if (isFoundBy(game, compound.molecule)) {
-            buttonRow(hud, panel, foundLabel(game, compound, buffer[]), Maybe!UiAction.of(acting(&takeFound, cast(uint) index)));
-            shown += 1;
+            if (matching < MOST_FOUND_SHOWN) {
+                buttonRow(hud, panel, foundLabel(game, compound, buffer[]), Maybe!UiAction.of(acting(&takeFound, cast(uint) index)));
+            }
+            matching += 1;
         }
     }
-    if (shown == 0) {
+    if (matching == 0) {
         hud.row(panel, "No matches.", DIM);
+    } else if (matching > MOST_FOUND_SHOWN) {
+        hud.row(panel, printed(buffer[], "%u more", matching - MOST_FOUND_SHOWN), DIM);
     }
     found.release();
 }

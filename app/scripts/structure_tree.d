@@ -1,6 +1,7 @@
 module app.scripts.structure_tree;
 
 import app.script : Script, degrees, materialNamed;
+import app.scripts.areatrees : GREAT_TREE_SIGHT, TreeColumn, treeNear;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.structure_library : CATALOG_LIFT, ENDLESS_SPOTS;
 import walk = app.scripts.walk;
@@ -8,7 +9,7 @@ import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
 import common.position : Position;
-import plugins.game.keys : Key;
+import contract.material : Material;
 import plugins.game.screens : isAddedShown;
 import plugins.pharmacology.bench : mutationOddsAt;
 import plugins.pharmacology.panels : buildBench;
@@ -39,22 +40,9 @@ void structureArborBench(ref Script world) {
     }
 }
 
-enum float TOP_ALTITUDE = 3.2f;
-enum float TRUNK_CLIMB = 0.1f;
-enum float NUDGE = 0.01f;
-enum uint MOST_NUDGES = 200;
+enum int TRUNK_LOOKED_CELLS = 72;
 
-immutable string[2] TREE_MATERIALS = ["base:oak-wood", "base:oak-leaves"];
-
-void approachBark(ref Script world) {
-    uint nudges = 0;
-    while (!world.isFailed && !walk.isOneOf(world, world.targetMaterial(), TREE_MATERIALS[]) && nudges < MOST_NUDGES) {
-        world.press(NUDGE / walk.NOCLIP_SPEED, Key.forward);
-        nudges += 1;
-    }
-    const(char)[] facing = walk.nameOf(world, world.targetMaterial());
-    world.check(walk.isOneOf(world, world.targetMaterial(), TREE_MATERIALS[]), "no tree ahead at altitude %.3f, facing %.*s", world.altitude().value, cast(int) facing.length, facing.ptr);
-}
+immutable string[2] TREE_MATERIALS = ["base:oak-log", "base:oak-leaves"];
 
 enum uint ALWAYS_TRUNK = 2;
 
@@ -83,11 +71,23 @@ void structureArborTop(ref Script world) {
 
 void structureTreetrunk(ref Script world) {
     world.defaultWorld();
-    world.mode(MovementMode.noclip);
-    approachBark(world);
-    while (!world.isFailed && world.altitude().value < TOP_ALTITUDE) {
-        world.press(TRUNK_CLIMB / walk.NOCLIP_SPEED, Key.jump);
-        approachBark(world);
+    walk.spawn(world);
+    walk.goToSight(world, GREAT_TREE_SIGHT);
+    Maybe!TreeColumn tree = treeNear(world, world.game.characterState.position);
+    world.check(tree.exists, "no great tree stands where the sight of one leads");
+    if (!world.isFailed) {
+        uint wood = 0;
+        uint gaps = 0;
+        foreach (height; 0 .. TRUNK_LOOKED_CELLS) {
+            Position at = walk.cellPosition(world, tree.value.base, 0, 0, tree.value.ground + height);
+            world.game.generateWithin(at, world.game.blockLength());
+            Maybe!Material held = walk.generatedAt(world, at);
+            if (walk.isMaterial(world, held, TREE_MATERIALS[0])) {
+                wood += 1;
+            } else if (held == Maybe!Material.of(Material.none)) {
+                gaps += 1;
+            }
+        }
+        world.claim(Topic.structures, "A great tree of Worlds holds its trunk all the way up: along its axis there is no gap for seventy blocks over the ground, and most of it is wood.", gaps == 0 && wood * 2 > TRUNK_LOOKED_CELLS, Measure.of("blocks looked at", TRUNK_LOOKED_CELLS), Measure.of("wood", wood), Measure.of("gaps", gaps));
     }
-    world.claim(Topic.structures, "A tree near the start of Worlds holds its trunk all the way up: rising beside it, bark or leaves are in reach at every step to more than three units up.", !world.isFailed, Measure.of("risen to", world.altitude().value));
 }

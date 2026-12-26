@@ -1,7 +1,7 @@
 extend material [
     base:oak-leaves base:birch-leaves base:spruce-leaves base:jungle-leaves base:acacia-leaves base:cherry-leaves base:maple-leaves base:willow-leaves
     base:grass base:lush-grass base:coarse-grass base:dry-grass base:mud-grass base:cave-grass
-    base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:cherry-wood base:maple-wood base:mushroom-stem base:flower-stem
+    base:oak-log base:birch-log base:spruce-log base:jungle-log base:acacia-log base:cherry-log base:maple-log base:mushroom-stem base:flower-stem
 ] { living }
 
 extend material in game:woods { tapped }
@@ -123,12 +123,6 @@ ware bulky-piece { color: #8c6e5a, icon: vial, about: "Used at a lab. Adds a bul
 ware inhaler { color: #bed2e6, icon: vial, about: "Click it with a dose in your inventory to fill it. An inhaled dose skips the stomach." }
 ware syringe { color: #dce6eb, icon: vial, about: "Click it with a dose in your inventory to fill it. An injection uses it up." }
 
-ware motion-strip {
-    color: #78b08c
-    fills -> game:motion-strip-role
-    about: "Use it to stop getting dizzy when you turn in a spinning place. You jump lower while it lasts."
-}
-
 ware assay-kit {
     color: #b4c8f0
     assays
@@ -139,7 +133,6 @@ ware assay-kit {
 recipe make-tag-reader { seconds: 3, at -> lab-station, produces -> game:tag-reader, consumes -> [game:lens game:copper-bar { count: 3 }] }
 recipe make-air-cell { seconds: 3, at -> lab-station, produces -> game:air-cell, consumes -> [base:glass { count: 3 } game:iron-bar] }
 recipe make-clockwork { seconds: 8, at -> lab-station, produces -> game:clockwork, consumes -> [game:logic-block base:steel { count: 6 }] }
-recipe make-motion-strip { seconds: 2, at -> lab-station, produces -> motion-strip { yield: 3 }, consumes -> [base:moss { count: 3 } conjugant] }
 
 station press-station { placed-as -> press }
 station lab-station { placed-as -> lab }

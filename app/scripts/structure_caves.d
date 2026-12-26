@@ -28,7 +28,7 @@ import geometry.honeycomb : CORNER_COUNT;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
 
-enum string WAY_DOWN_WOOD = "base:spruce-wood";
+enum string WAY_DOWN_WOOD = "base:spruce-planks";
 enum int WAY_DOWN_DECK_LOW = -6;
 enum int WAY_DOWN_DECK_HIGH = 5;
 enum uint WAY_DOWN_LEAST_DECK = 72;

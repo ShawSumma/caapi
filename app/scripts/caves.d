@@ -190,7 +190,7 @@ void foundIn(string name, string wanted, float depth, float rise, float back, do
     view.wait(SETTLE_SECONDS);
 }
 
-enum string COURT_TREE = "base:oak-wood";
+enum string COURT_TREE = "base:oak-log";
 enum uint MOST_TRUNK_CELLS = 8;
 enum float COURT_LIFT = 0.08f;
 enum float COURT_BACK = 0.14f;

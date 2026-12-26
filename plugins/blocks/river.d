@@ -2,7 +2,7 @@ module plugins.blocks.river;
 
 import contract.material : Material;
 import contract.site : SitePart, Span;
-import plugins.blocks.blocks : FRONT, Materials, ROAD_HALF, Root, SIDEWALK_WIDTH, isRiver;
+import plugins.blocks.blocks : FRONT, Materials, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, hasPaths, isRiver;
 import plugins.blocks.subway : Arm, Service;
 import plugins.turtle.turtle : Along, Turtle, at, mixed, roll, upright;
 
@@ -20,7 +20,7 @@ enum Span LANDING_WIDTH = Span(CHANNEL - 2, CHANNEL - 1);
 enum int CHORD = 4;
 enum int CHORD_END = 4;
 enum int PARAPET_PIER = 3;
-enum int PYLON = 7;
+enum int GIRDER_POSTS = 3;
 enum int RAIL = 2;
 enum int LAMP_POST = 4;
 
@@ -50,21 +50,36 @@ enum BridgeKind : ubyte {
     truss,
     arch,
     timber,
-    cable,
+    girder,
 }
 
 BridgeKind bridgeKindOf(Turtle edge) {
     return cast(BridgeKind)(mixed(edge.probeHash(SitePart.edge), BRIDGE_SALT) % (BridgeKind.max + 1));
 }
 
-void bridge(ref const Arm arm, int far, BridgeKind kind, ref const Materials materials) {
+Streets crossedBy(Turtle face, Turtle beside, ref const Root root) {
+    if (hasPaths(face, root.blocks.zoning) && hasPaths(beside, root.blocks.zoning)) {
+        return Streets.paths;
+    } else {
+        return Streets.paved;
+    }
+}
+
+void bridge(ref const Arm arm, int far, BridgeKind kind, Streets street, ref const Materials materials) {
     Span road = Span(far - ROAD_HALF + 1, far);
     Span walk = Span(road.low - SIDEWALK_WIDTH, road.low - 1);
     Span wide = Span(0, CHANNEL);
     Span edge = at(walk.low);
     arm.paint(Material.none, wide, Span(walk.low, far), at(0));
-    arm.paint(materials.road, wide, road, at(-1));
-    arm.paint(materials.sidewalk, wide, walk, Span(-1, 0));
+    final switch (street) {
+        case Streets.paved:
+            arm.paint(materials.road, wide, road, at(-1));
+            arm.paint(materials.sidewalk, wide, walk, Span(-1, 0));
+            break;
+        case Streets.paths:
+            arm.paint(materials.bench, wide, Span(walk.low, far), Span(-1, 0));
+            break;
+    }
     final switch (kind) {
         case BridgeKind.truss:
             truss(arm, wide, edge, materials);
@@ -75,8 +90,8 @@ void bridge(ref const Arm arm, int far, BridgeKind kind, ref const Materials mat
         case BridgeKind.timber:
             timber(arm, edge, materials);
             break;
-        case BridgeKind.cable:
-            cable(arm, wide, edge, materials);
+        case BridgeKind.girder:
+            girder(arm, wide, edge, materials);
             break;
     }
 }
@@ -100,12 +115,14 @@ void timber(ref const Arm arm, Span edge, ref const Materials materials) {
     arm.paint(materials.boreLight, at(CHANNEL), edge, at(LAMP_POST));
 }
 
-void cable(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
+void girder(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
     arm.paint(materials.frame, wide, edge, at(1));
-    arm.paint(materials.frame, at(CHANNEL - 1), edge, Span(1, PYLON));
-    foreach (across; 0 .. CHANNEL - 1) {
-        arm.paint(materials.frame, at(across), edge, at(across + 2));
+    int post = 0;
+    while (post <= CHANNEL) {
+        arm.paint(materials.frame, at(post), edge, Span(1, RAIL));
+        post += GIRDER_POSTS;
     }
+    arm.paint(materials.tunnelLight, at(CHANNEL), edge, at(RAIL + 1));
 }
 
 void truss(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
@@ -137,9 +154,10 @@ void river(Turtle corner, ref const Root root) {
         }
     }
     Turtle[2] edges = [corner, corner.right()];
+    Turtle[2] beside = [corner.left(), corner.right()];
     foreach (index, ref arm; arms) {
         if (arm.isRunning()) {
-            bridge(arm, far, bridgeKindOf(edges[index]), root.materials);
+            bridge(arm, far, bridgeKindOf(edges[index]), crossedBy(corner, beside[index], root), root.materials);
             if (!arms[1 - index].isRunning() && roll(own, LANDING_SALT) < LANDING_ODDS) {
                 landing(arm, root.materials);
             }

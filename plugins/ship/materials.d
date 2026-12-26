@@ -3,6 +3,7 @@ module plugins.ship.materials;
 import contract.binding : List, bound;
 import contract.content : Content;
 import contract.material : Material;
+import contract.trees : GreatTree;
 
 struct Materials {
     Material door;
@@ -59,6 +60,7 @@ struct Materials {
     List!(Material, CABIN_TRIMS) metals;
     List!(Material, CABIN_TRIMS) papers;
     Material weightBand;
+    GreatTree arch;
 }
 
 enum size_t CABIN_TRIMS = 3;

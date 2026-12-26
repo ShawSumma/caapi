@@ -56,7 +56,7 @@ void face(ref Game game, Position toward) {
 
 void tellNotFound(ref Game game, const(char)[] title) {
     char[NOTE_CAPACITY] buffer;
-    game.write(0, printed(buffer[], "Not found near the start: %.*s.", cast(int) title.length, title.ptr));
+    game.write(0, printed(buffer[], "Not found: %.*s.", cast(int) title.length, title.ptr));
 }
 
 bool goToSight(ref Game game, uint index, Arrival arrival) {
@@ -109,11 +109,7 @@ bool arriveAtSight(ref Game game, uint index, Arrival arrival) {
             arriveAt(game, target.value);
             face(game, probed.found.value.toward);
             char[NOTE_CAPACITY] buffer;
-            if (probed.corners > 0) {
-                game.write(0, printed(buffer[], "%.*s, the one nearest to the start.", cast(int) title.length, title.ptr));
-            } else {
-                game.write(0, printed(buffer[], "%.*s.", cast(int) title.length, title.ptr));
-            }
+            game.write(0, printed(buffer[], "%.*s.", cast(int) title.length, title.ptr));
             return true;
         }
     }

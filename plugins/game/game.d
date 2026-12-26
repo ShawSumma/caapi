@@ -1,6 +1,6 @@
 module plugins.game.game;
 
-import core.stdc.math : atan2f, atanhf, ceilf, coshf, expf, fabsf, floorf, sinhf, sqrtf, tanhf;
+import core.stdc.math : atan2f, atanhf, ceilf, coshf, fabsf, floorf, sinhf, tanhf;
 import base.array : Array;
 import base.bits : Bits;
 import base.hashmap : HashMap, Present;
@@ -58,7 +58,7 @@ import plugins.game.cheats : Cheat, CheatSection;
 import plugins.game.chipping : chipStep, chipTimeWith, isCutBy;
 import plugins.game.clockworks : Clockwork;
 import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stopClonesFrom, sweepClones, writtenSpool;
-import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN;
+import plugins.game.conditioning : Conditioning;
 import plugins.game.crafts : Crafting, advanceCrafting, cancelSeveral, cancelsFor, craftSeveral;
 import plugins.game.dropping : Dropped;
 import plugins.game.equipment : Power, hasPower, slotGiving;
@@ -150,11 +150,6 @@ struct Held {
 
 enum float FOOTING_PROBE_BLOCKS = 0.5f;
 enum float SPUN_FROM_WEIGHT = 0.5f;
-enum AngularSpeed TURNSICK_FROM = AngularSpeed(2.6f);
-enum Time TURNSICK_FADE = Time(0.35f);
-enum Ratio TURNSICK_WARP = Ratio(0.06f);
-enum Time TURNSICK_TRAIL = Time(0.12f);
-enum float TURNSICK_GONE = 0.02f;
 enum float MINING_SPEEDUP = 0.4f;
 
 enum size_t MOST_STATIONS = 32;
@@ -376,7 +371,6 @@ struct Game {
     Length traveled;
     Length altitude;
     Ratio comfort = Ratio(1);
-    Ratio turnsick = Ratio(0);
     @(Lasts.world) Conditioning conditioning;
     Acceleration cameraVerticalAcceleration;
     Length cameraAltitude;
@@ -854,21 +848,7 @@ struct Game {
         }
     }
 
-    bool wearStrip() {
-        if (inventory.held() != tables.roles.motionStripItem) {
-            return false;
-        } else {
-            inventory.spendHeld();
-            conditioning.stripLeft = STRIP_LASTS;
-            turnsick = Ratio(0);
-            Note made = {kind: NoteKind.told, label: STRIP_WORN};
-            post(made);
-            return true;
-        }
-    }
-
     void condition(Time dt) {
-        conditioning.wearOff(dt);
         if (isSpun()) {
             conditioning.build(characterState.pull.magnitude, footingPace(), dt);
         } else {
@@ -1250,7 +1230,7 @@ struct Game {
         }
         if (target.exists && isLayingLine(target.value)) {
             return placeBlock();
-        } else if ((target.exists && (offerHeld(target.value) || useTarget(target.value, coords))) || wearStrip() || consumeHeld() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
+        } else if ((target.exists && (offerHeld(target.value) || useTarget(target.value, coords))) || consumeHeld() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
             return true;
         } else {
             return placeBlock();
@@ -1505,23 +1485,10 @@ struct Game {
         world.cameraUp = camera.orientation.inverted().rotate(characterState.up);
         world.view = viewOf(perception, time, reveal.revealed, comfort, loaded.materials);
         world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
-        float sick = turnsick.value * comfort.value;
-        world.view.warp.strength += TURNSICK_WARP.value * sick;
-        world.view.afterimageTime = world.view.afterimageTime + TURNSICK_TRAIL * sick;
     }
 
     bool isSpun() const {
         return characterState.hold == Hold.declared && characterState.spin == Spin.spinning && !(characterState.pull.magnitude < SPUN_FROM_WEIGHT);
-    }
-
-    void feelTurn(Angle yaw, Angle pitch, Time dt) {
-        turnsick = Ratio(turnsick.value * expf(-(dt / TURNSICK_FADE).value));
-        if (turnsick.value < TURNSICK_GONE) {
-            turnsick = Ratio(0);
-        }
-        if (isSpun() && !conditioning.isStripWorn() && sqrtf(yaw.value * yaw.value + pitch.value * pitch.value) > TURNSICK_FROM.value * dt.value) {
-            turnsick = Ratio(1 - conditioning.at(characterState.pull.magnitude));
-        }
     }
 
     Position onCellCenter(Position at) const {
@@ -1563,7 +1530,6 @@ struct Game {
             worlds.stage = MenuStage.playing;
         }
         stepSpins(this);
-        feelTurn(input.yaw, input.pitch, dt);
         look(input.yaw, input.pitch);
         recordFrame(this, input.yaw + turnedAside.yaw, input.pitch + turnedAside.pitch, input.held, dt);
         turnedAside = Turned.init;
@@ -1577,9 +1543,6 @@ struct Game {
         settleReveal(this);
         CharacterConfig effective = character.effectiveFor(perception);
         effective.solid = bodySolid();
-        if (conditioning.isStripWorn()) {
-            effective.jumpHeight = effective.jumpHeight * STRIP_JUMP_SHARE;
-        }
         Stepped stepped;
         if (dolly.stage == DollyStage.gliding) {
             stepped = glide(this, effective, dt);

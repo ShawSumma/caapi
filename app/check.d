@@ -353,7 +353,7 @@ bool isDyestuff(ref const Tables tables, Item item) {
 
 bool isHeldTool(ref const Tables tables, Item item) {
     const(Roles)* roles = &tables.game.roles;
-    return isDyestuff(tables, item) || tables.game.worn().wearsOf(item) != Wears.nothing || item == roles.motionStripItem || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.shearsItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
+    return isDyestuff(tables, item) || tables.game.worn().wearsOf(item) != Wears.nothing || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.shearsItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {

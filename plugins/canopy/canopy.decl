@@ -1,5 +1,3 @@
-names ground [canopy:canopy canopy:trunk]
-
 kind canopy-timber {
     wall: one -> material
     post: one -> material
@@ -33,6 +31,5 @@ kind canopy-materials {
     plants: some -> material
     timbers: some -> canopy-timber
     trees: some -> great-tree "what is planted on the islands"
-    trunk: one -> great-tree "the trunk under the first island, and the limbs that leave it"
     crown: one -> great-tree "what grows from the sides of the limbs between the islands"
 }

@@ -487,7 +487,6 @@ void resetBody(ref Game game) {
     own.historyCount = 0;
     own.eating = Maybe!Eating.init;
     game.conditioning = Conditioning.init;
-    game.turnsick = Ratio(0);
     game.seeing = IdSet.init;
     game.undialAll();
 }

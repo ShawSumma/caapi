@@ -909,7 +909,7 @@ struct Hud {
         }
         float band = 0;
         if (!game.isOutsideWorld()) {
-            band = buildHotbar(this, game, controls);
+            band = buildHotbar(this, game);
             buildCompass(this, game, band);
             buildPoincareDisk(this, game);
         }

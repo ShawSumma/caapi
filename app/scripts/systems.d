@@ -160,7 +160,7 @@ Maybe!Placement trunkSide(ref Script world, Position near) {
 void tap(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    Maybe!Position wood = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed("base:oak-wood"), TAP_RINGS);
+    Maybe!Position wood = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed("base:oak-log"), TAP_RINGS);
     world.check(wood.exists, "no oak stands within %u hops of the start", TAP_RINGS);
     if (!world.isFailed) {
         world.game.generateWithin(wood.value, Length(TAP_LOOK));

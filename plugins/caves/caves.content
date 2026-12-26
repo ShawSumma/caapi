@@ -10,7 +10,7 @@ area caves-area { title: "Caves", under: caves:look }
 caves-materials materials {
     stair -> base:limestone
     lining -> base:fired-brick
-    drain -> base:spruce-wood
+    drain -> base:spruce-planks
     rubble -> base:gravel
     wells -> [city-well backrooms-well vaults-well]
     opening -> opening
@@ -363,7 +363,7 @@ caves-formation ember-teeth { growing: hanging, material -> base:ember-stone, fe
 caves-formation limestone-spikes { growing: hanging, material -> base:limestone, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
 caves-formation mist-spikes { growing: hanging, material -> base:mist-stone, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
 caves-formation marble-spikes { growing: hanging, material -> base:marble, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
-caves-formation oak-roots { growing: hanging, material -> base:oak-wood, fewest: 7, most: 7, shortest: 3.2, longest: 8, thinnest: 0.7, thickest: 1.2 }
+caves-formation oak-roots { growing: hanging, material -> base:oak-log, fewest: 7, most: 7, shortest: 3.2, longest: 8, thinnest: 0.7, thickest: 1.2 }
 caves-formation flower-roots { growing: hanging, material -> base:flower-stem, fewest: 7, most: 7, shortest: 3.2, longest: 8, thinnest: 0.7, thickest: 1.2 }
 
 caves-formation stalks { growing: standing, material -> base:mushroom-stem, fewest: 3, most: 3, shortest: 2.5, longest: 5, thinnest: 1.4, thickest: 1.4 }

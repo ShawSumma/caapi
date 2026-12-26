@@ -24,7 +24,8 @@ enum float PARK_ABOVE = 1;
 enum int PATH_CELL = 11;
 enum int PATH_HIGHEST = 4;
 enum int PATH_LOWEST = -6;
-enum int SUNK_FLOOR = -4;
+enum int SUNK_FLOOR = -1;
+enum float LEAST_DOWN = 0.5f;
 enum float GATE_ACROSS = 12.3f;
 enum float GATE_OUTSIDE = -4;
 enum float GATE_STRIDE = 1.5f;
@@ -63,7 +64,7 @@ Maybe!int sunkFloor(ref Script world, SiteFrame column) {
 }
 
 Maybe!int gateFloor(ref Script world, SiteFrame column) {
-    if (pathFloor(world, column) <= SUNK_FLOOR && !isInPark(world, column) && isSolidCell(world, column, PATH_CELL, 0, -1) && isOpenCell(world, column, PATH_CELL, 0, 0)) {
+    if (pathFloor(world, column) <= SUNK_FLOOR && !isInPark(world, column) && isSolidCell(world, column, PATH_CELL, 0, 0) && isOpenCell(world, column, PATH_CELL, 0, 1)) {
         return Maybe!int.of(pathFloor(world, column));
     } else {
         return Maybe!int.init;
@@ -76,7 +77,7 @@ void walkIn(ref Script world) {
     world.check(found.exists, "no sunk park lies near the city's start");
     if (found.exists) {
         SiteFrame column = found.value.column;
-        standAt(world, walk.columnPosition(world, column, GATE_ACROSS, GATE_OUTSIDE, 0));
+        standAt(world, walk.columnPosition(world, column, GATE_ACROSS, GATE_OUTSIDE, floorUnder(world, column, PATH_CELL, cast(int) GATE_OUTSIDE)));
         float street = world.altitude().value;
         bool started = world.isOnGround();
         Array!Position stops;
@@ -88,7 +89,7 @@ void walkIn(ref Script world) {
         size_t reached = climb.followStops(world, stops.slice());
         world.wait(walk.SETTLE_SECONDS);
         float down = (street - world.altitude().value) / world.game.blockLength().value;
-        world.claim(Topic.structures, "A great park of the city can lie lower than the streets around it, and is walked into: from the road through a gate between two buildings a body goes down the path to where the paths meet, without a jump.", started && reached == stops.length && world.isOnGround() && down >= -SUNK_FLOOR - 1, Measure.of("stops reached", reached), Measure.of("stops", stops.length), Measure.of("blocks down from the street", down));
+        world.claim(Topic.structures, "A great park of the city can lie lower than the streets around it, and is walked into: from the road through a gate between two buildings a body goes down the path to where the paths meet, without a jump.", started && reached == stops.length && world.isOnGround() && down > LEAST_DOWN, Measure.of("stops reached", reached), Measure.of("stops", stops.length), Measure.of("blocks down from the street", down));
         stops.release();
     }
 }

@@ -23,7 +23,7 @@ import plugins.game.usables : isUsable;
 
 enum uint GROWTH_STEPS = 5;
 enum size_t MOST_DISK_NODES = 1 << 14;
-enum float DISK_SHARE = 0.13f;
+enum float DISK_SHARE = 0.1f;
 enum float DISK_BAND = 1.2f;
 enum float DISK_FARTHEST_W = 200;
 enum float LINK_THICKNESS = 0.7f;

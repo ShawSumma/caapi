@@ -10,7 +10,6 @@ import common.character.controller : MovementMode;
 import common.color : SpectralFilter;
 import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialText;
 import contract.flags : Flags;
-import contract.sights : SightKind;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory;
 import plugins.game.crafts : advanceCrafting;
@@ -28,7 +27,6 @@ enum uint SENSE_COLUMNS = 44;
 enum string SET_MARK = " *";
 enum string EYE_ABOUT = "Light has 5 basic colors. Your eye has 3 receptors, and what each takes in is shown as one of the 3 lights of your screen. The shares say how much of each basic color a receptor takes in. Below 0% it takes that much away.";
 enum Time FINISHING_TIME = Time(1e6f);
-immutable string[SightKind.max + 1] GO_TITLES = [SightKind.place: "Go to a landmark", SightKind.ground: "Go to the landscape nearest to the start", SightKind.sought: "Go to the find nearest to the start"];
 immutable string[MovementMode.max + 1] MODE_TITLES = [MovementMode.walk: "Walking", MovementMode.fly: "Flying", MovementMode.noclip: "Flying through walls"];
 
 enum CheatGroup : ubyte {
@@ -42,11 +40,7 @@ enum CheatSection : ubyte {
     body,
     senses,
     places,
-    grounds,
-    finds,
 }
-
-static assert(CheatSection.finds - CheatSection.places == SightKind.max);
 
 void foldCheats(ref Game game, uint section) {
     CheatSection which = cast(CheatSection) section;
@@ -155,19 +149,16 @@ void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
         uint action = offered.ptr[index];
         return Choice(sightTitle(game, action), actOn(&goToArrival, action), markOf(false));
     }
-    foreach (kind, title; GO_TITLES) {
-        offered.clear();
-        foreach (index; 0 .. sightCount(game.world.graph)) {
-            Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
-            foreach (arrival; 0 .. Arrival.max + 1) {
-                if (sightAt(game.world.graph, index).kind == kind && arrivals.has(cast(Arrival) arrival)) {
-                    offerSight(game, offered, sightAction(index, cast(Arrival) arrival));
-                }
+    foreach (index; 0 .. sightCount(game.world.graph)) {
+        Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
+        foreach (arrival; 0 .. Arrival.max + 1) {
+            if (arrivals.has(cast(Arrival) arrival)) {
+                offerSight(game, offered, sightAction(index, cast(Arrival) arrival));
             }
         }
-        if (offered.length > 0 && isShown(hud, game, panel, title, cast(CheatSection)(CheatSection.places + kind))) {
-            choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
-        }
+    }
+    if (offered.length > 0 && isShown(hud, game, panel, "Go to a place", CheatSection.places)) {
+        choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
     }
     offered.release();
 }

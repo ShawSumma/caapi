@@ -28,7 +28,7 @@ skies-palette skies:pale { floor -> base:marble, step -> base:dolomite, accent -
 skies-palette skies:sand { floor -> base:sandstone, step -> base:ferric-sandstone, accent -> base:limestone, light -> base:sunlight }
 skies-palette skies:slate { floor -> base:slate, step -> base:diorite, accent -> base:marble, light -> base:light-panel }
 skies-palette skies:glass { floor -> base:glass, step -> base:wood-planks, accent -> base:steel, light -> base:sunlight }
-skies-palette skies:timber { floor -> base:glass, step -> base:spruce-wood, accent -> base:oak-wood, light -> base:light-panel }
+skies-palette skies:timber { floor -> base:glass, step -> base:spruce-planks, accent -> base:oak-log, light -> base:light-panel }
 
 skies-biome skies:frost-beds {
     paving -> base:slate
@@ -75,7 +75,7 @@ skies-biome skies:dry-beds {
 }
 
 great-tree skies:bare-spruce {
-    wood -> base:spruce-wood
+    wood -> base:spruce-log
     leaves -> base:snow
     least-trunk: 7
     most-trunk: 11
@@ -99,7 +99,7 @@ great-tree skies:cap-tree {
 }
 
 great-tree skies:blossom-tree {
-    wood -> base:cherry-wood
+    wood -> base:cherry-log
     leaves -> base:cherry-leaves
     least-trunk: 7
     most-trunk: 10
@@ -112,7 +112,7 @@ great-tree skies:blossom-tree {
 }
 
 great-tree skies:thorn-tree {
-    wood -> base:acacia-wood
+    wood -> base:acacia-log
     leaves -> base:acacia-leaves
     least-trunk: 6
     most-trunk: 9

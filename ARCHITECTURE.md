@@ -165,7 +165,9 @@ build/caapi --help
   and great trees. Its crust, thin crust and abyss bound the rock under it. A
   bare ground has no rock of its own, but an abyss gives it a bottom too.
 - Gravity comes from the nearest ground, except inside zones, which declare
-  their own down and weight (`zones.d`). Where zones overlap, the one declared
+  their own down and weight (`zones.d`). Close to an upright ground's trunk it
+  points along the trunk. A kind's `crownEdges` widens that pull high up, so that
+  what hangs round a crown is level. Where zones overlap, the one declared
   last wins (`isZoneOver`). A finished node whose zones went with a dropped tile
   gets them back when its pull is asked for (`isUnzoned`).
 - `burial.d` proves nodes buried or clear, so streaming can skip them.
@@ -303,14 +305,19 @@ build/caapi --help
   the body stands on the plain blocks for that step (`freed`).
 - A ray through plain blocks overlaps a little at the border of a chunk
   (`SEAM_OVERLAP`), so it cannot slip between two (`flat/seams`).
-- Texture grain is noise sampled at the middle of each texture pixel, or
-  smoothly when they are off (`Subpixels`). `subpixels_on` in `voxels.vert`
-  counts them along each side of a face: the same both ways, or fitted to the
-  sides' lengths so that they come out nearly square.
+- Texture grain is one tone for each whole texture pixel, or smooth when they are
+  off (`Subpixels`). `subpixels_on` in `voxels.vert` counts them along each side
+  of a face: the same both ways, or fitted to the sides' lengths so that they
+  come out nearly square. The default is 4 along a block, on blocks with even
+  edges.
 - A material's `noise` names the kind of its grain: a pattern and the share of
   each size of wave (`Pattern` in `material.d`, `grain_shade` in `voxels.frag`).
-  `grain` is how strong it is. Layered and streaked patterns follow the up of
-  the nearest ground (`is_across_upright`). The views `samplesstone` and
+  `grain` is how strong it is. Grain darkens a colour without graying it
+  (`surface_at`). Lined patterns are rolled from the place on the grid
+  (`lined_shade`), so they run on from block to block. Layered, streaked and
+  planked ones follow the up of the nearest ground. A barked one follows the log:
+  the mesher finds the way its wood runs on farthest (`grownAxis`). Planks are
+  boards with a tone each (`board_shade`). The views `samplesstone` and
   `samplesgrown` show a row of each.
 - The daylight on a face under a sea loses what the water over it absorbs
   (`depth_under_sea`), so deep water hides its bed. The light that wavers on it
@@ -469,7 +476,9 @@ world is in the files beside it. A new one needs a subpackage and a
 - `connector`: what joins two grounds. The tower, spiral, hall, hidden and
   paired styles are stairs round one upright line, fitted to the land at both
   ends. `course.d` holds the order of their treads. A spiral has a column or an
-  open middle (`centerOf`). The straight
+  open middle (`centerOf`). Of its four quarter turns, each also tried raised to
+  the land before its doors, a stair takes the one whose doors are least buried
+  (`seatedOn`). The straight
   style (`flight.d`) is an open walkway with low walls that leaves each ground
   through a cave mouth in an outcrop, under the grounds' own gravity. It tries
   the four ways from its foot in turn and keeps off whatever stands on either
@@ -499,11 +508,14 @@ world is in the files beside it. A new one needs a subpackage and a
   line there, so its floors stay flat however tall it is. Roads run between
   them. `lots.d` decides what each vertex holds: a building, or one of the
   parks, squares and car parks, by the shares of its district. `river.d` is a
-  channel with quays, bridges and landings. `subway.d` is one level of track
+  channel with quays, bridges and landings. A bridge between two parks carries a
+  plank path, any other a paved street (`crossedBy`). The trees of streets, lots
+  and parks are great trees of a small kind (`streetTree`), and a tile grows them
+  last, over what it has built. `subway.d` is one level of track
   under the streets. A line runs beside the edges round a chosen vertex. A
   station has its platforms by the track, a concourse over them and stairs to
   the street, and doors open into the wells. `parks.d` lays a park district as
-  one place: a field of paths, trees and hills, often sunk below the streets,
+  one place: a field of paths, trees and hills, often a little below the streets,
   with something of its own at each inner corner (`Feature`) and buildings on
   terraces around it. `service.d` is what lies behind the track: rooms under
   corners, walkways between them, and rarely a hollow of crystals below one.
@@ -523,7 +535,9 @@ world is in the files beside it. A new one needs a subpackage and a
 - `ship`: a lattice of cabins on cables, with trunks down to moons. `trunk.d` is
   the climb, `rooms.d` the cabins' rooms, whose power rooms are ordinary
   circuits. `moons.d` lays what stands on the moons, `towns.d` the paths and
-  houses of Monu, `clouds.d` and `auroras.d` what hangs over them.
+  houses of Monu, `clouds.d` and `auroras.d` what hangs over them. `arches.d`
+  grows Ochre's groves: great limbs that rise from the ground, arch over and go
+  back into it.
 - `library`, `vaults`, `arbor`, `palace`, `skies`: places.
   `skies` holds the terraces (`terraces.d`, stepped along the contours of a
   noise), the sculpture garden (`garden.d`, winding paths between beds that each
@@ -536,13 +550,17 @@ world is in the files beside it. A new one needs a subpackage and a
   stock rooms with racks of one biome's blocks. The arbor's
   vines are climbed by a ladder of pads, and its stair stops at the highest deck
   (`isLeadingToDeck`).
-- `canopy`: the top of one tree. Its trunk is a ground sunken under the canopy's
-  foot, and it stands in the canopy's own bottom rock. Each limb leads to the
-  neighbor nearer to that foot (`fromFoot`), so all belong to the one tree.
-  `plan.d` says from hashes which vertices and faces hold an island and what it
-  is for, `islets.d` lays them, `houses.d` their buildings, `ways.d` the four
-  kinds of way between them and `limbs.d` the limbs and the trunk, with a shaft
-  of vines up inside it.
+- `canopy`: a kind of great tree of its own (`canopy:tree`), found by chance as
+  the others are (`canopy-odds` in `worlds`). High up, each segment of its trunk
+  is a tier (`isTier`): a deck round the trunk, and islands at the ends of limbs
+  one edge out and in the middles of the faces between. `plan.d` says from hashes
+  what each island is for and how far it hangs above or below its deck. The tile
+  of a segment lays its whole tier (`growTier`), in the level plane at that
+  height. `islets.d` lays the islands, `houses.d` their buildings, `ways.d` the
+  four kinds of way between them and `limbs.d` the limbs. Pens measured against
+  each other share a node, so a face is laid from within one (`withinOneNode`). A
+  vine beside the trunk climbs from the ground to the last deck (`BesideTrunk`),
+  and the air over each deck is kept clear of leaves (`openedOver`).
 - `hollow`: a debug world inside a shell with a maze on it.
 - `base`: materials, terrain and tree forms.
 - `worlds`: the default world, which puts the rest in one space. It adds

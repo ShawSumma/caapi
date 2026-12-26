@@ -1,6 +1,8 @@
 module app.scripts.shipviews;
 
 import app.script : Script, degrees, materialNamed;
+import app.scripts.canopy : placeBeside;
+import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, isLongCut, liftedOver, nearestAtHeight, ontoMoon, ontoMoonUnder, walkMoon;
 import app.scripts.ochre : ochreTowerStair;
@@ -12,16 +14,20 @@ import app.trunks : Trunk, findTrunks;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Angle, Length;
+import client.hosting : probeRelief;
+import client.sights : ensureSpot, firstCorner, nearestBlock;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climatehere : ensureHorosphereHeight;
 import common.worldgen.horospheres : edgeOf;
-import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, turnSite;
-import contract.site : Turn;
+import common.worldgen.structure : SiteFrame, ensureSiteHash, forwarded, moveToLevel, siteOf, turnSite;
+import contract.material : Material;
+import contract.site : SitePart, Spot, Turn;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use;
 import plugins.game.keys : Key;
+import plugins.ship.arches : isArchSeed;
 
 enum float VENTS_LIFT_EDGES = 0.4f;
 enum double VENTS_PITCH = 15;
@@ -50,6 +56,65 @@ void ochreRoofs(ref Script view) {
         view.look(degrees(0), degrees(ROOFS_PITCH));
     }
     view.step();
+}
+
+enum uint GROVE_CORNERS = 3000;
+enum int GROVE_CREST = 24;
+enum int LEAST_CREST = 12;
+enum double GROVE_LOAD_SECONDS = 6;
+
+struct Grove {
+    SiteFrame up;
+    float relief = 0;
+    bool found;
+}
+
+Grove findGrove(ref Script world) {
+    MoonWalker walker = ontoMoon(world, 0);
+    Grove made;
+    if (!world.isFailed) {
+        Graph* graph = &world.game.world.graph;
+        bool isDrySeed(SiteFrame corner) {
+            return isArchSeed(graph.view.ensureSiteHash(corner, SitePart.vertex)) && graph.view.probeRelief(siteOf(corner), walker.moon) > 1;
+        }
+        Maybe!SiteFrame seed = firstCorner!isDrySeed(*graph, graph.horospheres.horosphere(walker.moon).foot, GROVE_CORNERS);
+        world.check(seed.exists, "no grove of arches grows within %u vertices of an Ochre's foot", GROVE_CORNERS);
+        if (seed.exists) {
+            made = Grove(graph.view.turnSite(seed.value, Turn.pitchUp), cast(float) graph.view.probeRelief(siteOf(seed.value), walker.moon), true);
+        }
+    }
+    return made;
+}
+
+void ochreGrove(float over, float away, float toward)(ref Script view) {
+    Grove grove = findGrove(view);
+    if (grove.found) {
+        Graph* graph = &view.game.world.graph;
+        placeBeside(view, (*graph).ensureSpot(grove.up, Spot(0, 0, grove.relief + over)), (*graph).ensureSpot(grove.up, Spot(1, 1, grove.relief + over)), away);
+        aimAt(view, (*graph).ensureSpot(grove.up, Spot(0, 0, grove.relief + toward)));
+        view.live();
+        view.wait(GROVE_LOAD_SECONDS);
+        view.step();
+    }
+}
+
+void ochreArches(ref Script world) {
+    Grove grove = findGrove(world);
+    if (grove.found) {
+        Material wood = world.game.materialNamed("base:oak-log");
+        int highest = 0;
+        foreach (up; 0 .. GROVE_CREST) {
+            Position at = world.game.world.graph.ensureSpot(grove.up, Spot(0, 0, grove.relief + up));
+            Length reach = Length(GROVE_CREST * world.game.blockLength().value);
+            world.game.generateWithin(at, reach);
+            if (nearestBlock(world.game.world.graph, at, wood, reach).exists) {
+                highest = up;
+            }
+        }
+        Position foot = world.game.world.graph.ensureSpot(grove.up, Spot(0, 0, grove.relief));
+        bool rooted = nearestBlock(world.game.world.graph, foot, wood, Length(LEAST_CREST / 2 * world.game.blockLength().value)).exists;
+        world.claim(Topic.structures, "Groves of great limbs grow on Ochre: a limb comes out of the ground there and arches high over it.", rooted && highest >= LEAST_CREST, Measure.of("wood at the grove's middle", rooted), Measure.of("blocks up with wood near", highest));
+    }
 }
 
 enum double WILD_STRIDE = 1.5;

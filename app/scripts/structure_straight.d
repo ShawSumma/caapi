@@ -504,7 +504,7 @@ PlannedReach tileStrokeReach(ref Script world) {
     Array!StrokeReached reached;
     Array!NodeId nodes;
     foreach (ref record; graph.structures.blueprint.tiles) {
-        if (record.state == TileState.live) {
+        if (record.state == TileState.live && isSweepTile(record)) {
             nodes.clear();
             foreach (run; record.painted.strokeRuns.slice()) {
                 foreach (ref stroke; record.painted.strokes.ptr[run.first .. run.first + run.count]) {

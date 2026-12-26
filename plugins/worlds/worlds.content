@@ -182,7 +182,7 @@ recipe worlds:smelt-pyrite { seconds: 3, at -> game:furnace-station, produces ->
 recipe worlds:roast-pyrite { seconds: 2, at -> game:furnace-station, produces -> base:sulfur { yield: 3 }, consumes -> caves:pyrite }
 recipe worlds:garnet-sieve { seconds: 2, at -> game:workbench-station, produces -> game:fine-sieve, consumes -> [game:sieve caves:garnet { count: 3 }] }
 
-ware worlds:corundum-pickaxe { color: #3a5cc0, mining-tier: 6, equips: tool, about: "As fast as a meteor pickaxe. Breaks everything a steel pickaxe does." }
+ware worlds:corundum-pickaxe { color: #3a5cc0, mining-tier: 6, equips: tool, about: "Breaks everything a steel pickaxe does." }
 recipe worlds:make-corundum-pickaxe { seconds: 27, at -> worlds:cutting-station, produces -> worlds:corundum-pickaxe, consumes -> [caves:corundum { count: 81 } base:steel { count: 27 }] }
 
 insight worlds:crystal-caves {
@@ -245,7 +245,7 @@ finds-materials worlds:finds {
 tower-materials worlds:towers {
     makes -> [
         { stone -> base:limestone, trim -> base:andesite, timber -> base:wood-planks, roof -> base:slate }
-        { stone -> base:andesite, trim -> base:limestone, timber -> base:spruce-wood, roof -> base:clay }
+        { stone -> base:andesite, trim -> base:limestone, timber -> base:spruce-planks, roof -> base:clay }
         { stone -> base:sandstone, trim -> base:dolomite, timber -> base:wood-planks, roof -> base:clay }
     ]
     water -> base:water

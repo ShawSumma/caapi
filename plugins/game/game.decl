@@ -47,7 +47,7 @@ kind found-tape {
     share: number 0.. = 1 "how often a found spool holds it, against the others"
 }
 
-extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:shears-role game:glider-role game:tag-reader-role game:air-cell-role game:altar-role game:votive-role game:clockwork-role]
+extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:collating-desk-role game:chisel-role game:shears-role game:glider-role game:tag-reader-role game:air-cell-role game:altar-role game:votive-role game:clockwork-role]
 
 kind air-layer {
     from: number?

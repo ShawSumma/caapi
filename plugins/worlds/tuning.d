@@ -21,6 +21,7 @@ import plugins.worlds.underground : GroundRules, RisenLibrary, Voids;
 struct Tuning {
     double riseOdds;
     double treeOdds;
+    double canopyOdds;
     double towerOdds;
     double crownOdds;
     double palaceOdds;

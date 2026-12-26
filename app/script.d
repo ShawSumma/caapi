@@ -51,7 +51,7 @@ enum uint STOCKED_COUNT = 999;
 
 immutable string[9] STOCKED_HOTBAR = [
     "base:wood-planks",
-    "base:oak-wood",
+    "base:oak-log",
     "base:oak-leaves",
     "base:fired-brick",
     "base:lime-brick",

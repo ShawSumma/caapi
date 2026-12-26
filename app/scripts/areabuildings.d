@@ -1,7 +1,7 @@
 module app.scripts.areabuildings;
 
 import app.script : Script;
-import app.scripts.areapaths : CHECK_MICROSECONDS, Cost, LIBRARY_AREA, SETTLED_SECONDS, areaOf, costAt, isOpenCell, isSolidCell, pathAt, pathOf, shown, upright;
+import app.scripts.areapaths : CHECK_MICROSECONDS, Cost, LIBRARY_AREA, SETTLED_SECONDS, areaOf, costAt, generatedCell, isOpenCell, isSolidCell, pathAt, pathOf, shown, upright;
 import app.scripts.citysides : SUBWAY_BALLAST, SUBWAY_BED, SUBWAY_MIDDLE, SUBWAY_PLATFORM, Sided, ensureSided, isEntrance, isStation;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.grounds : groundsAround;
@@ -163,7 +163,7 @@ enum float QUARTER_MIDDLE = 5.5f;
 enum int HALL_TABLE_Z = 1;
 enum int MIDDLE_FLOOR_Z = 0;
 enum int BEYOND_BALCONY = 9;
-enum string HALL_TABLE = "base:oak-wood";
+enum string HALL_TABLE = "base:wood-planks";
 
 struct HallTally {
     uint quarters;
@@ -245,10 +245,12 @@ bool isBuildingPath(ref const Game game, ref const AreaPath path) {
     }
 }
 
+immutable string[2] STREET_TREE = ["base:oak-log", "base:oak-leaves"];
+
 bool isRoomAt(ref Script world, SiteFrame column, int cell) {
     bool covered = false;
     foreach (z; CEILINGS_Z) {
-        covered = covered || isSolidCell(world, column, cell, cell, z);
+        covered = covered || (isSolidCell(world, column, cell, cell, z) && !walk.isOneOf(world, generatedCell(world, column, cell, cell, z), STREET_TREE[]));
     }
     return covered && isOpenCell(world, column, cell, cell, ROOM_FLOOR_Z);
 }

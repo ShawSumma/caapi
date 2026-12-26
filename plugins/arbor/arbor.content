@@ -2,14 +2,14 @@ area deck-area { title: "Tree deck", within -> grounds:great-tree-area }
 area stair-area { title: "Tree stairs", within -> grounds:great-tree-area }
 
 arbor-materials materials {
-    step -> base:spruce-wood
+    step -> base:spruce-planks
     deck -> base:wood-planks
-    post -> base:spruce-wood
+    post -> base:spruce-log
     lantern -> base:light-panel
     lawn -> base:grass
     bench -> pharmacology:bench
     vine -> base:willow-leaves
     ladder -> base:hangvine
-    hut -> base:birch-wood
+    hut -> base:birch-planks
     roof -> base:ferric-sandstone
 }

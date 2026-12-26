@@ -8,14 +8,12 @@ import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart, Spot;
 import plugins.backrooms.layout : ARRIVAL, ARRIVAL_TOWARD, Shaft, onFloor;
 import canopy = plugins.canopy.canopy;
-import plugins.canopy.plan : Root;
 import caves = plugins.caves.graph;
 import plugins.caves.routes : Entry, entryNear;
 import caveTables = plugins.caves.tables;
-import plugins.connector.connector : Connection, footTile, spreadFor;
-import plugins.connector.settings : Routing, Style;
+import plugins.connector.connector : Connection;
 import escher = plugins.escher.escher;
-import plugins.grounds.grounds : BACKROOMS_TAG, TREE_TAG, WILD_TAG, addKinds, resolveGrounds;
+import plugins.grounds.grounds : BACKROOMS_TAG, WILD_TAG, addKinds, resolveGrounds;
 import lattice = plugins.lattice.lattice;
 import hungMaze = plugins.lattice.maze;
 import palace = plugins.palace.palace;
@@ -34,10 +32,7 @@ import plugins.worlds.towers : towersOf;
 import plugins.worlds.tuning : Fixtures, Land, Tuning, Worlds;
 import plugins.worlds.underground : ESCHER_DROP, GroundRules, RisenLibrary, Voids, forcedRoute, sink, undergroundRoom;
 
-enum int TREE_EDGES = 1;
-enum uint TREE_RISE = 2;
-enum uint CANOPY_RISE = 5;
-enum int CANOPY_AWAY = 3;
+enum int SPAWN_EDGES = 1;
 enum int LANDMARK_RINGS = 6;
 enum int SINK_EDGES = 2;
 enum uint MOST_LANDMARK_TRIES = 64;
@@ -128,20 +123,15 @@ caves.Root mouthsOf(const(Declare)* declare, Turtle at, ref const Clear clear, r
         root.spawn = entry.surface.frame.probeHash(SitePart.vertex);
         declare.flatten(declare, entry.surface.frame.site);
     }
-    uint shown = 0;
     foreach (site; placed.sites[0 .. placed.count]) {
         Entry beside = entryNear(site.left().forward(SINK_EDGES), root);
         if (beside.found == Found.some) {
             root.forced.add(beside.surface.frame.probeHash(SitePart.vertex));
             declare.flatten(declare, beside.surface.frame.site);
-            if (shown == 0) {
-                declareMouth(declare, beside.surface.frame, "Cave near a landmark");
-                shown += 1;
-            }
         }
     }
     if (entry.found == Found.some) {
-        declareMouth(declare, entry.surface.frame, "Cave near the start");
+        declareMouth(declare, entry.surface.frame, "Cave");
     }
     return root;
 }
@@ -153,14 +143,6 @@ void addMaze(const(Declare)* declare, ref const Worlds worlds) {
     declare.lampKind(declare, lattice.MAZE_TAG, &hungMaze.maze!(Pass.lamps), &maze, hungMaze.Maze.sizeof);
     declare.foot(declare, lattice.MAZE_TAG, &hungMaze.mazeRoots, &maze, hungMaze.Maze.sizeof, hungMaze.rootSpread(worlds.tuning.mazeEdges));
     declare.look(declare, lattice.MAZE_TAG, hungMaze.MAZE_LOOK);
-}
-
-void addCanopy(const(Declare)* declare, ref const Worlds worlds) {
-    Connection climb = Connection.forced(Style.paired, Routing.routed, &worlds.groundTables.city.connector);
-    canopy.declareCanopy(declare, Root(0, &worlds.canopy));
-    declare.bears(declare, canopy.CANOPY_TAG, worlds.canopy.tuning.riserShare, canopy.RISER_EDGES);
-    declare.foot(declare, canopy.CANOPY_TAG, &footTile, &climb, Connection.sizeof, spreadFor(climb));
-    declareGround(declare, "Canopy", canopy.CANOPY_TAG, canopy.ARRIVAL, canopy.ARRIVAL_TOWARD);
 }
 
 void addEscher(const(Declare)* declare, ref const Worlds worlds) {
@@ -183,15 +165,12 @@ void world(const(Declare)* declare, Site site, const(void)* data) {
     addKinds(declare, tuning.riseOdds, tuning.treeOdds, &connection, Shaft.dropping, &worlds.groundTables);
     declare.rooted(declare, WILD_TAG);
     declare.risingKinds(declare, tuning.riseOdds);
+    canopy.declareCanopyTree(declare, tuning.canopyOdds, &worlds.canopy);
     addMaze(declare, *worlds);
     declare.worldLook(declare, SKY_LOOK);
-    Turtle tree = at.right().forward(TREE_EDGES);
-    declare.openHorosphere(declare, tree.site, TREE_TAG, TREE_RISE);
-    addCanopy(declare, *worlds);
-    canopy.openCanopy(declare, at.left().forward(CANOPY_AWAY), CANOPY_RISE);
     declare.openHorosphere(declare, mazeSiteOf(at).site, lattice.MAZE_TAG, tuning.mazeEdges);
     addEscher(declare, *worlds);
-    tree.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
+    at.right().forward(SPAWN_EDGES).entrance(SPAWN.x, SPAWN.y, SPAWN.z);
     Placed placed = landmarks(declare, at, clear);
     Land land = Land(mouthsOf(declare, at, clear, placed, &worlds.caves), worlds);
     foreach (stood; placed.sites[0 .. placed.count]) {

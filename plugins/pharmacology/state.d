@@ -72,11 +72,6 @@ enum Ripeness : ubyte {
     ripe,
 }
 
-enum ShapeFilter : ubyte {
-    any,
-    drawn,
-}
-
 enum Sight : ubyte {
     nothing,
     living,
@@ -149,7 +144,6 @@ struct Pharma {
     MaybeIndex!uint chosenCompound;
     Sight sight;
     Bite bite;
-    ShapeFilter shape;
     ReceptorsShown receptorsShown;
     Ratio[SIGNAL_COUNT][HISTORY_SAMPLES] history;
     uint historyCount;

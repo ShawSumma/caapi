@@ -27,7 +27,7 @@ kind hidden-family {
 }
 
 kind noise {
-    pattern: "cloudy" | "speckled" | "veined" | "pitted" | "layered" | "streaked" = "cloudy" "what its waves make: soft clouds, flecks, thin lines, small dark holes, level layers or upright streaks"
+    pattern: "cloudy" | "speckled" | "veined" | "pitted" | "layered" | "streaked" | "planked" | "barked" = "cloudy" "what its waves make: soft clouds, flecks, thin lines, small dark holes, level layers, upright streaks, level boards or streaks along the way a log grew"
     finest: number 0..3.9 = 1 "the share of waves 1/8 of a block long, against the usual"
     fine: number 0..3.9 = 1 "the share of waves 1/4 of a block long"
     broad: number 0..3.9 = 1 "the share of waves 1/2 of a block long"
@@ -115,9 +115,11 @@ enum Pattern : ubyte {
     pitted,
     layered,
     streaked,
+    planked,
+    barked,
 }
 
-immutable string[Pattern.max + 1] PATTERN_WORDS = ["cloudy", "speckled", "veined", "pitted", "layered", "streaked"];
+immutable string[Pattern.max + 1] PATTERN_WORDS = ["cloudy", "speckled", "veined", "pitted", "layered", "streaked", "planked", "barked"];
 immutable string[4] NOISE_WEIGHTS = ["finest", "fine", "broad", "broadest"];
 enum uint NOISE_PATTERN_BITS = 3;
 enum uint NOISE_WEIGHT_BITS = 6;
@@ -160,6 +162,7 @@ struct Materials {
     Array!ByteColor inks;
     Array!Mark marks;
     MaterialSet marked;
+    MaterialSet barked;
     MaterialSet meetingMarks;
     Array!(const(char)[]) letterings;
     MaterialSet lettered;
@@ -297,7 +300,11 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     made.names.append(graph.nameOf(node));
     made.colors.append(ByteColor(channelOf(graph, at, "red"), channelOf(graph, at, "green"), channelOf(graph, at, "blue")));
     made.grains.append(cast(float) graph.number(at, "grain"));
-    made.noises.append(noiseOf(graph, graph.targetOf(node, "noise")));
+    uint noise = noiseOf(graph, graph.targetOf(node, "noise"));
+    made.noises.append(noise);
+    if ((noise & ((1 << NOISE_PATTERN_BITS) - 1)) == Pattern.barked) {
+        made.barked = made.barked.including(material);
+    }
     made.nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
     made.familyOfMaterial.append(MaybeIndex!uint.init);
     made.seeThrough = made.seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");

@@ -1,43 +1,36 @@
 module plugins.canopy.plan;
 
-import core.stdc.math : acosh, atanh, cosh, exp, tan;
+import core.stdc.math : acosh, atanh, cosh, tan;
 import contract.binding : List;
 import contract.material : Material;
-import contract.site : SitePart;
-import contract.tags : KindTag, kindNamed;
 import contract.trees : GreatTree;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, aroundCorner, between, floorDiv, floorMod, mixed, unitOf;
+import plugins.tree.tree : Growth, endSegment, isEnding, segmentAbove;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, lowerOf, mixed, unitOf;
 
-enum KindTag TRUNK_TAG = kindNamed("canopy:trunk");
-enum int LANDING_TOP = 24;
-enum double LANDING_RADIUS = 11;
+enum int FIRST_TIER = 3;
+enum int MOST_TIERS = 5;
+enum int DECK_HEIGHTS = 7;
+enum double DECK_RADIUS = 11;
 enum double PLATEAU_SHARE = 0.8;
-enum double LEAST_VERTEX_RADIUS = 7;
-enum double MOST_VERTEX_RADIUS = 13;
-enum double LEAST_FACE_RADIUS = 6;
-enum double MOST_FACE_RADIUS = 12;
-enum double BUILT_RADIUS = 9.5;
-enum int VERTEX_LOWEST = 22;
-enum int VERTEX_HEIGHTS = 7;
-enum int FACE_LOWEST = 20;
-enum int FACE_HEIGHTS = 12;
-enum double FACE_ASIDE = 5;
+enum double LEAST_VERTEX_RADIUS = 7.5;
+enum double MOST_VERTEX_RADIUS = 11;
+enum double LEAST_FACE_RADIUS = 5;
+enum double MOST_FACE_RADIUS = 8;
+enum double BUILT_RADIUS = 9;
+enum int VERTEX_SWING = 7;
+enum int FACE_SWING = 6;
+enum double FACE_ASIDE = 3;
 enum double UNDER_SHARE = 0.75;
 enum double HALF_CORNER = 45;
-enum double GIRTH_AT_FOOT = 5.5;
-enum double GIRTH_FAR = 1.3;
-enum double GIRTH_FADES = 1.7;
-enum double FOOT_JOINT = -15;
-enum double BARE_JOINT_LOW = 8;
-enum double BARE_JOINT_HIGH = 17;
-enum double NEARER_SLACK = 1;
+enum double GIRTH_AT_TRUNK = 3.2;
+enum double GIRTH_AT_ISLET = 2.2;
+enum double TRUNK_JOINT_UNDER = 12;
 enum ulong ISLET_SALT = 0x49534C4E;
 enum ulong RADIUS_SALT = 0x52414449;
 enum ulong HEIGHT_SALT = 0x48454947;
 enum ulong USE_SALT = 0x5553_4531;
 enum ulong ASIDE_SALT = 0x4153_4944;
 enum ulong TURN_SALT = 0x5455_524E;
-enum ulong JOINT_SALT = 0x4A4F_494E;
 
 enum uint MOST_TREES = 8;
 enum uint MOST_PLANTS = 8;
@@ -76,26 +69,18 @@ struct Materials {
     List!(Material, MOST_PLANTS) plants;
     List!(Timber, MOST_WOODS) timbers;
     List!(GreatTree, MOST_TREES) trees;
-    GreatTree trunk;
     GreatTree crown;
 }
 
 struct Tuning {
-    double vertexOdds;
     double faceOdds;
     double wayOdds;
-    double edgeWayOdds;
-    double riserShare;
 }
 
 struct Canopy {
     Materials materials;
     Tuning tuning;
-}
-
-struct Root {
-    ulong vertex;
-    const(Canopy)* canopy;
+    GreatTree tree;
 }
 
 enum Use : ubyte {
@@ -130,13 +115,7 @@ struct Islet {
     }
 }
 
-enum Bearing : ubyte {
-    free,
-    root,
-    riser,
-}
-
-bool isBuilt(Use use) {
+bool isBuilt()(Use use) {
     final switch (use) {
         case Use.landing:
         case Use.grove:
@@ -153,50 +132,51 @@ bool isBuilt(Use use) {
     }
 }
 
-Islet landing()(ulong vertex) {
-    return Islet(Found.some, Use.landing, LANDING_TOP, LANDING_RADIUS, vertex);
+int swung()(ulong hash, int swing) {
+    return cast(int)(mixed(hash, HEIGHT_SALT) % (2 * swing + 1)) - swing;
 }
 
-Islet vertexIslet()(ulong vertex, Bearing bearing, ref const Tuning tuning) {
-    if (bearing != Bearing.free) {
-        return landing(vertex);
-    } else if (!(unitOf(vertex, ISLET_SALT) < tuning.vertexOdds)) {
-        return Islet.init;
+Islet deckIslet()(ulong vertex) {
+    return Islet(Found.some, Use.landing, cast(int)(mixed(vertex, HEIGHT_SALT) % DECK_HEIGHTS), DECK_RADIUS, vertex);
+}
+
+Islet vertexIslet()(ulong vertex, ref const Islet deck) {
+    Islet made = Islet(Found.some, Use.grove, deck.top + swung(vertex, VERTEX_SWING), between(vertex, RADIUS_SALT, LEAST_VERTEX_RADIUS, MOST_VERTEX_RADIUS), vertex);
+    if (made.radius > BUILT_RADIUS) {
+        made.use = BUILT_USES[mixed(vertex, USE_SALT) % BUILT_USES.length];
     } else {
-        Islet made = Islet(Found.some, Use.grove, VERTEX_LOWEST + cast(int)(mixed(vertex, HEIGHT_SALT) % VERTEX_HEIGHTS), between(vertex, RADIUS_SALT, LEAST_VERTEX_RADIUS, MOST_VERTEX_RADIUS), vertex);
-        if (made.radius > BUILT_RADIUS) {
-            made.use = BUILT_USES[mixed(vertex, USE_SALT) % BUILT_USES.length];
-        } else {
-            made.use = SMALL_USES[mixed(vertex, USE_SALT) % SMALL_USES.length];
-        }
-        return made;
+        made.use = SMALL_USES[mixed(vertex, USE_SALT) % SMALL_USES.length];
     }
+    return made;
 }
 
-Islet faceIslet()(ulong face, ref const Tuning tuning) {
+Islet faceIslet()(ulong face, ref const Islet deck, ref const Tuning tuning) {
     if (!(unitOf(face, ISLET_SALT) < tuning.faceOdds)) {
         return Islet.init;
     } else {
-        return Islet(Found.some, SMALL_USES[mixed(face, USE_SALT) % SMALL_USES.length], FACE_LOWEST + cast(int)(mixed(face, HEIGHT_SALT) % FACE_HEIGHTS), between(face, RADIUS_SALT, LEAST_FACE_RADIUS, MOST_FACE_RADIUS), face);
+        return Islet(Found.some, SMALL_USES[mixed(face, USE_SALT) % SMALL_USES.length], deck.top + swung(face, FACE_SWING), between(face, RADIUS_SALT, LEAST_FACE_RADIUS, MOST_FACE_RADIUS), face);
     }
 }
 
-Bearing bearingOf(Turtle corner, ulong vertex, ref const Root root) {
-    if (vertex == root.vertex) {
-        return Bearing.root;
+bool isBearing()(int segment, uint way) {
+    return floorMod(segment + cast(int) way, 2) == 0;
+}
+
+int firstTier()(Growth growth, double edge) {
+    return segmentAbove(growth, edge) + FIRST_TIER;
+}
+
+int lastTier()(Growth growth, double edge) {
+    int last = firstTier(growth, edge) + MOST_TIERS - 1;
+    if (isEnding(growth)) {
+        return lowerOf(last, endSegment(growth, edge));
     } else {
-        KindTag rising = corner.probeRising();
-        if (rising.exists && rising != TRUNK_TAG) {
-            return Bearing.riser;
-        } else {
-            return Bearing.free;
-        }
+        return last;
     }
 }
 
-Islet isletAt(Turtle corner, ref const Root root) {
-    ulong vertex = corner.probeHash(SitePart.vertex);
-    return vertexIslet(vertex, bearingOf(corner, vertex, root), root.canopy.tuning);
+bool isTier()(Growth growth, int segment, double edge) {
+    return segment >= firstTier(growth, edge) && segment <= lastTier(growth, edge);
 }
 
 double cellOf(Turtle at) {
@@ -228,73 +208,19 @@ Drawing faceSeat(Turtle corner, ref const Islet islet) {
 }
 
 Drawing raised(Drawing seat, double height) {
-    return seat.lift(QUARTER_TURN).forward(height);
+    return seat.turn(0, QUARTER_TURN).forward(height);
 }
 
 struct Joint {
     Drawing seat;
     double height = 0;
     double girth = 0;
-    double away = 0;
 }
 
-double girthAway(double cells, int edge) {
-    return GIRTH_FAR + (GIRTH_AT_FOOT - GIRTH_FAR) * exp(-cells / edge / GIRTH_FADES);
+Joint trunkJoint(Turtle corner, ref const Islet deck) {
+    return Joint(corner.openPen(), heightOf(corner, deck.top) - TRUNK_JOINT_UNDER, GIRTH_AT_TRUNK);
 }
 
-double jointHeight(Turtle at, ref const Islet islet, ulong hash) {
-    if (islet.isThere()) {
-        return heightOf(at, islet.top) - islet.deep();
-    } else {
-        return between(hash, JOINT_SALT, BARE_JOINT_LOW, BARE_JOINT_HIGH);
-    }
-}
-
-Joint vertexJoint(Turtle corner, ref const Islet islet, ref const Root root) {
-    ulong vertex = corner.probeHash(SitePart.vertex);
-    Joint made;
-    made.seat = corner.openPen();
-    made.away = made.seat.fromFoot();
-    made.girth = girthAway(made.away, corner.edgeCells());
-    if (vertex == root.vertex) {
-        made.height = FOOT_JOINT;
-    } else {
-        made.height = jointHeight(corner, islet, vertex);
-    }
-    return made;
-}
-
-bool isNearer(double away, ulong hash, double other, ulong otherHash) {
-    if (other - away > NEARER_SLACK) {
-        return true;
-    } else if (away - other > NEARER_SLACK) {
-        return false;
-    } else {
-        return hash < otherHash;
-    }
-}
-
-ulong parentOf(Turtle corner) {
-    ulong best = 0;
-    double least = double.infinity;
-    foreach (way; aroundCorner(corner)) {
-        Turtle next = way.forward(1);
-        ulong hash = next.probeHash(SitePart.vertex);
-        double away = next.openPen().fromFoot();
-        if (isNearer(away, hash, least, best)) {
-            best = hash;
-            least = away;
-        }
-    }
-    return best;
-}
-
-uint nearestCorner(ref const Joint[FACE_CORNERS] joints, ref const ulong[FACE_CORNERS] vertices) {
-    uint best = 0;
-    foreach (index; 1 .. FACE_CORNERS) {
-        if (isNearer(joints[index].away, vertices[index], joints[best].away, vertices[best])) {
-            best = index;
-        }
-    }
-    return best;
+Joint isletJoint(Turtle corner, Drawing seat, ref const Islet islet) {
+    return Joint(seat, heightOf(corner, islet.top) - islet.deep(), GIRTH_AT_ISLET);
 }

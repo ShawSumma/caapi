@@ -23,7 +23,7 @@ import plugins.game.ui : Click, UiAction, UiKind;
 enum string CARPET = "base:carpet";
 enum string DYE = "game:moss-dye";
 enum string OTHER_DYE = "game:rust-dye";
-enum string CHERRY = "base:cherry-wood";
+enum string CHERRY = "base:cherry-log";
 enum string PLANKS = "base:wood-planks";
 enum string PLANKS_RECIPE = "game:planks";
 enum double FINISH_PITCH = 35;

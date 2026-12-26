@@ -6,7 +6,7 @@ import contract.sights : Sight;
 import contract.site : Box, Cover, Limb, Pen, Profile, Pull, Rhythm, Section, Site, SitePart, Span, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
 
-enum string ENTRY = "caapi_plugin_92";
+enum string ENTRY = "caapi_plugin_93";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;

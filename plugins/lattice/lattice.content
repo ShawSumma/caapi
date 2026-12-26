@@ -41,7 +41,7 @@ lattice-materials lattice:materials {
     beacon -> base:sunlight
     maze-path -> base:gravel
     hedge -> base:oak-leaves
-    root -> base:spruce-wood
+    root -> base:spruce-log
 }
 
 lattice-weave lattice:plain { stair-odds: 0.5 }
@@ -64,7 +64,7 @@ lattice-region lattice:works {
     way-rock -> base:shale
     way-tufts -> [base:thornbush base:moss]
     way-glow -> base:bead-lamp
-    way-hang -> base:spruce-wood
+    way-hang -> base:spruce-log
     way-bloom -> base:bead-lamp
 }
 

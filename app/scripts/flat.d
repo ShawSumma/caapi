@@ -269,7 +269,7 @@ void flatSieve(ref Script world) {
 }
 
 enum uint CANCEL_QUEUED = 9;
-enum string CANCEL_WOOD = "base:oak-wood";
+enum string CANCEL_WOOD = "base:oak-log";
 
 void flatCancel(ref Script world) {
     world.plane(degrees(0));
@@ -297,18 +297,18 @@ void flatCrafting(ref Script world) {
     uint boards = world.game.crafting.recipes.ptr[world.game.recipeNamed(WORKBENCH_RECIPE)].needs[0].count;
     uint wood = (boards + sawing.yield - 1) / sawing.yield;
     uint spare = wood * sawing.yield - boards;
-    world.game.store(Stack(world.game.named("base:birch-wood"), wood));
+    world.game.store(Stack(world.game.named("base:birch-log"), wood));
     world.claim(Topic.crafting, "Queuing a recipe also queues, ahead of it, the recipes that make its missing ingredients.", world.game.craft(world.game.recipeNamed(WORKBENCH_RECIPE)) && world.game.crafts.length == wood + 1, Measure.of("wood held", wood), Measure.of("planks a workbench takes", boards), Measure.of("steps queued for a workbench", world.game.crafts.length));
     double total = wood * secondsOf(world, PLANKS_RECIPE) + secondsOf(world, WORKBENCH_RECIPE);
     world.wait(total + MINING_SLACK_SECONDS);
     Item planks = world.game.named("base:wood-planks");
     world.check(world.game.inventory.countOf(world.game.named("game:workbench")) == 1 && world.game.inventory.countOf(planks) == spare && world.game.crafts.length == 0, "%u wood made %u workbenches and left %u planks", wood, world.game.inventory.countOf(world.game.named("game:workbench")), world.game.inventory.countOf(planks));
-    world.game.store(Stack(world.game.named("base:spruce-wood"), 1));
+    world.game.store(Stack(world.game.named("base:spruce-log"), 1));
     world.check(world.game.craft(world.game.recipeNamed(PLANKS_RECIPE)), "could not queue planks");
     world.step();
-    world.check(world.game.crafts.length == 1 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.inventory.countOf(world.game.named("base:spruce-wood")) == 0, "the planks did not start on the first step");
+    world.check(world.game.crafts.length == 1 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.inventory.countOf(world.game.named("base:spruce-log")) == 0, "the planks did not start on the first step");
     world.game.cancelCraft(0);
-    world.claim(Topic.crafting, "Cancelling a craft that has started gives back exactly the ingredients it took.", world.game.inventory.countOf(world.game.named("base:spruce-wood")) == 1 && world.game.inventory.countOf(world.game.named("base:oak-wood")) == 0 && world.game.crafts.length == 0, Measure.of("spruce wood back", world.game.inventory.countOf(world.game.named("base:spruce-wood"))), Measure.of("oak wood back", world.game.inventory.countOf(world.game.named("base:oak-wood"))));
+    world.claim(Topic.crafting, "Cancelling a craft that has started gives back exactly the ingredients it took.", world.game.inventory.countOf(world.game.named("base:spruce-log")) == 1 && world.game.inventory.countOf(world.game.named("base:oak-log")) == 0 && world.game.crafts.length == 0, Measure.of("spruce wood back", world.game.inventory.countOf(world.game.named("base:spruce-log"))), Measure.of("oak wood back", world.game.inventory.countOf(world.game.named("base:oak-log"))));
     world.check(world.game.craft(world.game.recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2, "%u spare planks and a wood queued %zu steps for a wooden pickaxe, not planks and the pickaxe", spare, world.game.crafts.length);
     world.check(!world.game.craft(world.game.recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2 && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.missingIngredients, "a second wooden pickaxe was queued with nothing left to make it from");
     world.wait(secondsOf(world, PLANKS_RECIPE) + secondsOf(world, WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
@@ -355,7 +355,7 @@ void flatQueue(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
-    Item wood = world.game.named("base:birch-wood");
+    Item wood = world.game.named("base:birch-log");
     Item planks = world.game.named("base:wood-planks");
     uint yield = world.game.crafting.recipes.ptr[world.game.recipeNamed(PLANKS_RECIPE)].yield;
     world.game.store(Stack(wood, QUEUED_BATCHES));
@@ -373,7 +373,7 @@ void flatSeveral(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
-    Item wood = world.game.named("base:birch-wood");
+    Item wood = world.game.named("base:birch-log");
     world.game.store(Stack(wood, QUEUED_BATCHES));
     UiAction make = {kind: UiKind.craft, index: world.game.recipeNamed(PLANKS_RECIPE)};
     world.game.apply(make, Click.secondary);
@@ -402,7 +402,7 @@ void flatSpare(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.rules = Rules.creative;
-    Item wood = world.game.named("base:oak-wood");
+    Item wood = world.game.named("base:oak-log");
     Item glass = world.game.named("base:glass");
     Item spool = world.game.named("game:spool");
     uint yield = world.game.crafting.recipes.ptr[world.game.recipeNamed(SPOOL_RECIPE)].yield;
@@ -453,7 +453,7 @@ void flatRefund(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
-    Item wood = world.game.named("base:oak-wood");
+    Item wood = world.game.named("base:oak-log");
     Item filler = world.game.named("base:dirt");
     world.game.inventory.slots[0] = Stack(wood, 1);
     foreach (slot; 1 .. SLOT_COUNT) {

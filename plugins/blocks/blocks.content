@@ -17,8 +17,7 @@ blocks-materials blocks:materials {
     road -> base:basalt
     sidewalk -> base:concrete
     marking -> base:lime-brick
-    leaves -> base:oak-leaves
-    trunk -> base:oak-wood
+    trunk -> base:oak-log
     basin -> base:marble
     water -> base:water
     pond-bed -> base:sand
@@ -42,7 +41,7 @@ blocks-materials blocks:materials {
     letter -> base:lime-brick
     rubble -> base:gravel
     quay -> base:limestone
-    bridge -> base:ferric-sandstone
+    bridge -> base:spruce-log
     path -> base:sandy-loam
     outcrop -> base:shale
     pipe -> base:clay
@@ -63,6 +62,7 @@ blocks-materials blocks:materials {
     crystals -> [caves:fluorite caves:quartz caves:fluorite caves:malachite caves:garnet caves:fluorite caves:pyrite]
     shrubs -> [base:fern base:berries base:flower]
     park-trees -> [blocks:park-oak blocks:park-maple blocks:park-cherry blocks:park-birch]
+    street-tree -> blocks:street-oak
     beds -> [base:petals base:pollen base:lush-grass base:cherry-leaves]
     graffiti -> [base:ferric-sandstone base:clay base:slate base:dolomite]
     palettes -> [blocks:local blocks:express blocks:uptown blocks:terminal blocks:crosstown]
@@ -191,8 +191,21 @@ blocks-district blocks:park {
     types -> buildings:civic
 }
 
+great-tree blocks:street-oak {
+    wood -> base:oak-log
+    leaves -> base:oak-leaves
+    least-trunk: 6
+    most-trunk: 9
+    girth: 0.7
+    uneven: 0.2
+    limbs -> [
+        { tip: 0.7, wander: 3, elevation: 88, steer: 3, tip-leaves: 2.1 }
+        { count: 4, from: 0.65, angle: 55, spread: 10, length: 0.32, shorter: 0.3, width: 0.7, tip: 0.7, tip-leaves: 1.7 }
+    ]
+}
+
 great-tree blocks:park-oak {
-    wood -> base:oak-wood
+    wood -> base:oak-log
     leaves -> base:oak-leaves
     least-trunk: 9
     most-trunk: 13
@@ -205,7 +218,7 @@ great-tree blocks:park-oak {
 }
 
 great-tree blocks:park-maple {
-    wood -> base:maple-wood
+    wood -> base:maple-log
     leaves -> base:maple-leaves
     least-trunk: 8
     most-trunk: 13
@@ -218,7 +231,7 @@ great-tree blocks:park-maple {
 }
 
 great-tree blocks:park-cherry {
-    wood -> base:cherry-wood
+    wood -> base:cherry-log
     leaves -> base:cherry-leaves
     least-trunk: 7
     most-trunk: 10
@@ -231,7 +244,7 @@ great-tree blocks:park-cherry {
 }
 
 great-tree blocks:park-birch {
-    wood -> base:birch-wood
+    wood -> base:birch-log
     leaves -> base:birch-leaves
     least-trunk: 10
     most-trunk: 15
