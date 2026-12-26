@@ -121,10 +121,36 @@ void parkKinds(ref Script world) {
     world.claim(Topic.structures, "Near a city's start there are great parks, and what stands in them differs: woods, meadows, lakes, rocks, fountains, pavilions and gardens.", kinds >= Feature.max, Measure.of("quarters of park", tally.quarters), Measure.of("kinds found", kinds));
 }
 
+bool isOpenRound(ref Script world, SiteFrame column, float x, float y, float z) {
+    int cellX = cast(int) floorf(x);
+    int cellY = cast(int) floorf(y);
+    int cellZ = cast(int) floorf(z);
+    uint blocked = 0;
+    foreach (nearX; cellX - 1 .. cellX + 1) {
+        foreach (nearY; cellY - 1 .. cellY + 1) {
+            foreach (nearZ; cellZ .. cellZ + 2) {
+                if (!isOpenCell(world, column, nearX, nearY, nearZ)) {
+                    blocked += 1;
+                }
+            }
+        }
+    }
+    return blocked == 0;
+}
+
+Maybe!int openFloor(alias floorIn, float x, float y, float z)(ref Script world, SiteFrame column) {
+    Maybe!int floor = floorIn(world, column);
+    if (floor.exists && isOpenRound(world, column, x, y, floor.value + z)) {
+        return floor;
+    } else {
+        return Maybe!int.init;
+    }
+}
+
 void parkView(alias floorIn, float x, float y, float z, float toX, float toY, double pitch)(ref Script view) {
     view.structure("city");
-    Maybe!Quarter found = ensureQuarter!(floorIn, PARK_FACES)(view);
-    view.check(found.exists, "no such park lies near the city's start");
+    Maybe!Quarter found = ensureQuarter!(openFloor!(floorIn, x, y, z), PARK_FACES)(view);
+    view.check(found.exists, "no such park with room for the eye lies near the city's start");
     if (found.exists) {
         float eye = found.value.floor + z;
         viewColumn(view, found.value.column, x, y, eye, toX, toY, eye);

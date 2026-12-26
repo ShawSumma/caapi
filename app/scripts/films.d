@@ -131,6 +131,7 @@ enum uint PATCH_SKY_BLOCKS = 16;
 enum uint PATCH_TURNS = 8;
 enum double PATCH_TURN = 45;
 enum double PATCH_NEAR_TURN = 5;
+enum uint PATCH_NEAR_TURNS = 17;
 enum float PATCH_BEYOND_BLOCKS = 3;
 enum float PATCH_STEP_BLOCKS = 1;
 enum uint PATCH_STEPS = 10;
@@ -234,12 +235,12 @@ bool isInSight(ref Script shot, Position face) {
     return clear;
 }
 
-Maybe!Position patchFrom(ref Script shot, float least, double yaw, double turnStep) {
+Maybe!Position patchFrom(ref Script shot, float least, double yaw, double turnStep, uint turns) {
     Maybe!Position found;
     uint step = 0;
     while (!found.exists && step < PATCH_STEPS) {
         uint turn = 0;
-        while (!found.exists && turn < PATCH_TURNS) {
+        while (!found.exists && turn < turns) {
             double side = turnStep * ((turn + 1) / 2);
             if (turn % 2 == 1) {
                 side = -side;
@@ -278,7 +279,7 @@ void walkLooking(ref Script shot, Position at, Key key, double seconds) {
 
 void walkTurn(ref Script shot) {
     shot.setTimestep(FILM_STEP);
-    Maybe!Position patch = patchFrom(shot, PATCH_PAST_TURN * walkedBlocks(shot, WALK_TURN_SECONDS), WALK_TURN_DEGREES / 2, PATCH_NEAR_TURN);
+    Maybe!Position patch = patchFrom(shot, PATCH_PAST_TURN * walkedBlocks(shot, WALK_TURN_SECONDS), WALK_TURN_DEGREES / 2, PATCH_NEAR_TURN, PATCH_NEAR_TURNS);
     shot.check(patch.exists, "no grass open to the sky and in sight lies ahead of spawn");
     shot.aimed = patch;
     shot.roll();
@@ -291,7 +292,7 @@ enum double TREELINE_SECONDS = 2.2;
 
 void treeline(ref Script shot) {
     shot.setTimestep(FILM_STEP);
-    Maybe!Position patch = patchFrom(shot, walkedBlocks(shot, TREELINE_SECONDS) + PATCH_BEYOND_BLOCKS, 0, PATCH_TURN);
+    Maybe!Position patch = patchFrom(shot, walkedBlocks(shot, TREELINE_SECONDS) + PATCH_BEYOND_BLOCKS, 0, PATCH_TURN, PATCH_TURNS);
     shot.check(patch.exists, "no grass open to the sky and in sight lies around spawn");
     if (patch.exists) {
         shot.aimed = patch;
@@ -350,7 +351,7 @@ enum double PLACED_SECONDS = 3;
 void teleport(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     Position start = shot.game.characterState.position;
-    Maybe!Position patch = patchFrom(shot, PATCH_BEYOND_BLOCKS, 0, PATCH_TURN);
+    Maybe!Position patch = patchFrom(shot, PATCH_BEYOND_BLOCKS, 0, PATCH_TURN, PATCH_TURNS);
     Maybe!Position under = ensureUnderGround(shot, Beneath.open);
     shot.check(patch.exists && under.exists, "no grass open to the sky around spawn, or no open void under a ground vertex near spawn");
     if (patch.exists && under.exists) {

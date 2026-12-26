@@ -630,6 +630,18 @@ Maybe!Position plankRound(ref Script world, Position middle, Vec3!float unit, Ve
     return plank;
 }
 
+enum int ROOM_OVER_PLANK = 3;
+
+bool hasRoomOver(ref Script world, Position plank) {
+    Vec3!float up = gravityAt(world.game.world.graph, plank).up;
+    float block = world.game.blockLength().value;
+    int over = 1;
+    while (over <= ROOM_OVER_PLANK && materialAt(world, world.game.world.graph.movedBy(plank, up.scaled(over * block))) == Maybe!Material.of(Material.none)) {
+        over += 1;
+    }
+    return over > ROOM_OVER_PLANK;
+}
+
 Maybe!Onward onwardPlanks(ref Script world, Position middle, Vec3!float unit) {
     Vec3!float up = gravityAt(world.game.world.graph, middle).up;
     Vec3!float side = Vec3!float(up.y * unit.z - up.z * unit.y, up.z * unit.x - up.x * unit.z, up.x * unit.y - up.y * unit.x);
@@ -638,7 +650,7 @@ Maybe!Onward onwardPlanks(ref Script world, Position middle, Vec3!float unit) {
     Maybe!Onward onward;
     foreach (sign; [-1.0f, 1.0f]) {
         Maybe!Position near = plankRound(world, middle, unit, side, up, sign, ONWARD_NEAR);
-        if (!onward.exists && near.exists) {
+        if (!onward.exists && near.exists && hasRoomOver(world, near.value)) {
             Maybe!(Vec3!float) outward = world.game.world.graph.wayTo(middle, near.value);
             Position probe = world.game.world.graph.movedBy(near.value, outward.value.scaled(ONWARD_FURTHER * block / magnitude(outward.value)));
             world.game.generateWithin(probe, Length(ONWARD_FURTHER * block));
@@ -671,7 +683,7 @@ Maybe!Onward findOnward(ref Script world) {
         onward = onwardFrom(world, search.site, search.balcony.value);
         nextBalcony(world, search);
     }
-    world.check(onward.exists, "no onward bridge's planks found past the balconies of %u climbed trees", search.trees);
+    world.check(onward.exists, "no onward bridge's planks with room to stand found past the balconies of %u climbed trees", search.trees);
     return onward;
 }
 

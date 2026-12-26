@@ -113,7 +113,7 @@ enum float TANK_SAMPLE = 0.25f;
 enum float TANK_REACH = 2.5f;
 enum float TANK_MARK_ASIDE = 1.5f;
 immutable float[5] TANK_MARKS = [2, 4, 8, 16, 32];
-immutable string[2] TANK_MARK_BLOCKS = ["base:marble", "base:wool-carpet"];
+immutable string[2] TANK_MARK_BLOCKS = ["base:marble", "base:dyed-carpet"];
 
 Position besideCamera(ref Script view, float right, float up, float ahead) {
     float cell = cast(float) cellLengthOf(view.game.world.graph.layout);
