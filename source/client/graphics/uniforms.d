@@ -18,14 +18,15 @@ import client.world : LocalWorld;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.detail : DetailSampler;
+import common.finish : DYE_SLOTS, MAKE_SLOTS;
 import common.graph : Graph;
-import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, clearSlotOf, has, joined, within, without;
+import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, Tint, clearSlotOf, has, joined, within, without;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
 import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, darkWeights;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
-import contract.material : Material;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : CUBE_RADIUS, Face, cubeScale, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
@@ -77,6 +78,20 @@ struct CommonUniforms {
     align(4 * float.sizeof) FarUniforms far;
     align(4 * float.sizeof) WaterUniforms water;
     align(4 * float.sizeof) LandUniforms lands;
+    uint[MOST_MATERIALS] noises;
+    float[VECTOR_FLOATS][MAKE_SLOTS] makeTints;
+    float[VECTOR_FLOATS][DYE_SLOTS] dyeTints;
+}
+
+static assert(CommonUniforms.makeTints.offsetof % (4 * float.sizeof) == 0);
+
+void layTints(uint slots)(const(Tint)[] tints, ref float[VECTOR_FLOATS][slots] made) {
+    foreach (ref tint; made) {
+        tint = 1;
+    }
+    foreach (index, ref tint; tints) {
+        made[index + 1] = [tint.light[0], tint.light[1], tint.light[2], 1];
+    }
 }
 
 static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
@@ -106,6 +121,14 @@ WaterUniforms waterUniforms(ref const LocalWorld world) {
     Maybe!Material atEye = materialAtEye(world);
     if (atEye.exists) {
         made.eye = (*materials).clearSlotOf(atEye.value);
+    }
+    return made;
+}
+
+uint[MOST_MATERIALS] layerNoises(ref const Materials materials) {
+    uint[MOST_MATERIALS] made;
+    foreach (layer, noise; materials.noises.slice()[1 .. $]) {
+        made[layer] = noise;
     }
     return made;
 }

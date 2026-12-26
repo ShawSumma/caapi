@@ -13,32 +13,25 @@ building-materials materials {
     shops -> [grocer florist bookshop butcher hardware tailor tea-room pharmacy]
 }
 
-template cloth { grain: 0.05, break-seconds: 0.4, icon: stone }
+template cloth { grain: 0.05, break-seconds: 0.4, icon: stone, title: "awning", takes-dye, snips, about: "Cloth that keeps the rain off a shop window." }
 
-material felt-awning like cloth { color: #a8322c, title: "felt awning", about: "Cloth that keeps the rain off a shop window." }
-material fern-awning like cloth { color: #3f6b48, title: "fern awning", about: "Cloth that keeps the rain off a shop window." }
-material canvas-awning like cloth { color: #e6d6b0, title: "canvas awning", about: "Cloth that keeps the rain off a shop window." }
+material awning like cloth { color: #e6d6b0 }
+material berry-awning like cloth { color: #a8322c, laid-dye -> base:berry-dyed, unsignaled -> awning }
+material moss-awning like cloth { color: #3f6b48, laid-dye -> base:moss-dyed, unsignaled -> awning }
 
-group awnings {
-    label: "awning"
-    member -> [felt-awning fern-awning canvas-awning]
-}
-
-recipe unpick-awning { seconds: 1, at -> game:workbench-station, produces -> base:wool-carpet, consumes -> awnings { count: 3 } }
-recipe hang-awning-cloth { seconds: 1, at -> game:workbench-station, produces -> base:wallpaper { yield: 3 }, consumes -> [awnings { count: 3 } base:plaster] }
-recipe sew-felt-awning { seconds: 1, at -> game:workbench-station, produces -> felt-awning { yield: 3 }, consumes -> [base:wool-carpet base:wood-planks] }
-recipe sew-fern-awning { seconds: 1, at -> game:workbench-station, produces -> fern-awning { yield: 3 }, consumes -> [base:wool-carpet base:fern] }
-recipe sew-canvas-awning { seconds: 1, at -> game:workbench-station, produces -> canvas-awning { yield: 3 }, consumes -> [base:wool-carpet base:plaster] }
+recipe unpick-awning { seconds: 1, at -> game:workbench-station, produces -> base:carpet, consumes -> awning { count: 3 } }
+recipe hang-awning-cloth { seconds: 1, at -> game:workbench-station, produces -> base:wallpaper { yield: 3 }, consumes -> [awning { count: 3 } base:plaster] }
+recipe sew-awning { seconds: 1, at -> game:workbench-station, produces -> awning { yield: 3 }, consumes -> [base:carpet base:wood-planks] }
 
 table building-shop [counter -> goods -> others -> awning ->] {
-    grocer [base:wood-planks base:oak-leaves base:mushroom-cap fern-awning]
-    florist [base:birch-wood base:petals base:flower-stem fern-awning]
-    bookshop [base:oak-wood base:ferric-sandstone base:slate felt-awning]
-    butcher [base:marble base:clay base:lime-brick felt-awning]
-    hardware [base:steel base:gravel base:steel canvas-awning]
-    tailor [base:cherry-wood base:wool-carpet base:carpet felt-awning]
-    tea-room [base:maple-wood base:maple-wood base:plaster canvas-awning]
-    pharmacy [base:plaster base:ice base:lime-brick fern-awning]
+    grocer [base:wood-planks base:oak-leaves base:mushroom-cap moss-awning]
+    florist [base:birch-wood base:petals base:flower-stem moss-awning]
+    bookshop [base:oak-wood base:ferric-sandstone base:slate berry-awning]
+    butcher [base:marble base:clay base:lime-brick berry-awning]
+    hardware [base:steel base:gravel base:steel awning]
+    tailor [base:cherry-wood base:dyed-carpet base:carpet berry-awning]
+    tea-room [base:maple-wood base:maple-wood base:plaster awning]
+    pharmacy [base:plaster base:ice base:lime-brick moss-awning]
 }
 
 table building-type [form: stories: story: halves-percent: quarters-percent: yard-percent: roof -> palettes ->] {

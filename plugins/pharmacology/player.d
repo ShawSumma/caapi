@@ -5,7 +5,6 @@ import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
-import base.readiness : Readiness;
 import base.units : Ratio, Time;
 import base.vector3 : Vec3, magnitude, scaled;
 import common.content.graph : ContentGraph;
@@ -27,7 +26,8 @@ import plugins.game.screens : isAddedShown, toggleLinked;
 import plugins.game.ui : Screen;
 import plugins.pharmacology.bench : chooseFirstPlants, mutationOddsAt;
 import plugins.pharmacology.collector : gatheredBy, machineFilled, machineGathered;
-import plugins.pharmacology.compounds : assay, assayAll, doseNext, dosing, taped;
+import plugins.pharmacology.compounds : assay, assayAll, dosing, taped;
+import plugins.pharmacology.doses : combine, consume, offer;
 import plugins.pharmacology.drips : stepDrips;
 import plugins.pharmacology.drives : Drives, ailing, felt, feltThrough, lingering;
 import plugins.pharmacology.eating : bite, chew, letGo;
@@ -45,6 +45,7 @@ import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.sowing : quicken, spreadLife;
 import plugins.pharmacology.state : Bite, Eating, LivingReading, Pharma, ReceptorsShown, Sight, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.tables : PharmacologyTables;
+import plugins.pharmacology.taps : drain, tappedAt;
 
 enum Ratio LEAST_CLEARING = Ratio(0.25f);
 
@@ -83,7 +84,6 @@ void startOver(ref Game game) {
     own.eating = Maybe!Eating.init;
     own.organism.release();
     own.organism = game.starterOf();
-    own.doses = 0;
     own.historyCount = 0;
 }
 
@@ -102,12 +102,6 @@ void step(ref Game game, Time dt) {
     breatheVapor(game, around.vapor, dt);
     decompress(game, around.pressure, dt);
     Pharma* own = &pharma(game);
-    if (!hasAssay(game)) {
-        own.assayed = Readiness.pending;
-    } else if (own.assayed == Readiness.pending) {
-        own.assayed = Readiness.ready;
-        assayAll(game);
-    }
     if (hasAssay(game)) {
         Maybe!Material seen = game.world.lensSeenMaterial();
         if (seen.exists && game.loaded.materials.hiddenFamilyOf(seen.value).exists) {
@@ -174,6 +168,10 @@ void aim(ref Game game, ref const GraphCastHit hit, Material target) {
         own.mutation = mutationOddsAt(game, blockPosition(game, hit.chunk, cell));
         own.sight = Sight.bench;
         game.aim.kind = AimKind.usable;
+    } else if (target == machines.tapBlock) {
+        own.tapped = tappedAt(game, hit.chunk, cell);
+        own.sight = Sight.tap;
+        game.aim.kind = AimKind.usable;
     }
 }
 
@@ -188,6 +186,9 @@ bool use(ref Game game, Material target) {
         return true;
     } else if (target == machines.catalogBlock) {
         game.openAdded(&buildCatalog);
+        return true;
+    } else if (target == machines.tapBlock) {
+        drain(game, game.machine, game.machineCell);
         return true;
     } else {
         return false;
@@ -230,7 +231,7 @@ void breatheVapor(ref Game game, float carried, Time dt) {
     }
 }
 
-immutable Extension EXTENSION = Extension(NAME, &attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing);
+immutable Extension EXTENSION = Extension(NAME, &attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing, &offer, &consume, &combine);
 
 void toggleBody(ref Game game) {
     toggleLinked(game, &buildBody);
@@ -238,15 +239,14 @@ void toggleBody(ref Game game) {
 
 void toggleReceptors(ref Game game, uint index) {
     final switch (pharma(game).receptorsShown) {
-        case ReceptorsShown.working:
+        case ReceptorsShown.none:
             pharma(game).receptorsShown = ReceptorsShown.all;
             break;
         case ReceptorsShown.all:
-            pharma(game).receptorsShown = ReceptorsShown.working;
+            pharma(game).receptorsShown = ReceptorsShown.none;
             break;
     }
 }
 
 immutable Extra EAT = Extra("eat", ActionInfo("Eat or drink the item in your hand (hold)", "f", Rules.survival), &bite, &letGo);
-immutable Extra DOSE = Extra("dose", ActionInfo("Take a test dose", "o", Rules.creative), &doseNext, null);
 immutable Extra BODY = Extra("body", ActionInfo("Body", "x", Rules.survival), &toggleBody, null);

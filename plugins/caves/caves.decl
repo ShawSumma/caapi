@@ -28,7 +28,7 @@ kind caves-stack {
     ground: name ground?
     over: "anywhere" | "risen" = "anywhere"
     layers: some -> caves-theme {
-        from: number 0.. = 0 "edges below the ground where the layer begins"
+        from: number 0.. = 0 "edges below the ground where the layer begins; where several begin at one depth, each cave there has one of them"
     }
 }
 

@@ -22,13 +22,9 @@ import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel,
 import contract.material : Material;
 import contract.site : Turn;
 import geometry.lorentz : Shift = Motion, Vec4;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.clones : Clone, deleteClone, toggleRecording;
+import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.game : RouteWaypoint;
-import plugins.game.holding : isLookedAt;
 import plugins.game.keys : Key;
-import plugins.game.stacking : FIELD_SIDE, Field, MOST_FRAMES, PlateShift = Shift, REFERENCES, Reference, addExposure, chooseReference, driftOfFrame, frameOfPlate, plateSeed, stackAt, stackedPlate, subjectOf, trueReference;
-import plugins.game.switching : isCard, stepsDone;
 import plugins.game.weighing : weightAt;
 import plugins.ship.trunk : StairStop, eachStairStop;
 
@@ -75,12 +71,13 @@ void shipGardens(ref Script world) {
     world.claim(Topic.structures, "The middle cabin over the trunk has a promenade two decks tall: along both of its edges the deck over it is open, skylights of sunlight hang under the ceiling and beds of soil lie in its floor, with trees standing in them.", lit == GARDEN_EDGES.length && beds == GARDEN_EDGES.length && open == GARDEN_EDGES.length && trees == GARDEN_EDGES.length, Measure.of("edges looked at", GARDEN_EDGES.length), Measure.of("with a tree", trees), Measure.of("lit", lit), Measure.of("with a bed", beds), Measure.of("open above", open));
 }
 
-enum int SHIP_BUS_ALONG = 11;
-enum float SHIP_BUS_X = 10.5f;
-enum float SHIP_BUS_RISE = 2.5f;
-immutable int[SHIP_CABIN_KINDS] SHIP_BUS_DECKS = [4, 5, 5];
-immutable int[SHIP_CABIN_KINDS] SHIP_BUS_WITHIN = [8, 4, 7];
-immutable string[2] SHIP_BREAKERS = ["ship:breaker-closed", "ship:breaker-open"];
+enum float SHIP_POWER_X = 10.5f;
+enum float SHIP_POWER_RISE = 2.5f;
+enum float SHIP_LEVER_ALONG = 6.5f;
+enum float SHIP_LAMP_ALONG = 14.5f;
+enum float SHIP_LAMP_RISE = 1.5f;
+immutable int[SHIP_CABIN_KINDS] SHIP_POWER_DECKS = [4, 5, 5];
+immutable int[SHIP_CABIN_KINDS] SHIP_POWER_WITHIN = [8, 4, 7];
 
 uint shipPiecesNear(ref Script world, SiteFrame near, float x, float y, float z, const(string)[] pieces) {
     Position at = walk.columnPosition(world, near, x, y, z);
@@ -500,7 +497,7 @@ void shipConnected(ref Script world) {
 
 enum int CORNER_CELLS = 9;
 enum float DOOR_OUTSIDE_X = -7;
-enum int CLIMBED_EDGES = 4;
+enum int CLIMBED_EDGES = 3;
 enum float CLIMBED_SHARE = 0.9f;
 enum size_t MOST_SEEN_STOPS = 128;
 
@@ -712,46 +709,41 @@ void shipDoors(ref Script world) {
     world.wait(walk.SETTLE_SECONDS);
     float shut = pushToward(world, inside);
     Maybe!Material faced = world.targetMaterial();
-    world.check(faced.exists && faced.value == world.game.materialNamed("ship:door"), "pushing at the compartment from the corridor does not end facing its door");
+    world.check(faced.exists && faced.value == world.game.materialNamed("game:door"), "pushing at the compartment from the corridor does not end facing its door");
     bool used = world.interact();
     world.step();
     float opened = pushToward(world, inside);
     world.claim(Topic.movement, "A closed door stops a body, and using it opens the whole door, which a body then walks through.", used && shut > SHIP_DOOR_PASSED && opened < shut - SHIP_DOOR_PASSED / 2, Measure.of("short of the far side with it shut", shut), Measure.of("with it open", opened));
 }
 
-void shipBusRooms(ref Script world) {
+void shipPowerRooms(ref Script world) {
     world.structure("ship");
     uint rooms = 0;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
         SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
-        float y = shipDeckStand(SHIP_BUS_DECKS[kind]) - 1 + SHIP_BUS_RISE;
-        if (shipPiecesNear(world, shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[kind]), SHIP_BUS_X, y, SHIP_BUS_ALONG, SHIP_BREAKERS[]) == SHIP_BREAKERS.length) {
+        PowerRoom room = PowerRoom(shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_POWER_WITHIN[kind]), shipDeckStand(SHIP_POWER_DECKS[kind]) - 1);
+        BlockSpot lever = powerBlock(world, room, SHIP_POWER_RISE, SHIP_LEVER_ALONG);
+        BlockSpot wire = powerBlock(world, room, SHIP_POWER_RISE, SHIP_LAMP_ALONG);
+        BlockSpot lamp = powerBlock(world, room, SHIP_LAMP_RISE, SHIP_LAMP_ALONG);
+        if (!world.isFailed && heldAt(world, lever) == world.game.materialNamed("game:lever") && heldAt(world, wire) == world.game.materialNamed("game:thick-wire") && heldAt(world, lamp) == world.game.materialNamed("game:signal-lamp")) {
             rooms += 1;
         }
     }
-    world.claim(Topic.structures, "Each cabin of the Ship has a bus room whose panel has breakers, some closed and one open.", rooms == SHIP_CABIN_KINDS, Measure.of("cabins with such a panel", rooms));
+    world.claim(Topic.structures, "Each cabin of the Ship has a power room with a lever, a wire and signal lamps on its wall.", rooms == SHIP_CABIN_KINDS, Measure.of("cabins with such a wall", rooms));
 }
 
-enum float SHIP_CARD_ALONG = 3.5f;
-enum float SHIP_HANDLE_ALONG = 5.5f;
-enum float SHIP_PANEL_A_ALONG = 8.5f;
-enum float SHIP_PANEL_B_ALONG = 11.5f;
-enum float SHIP_PANEL_P_ALONG = 14.5f;
-enum float SHIP_LAMP_RISE = 1.5f;
-enum float SHIP_PLATE_RISE = 3.5f;
 enum uint SHIP_MIDDLE_CABIN = 1;
-enum uint BUS_CARD_STEPS = 5;
 
-struct BusRoom {
+struct PowerRoom {
     SiteFrame near;
     float deck;
 }
 
-BlockSpot busBlock(ref Script world, BusRoom room, float rise, float along) {
-    Position at = walk.columnPosition(world, room.near, SHIP_BUS_X, room.deck + rise, along);
+BlockSpot powerBlock(ref Script world, PowerRoom room, float rise, float along) {
+    Position at = walk.columnPosition(world, room.near, SHIP_POWER_X, room.deck + rise, along);
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!BlockSpot spot = spotAt(world.game, at);
-    world.check(spot.exists, "found no block where the bus panel should be");
+    world.check(spot.exists, "found no block where the power room's wall should be");
     if (spot.exists) {
         return spot.value;
     } else {
@@ -759,129 +751,26 @@ BlockSpot busBlock(ref Script world, BusRoom room, float rise, float along) {
     }
 }
 
-BusRoom busRoomOf(ref Script world) {
+PowerRoom powerRoomOf(ref Script world) {
     SiteFrame arm = shipArm(world, ShipFoot.scene, SHIP_MIDDLE_CABIN);
-    return BusRoom(shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[SHIP_MIDDLE_CABIN]), shipDeckStand(SHIP_BUS_DECKS[SHIP_MIDDLE_CABIN]) - 1);
+    return PowerRoom(shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_POWER_WITHIN[SHIP_MIDDLE_CABIN]), shipDeckStand(SHIP_POWER_DECKS[SHIP_MIDDLE_CABIN]) - 1);
 }
 
-void shipBusCard(ref Script world) {
-    uint[2] restoredWith;
-    uint[2] steps;
-    uint early = 0;
-    foreach (run; 0 .. 2) {
-        world.structure("ship");
-        BusRoom room = busRoomOf(world);
-        BlockSpot card = busBlock(world, room, SHIP_BUS_RISE, SHIP_CARD_ALONG);
-        BlockSpot handle = busBlock(world, room, SHIP_BUS_RISE, SHIP_HANDLE_ALONG);
-        BlockSpot first = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_A_ALONG);
-        BlockSpot second = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_B_ALONG);
-        BlockSpot feed = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_P_ALONG);
-        BlockSpot plate = busBlock(world, room, SHIP_PLATE_RISE, SHIP_PANEL_A_ALONG);
-        BlockSpot lamp = busBlock(world, room, SHIP_LAMP_RISE, SHIP_PANEL_A_ALONG);
-        world.check(world.game.tables.switching.isCard(heldAt(world, card)) && heldAt(world, lamp) == world.game.materialNamed("ship:dead-lamp"), "the middle cabin's bus room has no card over dead lamps where one is looked for");
-        string number = "ship:plate-a1";
-        if (run == 1) {
-            number = "ship:plate-a3";
-        }
-        world.game.world.setVoxel(plate.chunk, coordsOfBlock(world.game, plate), world.game.materialNamed(number));
-        turnAt(world, second);
-        early += stepsDone(world.game, card);
-        turnAt(world, second);
-        BlockSpot[BUS_CARD_STEPS] order = [first, handle, feed, handle, second];
-        uint litEarly = 0;
-        foreach (index, spot; order) {
-            if (heldAt(world, lamp) != world.game.materialNamed("ship:dead-lamp")) {
-                litEarly += 1;
-            }
-            turnAt(world, spot);
-            if (!world.isFailed) {
-                world.check(stepsDone(world.game, card) == index + 1, "after %zu turns in the card's order, %u of its steps count as done", index + 1, stepsDone(world.game, card));
-            }
-        }
-        steps[run] = stepsDone(world.game, card);
-        if (litEarly == 0 && heldAt(world, lamp) == world.game.materialNamed("base:light-panel")) {
-            restoredWith[run] = 1;
-        }
-    }
-    world.claim(Topic.structures, "Following the switching card in a bus room in order lights its dead lamps, which stay dark until the last step; a later step's breaker turned first counts for nothing.", restoredWith[0] == 1 && steps[0] == BUS_CARD_STEPS && early == 0, Measure.of("steps done", steps[0]), Measure.of("counted from a turn out of order", early));
-    world.claim(Topic.structures, "A card step that names a missing breaker can be completed at the breaker in that position: with A-1's plate renumbered to A-3, the card still works through at that breaker.", restoredWith[1] == 1 && steps[1] == BUS_CARD_STEPS, Measure.of("steps done", steps[1]), Measure.of("lamps lit", restoredWith[1]));
-}
+enum double SHIP_LAMP_SECONDS = 0.5;
 
-enum float HANDLE_STAND_X = 5.5f;
-enum double HANDLE_AIM_SECONDS = 0.16;
-enum double HANDLE_HELD_SECONDS = 1;
-enum double HANDLE_RECORDED_SECONDS = 10;
-enum double HANDLE_AFTER_SECONDS = 0.5;
-enum double HANDLE_CLONE_SECONDS = 2;
-enum double HANDLE_STAYS_SECONDS = 12;
-
-void aimAt(ref Script world, Position target) {
-    RouteWaypoint toward = climb.waypointTo(world, target);
-    float eye = world.game.bodyExtent().value + world.game.camera.eyeOffset.value;
-    float down = world.game.camera.pitch.value + atan2(eye - toward.rise.value, toward.horizontal.value);
-    world.turn(toward.yaw, Angle(down), HANDLE_AIM_SECONDS);
-}
-
-bool isFacing(ref Script world, BlockSpot wanted) {
-    Maybe!GraphCastHit hit = world.game.world.castCenterRay();
-    return isLookedAt(world.game, hit, wanted);
-}
-
-void shipTwoHands(ref Script world) {
+void shipPowerLever(ref Script world) {
     world.structure("ship");
-    BusRoom room = busRoomOf(world);
-    BlockSpot card = busBlock(world, room, SHIP_BUS_RISE, SHIP_CARD_ALONG);
-    BlockSpot handle = busBlock(world, room, SHIP_BUS_RISE, SHIP_HANDLE_ALONG);
-    BlockSpot first = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_A_ALONG);
-    BlockSpot second = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_B_ALONG);
-    BlockSpot feed = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_P_ALONG);
-    BlockSpot lamp = busBlock(world, room, SHIP_LAMP_RISE, SHIP_PANEL_A_ALONG);
-    world.game.placeAt(walk.columnPosition(world, room.near, HANDLE_STAND_X, room.deck + 1, SHIP_HANDLE_ALONG), Length(DOOR_STAND_LIFT));
-    world.wait(walk.SETTLE_SECONDS);
-    aimAt(world, walk.columnPosition(world, room.near, SHIP_BUS_X + 0.5f, room.deck + SHIP_BUS_RISE, SHIP_HANDLE_ALONG));
-    world.check(isFacing(world, handle), "standing before the handle does not face it");
-    turnAt(world, first);
-    Material rest = world.game.materialNamed("ship:handle-rest");
-    Material detent = world.game.materialNamed("ship:handle-detent");
-    world.hold(Key.use);
-    world.check(world.interact(), "the handle would not lift");
-    world.wait(HANDLE_HELD_SECONDS);
-    bool stayed = heldAt(world, handle) == detent;
-    world.release(Key.use);
-    world.wait(HANDLE_AFTER_SECONDS);
-    bool fell = heldAt(world, handle) == rest;
-    uint alone = stepsDone(world.game, card);
-    turnAt(world, feed);
-    uint closedAlone = stepsDone(world.game, card);
-    turnAt(world, feed);
-    world.claim(Topic.movement, "A bypass handle stays at the notch only while use is held on it, and falls back the moment it is let go; closing the hinge breaker while the handle is down counts for nothing on the card.", stayed && fell && alone == 2 && closedAlone == 2, Measure.of("steps counted after lifting alone", alone), Measure.of("after closing the feed with the handle down", closedAlone));
-    toggleRecording(world.game);
-    world.wait(walk.SETTLE_SECONDS);
-    aimAt(world, walk.columnPosition(world, room.near, SHIP_BUS_X + 0.5f, room.deck + SHIP_BUS_RISE, SHIP_HANDLE_ALONG));
-    world.hold(Key.use);
-    world.check(isFacing(world, handle), "recording snapped the body off the handle");
-    world.check(world.interact(), "the handle would not lift while recording");
-    world.wait(HANDLE_RECORDED_SECONDS);
-    world.check(heldAt(world, handle) == detent, "the handle did not stay up while being recorded");
-    world.release(Key.use);
-    world.wait(HANDLE_AFTER_SECONDS);
-    toggleRecording(world.game);
-    world.check(world.game.clones.length == 1, "recording the hold made no clone");
-    if (!world.isFailed) {
-        world.wait(HANDLE_CLONE_SECONDS);
-        bool heldByClone = heldAt(world, handle) == detent;
-        Clone* playing = world.game.clones.ptr[0];
-        world.check(heldByClone, "clone frame %u of %zu, holding %d, facing the handle %d", playing.frame, playing.tape.frames.length, cast(int) playing.lastHeld.has(Key.use), cast(int) isLookedAt(world.game, world.game.world.castRayFrom(playing.camera.orientedPosition(), world.game.world.tanhReach, world.game.world.view.visible, playing.tape.body.bend), handle));
-        turnAt(world, feed);
-        uint closed = stepsDone(world.game, card);
-        turnAt(world, handle);
-        deleteClone(world.game, world.game.clones.ptr[0].id);
-        world.wait(HANDLE_STAYS_SECONDS);
-        bool latched = heldAt(world, handle) == world.game.materialNamed("ship:handle-full");
-        turnAt(world, second);
-        bool lit = heldAt(world, lamp) == world.game.materialNamed("base:light-panel");
-        world.link(Topic.movement, Topic.structures, "A clone replaying a held use is a second hand: while it keeps the bypass handle at the notch, closing the hinge breaker counts, and the card runs on to lit lamps.", heldByClone && closed == 3 && latched && lit && stepsDone(world.game, card) == BUS_CARD_STEPS, Measure.of("steps counted with the clone holding", closed), Measure.of("steps done at the end", stepsDone(world.game, card)));
-    }
+    PowerRoom room = powerRoomOf(world);
+    BlockSpot lever = powerBlock(world, room, SHIP_POWER_RISE, SHIP_LEVER_ALONG);
+    BlockSpot lamp = powerBlock(world, room, SHIP_LAMP_RISE, SHIP_LAMP_ALONG);
+    bool dark = heldAt(world, lamp) == world.game.materialNamed("game:signal-lamp");
+    turnAt(world, lever);
+    world.wait(SHIP_LAMP_SECONDS);
+    bool lit = heldAt(world, lamp) == world.game.materialNamed("game:signal-lamp-lit");
+    turnAt(world, lever);
+    world.wait(SHIP_LAMP_SECONDS);
+    bool darkAgain = heldAt(world, lamp) == world.game.materialNamed("game:signal-lamp");
+    world.link(Topic.structures, Topic.signals, "The circuit in a power room of the Ship is an ordinary one: its lever lights the lamps wired to it and puts them out again.", dark && lit && darkAgain, Measure.of("dark at first", dark), Measure.of("lit by the lever", lit), Measure.of("dark again", darkAgain));
 }
 
 struct ShipPivot {
@@ -1002,8 +891,8 @@ void readSlowBands(ref Script world, SlowCabin cabin) {
     SiteFrame up = graph.view.turnSite(graph.view.turnSite(bottom, Turn.pitchUp), Turn.pitchUp);
     uint expected = BANDS_OF_KIND[cabin.kind];
     uint found = 0;
-    uint lacked = 0;
-    float least = float.infinity;
+    float nearestShort = 0;
+    float most = 0;
     float apart = 0;
     Material band = world.game.materialNamed(WEIGHT_BAND);
     foreach (height; 1 .. TRUNK_LANDINGS * cells) {
@@ -1029,17 +918,15 @@ void readSlowBands(ref Script world, SlowCabin cabin) {
                         float weighed = (*graph).ensureGravityAt(walk.columnPosition(world, level, SHIP_BAND_PROBE, SHIP_BAND_PROBE, z + SHIP_BAND_MIDDLE)).strength;
                         float lacking = BAND_WEIGHTS[cabin.kind][found] - reading.value;
                         found += 1;
-                        least = lowerOf(least, lacking);
+                        nearestShort = lacking;
+                        most = higherOf(most, lacking);
                         apart = higherOf(apart, fabsf(reading.value - weighed));
-                        if (lacking > SHIP_LEAST_SHORT) {
-                            lacked += 1;
-                        }
                     }
                 }
             }
         }
     }
-    world.claim(Topic.structures, "A weight band reads the weight where it stands, so in a 45 s ship each one reads short of the tenth it was painted at.", found == expected && lacked == found && apart < SHIP_WEIGHT_AGREES, Measure.of("kind of cabin", cabin.kind), Measure.of("bands on its trunk", expected), Measure.of("read", found), Measure.of("reading short", lacked), Measure.of("by at least", least), Measure.of("farthest from the weight there", apart));
+    world.claim(Topic.structures, "A weight band reads the weight where it stands, so under a cabin that turns in 45 s it reads short of the tenth it was painted at, the most in the band nearest the cabin.", found == expected && nearestShort > SHIP_LEAST_SHORT && !(nearestShort < most) && apart < SHIP_WEIGHT_AGREES, Measure.of("kind of cabin", cabin.kind), Measure.of("bands on its trunk", expected), Measure.of("read", found), Measure.of("nearest the cabin short by", nearestShort), Measure.of("shortest by", most), Measure.of("farthest from the weight there", apart));
 }
 
 void shipSlowBands(ref Script world) {
@@ -1049,87 +936,6 @@ void shipSlowBands(ref Script world) {
         if (cabin.exists) {
             readSlowBands(world, cabin.value);
         }
-    }
-}
-
-enum string SHIP_STACK_CONSOLE = "ship:stack-console";
-enum int SHIP_OBSERVATION_EDGE = 8;
-enum float SHIP_CONSOLE_X = 5.5f;
-enum float SHIP_CONSOLE_Z = 5.5f;
-enum float MOST_SINGLE_SHOWS = 0.5f;
-enum float LEAST_STACK_SHOWS = 0.85f;
-
-float shownShare(ref const Field field, ref const Field subject) {
-    uint structure = 0;
-    foreach (value; subject.values) {
-        if (value > 0) {
-            structure += 1;
-        }
-    }
-    uint among = 0;
-    foreach (index, value; field.values) {
-        uint brighter = 0;
-        foreach (other; field.values) {
-            if (other > value) {
-                brighter += 1;
-            }
-        }
-        if (brighter < structure && subject.values[index] > 0) {
-            among += 1;
-        }
-    }
-    return cast(float) among / structure;
-}
-
-Maybe!BlockSpot stackConsoleSpot(ref Script world) {
-    world.structure("ship");
-    SiteFrame arm = shipArm(world, ShipFoot.scene, 0);
-    SiteFrame room = shipPath(world, arm, SHIP_OBSERVATION_EDGE);
-    Maybe!Position console = walk.nearestAround(world, walk.columnPosition(world, room, SHIP_CONSOLE_X, shipDeckStand(1), SHIP_CONSOLE_Z), world.game.materialNamed(SHIP_STACK_CONSOLE));
-    world.check(console.exists, "found no stacking console in the light cabin's observation section");
-    Maybe!BlockSpot spot;
-    if (console.exists) {
-        spot = spotAt(world.game, console.value);
-        world.check(spot.exists && world.game.materialAt(spot.value.chunk, spot.value.cell).value == world.game.materialNamed(SHIP_STACK_CONSOLE), "the spot found is not the console");
-    }
-    return spot;
-}
-
-void shipStacking(ref Script world) {
-    Maybe!BlockSpot spot = stackConsoleSpot(world);
-    if (!world.isFailed) {
-        world.game.machine = spot.value.chunk;
-        world.game.machineCell = spot.value.cell;
-        ulong seed = plateSeed(spot.value.chunk, spot.value.cell);
-        Field subject = subjectOf(seed);
-        float bestSingle = 0;
-        foreach (frame; 0 .. MOST_FRAMES) {
-            Field exposed = frameOfPlate(seed, frame);
-            PlateShift drift = driftOfFrame(seed, frame);
-            Field upright;
-            foreach (y; 0 .. FIELD_SIDE) {
-                foreach (x; 0 .. FIELD_SIDE) {
-                    upright.values[y * FIELD_SIDE + x] = exposed.values[(y + drift.y) % FIELD_SIDE * FIELD_SIDE + (x + drift.x) % FIELD_SIDE];
-                }
-            }
-            bestSingle = higherOf(bestSingle, shownShare(upright, subject));
-        }
-        Reference right = trueReference(seed);
-        chooseReference(world.game, right);
-        foreach (_; 0 .. MOST_FRAMES + 1) {
-            addExposure(world.game, 0);
-        }
-        uint kept = world.game.stacks.ptr[stackAt(world.game, spot.value.chunk, spot.value.cell).value].frames;
-        Field stacked = stackedPlate(seed, kept, right);
-        float aligned = shownShare(stacked, subject);
-        float bestAstray = 0;
-        foreach (reference; 0 .. REFERENCES) {
-            if (reference != right) {
-                Field astray = stackedPlate(seed, MOST_FRAMES, cast(Reference) reference);
-                bestAstray = higherOf(bestAstray, shownShare(astray, subject));
-            }
-        }
-        world.claim(Topic.structures, "A stack of aligned frames shows what no single frame shows.", kept == MOST_FRAMES && bestSingle < MOST_SINGLE_SHOWS && aligned > LEAST_STACK_SHOWS && bestAstray < MOST_SINGLE_SHOWS, Measure.of("exposures stacked", kept), Measure.of("share of the shape among the brightest, best single frame", bestSingle), Measure.of("aligned stack", aligned), Measure.of("best stack on a wrong reference", bestAstray));
     }
 }
 

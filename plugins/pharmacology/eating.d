@@ -14,12 +14,13 @@ import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.pharmacology.breeding : Habits, isDrink, isPurge, mixtureOf, productOf;
-import plugins.pharmacology.compounds : BODY_FULL, PLANT_DOSE, isKnownProduct, moleculeName, tellNoGenes;
+import plugins.pharmacology.compounds : BODY_FULL, PLANT_DOSE, isKnownProduct, knownCompound, moleculeName, tellNoGenes;
+import plugins.pharmacology.doses : consume;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.living : isLivingItem;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
-import plugins.pharmacology.state : Bite, Eating, NAME_CAPACITY, Pharma, Told, hasAssay, organism, pharma, pharmacy;
+import plugins.pharmacology.state : Bite, Eating, Knowledge, NAME_CAPACITY, Pharma, Told, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
 
 enum Time EAT_TIME = Time(1.5f);
@@ -48,6 +49,8 @@ Maybe!Eating startEating(ref Game game, Stack food) {
     const(Habits)* habits = &game.pharmacy.habits;
     if (!food.isEmpty && (*habits).isPlainMeal(food.item)) {
         return Maybe!Eating.of(Eating(food, Time(0), game.inventory.selected));
+    } else if (consume(game)) {
+        return Maybe!Eating.init;
     } else if (food.isEmpty || !game.isLivingItem(food.item)) {
         game.write(Told.nothingToEat, "Hold a plant, water or a sun lamp to eat or drink it.");
         return Maybe!Eating.init;
@@ -107,6 +110,7 @@ void digest(ref Game game, Stack food) {
     }
     foreach (index; 0 .. eaten.count) {
         game.organism.dose(Dose(eaten.molecules[index], Ratio(PLANT_DOSE.value * eaten.shares[index]), Route.ingested));
+        knownCompound(game, eaten.molecules[index]).knowledge = Knowledge.taken;
     }
 }
 

@@ -3,6 +3,7 @@ connector-materials materials {
     window -> base:glass
     light -> base:light-panel
     knot -> base:spruce-wood
+    tree -> stair-tree
     rock -> base:andesite
     sea -> base:terrain
     palettes -> [lime sandstone steel fired]
@@ -12,6 +13,19 @@ connector-materials materials {
     shelves -> shelves
     grounds -> wild
     pairs -> [wild-wild wild-city wild-backrooms wild-library city-wild city-city city-backrooms city-library backrooms-wild backrooms-city backrooms-backrooms backrooms-library library-wild library-city library-backrooms library-library]
+}
+
+great-tree stair-tree {
+    wood -> base:oak-wood
+    leaves -> base:oak-leaves
+    girth: 5.5
+    uneven: 0.2
+    roots -> { count: 6, around: 60, angle: 105, spread: 12, length: 1.8, width: 0.34, tip: 0.5, wander: 10, elevation: -90, steer: 9 }
+    limbs -> [
+        { }
+        { angle: 62, spread: 16, length: 0.5, shorter: 0.35, width: 0.36, tip: 0.5, wander: 6, elevation: 20, steer: 4 }
+        { count: 3, from: 0.5, angle: 45, spread: 10, length: 0.45, width: 0.6, tip: 0.7, twig-leaves: 2, tip-leaves: 3.2 }
+    ]
 }
 
 connector-ground wild {
@@ -46,5 +60,5 @@ table connector-palette [wall -> trim -> floor ->] {
     hidden [base:mist-stone base:mist-light base:mist-stone]
     trunk [base:oak-wood base:oak-leaves base:wood-planks]
     stairwell [base:plaster base:light-panel base:concrete]
-    shelves [base:spruce-wood base:wool-carpet base:wood-planks]
+    shelves [base:spruce-wood base:dyed-carpet base:wood-planks]
 }

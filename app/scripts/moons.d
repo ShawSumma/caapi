@@ -5,7 +5,7 @@ import app.script : Script, StepHook, degrees, insightNamed, materialNamed, name
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.machines : put;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA, MOON_SEA_LANDING_SECONDS, MOON_SEA_LIFT, MOON_SEA_RINGS, MoonWalker, OCHRE_LANDING_SECONDS, ontoMoonUnder, walkMoon;
-import app.scripts.ship : BusRoom, SHIP_BUS_RISE, busBlock, busRoomOf;
+import app.scripts.ship : PowerRoom, SHIP_POWER_RISE, powerBlock, powerRoomOf;
 import app.scripts.tests : AHEAD_DEGREES, MINING_SLACK_SECONDS, PRESS_DOSE, SHIP_HEAVY, SHIP_LIGHT, STATION_SLOT, ShipFoot, heldAt, middleArmBeyond, otherTrunkUp, trunkUpFrom, turnAt;
 import walk = app.scripts.walk;
 import base.array : Array;
@@ -157,8 +157,6 @@ void car(ref Script world) {
 enum int LIFT_SCENE_AHEAD = 3;
 enum int LIFT_X = -1;
 enum int LIFT_Y = -7;
-enum int LIFT_BREAKER_X = 2;
-enum int LIFT_BREAKER_Y = -6;
 enum uint ROLLS = 4;
 enum double LIFT_RIDE_SECONDS = 2;
 enum float LIFT_LEAST_BLOCKS = 12;
@@ -176,7 +174,7 @@ Maybe!SiteFrame liftFrame(ref Script world) {
     Maybe!SiteFrame found;
     foreach (_; 0 .. ROLLS) {
         Maybe!BlockSpot spot = blockIn(world, up, LIFT_X, LIFT_Y, 0);
-        if (!found.exists && spot.exists && heldAt(world, spot.value) == world.game.materialNamed("ship:car-dead")) {
+        if (!found.exists && spot.exists && heldAt(world, spot.value) == world.game.materialNamed("ship:car")) {
             found = Maybe!SiteFrame.of(up);
         }
         up = graph.view.turnSite(up, Turn.rollRight);
@@ -198,25 +196,14 @@ float rideUp(ref Script world, BlockSpot under) {
 void lift(ref Script world) {
     world.structure("ship");
     Maybe!SiteFrame up = liftFrame(world);
-    world.check(up.exists, "no dead lift car stands outside the trunk's hull at its foot");
+    world.check(up.exists, "no lift car stands outside the trunk's hull at its foot");
     if (!world.isFailed) {
-        BlockSpot car = blockIn(world, up.value, LIFT_X, LIFT_Y, 0).value;
-        Maybe!BlockSpot breaker = blockIn(world, up.value, LIFT_BREAKER_X, LIFT_BREAKER_Y, 1);
-        Maybe!BlockSpot card = blockIn(world, up.value, LIFT_BREAKER_X + 1, LIFT_BREAKER_Y, 1);
-        world.check(breaker.exists && card.exists && heldAt(world, breaker.value) == world.game.materialNamed("ship:breaker-closed") && heldAt(world, card.value) == world.game.materialNamed("ship:lift-card"), "the lift's breaker and card are not beside its foot");
-        if (!world.isFailed) {
-            float dead = rideUp(world, car);
-            turnAt(world, breaker.value);
-            bool early = heldAt(world, car) == world.game.materialNamed("ship:car");
-            turnAt(world, breaker.value);
-            bool live = heldAt(world, car) == world.game.materialNamed("ship:car");
-            float rode = rideUp(world, car);
-            world.claim(Topic.structures, "A trunk's lift car is dead until its switching card's two steps are done at the breaker beside it, and then carries a body up the outside of the trunk while use is held.", dead < 1 && !early && live && rode > LIFT_LEAST_BLOCKS && world.isOnGround(), Measure.of("blocks risen on the dead car", dead), Measure.of("blocks risen in two seconds once it has power", rode));
-        }
+        float rode = rideUp(world, blockIn(world, up.value, LIFT_X, LIFT_Y, 0).value);
+        world.claim(Topic.structures, "A trunk's lift car carries a body up the outside of the trunk while use is held.", rode > LIFT_LEAST_BLOCKS && world.isOnGround(), Measure.of("blocks risen in two seconds", rode));
     }
 }
 
-enum float SPIN_CONTROL_ALONG = 2.5f;
+enum float SPIN_CONTROL_ALONG = 3.5f;
 enum uint SPIN_COARSE_TURNS = 6;
 enum float BUILT_SECONDS = 43;
 enum float MONU_WEIGHT = 2.0f;
@@ -225,9 +212,9 @@ enum float SPIN_SLACK = 0.01f;
 
 void spin(ref Script world) {
     world.structure("ship");
-    BusRoom room = busRoomOf(world);
-    BlockSpot control = busBlock(world, room, SHIP_BUS_RISE, SPIN_CONTROL_ALONG);
-    world.check(!world.isFailed && isSpinControl(world.game, heldAt(world, control)), "the middle cabin's bus room has no spin control beside its card");
+    PowerRoom room = powerRoomOf(world);
+    BlockSpot control = powerBlock(world, room, SHIP_POWER_RISE, SPIN_CONTROL_ALONG);
+    world.check(!world.isFailed && isSpinControl(world.game, heldAt(world, control)), "the middle cabin's power room has no spin control on its wall");
     if (!world.isFailed) {
         world.step();
         float built = weightAt(world.game, control).value;
@@ -262,7 +249,7 @@ void ringIce(ref Script world) {
 }
 
 enum float STAGE_EDGES = 4.5f;
-enum float TRUNK_TOP_EDGES = 43;
+enum float TRUNK_TOP_EDGES = 12;
 enum double STAGED_SECONDS = 2;
 
 float harmFromSettled(ref Script world, float settled) {
@@ -671,8 +658,7 @@ void threeMoonJourney(ref Script world) {
     Maybe!Lineage genes;
     if (!world.isFailed) {
         walkMoon(world, ochre, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
-        float over = world.game.world.graph.view.ensurePlaneHeight(ochre.moon, ochre.at);
-        world.game.placeAt(ochre.at, Length(world.game.altitude.value - over + MOON_SEA_LIFT));
+        world.game.placeAt(ochre.at, Length(MOON_SEA_LIFT - world.game.world.graph.view.ensureHorosphereHeight(ochre.moon, ochre.at)));
         world.wait(OCHRE_LANDING_SECONDS);
         genes = threeMoonStrain(world, world.game.materialNamed(STRAIN_SPECIES));
     }

@@ -22,20 +22,21 @@ import geometry.lorentz : Motion;
 import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemNamed;
+import plugins.game.areas : AreaId;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Clone, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
 import plugins.game.game : Game, Label;
-import plugins.game.marks : MOST_MARKS, Mark;
+import plugins.game.marks : MOST_MARKS, isStartMark, keepMark, markStart;
 import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 44;
+enum uint SAVE_FORMAT = 46;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
-enum uint WORLDGEN_VERSION = 7;
+enum uint WORLDGEN_VERSION = 8;
 enum size_t ENTRY_CAPACITY = 32;
 enum uint MOST_PATH_FACES = 1 << 16;
 enum string SNAPSHOT_MARK = "-snapshot";
@@ -449,7 +450,7 @@ struct SaveData {
     Array!SavedPosition marks;
     Array!Face markPaths;
     Array!Label markNames;
-    MaybeIndex!uint led;
+    MaybeIndex!uint leading;
     Array!Tape tapes;
     Array!SavedClone clones;
     Array!Tape cloneTapes;
@@ -773,7 +774,7 @@ void writeGame(ref const Game game, ref Writer writer) {
     foreach (ref mark; game.marks.slice()) {
         writer.put(mark.name);
     }
-    writer.put(game.led);
+    writer.put(game.leading);
     uint tapeCount = cast(uint) game.tapes.length;
     writer.put(tapeCount);
     foreach (ref tape; game.tapes.slice()) {
@@ -829,7 +830,7 @@ bool readCharacter(ref Reader reader, ref SaveData data) {
 }
 
 bool readMarks(ref Reader reader, ref SaveData data) {
-    return readPositions(reader, MOST_MARKS, data.marks, data.markPaths) && readMarkNames(reader, data) && reader.take(data.led) && !(data.led.exists && data.led.value > data.marks.length);
+    return readPositions(reader, MOST_MARKS, data.marks, data.markPaths) && readMarkNames(reader, data) && reader.take(data.leading) && !(data.leading.exists && data.leading.value >= data.marks.length);
 }
 
 bool readNoticed(ref Reader reader, ref SaveData data) {
@@ -1035,8 +1036,13 @@ void applyState(ref Game game, ref const SaveData data) {
     foreach (index, saved; data.marks.slice()) {
         uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
         along += saved.faces;
-        game.world.graph.reference(markSlot);
-        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index]));
+        Position marked = Position(game.world.graph.idAt(markSlot), saved.local);
+        if (isStartMark(cast(uint) index)) {
+            game.markStart(marked);
+        } else {
+            game.keepMark(marked, Maybe!AreaId.init);
+        }
+        game.marks.ptr[index].name = data.markNames.ptr[index];
     }
     Array!uint lost;
     restoreQueue(game, data, lost);
@@ -1053,7 +1059,7 @@ void applyState(ref Game game, ref const SaveData data) {
         game.world.graph.reference(beaconSlot);
         game.beacons.append(Beacon(ChunkId(game.world.graph.idAt(beaconSlot), saved.corner), saved.cell));
     }
-    game.led = data.led;
+    game.leading = data.leading;
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));
     game.characterState.up = data.up;

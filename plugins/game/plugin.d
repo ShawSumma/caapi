@@ -18,6 +18,7 @@ import plugins.game.conditioning : CONDITIONING, buildConditioning;
 import plugins.game.craftable : CRAFTABLE, CRAFTABLE_SYSTEM;
 import plugins.game.dropping : DROPPED, DROPPED_SYSTEM;
 import plugins.game.equipment : buildEquipment;
+import plugins.game.finishing : FINISHES, buildDyestuffs;
 import plugins.game.found : buildFound;
 import plugins.game.game : System;
 import plugins.game.guide : QUESTS, QUESTS_SYSTEM, buildGuide;
@@ -32,10 +33,10 @@ import plugins.game.riding : buildRiding;
 import plugins.game.roles : buildRoles, defineRoles;
 import plugins.game.save : Section;
 import plugins.game.signals : SETTINGS, SIGNALS, SIGNALS_SYSTEM, buildSignals;
+import plugins.game.signs : SIGNS, SIGNS_SYSTEM;
+import plugins.game.slots : buildFilled;
 import plugins.game.spinning : SPINS, buildSpinning;
-import plugins.game.stacking : STACKS, buildStacking;
 import plugins.game.storage : CHESTS, CHESTS_SYSTEM, buildStorage;
-import plugins.game.switching : SWITCHING, buildSwitching;
 import plugins.game.tables : GameTables;
 import plugins.game.tags : TAGS, buildTags;
 import plugins.game.turning : buildTurning;
@@ -52,12 +53,10 @@ void resolve(const(Content)* content, void* state) {
     buildMining(*graph, made.mining);
     buildRoles(*graph, made.roles);
     buildTurning(*graph, made.turning);
-    buildSwitching(*graph, made.turning, made.switching);
     buildConditioning(*graph, made.conditioningPaces);
     buildAir(*graph, loaded.palette, made.atmosphere);
-    buildStacking(*graph, made.stackConsoles);
     buildStorage(*graph, made.storage);
-    buildChipping(*graph, made.chippable);
+    buildChipping(*graph, made.roles, made.cutters);
     buildWeighing(*graph, made.weighing);
     buildEquipment(*graph, made.equipment);
     buildSignals(*graph, loaded.materials, made.signals);
@@ -72,14 +71,16 @@ void resolve(const(Content)* content, void* state) {
     buildSpinning(*graph, made.turnSeconds);
     buildNeedle(*graph, made.iron);
     buildAreas(*graph, made.areaKinds);
+    buildFilled(*graph, made.filledItems);
+    buildDyestuffs(*graph, made.dyestuffs);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(crafting.NAME), dependencyOn(BASE)];
 immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineRoles, &resolve, null, import("plugins/game/settings.conf"), import("plugins/game/game.decl"), import("plugins/game/game.content"), GameTables.sizeof);
 
-immutable Section[18] SECTIONS = [SWITCHING, CONDITIONING, TAGS, STACKS, CHESTS, DROPPED, QUESTS, CHAT, PLACES, AREAS, CROSSINGS, SIGNALS, SETTINGS, PIPES, CLOCKWORKS, CRAFTABLE, SPINS, COMPASS];
+immutable Section[18] SECTIONS = [SIGNS, FINISHES, CONDITIONING, TAGS, CHESTS, DROPPED, QUESTS, CHAT, PLACES, AREAS, CROSSINGS, SIGNALS, SETTINGS, PIPES, CLOCKWORKS, CRAFTABLE, SPINS, COMPASS];
 
-immutable System[13] SYSTEMS = [NEEDLE_SYSTEM, LANDING_SYSTEM, AREAS_SYSTEM, DROPPED_SYSTEM, SIGNALS_SYSTEM, PIPES_SYSTEM, CLOCKWORKS_SYSTEM, CRAFTABLE_SYSTEM, CLONES_SYSTEM, ORES_SYSTEM, QUESTS_SYSTEM, BEACONS_SYSTEM, CHESTS_SYSTEM];
+immutable System[14] SYSTEMS = [SIGNS_SYSTEM, NEEDLE_SYSTEM, LANDING_SYSTEM, AREAS_SYSTEM, DROPPED_SYSTEM, SIGNALS_SYSTEM, PIPES_SYSTEM, CLOCKWORKS_SYSTEM, CRAFTABLE_SYSTEM, CLONES_SYSTEM, ORES_SYSTEM, QUESTS_SYSTEM, BEACONS_SYSTEM, CHESTS_SYSTEM];
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);

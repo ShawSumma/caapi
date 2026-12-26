@@ -7,7 +7,7 @@ import contract.material : Material;
 import contract.site : Span;
 import contract.tags : KindTag;
 import plugins.carve.carve : Choice, MOST_ROW;
-import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, unitOf;
+import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, hashed, unitOf;
 import plugins.turtle.vectors : Vec;
 
 enum string NAME = "caves";
@@ -165,12 +165,16 @@ const(Stack)* stackUnder(ref const Materials materials, KindTag ground, Rising r
     }
 }
 
-const(Rules)* themeIn(ref const Stack stack, double depth) {
-    uint index = 0;
-    while (index + 1 < stack.layers.count && depth >= stack.layers.items[index + 1].from) {
-        index += 1;
+const(Rules)* themeIn(ref const Stack stack, double depth, ulong hash) {
+    uint last = 0;
+    while (last + 1 < stack.layers.count && depth >= stack.layers.items[last + 1].from) {
+        last += 1;
     }
-    return &stack.layers.items[index];
+    uint first = last;
+    while (first > 0 && stack.layers.items[first - 1].from == stack.layers.items[last].from) {
+        first -= 1;
+    }
+    return &stack.layers.items[first + cast(uint)(hashed(hash, THEME_SALT) % (last - first + 1))];
 }
 
 Well wellUnder(ref const Materials materials, KindTag ground) {
@@ -287,6 +291,7 @@ enum ulong DOME_SALT = 0x44_4F4D_45;
 enum ulong FORM_SALT = 0x46_4F52_4D;
 enum ulong CELL_SALT = 0x43_454C_4C;
 enum ulong FLOOR_SALT = 0x46_4C4F_52;
+enum ulong THEME_SALT = 0x5448_454D;
 enum ulong WELL_SALT = 0x57_454C_4C;
 enum int WELL_ROOM = 3;
 enum int SQUARE_INNER = 2;

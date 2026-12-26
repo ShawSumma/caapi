@@ -6,7 +6,7 @@ import contract.content : Content;
 import contract.material : Material;
 import contract.site : Box, SitePart, Spot;
 import plugins.lattice.boulders : canonOf;
-import plugins.lattice.decks : Foot, Grid, spaceOf;
+import plugins.lattice.room : Foot, Room, cellPointOf, roomOf, spaceOf;
 import plugins.turtle.lorentz : pointAt;
 import plugins.turtle.turtle : Found, PI, Pass, Turtle, WAYS, WAY_COUNT, along, between, bothEnds, clamped, eachPaintedQuarter, eachPartRun, hashed, lowerOf, signedKleinOf, unitOf;
 import plugins.turtle.vectors : Vec, dot, noiseAt, normalized, rejected;
@@ -413,15 +413,15 @@ void layRun(Turtle chunk, ref const Ruin ruin, Part part, Box box, Pass pass, re
 }
 
 void layOctant(Turtle chunk, ref const Ruin ruin, Pass pass, ref const RuinMaterials materials) {
-    Grid grid = Grid.of(chunk);
-    Stand stand = standOf(chunk, grid.room.cell, grid.room.edge);
+    Room room = roomOf(chunk);
+    Stand stand = standOf(chunk, room.cell, room.edge);
     Part laidAt(int x, int y, int z) {
-        return laidIn(partAt(ruin, stand.inRuin(grid.centerOf(x, y, z))), pass);
+        return laidIn(partAt(ruin, stand.inRuin(cellPointOf(room, [x, y, z]))), pass);
     }
     void layPart(Part part, Box box) {
         layRun(chunk, ruin, part, box, pass, materials);
     }
-    eachPartRun!(laidAt, layPart)(grid.room.across, Part.outside);
+    eachPartRun!(laidAt, layPart)(room.across, Part.outside);
 }
 
 void ruins(Turtle start, Pass pass, ref const Worlds worlds) {
@@ -441,8 +441,8 @@ bool isInRuin(Turtle vertex, ref const Worlds worlds) {
     if (!isRuinVertex(vertex, worlds)) {
         return false;
     } else {
-        Grid grid = Grid.of(vertex);
-        Stand stand = standOf(vertex, grid.room.cell, grid.room.edge);
+        Room room = roomOf(vertex);
+        Stand stand = standOf(vertex, room.cell, room.edge);
         Spot spot = vertex.probeSpot();
         Vec at = stand.inRuin(pointAt(signedKleinOf(vertex, spot.x), signedKleinOf(vertex, spot.y), signedKleinOf(vertex, spot.z)));
         return awayFrom(at, Vec.init) < RUIN_REACH && at.z >= -1 && at.z < RUIN_HIGH;

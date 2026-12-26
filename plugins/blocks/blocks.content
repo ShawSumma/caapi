@@ -1,5 +1,8 @@
 area subway-area { title: "Subway" }
 area station-area { title: "Subway station", within -> subway-area }
+area service-area { title: "Maintenance way", within -> subway-area }
+area break-room-area { title: "Break room", within -> subway-area }
+area crystal-hollow-area { title: "Crystal hollow", within -> grounds:city-area }
 area arcade-area { title: "Underground arcade", within -> grounds:city-area }
 area plant-area { title: "Pump room", within -> grounds:city-area }
 area house-area { title: "House", within -> grounds:city-area }
@@ -8,6 +11,7 @@ area shop-area { title: "Shop", within -> grounds:city-area }
 area offices-area { title: "Office building", within -> grounds:city-area }
 area hall-area { title: "City hall", within -> grounds:city-area }
 area warehouse-area { title: "Warehouse", within -> grounds:city-area }
+area park-area { title: "City park", within -> grounds:city-area }
 
 blocks-materials blocks:materials {
     road -> base:basalt
@@ -42,10 +46,49 @@ blocks-materials blocks:materials {
     path -> base:sandy-loam
     outcrop -> base:shale
     pipe -> base:clay
+    soil -> base:dirt
+    litter -> base:moss
+    flower -> base:flower
+    pavilion-roof -> base:slate
+    locker -> blocks:locker
+    stove -> game:furnace
+    workbench -> game:workbench
+    anvil -> game:anvil
+    bedding -> base:carpet
+    pamphlet -> game:pamphlet
+    lever -> game:lever
+    wire -> game:thin-wire
+    signal-lamp -> game:signal-lamp
+    ladder -> blocks:ladder
+    crystals -> [caves:fluorite caves:quartz caves:fluorite caves:malachite caves:garnet caves:fluorite caves:pyrite]
+    shrubs -> [base:fern base:berries base:flower]
+    park-trees -> [blocks:park-oak blocks:park-maple blocks:park-cherry blocks:park-birch]
     beds -> [base:petals base:pollen base:lush-grass base:cherry-leaves]
     graffiti -> [base:ferric-sandstone base:clay base:slate base:dolomite]
     palettes -> [blocks:local blocks:express blocks:uptown blocks:terminal blocks:crosstown]
     abandoned -> blocks:abandoned
+}
+
+material blocks:ladder { color: #8c7a5c, see-through, passable, climbable, break-seconds: 0.5, icon: made, about: "Walk into it to climb. It hangs wherever you put it." }
+recipe blocks:make-ladder { seconds: 1, at -> game:workbench-station, produces -> blocks:ladder { yield: 3 }, consumes -> base:wood-planks { count: 3 } }
+recipe blocks:break-ladder { seconds: 0.5, at -> crafting:hand, produces -> base:wood-planks, consumes -> blocks:ladder }
+recipe blocks:char-ladder { seconds: 1, at -> game:furnace-station, produces -> game:charcoal, consumes -> blocks:ladder }
+
+material blocks:locker {
+    title: "chest"
+    color: #6b7a80
+    grain: 0.05
+    container
+    draws: 2
+    finds -> [
+        { item -> game:copper-bar, count: 3, share: 3 }
+        { item -> game:thin-wire, count: 9, share: 3 }
+        { item -> game:charcoal, count: 9, share: 2 }
+        { item -> game:pipe, count: 9, share: 2 }
+        { item -> game:iron-bar, count: 3, share: 1 }
+        { item -> game:shears, share: 1 }
+    ]
+    unsignaled -> game:chest
 }
 
 subway-palette blocks:local { wall -> base:lime-brick, band -> base:ferric-sandstone, trim -> base:steel }
@@ -144,9 +187,58 @@ blocks-district blocks:civic-center {
 blocks-district blocks:park {
     streets: paths
     street-trees: 0.7
-    park-percent: 92
-    plaza-percent: 50
-    parking-percent: 0
-    most-stories: 2
+    most-stories: 4
     types -> buildings:civic
+}
+
+great-tree blocks:park-oak {
+    wood -> base:oak-wood
+    leaves -> base:oak-leaves
+    least-trunk: 9
+    most-trunk: 13
+    girth: 1.4
+    uneven: 0.2
+    limbs -> [
+        { tip: 0.6, wander: 5, elevation: 88, steer: 3, tip-leaves: 3.2 }
+        { count: 6, from: 0.45, angle: 58, spread: 12, length: 0.45, shorter: 0.3, width: 0.6, tip: 0.6, twig-leaves: 1.8, tip-leaves: 2.8 }
+    ]
+}
+
+great-tree blocks:park-maple {
+    wood -> base:maple-wood
+    leaves -> base:maple-leaves
+    least-trunk: 8
+    most-trunk: 13
+    girth: 1.2
+    uneven: 0.2
+    limbs -> [
+        { tip: 0.6, tip-leaves: 2.8 }
+        { count: 5, from: 0.4, angle: 40, spread: 8, length: 0.5, shorter: 0.2, width: 0.6, tip: 0.6, twig-leaves: 1.7, tip-leaves: 2.4 }
+    ]
+}
+
+great-tree blocks:park-cherry {
+    wood -> base:cherry-wood
+    leaves -> base:cherry-leaves
+    least-trunk: 7
+    most-trunk: 10
+    girth: 1
+    uneven: 0.2
+    limbs -> [
+        { tip: 0.7, wander: 8, elevation: 85, steer: 3, tip-leaves: 2.6 }
+        { count: 6, from: 0.62, angle: 66, spread: 10, length: 0.45, shorter: 0.3, width: 0.7, tip: 0.7, tip-leaves: 2.4 }
+    ]
+}
+
+great-tree blocks:park-birch {
+    wood -> base:birch-wood
+    leaves -> base:birch-leaves
+    least-trunk: 10
+    most-trunk: 15
+    girth: 0.9
+    uneven: 0.15
+    limbs -> [
+        { tip: 0.5, wander: 3, elevation: 88, steer: 2, tip-leaves: 2 }
+        { count: 8, from: 0.35, angle: 50, spread: 8, length: 0.28, shorter: 0.4, width: 0.6, tip: 0.7, tip-leaves: 1.9 }
+    ]
 }

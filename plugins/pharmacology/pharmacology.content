@@ -4,6 +4,19 @@ extend material [
     base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:cherry-wood base:maple-wood base:mushroom-stem base:flower-stem
 ] { living }
 
+extend material in game:woods { tapped }
+
+material tap {
+    color: #b08a54
+    grain: 0.05
+    icon: station
+    break-seconds: 0.5
+    fills -> tap-role
+    about: "Put it on the trunk of a growing tree. It fills with drops of extract without hurting the tree, up to 81. Use it to take them."
+}
+
+recipe make-tap { seconds: 1, at -> game:workbench-station, produces -> tap, consumes -> [base:wood-planks { count: 3 } game:copper-bar] }
+
 decompression decompression { settles-seconds: 60, safe-ratio: 1.6, harm-rate: 0.05 }
 
 extend material base:water { quenches }
@@ -78,7 +91,7 @@ material drip {
     drip-rate: 0.2
     drip-low: 0.4
     drip-high: 0.6
-    about: "Gives its compound to anyone standing next to it. It starts when the level in the blood falls below 0.4 and stops at 0.6. Load it from the Body screen. A signal condition can turn it off."
+    about: "Gives its compound to anyone standing next to it. It starts when the level in the blood falls below 0.4 and stops at 0.6. Use a dose on it to load it. A signal condition can turn it off."
 }
 
 material drip-open {
@@ -91,9 +104,9 @@ material drip-open {
     about: "This drip is giving its compound right now."
 }
 
-ware charge-reagent { color: #e6a03c, icon: vial, about: "Changes color on any compound that has a charged piece." }
-ware bulk-reagent { color: #a08264, icon: vial, about: "Changes color on any compound that has a bulky piece." }
-ware polar-reagent { color: #78aaf0, icon: vial, about: "Changes color on any compound that has a polar piece." }
+ware charge-reagent { color: #e6a03c, icon: vial, about: "Click a dose with it in your inventory. It changes color if the compound has a charged piece." }
+ware bulk-reagent { color: #a08264, icon: vial, about: "Click a dose with it in your inventory. It changes color if the compound has a bulky piece." }
+ware polar-reagent { color: #78aaf0, icon: vial, about: "Click a dose with it in your inventory. It changes color if the compound has a polar piece." }
 
 table reagent-test [detects: reagent ->] {
     charge-test [charged charge-reagent]
@@ -107,8 +120,8 @@ ware cleaver { color: #aa5a5a, icon: vial, about: "Used at a lab. Cuts 1 piece o
 ware polar-piece { color: #5a96e6, icon: vial, about: "Used at a lab. Adds a polar piece to a compound, which changes the receptors it fits." }
 ware charged-piece { color: #e6783c, icon: vial, about: "Used at a lab. Adds a charged piece to a compound, which changes the receptors it fits." }
 ware bulky-piece { color: #8c6e5a, icon: vial, about: "Used at a lab. Adds a bulky piece to a compound, which changes the receptors it fits." }
-ware inhaler { color: #bed2e6, icon: vial, about: "While you carry it, you can inhale doses. An inhaled dose skips the stomach." }
-ware syringe { color: #dce6eb, icon: vial, about: "While you carry it, you can inject doses. Each injection uses 1 syringe." }
+ware inhaler { color: #bed2e6, icon: vial, about: "Click it with a dose in your inventory to fill it. An inhaled dose skips the stomach." }
+ware syringe { color: #dce6eb, icon: vial, about: "Click it with a dose in your inventory to fill it. An injection uses it up." }
 
 ware motion-strip {
     color: #78b08c
@@ -301,15 +314,20 @@ synthesis press-extract { title: "Get extract", operation: extract, seconds: 2, 
 synthesis press-dose { title: "Make a dose", operation: press, seconds: 2, extract: 3, at -> press-station }
 synthesis run-column { title: "Separate", operation: separate, seconds: 6, at -> column-station }
 synthesis oxidize { title: "Oxidize", operation: oxidize, seconds: 3, at -> lab-station, reagent -> oxidizer }
-synthesis conjugate { title: "Make it wear off faster", operation: conjugate, seconds: 3, at -> lab-station, reagent -> conjugant }
+synthesis conjugate { title: "Wear off faster", operation: conjugate, seconds: 3, at -> lab-station, reagent -> conjugant }
 synthesis cleave { title: "Cut off a piece", operation: cleave, seconds: 4, at -> lab-station, reagent -> cleaver }
-synthesis add-polar { title: "Add a polar piece", operation: attach { fragment: polar }, seconds: 4, at -> lab-station, reagent -> polar-piece }
-synthesis add-charged { title: "Add a charged piece", operation: attach { fragment: charged }, seconds: 4, at -> lab-station, reagent -> charged-piece }
-synthesis add-bulky { title: "Add a bulky piece", operation: attach { fragment: bulky }, seconds: 4, at -> lab-station, reagent -> bulky-piece }
+synthesis add-polar { title: "Add polar piece", operation: attach { fragment: polar }, seconds: 4, at -> lab-station, reagent -> polar-piece }
+synthesis add-charged { title: "Add charged piece", operation: attach { fragment: charged }, seconds: 4, at -> lab-station, reagent -> charged-piece }
+synthesis add-bulky { title: "Add bulky piece", operation: attach { fragment: bulky }, seconds: 4, at -> lab-station, reagent -> bulky-piece }
 
-dose-route swallow { title: "Swallow", route: ingested }
-dose-route inhale { title: "Inhale (needs an inhaler)", route: inhaled, needs-device -> inhaler }
-dose-route inject { title: "Inject (uses up 1 syringe)", route: injected, needs-device -> syringe { uses: 1 } }
+dose-route swallow { filled -> dose, route: ingested }
+dose-route inhale { filled -> filled-inhaler, route: inhaled, needs-device -> inhaler }
+dose-route inject { filled -> filled-syringe, route: injected, needs-device -> syringe { uses: 1 } }
+
+ware extract { color: #a8b070, icon: vial, filled, fills -> extract-role, about: "Drops of a compound from a living block. An extract press makes 27 drops into a dose." }
+ware dose { color: #d8d2c4, icon: vial, filled, fills -> dose-role, about: "Use it to swallow it. In your inventory, pick it up and click a syringe or an inhaler to fill it, or a reagent to test it. Use it on a drip to load the drip." }
+ware filled-syringe { color: #dce6eb, icon: vial, filled, about: "Use it to inject what is in it. All of it reaches your blood." }
+ware filled-inhaler { color: #bed2e6, icon: vial, filled, about: "Use it to inhale what is in it, past your stomach. You get the inhaler back." }
 
 starter-body starter {
     halves -> [receptor-a receptor-b receptor-c receptor-d receptor-e receptor-f receptor-g receptor-h receptor-i]
@@ -458,26 +476,26 @@ guide-page guide-chemistry {
     section -> game:section-life
     title: "Compounds"
     topic: "Compounds"
-    text: "Use an extract press to get extract from living blocks. {pharmacology:press-dose.extract} extract make 1 dose.|The Body screen ({body}) lists your compounds. You can swallow a dose, inhale it with an inhaler or inject it with a syringe. Some of a swallowed dose is lost in the stomach. Hold {eat} to eat the living block in your hand.|A compound is made of pieces, and its pieces decide which receptors it fits, and so what it does to you. A lab can add a piece, which is polar, charged or bulky. It can also cut a piece off, change whether a piece is polar, or make the compound wear off faster. Each change uses up something made at the lab.|An assay kit in an instrument slot shows what a compound does before you take it. An air collector fills with the air around it for you to breathe in. In the library, a book finder shows which shelf has the book about a compound."
+    text: "Hold {eat} to eat the living block in your hand. An extract press squeezes drops of extract out of living blocks instead, and makes 27 drops into a dose. Extracts and doses are items. Keep them in a chest like anything else.|Hold a dose and press {use} to swallow it. Some of a swallowed dose is lost in the stomach. To inhale or inject it, pick it up in your inventory and click an inhaler or a syringe with it. Once you have taken a compound, point at it to read what it does to you.|A compound is made of pieces, and its pieces decide which receptors it fits, and so what it does to you. A lab can add a piece, which is polar, charged or bulky. It can also cut a piece off, change whether a piece is polar, or make the compound wear off faster. Each change uses up something made at the lab.|An assay kit in an instrument slot shows what a compound does before you take it. An air collector fills with the air around it for you to breathe in. In the library, a book finder shows which shelf has the book about a compound."
 }
 
 guide-page guide-screening {
     section -> game:section-life
     title: "Testing and drips"
     topic: "Compounds"
-    text: "Reagents are cheaper than an assay kit. Each one changes color on a compound with 1 kind of piece, and the Body screen ({body}) keeps the results. If a reagent changes color, the compound may be harmful. If the charge reagent or the bulk reagent stays clear, it is safe.|A column, made at a lab, gives the full amount of every compound in a living block.|A drip gives you its compound while you stand next to it and keeps the level in your blood steady. Load it from the Body screen. Your receptors still lose sensitivity, so take breaks and drink water. If you take a lot of a compound, an aftereffect stays. It fades only once the receptor is empty.|The place changes a dose. In dense air you inhale more, in low gravity your blood clears more slowly, and some air oxidizes what you inhale."
+    text: "Reagents are cheaper than an assay kit. Click a dose with a reagent in your inventory. Each one changes color on a compound with 1 kind of piece, and the dose then tells what you found. If a reagent changes color, the compound may be harmful. If the charge reagent or the bulk reagent stays clear, it is safe.|A column, made at a lab, gives the full amount of every compound in a living block.|A drip gives you its compound while you stand next to it and keeps the level in your blood steady. Use a dose on it to load it. Your receptors still lose sensitivity, so take breaks and drink water. If you take a lot of a compound, an aftereffect stays. It fades only once the receptor is empty.|The place changes a dose. In dense air you inhale more, in low gravity your blood clears more slowly, and some air oxidizes what you inhale."
 }
 
 guide-page guide-clone-bodies {
     section -> game:section-clones
     title: "Clones and compounds"
     topic: "Clones"
-    text: "A clone needs the same compounds in its body that you had when you started the recording. When you place its spool, it takes 1 dose of each from your compounds.|If you do not have them, the clone goes on without them. It then falls through hidden stones, which only a sense shows."
+    text: "A clone needs the same compounds in its body that you had when you started the recording. When you place its spool, it takes 1 dose of each from your inventory.|If you do not have them, the clone goes on without them. It then falls through hidden stones, which only a sense shows."
 }
 
 guide-page guide-body {
     section -> game:section-life
     title: "Receptors"
     topic: "The body"
-    text: "Your body has receptors. Each is made of 2 halves and is named after them, such as AB. Each controls something of its own, such as your speed, your weight or the colors you see. A compound that fits a receptor switches it up or down, or blocks it.|What you feel is listed on the left of the view. The Body screen ({body}) also shows what is in your body, each active receptor with what it does to you, and your compounds. The bar shows how full a receptor is, and the thin strip under it how strongly it is switched.|A receptor that stays full loses sensitivity, and works the other way for a while once it is empty. Water slows that down. Some compounds injure you. Injuries heal with time. Eating a sun lamp removes all compounds from your body."
+    text: "Your body has receptors. Each is made of 2 halves and is named after them, such as AB. Each controls something of its own, such as your speed, your weight or the colors you see. A compound that fits a receptor switches it up or down, or blocks it.|What you feel is listed on the left of the view. The Body screen ({body}) also shows what is in your body. Its details show each active receptor with what it does to you. The bar shows how full a receptor is, and the thin strip under it how strongly it is switched.|A receptor that stays full loses sensitivity, and works the other way for a while once it is empty. Water slows that down. Some compounds injure you. Injuries heal with time. Eating a sun lamp removes all compounds from your body."
 }

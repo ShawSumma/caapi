@@ -6,7 +6,7 @@ import base.maybe : MaybeIndex;
 import base.numbers : acoshAtCompileTime, higherOf, lowerOf, sqrtAtCompileTime;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
-import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellSlack;
+import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState, anchorDistanceOf;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinRisingReach, undersideUnder;
 import common.worldgen.palette : Palette, canopyOver, highestBy, lowestBy;
@@ -118,7 +118,7 @@ bool isInBand(ref const Palette palette, Plane plane, Fill fill, Climate climate
     float highShield = crustAt(crust, climate.shield + palette.shieldSlack());
     float deepest = undersideUnder(higherOf(lowShield, highShield), climate.swell + palette.swellSlack(), span.lowest);
     if (fill == Fill.none) {
-        return false;
+        return altitude - NODE_RADIUS < -bottomAt(crust, climate.swell - palette.swellSlack());
     } else if (palette.isInSurfaceBand(plane, fill, climate, dress, cell)) {
         return true;
     } else if (altitude - NODE_RADIUS < -bottomAt(crust, climate.swell - palette.swellSlack())) {
@@ -234,7 +234,7 @@ bool isOver(ref const Palette palette, ref const Ground ground, ReliefSpan highe
     float bottom = ground.surface.height - NODE_RADIUS - CLEAR_SLACK;
     final switch (ground.fill) {
         case Fill.none:
-            return true;
+            return bottom > -bottomAt(ground.crust, -palette.swellBound());
         case Fill.flat:
             return bottom > 0;
         case Fill.terrain:

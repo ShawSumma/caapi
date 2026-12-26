@@ -2,6 +2,7 @@ module plugins.crafting.inventory;
 
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
+import common.finish : Finish;
 import common.worldgen.lineage : Heft, Lineage;
 import plugins.crafting.items : Item;
 
@@ -34,6 +35,24 @@ struct Stack {
     uint strainCount;
     MaybeIndex!uint tape;
     Heft bred;
+    ulong[2] compound;
+    Finish finish;
+
+    static Stack ofFinish(Item item, uint count, Finish finish) {
+        Stack made = Stack(item, count);
+        made.finish = finish;
+        return made;
+    }
+
+    static Stack ofCompound(Item item, uint count, ulong[2] compound) {
+        Stack made = Stack(item, count);
+        made.compound = compound;
+        return made;
+    }
+
+    bool isFilled() const {
+        return compound[0] != 0 || compound[1] != 0;
+    }
 
     static Stack ofLiving(Item item, uint count, Lineage genes, Heft bred) {
         Stack made = Stack(item, count);
@@ -73,6 +92,8 @@ struct Stack {
             made = Stack.ofLiving(item, 1, strains[0].genes, bred);
         }
         made.tape = tape;
+        made.compound = compound;
+        made.finish = finish;
         return made;
     }
 
@@ -98,7 +119,7 @@ struct Stack {
     }
 
     bool canJoin(ref const Stack other) const {
-        return item == other.item && tape == other.tape && bred == other.bred && (strainCount > 0) == (other.strainCount > 0);
+        return item == other.item && tape == other.tape && compound == other.compound && finish == other.finish && bred == other.bred && (strainCount > 0) == (other.strainCount > 0);
     }
 
     void turn(Cycle direction) {
@@ -135,7 +156,7 @@ struct Stack {
     }
 
     uint countLike(ref const Stack kind) const {
-        if (isEmpty || item != kind.item || tape != kind.tape || bred != kind.bred || (strainCount > 0) != (kind.strainCount > 0)) {
+        if (isEmpty || item != kind.item || tape != kind.tape || compound != kind.compound || finish != kind.finish || bred != kind.bred || (strainCount > 0) != (kind.strainCount > 0)) {
             return 0;
         } else if (strainCount == 0) {
             return count;
@@ -188,6 +209,8 @@ struct Stack {
         Stack made = Stack(item, 0);
         made.tape = tape;
         made.bred = bred;
+        made.compound = compound;
+        made.finish = finish;
         if (strainCount == 0) {
             made.count = moved;
             count -= moved;
@@ -230,7 +253,7 @@ struct Stack {
 }
 
 bool isSameKind(Stack a, Stack b) {
-    return a.item == b.item && a.tape == b.tape && a.bred == b.bred && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
+    return a.item == b.item && a.tape == b.tape && a.compound == b.compound && a.finish == b.finish && a.bred == b.bred && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
 }
 
 Stack emptied(Stack stack) {
@@ -338,16 +361,17 @@ struct Inventory {
         return total;
     }
 
-    bool spendKind(Stack kind) {
-        uint slot = SLOT_COUNT;
-        while (slot > 0 && slots[slot - 1].countLike(kind) == 0) {
-            slot -= 1;
-        }
-        if (slot > 0) {
-            slots[slot - 1].takeLike(kind, 1);
-            return true;
-        } else {
+    bool spendKind(Stack kind, uint count = 1) {
+        if (countOfKind(kind) < count) {
             return false;
+        } else {
+            uint left = count;
+            uint slot = SLOT_COUNT;
+            while (slot > 0 && left > 0) {
+                slot -= 1;
+                left -= slots[slot].takeLike(kind, left);
+            }
+            return true;
         }
     }
 

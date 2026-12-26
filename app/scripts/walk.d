@@ -54,7 +54,7 @@ enum int SHAFT_HALF = 4;
 enum int TREAD_REACH_CELLS = SHAFT_HALF + 2;
 immutable string[2] STREET_MATERIALS = ["base:basalt", "base:lime-brick"];
 immutable string[7] TOWER_MATERIALS = ["base:concrete", "base:lime-brick", "base:fired-brick", "base:sandstone", "base:wood-planks", "base:steel", "base:marble"];
-immutable string[5] BACKROOMS_FLOORS = ["base:carpet", "base:damp-carpet", "base:wool-carpet", "base:concrete", "base:marble"];
+immutable string[5] BACKROOMS_FLOORS = ["base:carpet", "base:damp-carpet", "base:dyed-carpet","base:concrete", "base:marble"];
 immutable string[6] BACKROOMS_CEILINGS = ["base:ceiling-tile", "base:light-panel", "base:concrete", "base:plaster", "base:lime-brick", "base:sunlight"];
 
 Maybe!Position nearestAround(ref Script world, Position from, Material wanted) {

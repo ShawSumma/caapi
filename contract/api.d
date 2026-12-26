@@ -3,10 +3,10 @@ module contract.api;
 import contract.grounds : Below, ClearingRule, GroundKind, Heights, PortRule, RoomEdge, Shell, Sowing, Thickness, Tile, Traced;
 import contract.material : Material, Surface;
 import contract.sights : Sight;
-import contract.site : Box, Cover, Limb, Pen, Pull, Rhythm, Section, Site, SitePart, Span, Spot, Turn;
+import contract.site : Box, Cover, Limb, Pen, Profile, Pull, Rhythm, Section, Site, SitePart, Span, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
 
-enum string ENTRY = "caapi_plugin_90";
+enum string ENTRY = "caapi_plugin_92";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -70,7 +70,7 @@ struct Api {
     Surface function(const(Api)* api, Pen pen) penSurface;
     bool function(const(Api)* api, Pen pen, double cells, Section section) penKnown;
     void function(const(Api)* api, Pen pen) penStop;
-    void function(const(Api)* api, Pen pen, Material material, double cells, double fromRadiusCells, double toRadiusCells, Limb limb) limb;
+    void function(const(Api)* api, Pen pen, Material material, double cells, double fromRadiusCells, double toRadiusCells, Limb limb, Profile profile) limb;
     void function(const(Api)* api, Pen pen, Material material, double cells, Section section) limbBoxed;
 
     bool function(const(Api)* api, Site site, Structure structure, const(void)* data, size_t size) place;
@@ -88,6 +88,7 @@ struct Api {
     double function(const(Api)* api, Site site) probeRelief;
     bool function(const(Api)* api, Site vertex, Site* seeded) probeSown;
     bool function(const(Api)* api, Site vertex) probeLowerTaken;
+    double function(const(Api)* api, Pen pen) penFromFoot;
 }
 
 struct Declare {

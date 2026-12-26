@@ -6,6 +6,14 @@ struct Label {
     char[LABEL_CAPACITY] text = 0;
     ubyte length;
 
+    static Label of(const(char)[] text) {
+        Label made;
+        foreach (letter; text) {
+            made.append(letter);
+        }
+        return made;
+    }
+
     const(char)[] slice() const return {
         return text[0 .. length];
     }
@@ -28,9 +36,9 @@ struct Label {
 enum NameOwner : ubyte {
     mark,
     clone,
-    cardNote,
     search,
     program,
+    sign,
 }
 
 struct Naming {

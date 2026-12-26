@@ -35,6 +35,7 @@ import plugins.game.bindings : Rules;
 import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.game : Held;
 import plugins.game.keys : Key;
+import plugins.game.storage : chestAt, ensureChest;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.harvest : wildGenesAt;
 import plugins.pharmacology.state : pharmacy;
@@ -229,11 +230,11 @@ FoundTower enterOchreTower(ref Script world) {
         float edges = TOWER_SEARCH_CELLS / edgeCells(world.game.world.graph.layout.dimension);
         while (!found.top.exists && found.places < TOWER_SEARCH_PLACES) {
             walkMoon(world, found.walker, TEMPLE_SEARCH_APART, MOON_SOUNDING_STRIDES);
-            found.top = nearestAtHeight(world, found.walker, edges, "ship:kick-frame", TEMPLE_SEARCH_RINGS);
+            found.top = nearestAtHeight(world, found.walker, edges, "ship:roof-chest", TEMPLE_SEARCH_RINGS);
             found.places += 1;
         }
     }
-    world.check(found.top.exists, "no tower's kick-frame found from %u places on the Ochre", found.places);
+    world.check(found.top.exists, "no chest on a tower's roof found from %u places on the Ochre", found.places);
     if (!world.isFailed) {
         float block = world.game.blockLength().value;
         Vec3!float up = world.game.world.graph.ensureGravityAt(found.top.value).up;
@@ -393,16 +394,20 @@ void ochreKickFrame(ref Script world) {
             tower.at = wall.value;
             foreach (probe; KICK_SEARCH_HEIGHTS) {
                 if (!frame.exists) {
-                    frame = nearestAtHeight(world, tower, probe, "ship:kick-frame", 1);
+                    frame = nearestAtHeight(world, tower, probe, "ship:roof-chest", 1);
                 }
             }
         }
     }
     float height = 0;
+    uint held = 0;
     if (frame.exists) {
         height = world.game.world.graph.view.ensurePlaneHeight(walker.moon, frame.value) / world.game.world.graph.view.edgeOf();
+        BlockSpot spot = spotAt(world.game, frame.value).value;
+        ensureChest(world.game, spot, world.game.materialNamed("ship:roof-chest"));
+        held = world.game.chests.ptr[chestAt(world.game, spot).value].held.countOf(world.game.named("ship:kick-frame"));
     }
-    world.claim(Topic.structures, "Kick-frames lie on the roofs of Ochre's towers: over the nearest tower, one is found more than an edge over the ground plane.", frame.exists && height > 1, Measure.of("searched for a tower this far", KICK_REACH), Measure.of("frame found", frame.exists), Measure.of("its height in edges", height));
+    world.claim(Topic.structures, "Kick-frames lie in chests on the roofs of Ochre's towers: over the nearest tower, one is found more than an edge over the ground plane.", held == 1 && height > 1, Measure.of("searched for a tower this far", KICK_REACH), Measure.of("kick-frames in the chest", held), Measure.of("its height in edges", height));
 }
 
 enum uint BLOOM_RINGS = 4;

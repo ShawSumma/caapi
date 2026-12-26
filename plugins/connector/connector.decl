@@ -31,6 +31,7 @@ kind connector-materials {
     window: one -> material
     light: one -> material
     knot: one -> material
+    tree: one -> great-tree "the tree a stair is dressed as where a ground's dress is a trunk"
     rock: one -> material
     sea: one -> terrain "the terrain whose water a straight flight's doors stand clear of"
     palettes: some -> connector-palette

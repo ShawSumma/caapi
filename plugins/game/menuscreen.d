@@ -5,15 +5,16 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
+import client.drawing : ScreenPoint;
 import contract.sights : SightKind;
 import plugins.game.bindings : Bound, Extra, RULES_TITLES, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, choicesOf, shareOf, valueAtShare;
 import plugins.game.game : Game;
-import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RED, WHITE;
+import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, PANEL, Panel, RED, WHITE, rgba;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.names : NAME_CAPACITY, shownName, spanText;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, FOLDED_SIGN, RowButton, UNFOLDED_SIGN, actOn, choiceGrid, heading, labelledButtons, markOf, titled, titledAmong, window;
+import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, RowButton, actOn, choiceGrid, foldRow, foldingOf, heading, labelledButtons, markOf, titled, titledAmong, window;
 import plugins.game.worldmenu : Deleting, MOST_CHOICES, MenuStage, PickKind, SaveEntry, SaveState, Saving, Unfolded, WorldPick;
 
 immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "Landmarks", SightKind.ground: "Landscapes", SightKind.sought: "Finds"];
@@ -25,6 +26,9 @@ enum uint NEW_WORLD_FIRST_ROW = 2;
 enum float LIST_SHARE = 0.45f;
 enum string WORLD_START = "Start of the world";
 enum string PLAY_LABEL = "Play";
+enum float PLAY_SIGN_SHARE = 0.7f;
+enum uint PLAY_FILL = rgba(46, 118, 74, 245);
+enum uint PLAY_HOVERED = rgba(62, 148, 94, 250);
 enum string DELETE_LABEL = "Delete";
 enum float DEFAULT_MOUSE_TURN = 0.001f;
 
@@ -150,6 +154,34 @@ struct BottomButton {
     Maybe!UiAction action;
 }
 
+void bottomButton(ref Hud hud, Box box, ref const BottomButton button) {
+    if (button.label == PLAY_LABEL) {
+        playButton(hud, box, button.action);
+    } else {
+        hud.button(box, button.label, button.action);
+    }
+}
+
+void playButton(ref Hud hud, Box box, Maybe!UiAction action) {
+    float side = floorf(hud.atlas.lineHeight * PLAY_SIGN_SHARE);
+    float left = floorf(box.x + (box.w - hud.textWidth(PLAY_LABEL) - side - hud.columns(1)) / 2);
+    float top = floorf(box.y + (box.h - side) / 2);
+    uint ink = DIM;
+    uint fill = PANEL;
+    if (action.exists) {
+        ink = WHITE;
+        fill = PLAY_FILL;
+        hud.hotspot(box, action.value);
+    }
+    if (action.exists && hud.isUnderCursor(box)) {
+        fill = PLAY_HOVERED;
+    }
+    hud.rect(box.x, box.y, box.w, box.h, fill);
+    ScreenPoint tip = ScreenPoint(left + side, top + side / 2);
+    hud.quad(ScreenPoint(left, top), tip, tip, ScreenPoint(left, top + side), ink);
+    hud.text(left + side + hud.columns(1), box.y + (box.h - hud.atlas.lineHeight) / 2, PLAY_LABEL, ink);
+}
+
 float bottomButtons(ref Hud hud, Box content, const(BottomButton)[] buttons) {
     float pad = hud.padding();
     float row = hud.rowHeight();
@@ -163,13 +195,13 @@ float bottomButtons(ref Hud hud, Box content, const(BottomButton)[] buttons) {
     float bottom = content.y + content.h;
     if (tooLong == 0) {
         foreach (index, ref button; buttons) {
-            hud.button(Box(content.x + index * (share + pad), bottom - row, share, row - hud.scale), button.label, button.action);
+            bottomButton(hud, Box(content.x + index * (share + pad), bottom - row, share, row - hud.scale), button);
         }
         return row;
     } else {
         float high = buttons.length * row;
         foreach (index, ref button; buttons) {
-            hud.button(Box(content.x, bottom - high + index * row, content.w, row - hud.scale), button.label, button.action);
+            bottomButton(hud, Box(content.x, bottom - high + index * row, content.w, row - hud.scale), button);
         }
         return high;
     }
@@ -382,7 +414,7 @@ void startGrid(ref Hud hud, ref const Game game, ref Panel panel) {
     }
     choiceGrid(hud, panel, 0, "", 1, &startAt);
     if (game.worlds.starts.length > 0) {
-        foldRow(hud, game, panel, "More starting places", Unfolded.places);
+        menuFold(hud, game, panel, "More starting places", Unfolded.places);
         if (isUnfolded(game, Unfolded.places)) {
             Array!uint listed;
             foreach (kind; 0 .. SightKind.max + 1) {
@@ -414,15 +446,8 @@ bool isUnfolded(ref const Game game, Unfolded section) {
     return game.worlds.unfolded.has(section);
 }
 
-void foldRow(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, Unfolded section) {
-    Choice foldAt(uint index, char[] buffer) {
-        string sign = FOLDED_SIGN;
-        if (isUnfolded(game, section)) {
-            sign = UNFOLDED_SIGN;
-        }
-        return Choice(printed(buffer, "%.*s %.*s", cast(int) sign.length, sign.ptr, cast(int) title.length, title.ptr), actOn(&unfold, cast(uint) section), markOf(false));
-    }
-    choiceGrid(hud, panel, 0, "", 1, &foldAt);
+void menuFold(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, Unfolded section) {
+    foldRow(hud, panel, title, foldingOf(isUnfolded(game, section)), actOn(&unfold, section));
 }
 
 void sceneDetails(ref Hud hud, ref const Game game, Box box) {
@@ -471,12 +496,12 @@ void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
     if (game.worlds.picked.exists && game.worlds.picked.value.kind == PickKind.world) {
         startGrid(hud, game, panel);
     }
-    foldRow(hud, game, panel, "Other worlds", Unfolded.otherWorlds);
+    menuFold(hud, game, panel, "Other worlds", Unfolded.otherWorlds);
     if (isUnfolded(game, Unfolded.otherWorlds)) {
         pickGrid(hud, game, panel, "Worlds", PickKind.world);
     }
     if (game.listedScenes(game.worlds.newRules) > 0) {
-        foldRow(hud, game, panel, "Scenes (not saved)", Unfolded.scenes);
+        menuFold(hud, game, panel, "Scenes (not saved)", Unfolded.scenes);
         if (isUnfolded(game, Unfolded.scenes)) {
             pickGrid(hud, game, panel, "Scenes", PickKind.scene);
         }
@@ -487,5 +512,5 @@ void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
         UiAction made = {kind: UiKind.startWorld};
         start = Maybe!UiAction.of(made);
     }
-    hud.button(Box(content.x, content.y + content.h - row, content.w, row - hud.scale), PLAY_LABEL, start);
+    playButton(hud, Box(content.x, content.y + content.h - row, content.w, row - hud.scale), start);
 }

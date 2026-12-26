@@ -296,8 +296,8 @@ void resolveMods(ref Loaded loaded, const(Manifest)[] manifests, ref ModOrder or
     }
 }
 
-uint reportProblems(ref const ContentGraph graph) {
-    foreach (ref problem; graph.problems.slice()) {
+uint reportProblems(ref const ContentGraph graph, uint reported) {
+    foreach (ref problem; graph.problems.slice()[reported .. $]) {
         const(char)[] owner = graph.textOf(problem.owner);
         fprintf(stderr, "content from '%.*s': %.*s\n", cast(int) owner.length, owner.ptr, cast(int) problem.message.length, problem.message.ptr);
     }

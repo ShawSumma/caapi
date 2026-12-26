@@ -3,14 +3,20 @@ module common.material;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : murmurHash3;
+import base.numbers : lowerOf;
 import base.stdio : printed;
+import common.color : linearToSrgb, srgbToLinear;
 import common.content.declarations : declare;
-import common.content.graph : ContentGraph, ENGINE_OWNER, PROBLEM_CAPACITY;
+import common.content.graph : ContentGraph, ENGINE_OWNER, PROBLEM_CAPACITY, targetOf;
+import common.finish : DYE_SLOTS, Finish, MAKE_SLOTS, UNDYED, USUAL_MAKE;
 import contract.content : ContentRef, Holder;
 import contract.material : MOST_MATERIALS, Material;
 
 enum string MATERIAL_KIND = "material";
 enum string FAMILY_KIND = "hidden-family";
+enum string MAKE_KIND = "make";
+enum string DYE_KIND = "dye";
+enum float CHANNEL_MOST = 255;
 enum uint MOST_FAMILIES = 8;
 enum uint MOST_CLEAR_MATERIALS = 7;
 enum uint NOT_CLEAR = 0;
@@ -20,9 +26,18 @@ enum string MATERIAL_DECLARATIONS = `
 kind hidden-family {
 }
 
+kind noise {
+    pattern: "cloudy" | "speckled" | "veined" | "pitted" | "layered" | "streaked" = "cloudy" "what its waves make: soft clouds, flecks, thin lines, small dark holes, level layers or upright streaks"
+    finest: number 0..3.9 = 1 "the share of waves 1/8 of a block long, against the usual"
+    fine: number 0..3.9 = 1 "the share of waves 1/4 of a block long"
+    broad: number 0..3.9 = 1 "the share of waves 1/2 of a block long"
+    broadest: number 0..3.9 = 1 "the share of waves as long as a block"
+}
+
 kind material {
     color: color "the color of its faces"
-    grain: number 0.. = 0 "how much its color varies from texel to texel"
+    grain: number 0.. = 0 "how much its color varies over a face"
+    noise: optional -> noise "the way it varies, soft clouds of every size if left out"
     see-through: flag "light passes it, and what is behind it is drawn"
     hazy: flag "it is see-through as a mist: part of what is behind it shows through it and the rest takes its color"
     clear: flag "it is see-through as water: light crosses it and is absorbed along the way, and its surface reflects"
@@ -35,8 +50,25 @@ kind material {
     climbable: flag "a body touching it holds on instead of falling, and climbs it with the keys that jump and sink"
     mark: "none" | "thin" | "thick" | "double" | "dotted" | "cored" = "none" "a line on its faces that runs on to the blocks beside it"
     lettering: text = "" "words written on its upright faces, as on a sign"
+    writable: flag "words of any kind can be written on its upright faces"
     ink: color "the color of its mark or its lettering"
     hidden-in: optional -> hidden-family
+    takes-make: flag "what it was made from tints it"
+    takes-dye: flag "it can be dyed"
+    laid-make: optional -> make "what one laid with a place was made from"
+    laid-dye: optional -> dye "what one laid with a place was dyed with"
+}
+
+kind make {
+    title: text "how a thing made from it is told apart"
+    source: some -> material "the blocks it comes from"
+    shown: color "the color of the block below when made from it"
+    against: one -> material "a block made from it, whose own color is that of the usual make"
+}
+
+kind dye {
+    title: text "how a thing dyed with it is told apart"
+    reflects: color light "the share of each color of light that is left by it"
 }
 
 kind group {
@@ -76,6 +108,25 @@ enum Mark : ubyte {
 
 immutable string[Mark.max + 1] MARK_WORDS = ["none", "thin", "thick", "double", "dotted", "cored"];
 
+enum Pattern : ubyte {
+    cloudy,
+    speckled,
+    veined,
+    pitted,
+    layered,
+    streaked,
+}
+
+immutable string[Pattern.max + 1] PATTERN_WORDS = ["cloudy", "speckled", "veined", "pitted", "layered", "streaked"];
+immutable string[4] NOISE_WEIGHTS = ["finest", "fine", "broad", "broadest"];
+enum uint NOISE_PATTERN_BITS = 3;
+enum uint NOISE_WEIGHT_BITS = 6;
+enum uint NOISE_WEIGHT_STEPS = 16;
+enum uint EVEN_WEIGHTS = NOISE_WEIGHT_STEPS * (1 | 1 << NOISE_WEIGHT_BITS | 1 << (2 * NOISE_WEIGHT_BITS) | 1 << (3 * NOISE_WEIGHT_BITS));
+enum uint PLAIN_NOISE = EVEN_WEIGHTS << NOISE_PATTERN_BITS | Pattern.cloudy;
+static assert(Pattern.max < 1 << NOISE_PATTERN_BITS);
+static assert(NOISE_PATTERN_BITS + NOISE_WEIGHTS.length * NOISE_WEIGHT_BITS <= BITS_PER_WORD);
+
 struct MaterialSet {
     uint[MATERIAL_WORDS] words;
 }
@@ -89,6 +140,7 @@ struct Materials {
     Array!(const(char)[]) names;
     Array!ByteColor colors;
     Array!float grains;
+    Array!uint noises;
     Array!ulong nameHashes;
     Array!(MaybeIndex!uint) familyOfMaterial;
     Array!Family families;
@@ -111,6 +163,18 @@ struct Materials {
     MaterialSet meetingMarks;
     Array!(const(char)[]) letterings;
     MaterialSet lettered;
+    MaterialSet writable;
+    MaterialSet takesMake;
+    MaterialSet takesDye;
+    Array!Finish laid;
+    ubyte[MOST_MATERIALS] makeOf;
+    Array!Tint makes;
+    Array!Tint dyes;
+}
+
+struct Tint {
+    const(char)[] title;
+    float[3] light = 1;
 }
 
 pragma(inline, true) bool has(MaterialSet set, Material material) {
@@ -137,6 +201,32 @@ MaterialSet within(MaterialSet set, MaterialSet other) {
         made.words[index] &= other.words[index];
     }
     return made;
+}
+
+bool isFinishable(ref const Materials materials, Material material) {
+    return materials.takesMake.has(material) || materials.takesDye.has(material);
+}
+
+float[3] tintOf(ref const Materials materials, Finish finish) {
+    float[3] made = 1;
+    foreach (channel; 0 .. made.length) {
+        if (finish.make != USUAL_MAKE && finish.make <= materials.makes.length) {
+            made[channel] *= materials.makes.ptr[finish.make - 1].light[channel];
+        }
+        if (finish.dye != UNDYED && finish.dye <= materials.dyes.length) {
+            made[channel] *= materials.dyes.ptr[finish.dye - 1].light[channel];
+        }
+    }
+    return made;
+}
+
+ByteColor tinted(ref const Materials materials, ByteColor color, Finish finish) {
+    float[3] tint = materials.tintOf(finish);
+    return ByteColor(tintedChannel(color.red, tint[0]), tintedChannel(color.green, tint[1]), tintedChannel(color.blue, tint[2]));
+}
+
+ubyte tintedChannel(ubyte channel, float tint) {
+    return cast(ubyte)(lowerOf(linearToSrgb(srgbToLinear(channel / CHANNEL_MOST) * tint), 1.0f) * CHANNEL_MOST + 0.5f);
 }
 
 bool isEmpty(MaterialSet set) {
@@ -207,6 +297,7 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     made.names.append(graph.nameOf(node));
     made.colors.append(ByteColor(channelOf(graph, at, "red"), channelOf(graph, at, "green"), channelOf(graph, at, "blue")));
     made.grains.append(cast(float) graph.number(at, "grain"));
+    made.noises.append(noiseOf(graph, graph.targetOf(node, "noise")));
     made.nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
     made.familyOfMaterial.append(MaybeIndex!uint.init);
     made.seeThrough = made.seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");
@@ -229,8 +320,79 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
         made.marked = made.marked.including(material);
     }
     made.letterings.append(graph.textAt(at, "lettering"));
-    if (made.letterings.ptr[material.id].length > 0) {
+    made.takesMake = made.takesMake.withTrait(graph, at, material, "takes-make");
+    made.takesDye = made.takesDye.withTrait(graph, at, material, "takes-dye");
+    made.laid.append(Finish(tintIndex(graph, graph.targetOf(node, "laid-make")), tintIndex(graph, graph.targetOf(node, "laid-dye"))));
+    made.writable = made.writable.withTrait(graph, at, material, "writable");
+    if (made.letterings.ptr[material.id].length > 0 || made.writable.has(material)) {
         made.lettered = made.lettered.including(material);
+    }
+}
+
+ubyte tintIndex(ref const ContentGraph graph, MaybeIndex!uint node) {
+    if (node.exists) {
+        return cast(ubyte)(graph.ordinalOf(node.value) + 1);
+    } else {
+        return 0;
+    }
+}
+
+float[3] linearOf(ByteColor color) {
+    return [srgbToLinear(color.red / CHANNEL_MOST), srgbToLinear(color.green / CHANNEL_MOST), srgbToLinear(color.blue / CHANNEL_MOST)];
+}
+
+void addTint(ref ContentGraph graph, uint node, ref Array!Tint tints, Tint tint, uint slots) {
+    if (tints.length + 1 == slots) {
+        char[PROBLEM_CAPACITY] buffer;
+        const(char)[] name = graph.nameOf(node);
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "'%.*s' is one more than the %u a block can tell apart", cast(int) name.length, name.ptr, slots - 1));
+    } else {
+        tints.append(tint);
+    }
+}
+
+void addMake(ref ContentGraph graph, uint node, ref Materials made) {
+    ContentRef at = ContentRef(node, Holder.node);
+    float[3] tint = linearOf(ByteColor(channelOf(graph, at, "shown-red"), channelOf(graph, at, "shown-green"), channelOf(graph, at, "shown-blue")));
+    foreach (edge; graph.edgesFrom(node)) {
+        Material target = materialOfNode(graph, graph.edges.ptr[edge].to);
+        if (graph.isEdgeKind(edge, "source")) {
+            made.makeOf[target.id] = tintIndex(graph, MaybeIndex!uint.of(node));
+        } else if (graph.isEdgeKind(edge, "against")) {
+            float[3] usual = linearOf(made.colors.ptr[target.id]);
+            foreach (channel; 0 .. tint.length) {
+                tint[channel] /= usual[channel];
+            }
+        }
+    }
+    addTint(graph, node, made.makes, Tint(graph.textAt(at, "title"), tint), MAKE_SLOTS);
+}
+
+void addDye(ref ContentGraph graph, uint node, ref Materials made) {
+    ContentRef at = ContentRef(node, Holder.node);
+    float[3] light = [cast(float) graph.number(at, "reflects-red"), cast(float) graph.number(at, "reflects-green"), cast(float) graph.number(at, "reflects-blue")];
+    addTint(graph, node, made.dyes, Tint(graph.textAt(at, "title"), light), DYE_SLOTS);
+}
+
+Pattern patternNamed(const(char)[] word) {
+    uint index = 0;
+    while (index < PATTERN_WORDS.length && PATTERN_WORDS[index] != word) {
+        index += 1;
+    }
+    assert(index < PATTERN_WORDS.length);
+    return cast(Pattern) index;
+}
+
+uint noiseOf(ref const ContentGraph graph, MaybeIndex!uint node) {
+    if (!node.exists) {
+        return PLAIN_NOISE;
+    } else {
+        ContentRef at = ContentRef(node.value, Holder.node);
+        uint made = patternNamed(graph.textAt(at, "pattern"));
+        foreach (index, weight; NOISE_WEIGHTS) {
+            made |= cast(uint)(graph.number(at, weight) * NOISE_WEIGHT_STEPS + 0.5) << (NOISE_PATTERN_BITS + index * NOISE_WEIGHT_BITS);
+        }
+        return made;
     }
 }
 
@@ -345,6 +507,10 @@ void buildMaterials(ref ContentGraph graph, ref Materials made) {
         foreach (index; 0 .. cast(uint) graph.nodes.length) {
             if (graph.isKind(index, MATERIAL_KIND)) {
                 joinFamily(graph, index, made);
+            } else if (graph.isKind(index, MAKE_KIND)) {
+                addMake(graph, index, made);
+            } else if (graph.isKind(index, DYE_KIND)) {
+                addDye(graph, index, made);
             }
         }
         foreach (index; 1 .. made.materialCount()) {

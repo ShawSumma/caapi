@@ -95,9 +95,9 @@ const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) 
         case NoteKind.marked:
             return printed(buffer, "Added mark %.0f here.", cast(double) note.amount);
         case NoteKind.unmarked:
-            return printed(buffer, "Removed mark %.0f.", cast(double) note.amount);
+            return printed(buffer, "Deleted mark %.0f.", cast(double) note.amount);
         case NoteKind.marksFull:
-            return printed(buffer, "You can have at most %.0f marks. Remove one on the map first.", cast(double) note.amount);
+            return printed(buffer, "You can have at most %.0f marks. Delete one on the map first.", cast(double) note.amount);
         case NoteKind.recording:
             return printed(buffer, "Recording started.");
         case NoteKind.cloned:
@@ -119,7 +119,7 @@ const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) 
             if (note.code == 0) {
                 return printed(buffer, "The way is hidden now.");
             } else if (note.amount == 0) {
-                return printed(buffer, "The mark needle now points home.");
+                return printed(buffer, "The mark needle now points to where the world starts.");
             } else {
                 return printed(buffer, "The mark needle now points to mark %.0f.", cast(double) note.amount);
             }

@@ -18,7 +18,7 @@ import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.items : itemOf;
 import plugins.game.game : Game;
 import plugins.game.hud : Anchor, BLACK, CYAN, GOLD, Hud, NEEDLE_THICKNESS, PANEL, RIM, ROUTE_COLOR, WHITE, faded, swatchOf;
-import plugins.game.marks : goalPosition, ledTo;
+import plugins.game.marks : isStartMark;
 import plugins.game.usables : isUsable;
 
 enum uint GROWTH_STEPS = 5;
@@ -135,19 +135,16 @@ ScreenPoint onDiskOf(ref const Game game, Position target) {
 }
 
 void drawGoals(ref Hud hud, ref const Game game, ScreenPoint center, float radius) {
-    foreach (index; 0 .. game.marks.length + 1) {
-        Maybe!Position target = game.goalPosition(cast(uint) index);
-        if (target.exists) {
-            uint color = GOLD;
-            if (index == 0) {
-                color = WHITE;
-            }
-            if (game.led == MaybeIndex!uint.of(cast(uint) index)) {
-                color = ROUTE_COLOR;
-            }
-            ScreenPoint at = placed(center, radius, onDiskOf(game, target.value));
-            hud.rect(at.x - GOAL_DOT * hud.scale, at.y - GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, color);
+    foreach (index, ref mark; game.marks.slice()) {
+        uint color = GOLD;
+        if (isStartMark(cast(uint) index)) {
+            color = WHITE;
         }
+        if (game.leading == MaybeIndex!uint.of(cast(uint) index)) {
+            color = ROUTE_COLOR;
+        }
+        ScreenPoint at = placed(center, radius, onDiskOf(game, mark.at));
+        hud.rect(at.x - GOAL_DOT * hud.scale, at.y - GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, 2 * GOAL_DOT * hud.scale, color);
     }
 }
 
@@ -201,9 +198,8 @@ Motion!float diskLevel(ref const Game game) {
 }
 
 void drawRoute(ref Hud hud, ref const Game game, ScreenPoint center, float radius) {
-    Maybe!Position target = game.ledTo();
-    if (target.exists) {
-        ScreenPoint end = onDiskOf(game, target.value);
+    if (game.leading.exists) {
+        ScreenPoint end = onDiskOf(game, game.marks.ptr[game.leading.value].at);
         foreach (index; 0 .. hud.disk.length) {
             DiskPoint node = hud.disk.ptr[index];
             if (node.share > 0 && apartFromRoute(node.at, end) < ROUTE_CORRIDOR) {

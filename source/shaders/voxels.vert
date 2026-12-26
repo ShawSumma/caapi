@@ -15,7 +15,8 @@ const uint WINDOWS_PER_SIDE = 16u;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const uint BITS_PER_WORD = 32u;
 const uint BITS_PER_VECTOR = 128u;
-const float AXIS_SEED = 0.37;
+const float TURNED_GLOW = 2.0;
+const float SIGN_GLOW = 4.0;
 const float FADE_STARTS = 0.75;
 const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
@@ -164,6 +165,11 @@ bool is_in_other_pass(uint material) {
     return (((clear_word >> (material % BITS_PER_WORD)) & 1u) != 0u) != (clear_pass != CLEAR_SOLID);
 }
 
+bool is_across_upright(uint lit) {
+    uint plane = lit & LIT_NONE;
+    return plane != LIT_NONE && abs(minkowski(lit_normals[plane], across_face)) > abs(minkowski(lit_normals[plane], along_face));
+}
+
 void show_face(Face face, uint material, uint vertex_index) {
     DrawTransform draw = load_draw();
     uint code = face_code(face);
@@ -249,6 +255,9 @@ void show_face(Face face, uint material, uint vertex_index) {
     across_face = direction_at(at, column_of(draw.transform, (axis + 1u) % 3u));
     along_face = direction_at(at, column_of(draw.transform, (axis + 2u) % 3u));
     vec3 day = day_on(draw.lit.xy, at, lit_normal);
+    if (water != 0u) {
+        day *= exp(-clear_absorptions[water - 1u].rgb * depth_under_sea(at));
+    }
     exposed = 0u;
     if (is_coarse_face(face)) {
         exposed = face.exposed;
@@ -258,6 +267,14 @@ void show_face(Face face, uint material, uint vertex_index) {
         light *= 1.0 - CORNER_SHADE * float(face_closed(face, place));
     }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
+    if (is_across_upright(draw.lit.x)) {
+        glowing += TURNED_GLOW;
+    }
+    if (is_lettered(face)) {
+        glowing += SIGN_GLOW * float(face_sign(face));
+    } else {
+        glowing += SIGN_GLOW * float(FINISHES_FROM + face_sign(face));
+    }
     clearing = float(clear_pass);
     place_clip(projection * warped(flattened(camera_inverse * point)));
 }

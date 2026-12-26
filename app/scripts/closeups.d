@@ -72,9 +72,9 @@ Maybe!int hungFloor(string hanging)(ref Script world, SiteFrame column) {
     }
 }
 
-Maybe!Quarter ensureQuarter(alias floorIn)(ref Script view) {
+Maybe!Quarter ensureQuarter(alias floorIn, size_t faces = CLOSEUP_FACES)(ref Script view) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = groundsAround(view, CLOSEUP_FACES);
+    Array!uint grounds = groundsAround(view, faces);
     Maybe!Quarter found;
     foreach (ground; grounds.slice()) {
         SiteFrame corner = faceSite(ground, Face.first);

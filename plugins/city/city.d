@@ -8,7 +8,7 @@ import contract.site : Site, SitePart, Spot;
 import contract.tags : RoomTag;
 import blocks = plugins.blocks.blocks;
 import lots = plugins.blocks.lots;
-import plugins.blocks.subway : subwayRoomAt;
+import plugins.blocks.service : belowRoomAt;
 import plugins.blocks.tiles : tile;
 import plugins.connector.connector : Connection;
 import plugins.grounds.grounds : CITY_LOOK, CITY_TAG, declareCity;
@@ -49,7 +49,7 @@ RoomTag cityRoom(const(Api)* api, Site edge, const(Risen)* risen, const(void)* d
     if (risen.hasRisen) {
         return RoomTag.init;
     } else {
-        return subwayRoomAt(nearEndOf(Turtle(api, edge)), dataOf!(blocks.Root)(data));
+        return belowRoomAt(nearEndOf(Turtle(api, edge)), dataOf!(blocks.Root)(data));
     }
 }
 

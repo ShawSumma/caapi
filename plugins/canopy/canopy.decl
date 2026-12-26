@@ -1,15 +1,38 @@
-names ground [canopy:canopy]
+names ground [canopy:canopy canopy:trunk]
+
+kind canopy-timber {
+    wall: one -> material
+    post: one -> material
+    roof: one -> material
+}
 
 kind canopy-materials {
     turf: one -> material
     soil: one -> material
     stone: one -> material
     limb: one -> material
-    plank: one -> material
-    trunk: one -> material
     leaves: one -> material
-    hut: one -> material
-    roof: one -> material
-    bridge: one -> material
+    plank: one -> material
+    rail: one -> material
     vine: one -> material
+    water: one -> material
+    pane: one -> material
+    door: one -> material
+    lantern: one -> material
+    seat: one -> material
+    bedding: one -> material
+    chest: one -> material
+    workbench: one -> material
+    furnace: one -> material
+    bench: one -> material
+    press: one -> material
+    sieve: one -> material
+    shelf: one -> material
+    books: one -> material
+    pamphlet: one -> material
+    plants: some -> material
+    timbers: some -> canopy-timber
+    trees: some -> great-tree "what is planted on the islands"
+    trunk: one -> great-tree "the trunk under the first island, and the limbs that leave it"
+    crown: one -> great-tree "what grows from the sides of the limbs between the islands"
 }

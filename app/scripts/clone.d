@@ -359,20 +359,20 @@ void clonePace(ref Script world) {
 enum double USE_BEFORE_SECONDS = 0.2;
 enum double USE_AFTER_SECONDS = 0.8;
 enum uint USE_LOOPS = 4;
-enum uint USE_BREAKERS = 3;
+enum uint COPIED_PLANKS = 3;
 enum uint SPOOL_BLANKS = 4;
 
-void placeBreaker(ref Script world) {
+void placeLever(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     walk.snapToCell(world);
     world.wait(walk.SETTLE_SECONDS);
-    world.game.inventory.slots[world.game.inventory.selected] = Stack(world.game.named("ship:breaker-closed"), USE_BREAKERS);
+    world.game.inventory.slots[world.game.inventory.selected] = Stack(world.game.named("game:lever"), 1);
     world.look(degrees(0), degrees(USE_LOOK_DOWN));
     world.step();
-    world.check(world.placeBlock(), "could not put the breaker down on the ground ahead");
+    world.check(world.placeBlock(), "could not put the lever down on the ground ahead");
     world.step();
-    world.check(isAimedAt(world, world.game.materialNamed("ship:breaker-closed")), "after putting a breaker down, the aim is not on it");
+    world.check(isAimedAt(world, world.game.materialNamed("game:lever")), "after putting a lever down, the aim is not on it");
 }
 
 bool isAimedAt(ref Script world, Material wanted) {
@@ -381,16 +381,16 @@ bool isAimedAt(ref Script world, Material wanted) {
 }
 
 void useTurns(ref Script world) {
-    placeBreaker(world);
-    Material closed = world.game.materialNamed("ship:breaker-closed");
-    Material open = world.game.materialNamed("ship:breaker-open");
+    placeLever(world);
+    Material off = world.game.materialNamed("game:lever");
+    Material on = world.game.materialNamed("game:lever-on");
     bool used = world.interact();
     world.step();
-    bool opened = isAimedAt(world, open);
+    bool turned = isAimedAt(world, on);
     bool again = world.interact();
     world.step();
-    bool back = isAimedAt(world, closed);
-    world.claim(Topic.blocks, "Using a closed breaker opens it, and using it again closes it.", used && opened && again && back, Measure.of("opened", cast(int) opened), Measure.of("closed again", cast(int) back));
+    bool back = isAimedAt(world, off);
+    world.claim(Topic.blocks, "Using a lever turns it on, and using it again turns it off.", used && turned && again && back, Measure.of("turned on", cast(int) turned), Measure.of("off again", cast(int) back));
 }
 
 uint usesIn(ref Script world) {
@@ -406,25 +406,25 @@ uint usesIn(ref Script world) {
 }
 
 void useClone(ref Script world) {
-    placeBreaker(world);
-    Material open = world.game.materialNamed("ship:breaker-open");
+    placeLever(world);
+    Material on = world.game.materialNamed("game:lever-on");
     world.game.toggleRecording();
     world.wait(USE_BEFORE_SECONDS);
     world.interact();
     world.wait(USE_AFTER_SECONDS);
     world.game.toggleRecording();
-    bool left = isAimedAt(world, open);
+    bool left = isAimedAt(world, on);
     uint turns = 0;
-    bool wasOpen = left;
+    bool wasOn = left;
     uint steps = cast(uint)(USE_LOOPS * (USE_BEFORE_SECONDS + USE_AFTER_SECONDS) / world.timestep.value);
     foreach (_; 0 .. steps) {
         world.step();
-        if (isAimedAt(world, open) != wasOpen) {
-            wasOpen = !wasOpen;
+        if (isAimedAt(world, on) != wasOn) {
+            wasOn = !wasOn;
             turns += 1;
         }
     }
-    world.link(Topic.clones, Topic.blocks, "A clone repeats a use: a recording in which a breaker was used once turns it once each time the clone goes through it.", left && world.game.clones.length == 1 && turns >= USE_LOOPS - 1 && turns <= USE_LOOPS + 1, Measure.of("times through the recording", USE_LOOPS), Measure.of("turns seen", turns), Measure.of("open when recording ended", cast(int) left), Measure.of("clones", world.game.clones.length), Measure.of("uses in the recording", usesIn(world)));
+    world.link(Topic.clones, Topic.blocks, "A clone repeats a use: a recording in which a lever was used once turns it once each time the clone goes through it.", left && world.game.clones.length == 1 && turns >= USE_LOOPS - 1 && turns <= USE_LOOPS + 1, Measure.of("times through the recording", USE_LOOPS), Measure.of("turns seen", turns), Measure.of("on when recording ended", cast(int) left), Measure.of("clones", world.game.clones.length), Measure.of("uses in the recording", usesIn(world)));
 }
 
 struct TapeMarks {
@@ -462,7 +462,7 @@ void useSpoolCopies(ref Script world) {
     walk.spawn(world);
     world.game.inventory = Inventory.init;
     world.game.store(Stack(world.game.tables.roles.spoolItem, SPOOL_BLANKS));
-    world.game.store(Stack(world.game.named("base:wood-planks"), USE_BREAKERS));
+    world.game.store(Stack(world.game.named("base:wood-planks"), COPIED_PLANKS));
     world.game.store(Stack(world.game.named("game:spool-editor"), 1));
     world.game.inventory.selected = 1;
     world.look(degrees(0), degrees(USE_LOOK_DOWN));

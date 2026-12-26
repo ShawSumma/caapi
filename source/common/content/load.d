@@ -41,9 +41,10 @@ void loadContent(ref Loaded loaded, const(Manifest)[] manifests, ref ModOrder or
     declarePerception(loaded.graph);
     defineMods(loaded, manifests, order.order.slice(), overrides);
     loaded.graph.freeze();
+    uint reported = reportProblems(loaded.graph, 0);
     buildMaterials(loaded.graph, loaded.materials);
     buildPerception(loaded.graph, loaded.materials, loaded.lenses);
     buildPalette(loaded.graph, loaded.graph.intern(ENGINE_OWNER), forms, loaded.materials, loaded.palette);
     resolveMods(loaded, manifests, order);
-    reportProblems(loaded.graph);
+    reportProblems(loaded.graph, reported);
 }

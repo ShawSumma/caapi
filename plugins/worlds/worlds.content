@@ -39,7 +39,7 @@ worlds-sights sights {
         { title: "Copy room", tag: library:stacks, over: library:library, below -> game:collating-desk }
         { title: "Vaults", tag: vaults:vaults }
         { title: "Terraces", tag: skies:terraces }
-        { title: "Sky garden", tag: skies:garden }
+        { title: "Sculpture garden", tag: skies:garden }
         { title: "Trellis", tag: skies:trellis }
         { title: "Great tree", tag: grounds:tree }
         { title: "Hanging maze", tag: lattice:maze }
@@ -54,7 +54,7 @@ look branch { }
 area upper-area { title: "Upper void", under: worlds:upper }
 area middle-area { title: "Middle void", under: worlds:drift }
 area deep-area { title: "Deep void", under: worlds:branch }
-area book-void-area { title: "Endless library", ground: library:library, under: lattice:look }
+area book-void-area { title: "Endless library", ground: library:library, under: library:endless }
 area bottom-rock-area { title: "Bottom rock" }
 area geode-area { title: "Geode" }
 area bunker-area { title: "Buried bunker" }
@@ -68,6 +68,8 @@ worlds-fixtures worlds:fixtures {
     watch-lamp -> worlds:watch-lamp
     trail -> base:gravel
     cairn -> base:andesite
+    ladder -> blocks:ladder
+    maze-chest -> game:chest
 }
 
 material worlds:watch-lamp {
@@ -152,6 +154,52 @@ recipe worlds:bake-selenite {
     consumes -> caves:selenite
 }
 
+extend material caves:quartz { break-seconds: 3, mining-tier: 1, about: "Found in the crystal caves under cities. It melts to clear glass and cuts into lenses. A clockwork can keep time with it." }
+extend material caves:malachite { break-seconds: 3, mining-tier: 2, about: "Found in the crystal caves under cities. A furnace makes {worlds:smelt-malachite.produces.yield} copper bars from 1, without charcoal. It also makes a dye." }
+extend material caves:pyrite { break-seconds: 4.5, mining-tier: 2, about: "Found in the crystal caves under cities. It holds iron and sulfur." }
+extend material caves:fluorite { break-seconds: 1.5, mining-tier: 1, about: "It glows. Found in the crystal caves under cities. A cutting wheel makes {worlds:cut-fluorite.produces.yield} lenses from 1." }
+extend material caves:garnet { break-seconds: 3, mining-tier: 2, about: "Found in the crystal caves under cities. It is hard enough to grind with: it makes fine sieves and cutting wheels." }
+extend material caves:corundum { break-seconds: 4.5, mining-tier: 4, about: "The hardest crystal, from the deepest caves under cities. A cutting wheel shapes it into a pickaxe." }
+
+group worlds:crystals {
+    label: "crystal"
+    member -> [caves:quartz caves:malachite caves:pyrite caves:fluorite caves:garnet caves:corundum]
+}
+
+material worlds:cutting-wheel { color: #7a4650, grain: 0.06, icon: station, mining-tier: 1, about: "Cuts crystals into lenses, tools and parts." }
+station worlds:cutting-station { placed-as -> worlds:cutting-wheel }
+
+recipe worlds:make-cutting-wheel { seconds: 6, at -> game:anvil-station, produces -> worlds:cutting-wheel, consumes -> [caves:garnet { count: 9 } base:steel { count: 3 }] }
+recipe worlds:corundum-wheel { seconds: 6, at -> game:anvil-station, produces -> worlds:cutting-wheel, consumes -> [caves:corundum { count: 3 } base:steel { count: 3 }] }
+recipe worlds:melt-quartz { seconds: 2, at -> game:furnace-station, produces -> base:glass { yield: 3 }, consumes -> caves:quartz }
+recipe worlds:cut-quartz { seconds: 1, at -> worlds:cutting-station, produces -> game:lens { yield: 9 }, consumes -> caves:quartz }
+recipe worlds:cut-fluorite { seconds: 1, at -> worlds:cutting-station, produces -> game:lens { yield: 27 }, consumes -> caves:fluorite }
+recipe worlds:fluorite-lamp { seconds: 1, at -> game:workbench-station, produces -> base:light-panel { yield: 3 }, consumes -> [caves:fluorite base:glass] }
+recipe worlds:quartz-clockwork { seconds: 6, at -> worlds:cutting-station, produces -> game:clockwork, consumes -> [game:logic-block caves:quartz { count: 9 }] }
+recipe worlds:smelt-malachite { seconds: 2, at -> game:furnace-station, produces -> game:copper-bar { yield: 3 }, consumes -> caves:malachite }
+recipe worlds:grind-malachite { seconds: 1, at -> game:workbench-station, produces -> game:verdigris-dye { yield: 27 }, consumes -> caves:malachite }
+recipe worlds:smelt-pyrite { seconds: 3, at -> game:furnace-station, produces -> game:iron-bar { yield: 3 }, consumes -> [caves:pyrite game:charcoal] }
+recipe worlds:roast-pyrite { seconds: 2, at -> game:furnace-station, produces -> base:sulfur { yield: 3 }, consumes -> caves:pyrite }
+recipe worlds:garnet-sieve { seconds: 2, at -> game:workbench-station, produces -> game:fine-sieve, consumes -> [game:sieve caves:garnet { count: 3 }] }
+
+ware worlds:corundum-pickaxe { color: #3a5cc0, mining-tier: 6, equips: tool, about: "As fast as a meteor pickaxe. Breaks everything a steel pickaxe does." }
+recipe worlds:make-corundum-pickaxe { seconds: 27, at -> worlds:cutting-station, produces -> worlds:corundum-pickaxe, consumes -> [caves:corundum { count: 81 } base:steel { count: 27 }] }
+
+insight worlds:crystal-caves {
+    title: "Crystals under the city"
+    notice: "The caves deep under a city are full of crystals instead of ore. Malachite is copper, pyrite is iron and sulfur, and garnet makes a wheel that cuts the others."
+    noticed: breaking { broken -> worlds:crystals }
+}
+
+insight worlds:rumor-maintenance {
+    title: "Behind the tracks"
+    notice: "Not every niche beside the subway track ends in a wall. Some lead to the rooms of the people who kept the trains running, and one of those broke through into a cave."
+    noticed: reading { read -> game:pamphlet }
+}
+
+quest worlds:quest-crystals { topic: "Built worlds", title: "Mine a crystal under a city", text: "The caves 2 edges down and more under a city are lined with crystals. A stair well in the streets goes down to them, and some of the doors beside the subway track do too.", broke -> worlds:crystals, after -> game:quest-copper }
+quest worlds:quest-cutting-wheel { topic: "Crafting", title: "Make a cutting wheel", text: "Make it at the anvil from {worlds:make-cutting-wheel.consumes.count} garnets and 3 steel. It cuts crystals into lenses, clockworks and the hardest pickaxe.", made -> worlds:cutting-wheel, after -> [worlds:quest-crystals game:quest-steel] }
+
 insight worlds:rumor-geode {
     title: "Geodes"
     notice: "Under the hills, a short dig down, there are round hollows lined with glowing crystal. 1 crystal cuts into {worlds:cut-crystal.produces.yield} lenses at a workbench."
@@ -166,7 +214,7 @@ insight worlds:rumor-deep {
 
 insight worlds:rumor-bunkers {
     title: "Buried bunkers"
-    notice: "There are sealed concrete rooms under the land. Each has a lamp, a sieve and a recorded spool. Others are labs, with labs to work at and a book finder."
+    notice: "There are sealed bunkers under the land: a round hall with a recorded spool, and wings with bunks, stores and a water tank. The way out is filled with packed dirt, so packed dirt in the rock means one is near. Others are labs, built around a crystal behind glass."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -183,9 +231,26 @@ finds-materials worlds:finds {
     crystal -> worlds:crystal
     spool -> game:spool
     made-ground -> worlds:made-ground
-    bunker-odds: 0.02
-    lab-odds: 0.01
+    ladder -> blocks:ladder
+    chest -> game:chest
+    bunk -> base:dyed-carpet
+    crate -> base:wood-planks
+    water -> base:water
+    press -> pharmacology:press
+    bunker-odds: 0.04
+    lab-odds: 0.02
     geode-odds: 0.04
+}
+
+tower-materials worlds:towers {
+    makes -> [
+        { stone -> base:limestone, trim -> base:andesite, timber -> base:wood-planks, roof -> base:slate }
+        { stone -> base:andesite, trim -> base:limestone, timber -> base:spruce-wood, roof -> base:clay }
+        { stone -> base:sandstone, trim -> base:dolomite, timber -> base:wood-planks, roof -> base:clay }
+    ]
+    water -> base:water
+    chest -> game:chest
+    lamp -> worlds:watch-lamp
 }
 
 ruins worlds:ruins {

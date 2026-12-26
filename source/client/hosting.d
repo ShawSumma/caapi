@@ -1,6 +1,6 @@
 module client.hosting;
 
-import core.stdc.math : asin, asinh, atan2, cos, fabsf, sin, sqrt;
+import core.stdc.math : asin, asinh, atan2, cos, fabsf, sin, sinh, sqrt;
 import core.stdc.stdlib : calloc, free;
 import core.stdc.string : memset;
 import base.array : Array;
@@ -18,14 +18,14 @@ import common.worldgen.blueprint : CellBox, Rhythm;
 import common.worldgen.climate : Climate, Land, coverOf, ensureCubeClimate, soilOf;
 import common.worldgen.climatehere : ensureBottomAt, ensureClimateHere, ensureUndersideAt;
 import common.worldgen.gravity : columnGravityShare, columnUp;
-import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, Horosphere, HorosphereId, ROOT, Rise, chunkPointOf, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
+import common.worldgen.horospheres : ChunkPoint, EdgeLine, Fill, Ground, Grounds, Horosphere, HorosphereId, ROOT, Rise, chunkPointOf, edgeLineOver, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
 import common.worldgen.palette : GroundDress, Palette, seaLevelBy, shapedBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.strokes : BoxSection, StrokeForm;
-import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, pathBetween, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
 import contract.api : Api;
 import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, ContractRhythm = Rhythm, Limb, Pen, Repeat, Section, Site, SitePart, Span, Turn;
+import contract.site : Box, ColumnCell, ContractRhythm = Rhythm, Limb, Pen, Profile, Repeat, Section, Site, SitePart, Span, Turn;
 import contract.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -329,6 +329,18 @@ double penCrust(ref GraphView view, Pen pen, HorosphereId over) {
     return view.crustAt(Position(view.idAt(frame.node), frame.frame.as!float()), over);
 }
 
+double distanceFromFoot(ref GraphView view, Pen pen, HorosphereId over) {
+    SiteFrame foot = startOf(view, over);
+    EdgeLine line = edgeLineOver(foot.corner, view.horospheres.labelOf(over));
+    Array!Face path = view.pathBetween(foot.node, pen.node);
+    EdgeLine carried = line.carriedAlong(path.slice());
+    path.release();
+    Vec4!double point = PenFrame.fromPen(pen).frame.m.column(3);
+    double along = sinh(carried.first.measure().distanceAt(point));
+    double across = sinh(carried.second.measure().distanceAt(point));
+    return asinh(sqrt(along * along + across * across)) / cellLengthOf(view.layout);
+}
+
 double probeBottom(ref GraphView view, Site site, HorosphereId over) {
     if (!view.horospheres.crustOf(over).bottom.exists) {
         return double.infinity;
@@ -451,6 +463,7 @@ Api sharedApi(alias hostOf)() {
     api.penHeight = &apiPenHeight!hostOf;
     api.penClearance = &apiPenClearance!hostOf;
     api.penCrust = &passed!(hostOf, "penCrust", "penCrustAt");
+    api.penFromFoot = &passed!(hostOf, "penFromFoot", "penFromFootAt");
     api.penRelief = &apiPenRelief!hostOf;
     api.penSurface = &apiPenSurface!hostOf;
     api.penOverLand = &apiPenOverLand!hostOf;
@@ -717,11 +730,13 @@ StrokeForm formOf(Limb limb) {
             return StrokeForm.filled;
         case Limb.leafy:
             return StrokeForm.leafy;
+        case Limb.overgrown:
+            return StrokeForm.overgrown;
     }
 }
 
-void apiLimb(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius, Limb limb) {
-    hostOf(api).draw(pen, material, cells, fromRadius, toRadius, formOf(limb));
+void apiLimb(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius, Limb limb, Profile profile) {
+    hostOf(api).draw(pen, material, cells, fromRadius, toRadius, formOf(limb), profile);
 }
 
 BoxSection boxSectionOf(Section section, double cell) {

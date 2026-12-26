@@ -14,11 +14,10 @@ enum string SPOOL_EDITOR_ROLE = "game:spool-editor-role";
 enum string MOTION_STRIP_ROLE = "game:motion-strip-role";
 enum string COLLATING_DESK_ROLE = "game:collating-desk-role";
 enum string CHISEL_ROLE = "game:chisel-role";
+enum string SHEARS_ROLE = "game:shears-role";
 enum string GLIDER_ROLE = "game:glider-role";
 enum string TAG_READER_ROLE = "game:tag-reader-role";
 enum string AIR_CELL_ROLE = "game:air-cell-role";
-enum string AIR_BOARD_ROLE = "game:air-board-role";
-enum string STACK_CONSOLE_ROLE = "game:stack-console-role";
 enum string ALTAR_ROLE = "game:altar-role";
 enum string VOTIVE_ROLE = "game:votive-role";
 enum string CLOCKWORK_ROLE = "game:clockwork-role";
@@ -32,6 +31,7 @@ struct Roles {
     Item gliderItem;
     Item motionStripItem;
     Item chiselItem;
+    Item shearsItem;
     Item tagReaderItem;
     Item airCellItem;
     Item votiveItem;
@@ -39,7 +39,7 @@ struct Roles {
     MaterialSet altarBlocks;
 }
 
-immutable string[15] ROLE_NAMES = [TAG_READER_ROLE, AIR_CELL_ROLE, GLIDER_ROLE, LENS_ROLE, SPOOL_ROLE, MOTION_STRIP_ROLE, CHISEL_ROLE, VOTIVE_ROLE, CLOCKWORK_ROLE, BEACON_ROLE, SPOOL_EDITOR_ROLE, COLLATING_DESK_ROLE, AIR_BOARD_ROLE, STACK_CONSOLE_ROLE, ALTAR_ROLE];
+immutable string[14] ROLE_NAMES = [SHEARS_ROLE, TAG_READER_ROLE, AIR_CELL_ROLE, GLIDER_ROLE, LENS_ROLE, SPOOL_ROLE, MOTION_STRIP_ROLE, CHISEL_ROLE, VOTIVE_ROLE, CLOCKWORK_ROLE, BEACON_ROLE, SPOOL_EDITOR_ROLE, COLLATING_DESK_ROLE, ALTAR_ROLE];
 
 MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
     MaterialSet filling;
@@ -67,6 +67,7 @@ void buildRoles(ref ContentGraph graph, ref Roles made) {
     made.gliderItem = fillerOf(graph, GLIDER_ROLE);
     made.motionStripItem = fillerOf(graph, MOTION_STRIP_ROLE);
     made.chiselItem = fillerOf(graph, CHISEL_ROLE);
+    made.shearsItem = fillerOf(graph, SHEARS_ROLE);
     made.tagReaderItem = fillerOf(graph, TAG_READER_ROLE);
     made.airCellItem = fillerOf(graph, AIR_CELL_ROLE);
     made.votiveItem = fillerOf(graph, VOTIVE_ROLE);

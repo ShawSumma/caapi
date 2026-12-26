@@ -23,7 +23,7 @@ import plugins.game.clockworks : Waiting, chooseRecipe, clockworkAt, listedRecip
 import plugins.game.crafts : craft, isNearStation;
 import plugins.game.game : Game, Held, STATION_REACH;
 import plugins.game.hud : LINE_CAPACITY;
-import plugins.game.mining : highestMiningTier, requiredTierOf;
+import plugins.game.mining : requiredTierOf, tierOf;
 import plugins.game.pipes : ensureChest;
 import plugins.game.save : Writer, writeGame;
 import plugins.game.storage : chestAt;
@@ -41,6 +41,7 @@ enum string TEMPLE_IRON = "worlds:temple-iron";
 enum string STEEL = "base:steel";
 enum string GLASS = "base:glass";
 enum string IRON_BAR = "game:iron-bar";
+enum string IRON_PICKAXE = "game:iron-pickaxe";
 enum string LOGIC_BLOCK = "game:logic-block";
 enum uint ROW_CELLS = 9;
 immutable string[ROW_CELLS] ROW = ["game:chest", "game:pipe-inlet", "game:pipe", "game:pipe-outlet", "", "game:pipe-inlet", "game:pipe", "game:pipe-outlet", "game:chest"];
@@ -273,24 +274,36 @@ void madeAway(ref Script world) {
     }
 }
 
+enum string CUTTING_STATION = "worlds:cutting-station";
+enum string CUTTING_WHEEL = "worlds:cutting-wheel";
+
 void lateClockwork(ref Script world) {
     uint makers = 0;
     uint atLab = 0;
-    uint fromSteel = 0;
+    uint atWheel = 0;
+    uint wheels = 0;
+    uint steelWheels = 0;
     foreach (ref recipe; world.game.crafting.recipes.slice()) {
+        bool steely = world.game.named(STEEL).isConsumedBy(recipe);
         if (recipe.made.product == Product.item && recipe.made.item == world.game.tables.roles.clockworkItem) {
+            const(char)[] station = world.game.crafting.stations.ptr[recipe.station.id].name;
+            bool logical = world.game.named(LOGIC_BLOCK).isConsumedBy(recipe);
             makers += 1;
-            if (world.game.crafting.stations.ptr[recipe.station.id].name == LAB_STATION) {
+            if (station == LAB_STATION && steely && logical) {
                 atLab += 1;
+            } else if (station == CUTTING_STATION && logical) {
+                atWheel += 1;
             }
-            if (world.game.named(STEEL).isConsumedBy(recipe) && world.game.named(LOGIC_BLOCK).isConsumedBy(recipe)) {
-                fromSteel += 1;
+        } else if (recipe.made.product == Product.item && recipe.made.item == world.game.named(CUTTING_WHEEL)) {
+            wheels += 1;
+            if (steely) {
+                steelWheels += 1;
             }
         }
     }
     uint steelTier = world.game.tables.mining.requiredTierOf(world.game.materialNamed(STEEL));
-    uint bestTier = world.game.tables.mining.highestMiningTier();
-    world.claim(Topic.crafting, "A clockwork comes late by what it needs: it is made only at a lab, from a logic block and steel, and steel is mined only with the best pickaxe.", makers > 0 && atLab == makers && fromSteel == makers && steelTier == bestTier, Measure.of("recipes that make a clockwork", makers), Measure.of("of them at a lab", atLab), Measure.of("of them from a logic block and steel", fromSteel), Measure.of("tier steel needs", steelTier), Measure.of("best tier", bestTier));
+    uint ironTier = world.game.tables.mining.tierOf(world.game.named(IRON_PICKAXE));
+    world.claim(Topic.crafting, "A clockwork comes late by what it needs: it is made from a logic block, either with steel at a lab or at a cutting wheel, which is itself made with steel, and steel is mined only with an iron pickaxe or a better one.", atLab > 0 && atLab + atWheel == makers && wheels > 0 && steelWheels == wheels && steelTier == ironTier, Measure.of("recipes that make a clockwork", makers), Measure.of("of them with steel at a lab", atLab), Measure.of("of them at a cutting wheel", atWheel), Measure.of("recipes that make a cutting wheel", wheels), Measure.of("of them with steel", steelWheels), Measure.of("tier steel needs", steelTier), Measure.of("tier of an iron pickaxe", ironTier));
 }
 
 void saysWaiting(ref Script world) {

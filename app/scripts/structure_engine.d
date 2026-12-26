@@ -86,35 +86,6 @@ void structureFootprint(string name)(ref Script world) {
     world.claim(Topic.structures, "Every brush a tile paints near where a world starts lies on a line through one of that tile's own vertices: an edge tile's two ends within the span of edges the brush covers, a face tile's five corners within eight edges beyond that span, a ground's foot tile its foot within the edges that ground rose.", count.brushes > 0 && count.strays == 0, Measure.of("world", name), Measure.of("brushes counted", count.brushes), Measure.of("brushes on no line through the tile's vertices", count.strays));
 }
 
-enum uint MOST_FIND_SITES = 400;
-enum int FIND_SPAN_EDGES = 2;
-
-void structureFinds(ref Script world) {
-    world.defaultWorld();
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[MOST_FIND_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    size_t next = 0;
-    while (next < count && !world.isFailed) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
-        world.game.generateWithin(walk.columnPosition(world, site, 0, 0, 0), Length(FIND_SPAN_EDGES * graph.view.edgeOf()));
-        if (count + 3 <= MOST_FIND_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    size_t crystal = loadedCellsOf(world, world.game.materialNamed("worlds:crystal"));
-    size_t sieves = loadedCellsOf(world, world.game.materialNamed("game:sieve"));
-    size_t labs = loadedCellsOf(world, world.game.materialNamed("pharmacology:lab"));
-    size_t spools = loadedCellsOf(world, world.game.materialNamed("game:spool"));
-    world.claim(Topic.structures, "Under the default world there are things to dig into near spawn: around the ground vertices nearest spawn lie crystal geodes, bunkers holding a sieve and a spool to tape onto, and labs.", crystal > 0 && sieves > 0 && spools > 0 && labs > 0, Measure.of("ground vertices searched", next), Measure.of("crystal cells", crystal), Measure.of("sieves", sieves), Measure.of("spools", spools), Measure.of("labs", labs));
-}
-
 enum uint MOST_REGION_SITES = 64;
 enum float REGION_REACH = 0.6f;
 enum float REGION_SPOT_REACH = 0.02f;

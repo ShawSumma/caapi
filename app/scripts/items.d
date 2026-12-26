@@ -1,25 +1,28 @@
 module app.scripts.items;
 
 import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed;
-import app.scripts.ship : stackConsoleSpot;
+import app.scripts.machines : openBeside, put;
 import app.scripts.views : lookingHere, noclip, screen;
 import walk = app.scripts.walk : SETTLE_SECONDS;
 import app.scripts.walls : buildWall;
 import base.maybe : Maybe;
 import base.units : Length;
+import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.lineage : Heft, Lineage;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
-import plugins.game.around : BlockSpot;
+import plugins.game.around : BlockSpot, spotOf;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : toggleRecording;
 import plugins.game.crafts : craft;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
 import plugins.game.keys : Key;
-import plugins.game.stacking : MOST_FRAMES, addExposure, buildStack, chooseReference, plateSeed, trueReference;
+import plugins.game.naming : Label;
+import plugins.game.signals : RulePart, fieldOf, keepField;
+import plugins.game.signalscreen : addRule, openSignals, setField;
 import plugins.game.ui : Click, Screen, UiKind;
-import plugins.pharmacology.compounds : chooseCompound, keepCompound;
+import plugins.pharmacology.compounds : chooseCompound, dropsInDose, keepCompound;
 import plugins.pharmacology.panels : acting, buildBody;
 import plugins.pharmacology.state : organism, pharmacy;
 
@@ -330,11 +333,28 @@ void signalsView(ref Script view) {
     view.game.inventory.slots[STATION_SLOT] = Stack(view.game.named("game:logic-block"), 1);
     view.material(STATION_SLOT + 1);
     view.look(degrees(0), degrees(30));
+    Maybe!Placement spot = view.game.world.placementTarget();
     view.placeBlock();
     view.step();
-    view.interact();
+    foreach (name; SIGNALED_BY) {
+        Maybe!Placement beside = openBeside(view, spot.value);
+        view.check(beside.exists && put(view, beside.value, name), "there is no room for %s beside the logic block", name.ptr);
+    }
     view.step();
+    BlockSpot logic = spotOf(view.game, spot.value);
+    view.game.machine = logic.chunk;
+    view.game.machineCell = logic.cell;
+    openSignals(view.game);
+    addRule(view.game, 0);
+    addRule(view.game, 0);
+    keepField(view.game, fieldOf(1, RulePart.worth), Label.of("a + 2"));
+    keepField(view.game, fieldOf(1, RulePart.when), Label.of("iron ore > 20 or a"));
+    setField(view.game, fieldOf(0, RulePart.when));
+    view.wait(SIGNALS_SETTLE_SECONDS);
 }
+
+immutable string[2] SIGNALED_BY = ["game:thin-wire", "game:lever-on"];
+enum double SIGNALS_SETTLE_SECONDS = 0.2;
 
 void craftingView(ref Script view) {
     view.game.inventory = Inventory.init;
@@ -367,7 +387,7 @@ void workbenchView(ref Script view) {
 
 void keepCompounds(ref Script view) {
     foreach (index, ref dose; view.game.pharmacy.starter.doses.slice()) {
-        view.game.keepCompound(dose.molecule, view.game.extractOf("pharmacology:press-dose") * (index + 1), index);
+        view.game.keepCompound(dose.molecule, dropsInDose(view.game) * (cast(uint) index + 1), cast(uint) index);
     }
     view.game.apply(acting(&chooseCompound, 1), Click.primary);
 }
@@ -439,6 +459,30 @@ void blocks(ref Script view) {
     view.step();
 }
 
+immutable string[5] STONE_SAMPLES = ["base:marble", "base:granite", "base:slate", "base:sandstone", "base:basalt"];
+immutable string[5] GROWN_SAMPLES = ["base:oak-wood", "base:wood-planks", "base:oak-leaves", "base:grass", "base:gravel"];
+enum double SAMPLE_TURN = 26;
+enum double SAMPLE_PITCH = 38;
+enum float SAMPLES_BACK = 0.03f;
+
+void samples(alias names)(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.rules = Rules.creative;
+    view.look(degrees(-SAMPLE_TURN * (names.length - 1) / 2), degrees(SAMPLE_PITCH));
+    foreach (name; names) {
+        view.game.inventory.slots[0] = Stack(view.game.named(name), 1);
+        view.material(1);
+        view.step();
+        view.check(view.placeBlock(), "could not set down %s", name.ptr);
+        view.look(degrees(SAMPLE_TURN), degrees(0));
+    }
+    view.look(degrees(-SAMPLE_TURN * (names.length + 1) / 2), degrees(-SAMPLE_PITCH / 3));
+    view.mode(MovementMode.noclip);
+    noclip(view, SAMPLES_BACK, Key.back);
+    view.step();
+}
+
 void corner(ref Script view) {
     view.plane(degrees(0));
     buildWall(view, 2);
@@ -452,18 +496,4 @@ void cubes(ref Script view) {
     buildWall(view, 3);
     view.press(0.3, Key.back);
     view.wait(SETTLE_SECONDS);
-}
-
-void stackingView(ref Script view) {
-    Maybe!BlockSpot spot = stackConsoleSpot(view);
-    if (!view.isFailed) {
-        view.game.machine = spot.value.chunk;
-        view.game.machineCell = spot.value.cell;
-        chooseReference(view.game, trueReference(plateSeed(spot.value.chunk, spot.value.cell)));
-        foreach (_; 0 .. MOST_FRAMES) {
-            addExposure(view.game, 0);
-        }
-        view.game.openAdded(&buildStack);
-        view.step();
-    }
 }

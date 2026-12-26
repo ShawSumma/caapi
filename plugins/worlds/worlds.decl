@@ -48,6 +48,8 @@ kind worlds-fixtures {
     watch-lamp: one -> material
     trail: one -> material
     cairn: one -> material
+    ladder: one -> material "the way down from the ground to the hanging maze"
+    maze-chest: one -> material "what stands in some of the maze's far dead ends"
 }
 
 kind finds-materials {
@@ -63,9 +65,29 @@ kind finds-materials {
     crystal: one -> material
     spool: one -> material
     made-ground: one -> material
+    ladder: one -> material "the bunker's way out, now blocked"
+    chest: one -> material "what the store rooms keep their best in"
+    bunk: one -> material
+    crate: one -> material
+    water: one -> material "what the bunker's tank holds"
+    press: one -> material
     bunker-odds: odds
     lab-odds: odds
     geode-odds: odds
+}
+
+kind tower-make {
+    stone: one -> material "what the walls are built of"
+    trim: one -> material "the floor, the treads, the parapets and the gates"
+    timber: one -> material "the decks and the gallery"
+    roof: one -> material
+}
+
+kind tower-materials {
+    makes: some -> tower-make
+    water: one -> material "what the well in the middle of a ring holds"
+    chest: one -> material "what stands at the top of a ring's tallest tower"
+    lamp: one -> material "the beacon of a watchtower and the lamp over the well"
 }
 
 kind ruin-stone {

@@ -7,9 +7,20 @@ kind skies-palette {
     light: one -> material
 }
 
+kind skies-biome {
+    paving: one -> material
+    cover: one -> material "the soil of its beds"
+    path: one -> material
+    stone: one -> material "what most of a sculpture is made of"
+    accent: one -> material
+    light: one -> material
+    plants: some -> material
+    tree: one -> great-tree
+}
+
 kind skies-materials {
+    water: one -> material
     terraces: some -> skies-palette
-    garden: some -> skies-palette
+    garden: some -> skies-biome
     trellis: some -> skies-palette
-    beds: some -> material
 }

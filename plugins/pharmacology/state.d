@@ -3,7 +3,6 @@ module plugins.pharmacology.state;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
-import base.readiness : Readiness;
 import base.units : Ratio, Time;
 import common.node : ChunkId;
 import common.worldgen.lineage : Lineage;
@@ -24,6 +23,7 @@ import plugins.pharmacology.organism : Organism;
 import plugins.pharmacology.player : EXTENSION;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.tables : PharmacologyTables;
+import plugins.pharmacology.taps : Tapped;
 import plugins.pharmacology.wild : Mixture;
 
 enum uint MOST_SCANNED_RECEPTORS = 45;
@@ -51,9 +51,6 @@ enum Told : uint {
     extracted,
     synthesized,
     unchanged,
-    noDose,
-    noTestDose,
-    needsDevice,
     bodyFull,
     cannotPay,
     unripeHarvest,
@@ -61,12 +58,12 @@ enum Told : uint {
     drank,
     purged,
     tested,
-    needsReagent,
     dripLoaded,
     dripRefused,
     cloneUndosed,
     rooted,
     unrooted,
+    tapped,
 }
 
 enum Ripeness : ubyte {
@@ -85,10 +82,11 @@ enum Sight : ubyte {
     living,
     collector,
     bench,
+    tap,
 }
 
 enum ReceptorsShown : ubyte {
-    working,
+    none,
     all,
 }
 
@@ -96,13 +94,17 @@ struct Compound {
     Molecule molecule;
     Ratio[MOST_SCANNED_RECEPTORS] affinity;
     Ratio[MOST_SCANNED_RECEPTORS] efficacy;
-    float raw = 0;
-    float doses = 0;
     uint receptors;
     Ratio danger;
     uint tested;
     uint turned;
     Flags!CompoundMark marks;
+    Knowledge knowledge;
+}
+
+enum Knowledge : ubyte {
+    named,
+    taken,
 }
 
 struct Eating {
@@ -136,6 +138,7 @@ struct Pharma {
     Array!Compound compounds;
     Array!Drip drips;
     LivingReading living;
+    Maybe!Tapped tapped;
     Ratio[GAS_COUNT] gathered;
     Ratio mutation;
     Ratio[GAS_COUNT] machineAir;
@@ -144,8 +147,6 @@ struct Pharma {
     Maybe!Eating eating;
     MaybeIndex!uint[CHOSEN_PLANTS] chosen;
     MaybeIndex!uint chosenCompound;
-    uint doses;
-    Readiness assayed;
     Sight sight;
     Bite bite;
     ShapeFilter shape;

@@ -3,7 +3,7 @@ module app.scripts.gene;
 import core.stdc.math : fabs, roundf;
 import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed, synthesisNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
-import app.scripts.tests : AHEAD_DEGREES, GROUND_BRED, LEAVES_SLOT, MINING_SLACK_SECONDS, PRESS_DOSE, PRESS_EXTRACT, PRESS_SLOT, isLastTold, routeIndexOf, slotHolding, stacksOf;
+import app.scripts.tests : AHEAD_DEGREES, GROUND_BRED, LEAVES_SLOT, MINING_SLACK_SECONDS, PRESS_DOSE, PRESS_EXTRACT, PRESS_SLOT, isLastTold, slotHolding, stacksOf;
 import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
@@ -27,8 +27,9 @@ import plugins.game.slots : turnBundleAt;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.pharmacology.breeding : crossed, expressionIn, mixtureOf, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
-import plugins.pharmacology.compounds : DOSE_SIZE, chooseCompound, compoundIndexOf, keepCompound, pressLiving, synthesize, takeDose;
+import plugins.pharmacology.compounds : DOSE_SIZE, chooseCompound, keepCompound, pressLiving, synthesize;
 import plugins.pharmacology.cycles : lifeTimeOf;
+import plugins.pharmacology.doses : doseOf, dosesHeld, dropsFor, dropsHeld;
 import plugins.pharmacology.drives : Drives, exhaledReach;
 import plugins.pharmacology.genome : GeneKind, Receptor, halfOf;
 import plugins.pharmacology.harvest : MOST_EXTRA_YIELD;
@@ -81,8 +82,6 @@ void geneRipening(ref Script world) {
     world.link(Topic.climate, Topic.plants, "A ripe plant yields one of itself and up to two more, in proportion to how well the climate suits it.", gathered == predicted && world.game.compounds.length == 0, Measure.of("how well the climate suits it (0 to 1)", fit), Measure.of("yielded", gathered), Measure.of("predicted", predicted));
 }
 
-enum float MIXTURE_AGREES = 1e-4f;
-
 void geneHarvest(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
@@ -117,15 +116,15 @@ void geneHarvest(ref Script world) {
         world.wait(world.game.pharmacy.syntheses.rules.ptr[world.game.synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
         Mixture made = world.game.pharmacy.habits.mixtureOf(world.game.materialNamed("base:oak-leaves"), kind.genes.value);
         uint matched = 0;
-        float total = 0;
+        uint total = 0;
         foreach (index; 0 .. made.count) {
-            MaybeIndex!uint kept = compoundIndexOf(world.game, made.molecules[index]);
-            if (kept.exists && fabs(world.game.compounds.ptr[kept.value].raw - world.game.extractOf(PRESS_EXTRACT) * made.shares[index]) < MIXTURE_AGREES) {
+            uint drops = dropsHeld(world.game, made.molecules[index]);
+            if (drops == dropsFor(world.game.extractOf(PRESS_EXTRACT) * made.shares[index])) {
                 matched += 1;
-                total += world.game.compounds.ptr[kept.value].raw;
             }
+            total += drops;
         }
-        world.link(Topic.plants, Topic.chemistry, "Pressing a living block yields extract of what its genes make: the compound at the end of its pathway, and the related compounds its leaky enzymes leave behind, each by its share.", made.molecules[0] == product && world.game.compounds.length == made.count && matched == made.count && fabs(total - world.game.extractOf(PRESS_EXTRACT)) < MIXTURE_AGREES, Measure.of("compounds held", world.game.compounds.length), Measure.of("compounds in its mixture", made.count), Measure.of("extract in all", total), Measure.of("extract expected", world.game.extractOf(PRESS_EXTRACT)));
+        world.link(Topic.plants, Topic.chemistry, "Pressing a living block yields drops of what its genes make: the compound at the end of its pathway, and the related compounds its leaky enzymes leave behind, each by its share. The drops are items in the inventory.", made.molecules[0] == product && world.game.compounds.length == made.count && matched == made.count && total == world.game.inventory.countOf(world.game.named("pharmacology:extract")), Measure.of("compounds known", world.game.compounds.length), Measure.of("compounds in its mixture", made.count), Measure.of("drops in all", total));
         world.check(world.game.inventory.countOfKind(kind) == 0, "the pressed leaves are still held");
     }
 }
@@ -149,12 +148,14 @@ void geneSynthesis(ref Script world) {
     walk.spawn(world);
     world.game.rules = Rules.creative;
     Molecule starter = world.game.pharmacy.starter.doses.ptr[0].molecule;
-    world.game.keepCompound(starter, 2 * world.game.extractOf(PRESS_DOSE), 0);
+    uint drops = dropsFor(world.game.extractOf(PRESS_DOSE));
+    world.game.inventory = Inventory.init;
+    world.game.keepCompound(starter, 2 * drops, 0);
     world.game.apply(acting(&chooseCompound, 0), Click.primary);
     Synthesis press = world.game.synthesisNamed(PRESS_DOSE);
     world.check(world.game.synthesize(press) && world.game.synthesize(press), "could not queue two pressings");
     world.wait(2 * world.game.pharmacy.syntheses.rules.ptr[press.id].time.value + MINING_SLACK_SECONDS);
-    world.claim(Topic.chemistry, "A press turns extract into doses.", world.game.compounds.ptr[0].doses == 2 && world.game.compounds.ptr[0].raw == 0, Measure.of("extract before", 2 * world.game.extractOf(PRESS_DOSE)), Measure.of("doses after", world.game.compounds.ptr[0].doses), Measure.of("extract after", world.game.compounds.ptr[0].raw));
+    world.claim(Topic.chemistry, "A press turns drops of extract into doses.", dosesHeld(world.game, starter) == 2 && dropsHeld(world.game, starter) == 0, Measure.of("drops before", 2 * drops), Measure.of("doses after", dosesHeld(world.game, starter)), Measure.of("drops after", dropsHeld(world.game, starter)));
     uint changing = 0;
     while (changing < world.game.pharmacy.syntheses.rules.length && (world.game.pharmacy.syntheses.rules.ptr[changing].reaction == Reaction.press || world.game.pharmacy.syntheses.synthesized(starter, Synthesis(cast(ubyte) changing)).value == starter)) {
         changing += 1;
@@ -163,14 +164,49 @@ void geneSynthesis(ref Script world) {
     if (!world.isFailed) {
         Synthesis chosen = Synthesis(cast(ubyte) changing);
         Item reagent = world.game.pharmacy.syntheses.rules.ptr[chosen.id].reagent;
-        world.claim(Topic.chemistry, "A lab reaction whose reagent is missing is not queued, and takes nothing.", !world.game.synthesize(chosen) && world.game.crafts.length == 0 && world.game.compounds.ptr[0].doses == 2, Measure.of("crafts queued", world.game.crafts.length), Measure.of("doses still held", world.game.compounds.ptr[0].doses));
+        world.claim(Topic.chemistry, "A lab reaction whose reagent is missing is not queued, and takes nothing.", !world.game.synthesize(chosen) && world.game.crafts.length == 0 && dosesHeld(world.game, starter) == 2, Measure.of("crafts queued", world.game.crafts.length), Measure.of("doses still held", dosesHeld(world.game, starter)));
         world.game.store(Stack(reagent, 1));
-        world.claim(Topic.chemistry, "Queuing a lab reaction takes its reagent and its dose at once.", world.game.synthesize(chosen) && world.game.inventory.countOf(reagent) == 0 && world.game.compounds.ptr[0].doses == 1, Measure.of("reagent left", world.game.inventory.countOf(reagent)), Measure.of("doses left", world.game.compounds.ptr[0].doses));
+        world.claim(Topic.chemistry, "Queuing a lab reaction takes its reagent and its dose at once.", world.game.synthesize(chosen) && world.game.inventory.countOf(reagent) == 0 && dosesHeld(world.game, starter) == 1, Measure.of("reagent left", world.game.inventory.countOf(reagent)), Measure.of("doses left", dosesHeld(world.game, starter)));
         world.wait(world.game.pharmacy.syntheses.rules.ptr[chosen.id].time.value + MINING_SLACK_SECONDS);
-        world.check(world.game.compounds.length == 2 && world.game.compounds.ptr[1].doses == 1 && world.game.compounds.ptr[1].molecule == world.game.pharmacy.syntheses.synthesized(starter, chosen).value, "the lab made %zu compounds", world.game.compounds.length);
-        world.claim(Topic.chemistry, "A dose cannot be taken by a route whose device the player lacks.", !world.game.takeDose(routeIndexOf(world, Route.injected)), Measure.of("route", "injected"));
-        world.link(Topic.chemistry, Topic.body, "Taking a dose puts its compound into the body.", world.game.takeDose(routeIndexOf(world, Route.ingested)) && world.game.organism.body.count == 1, Measure.of("compounds in the body", world.game.organism.body.count));
+        Molecule changed = world.game.pharmacy.syntheses.synthesized(starter, chosen).value;
+        world.check(world.game.compounds.length == 2 && dosesHeld(world.game, changed) == 1, "the lab made %zu compounds", world.game.compounds.length);
+        filledDevices(world, starter, changed);
     }
+}
+
+void filledDevices(ref Script world, Molecule first, Molecule second) {
+    Item syringe = world.game.named("pharmacology:syringe");
+    Item inhaler = world.game.named("pharmacology:inhaler");
+    Item filled = world.game.named("pharmacology:filled-syringe");
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = doseOf(world.game, first, 1);
+    world.material(1);
+    world.look(degrees(0), degrees(-AHEAD_DEGREES));
+    world.step();
+    world.link(Topic.chemistry, Topic.body, "Using a dose in the hand swallows it: it is spent, and its compound is in the body.", world.interact() && world.game.inventory.slots[0].isEmpty && world.game.organism.body.count == 1 && world.game.organism.body.species[0].gut.value > 0, Measure.of("compounds in the body", world.game.organism.body.count));
+    world.game.inventory.slots[0] = Stack(syringe, 2);
+    world.game.inventory.slots[1] = Stack(inhaler, 1);
+    world.game.carried = doseOf(world.game, second, 3);
+    world.game.openScreen(Screen.inventory);
+    world.game.carried = doseOf(world.game, second, 3);
+    UiAction onSyringe = {kind: UiKind.slot, index: 0};
+    UiAction onInhaler = {kind: UiKind.slot, index: 1};
+    world.game.apply(onSyringe, Click.primary);
+    world.game.apply(onInhaler, Click.primary);
+    Stack one = Stack.ofCompound(filled, 1, second.packed);
+    uint made = world.game.inventory.countOfKind(one);
+    uint left = world.game.carried.count;
+    world.claim(Topic.chemistry, "A dose clicked onto a syringe or an inhaler fills one of it, and the filled one names the compound in it.", made == 1 && left == 1 && world.game.inventory.countOf(syringe) == 1 && world.game.inventory.countOf(inhaler) == 0, Measure.of("filled syringes", made), Measure.of("doses left of three", left));
+    world.game.carried = Stack.init;
+    world.game.closeScreen();
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = one;
+    world.game.inventory.slots[1] = Stack.ofCompound(world.game.named("pharmacology:filled-inhaler"), 1, second.packed);
+    world.interact();
+    float blood = world.game.organism.body.bloodOf(second).value;
+    world.material(2);
+    world.interact();
+    world.link(Topic.chemistry, Topic.body, "A filled syringe is used up and puts its dose straight into the blood, and an inhaler comes back empty.", blood > 0 && world.game.inventory.slots[0].item != filled && world.game.inventory.countOf(syringe) == 0 && world.game.inventory.countOf(inhaler) == 1, Measure.of("in the blood after the injection", blood), Measure.of("inhalers", world.game.inventory.countOf(inhaler)));
 }
 
 void geneCompounds(ref Script world) {
@@ -181,8 +217,7 @@ void geneCompounds(ref Script world) {
     }
     uint held = 0;
     foreach (cell; 0 .. GRID_CELLS) {
-        MaybeIndex!uint found = world.game.compoundIndexOf(Molecule.init.withFragment(cell, Fragment.of(0)));
-        if (found.exists && world.game.compounds.ptr[found.value].raw == 1) {
+        if (dropsHeld(world.game, Molecule.init.withFragment(cell, Fragment.of(0))) == 1) {
             held += 1;
         }
     }
@@ -467,7 +502,7 @@ void geneUnsorted(ref Script world) {
     Stack second = Stack.ofLiving(flower, 3, Lineage([71, 72, 73, 74]), GROUND_BRED);
     world.game.store(first);
     world.game.store(second);
-    world.game.keepCompound(world.game.pharmacy.habits.productOf(world.game.materialNamed("base:flower"), first.strains[0].genes), world.game.extractOf(PRESS_EXTRACT), 0);
+    world.game.keepCompound(world.game.pharmacy.habits.productOf(world.game.materialNamed("base:flower"), first.strains[0].genes), dropsFor(world.game.extractOf(PRESS_EXTRACT)), 0);
     uint together = stacksOf(world, flower);
     world.claim(Topic.plants, "Plants of one kind share a stack, identified or not, and each strain keeps its own genes inside it.", together == 1 && world.game.inventory.countOfKind(first) == 2 && world.game.inventory.countOfKind(second) == 3, Measure.of("stacks held", together), Measure.of("of the first strain", world.game.inventory.countOfKind(first)), Measure.of("of the second strain", world.game.inventory.countOfKind(second)));
     world.game.openScreen(Screen.inventory);

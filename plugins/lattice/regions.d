@@ -67,6 +67,7 @@ struct Memo {
     Reached[REGION_MEMO] entries;
     EdgeMemo rawWalks;
     EdgeMemo walkways;
+    EdgeMemo climbs;
 }
 
 double unitRoll()(ulong hash, ulong salt) {

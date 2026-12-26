@@ -10,6 +10,7 @@ web_store_remove
 web_store_names
 web_gl_program
 web_gl_setup
+web_gl_sign
 web_gl_grow_faces
 web_gl_upload_faces
 web_gl_resize_details

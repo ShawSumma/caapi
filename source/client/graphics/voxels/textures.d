@@ -1,20 +1,28 @@
 module client.graphics.voxels.textures;
 
 import core.stdc.stdlib : free, malloc;
+import base.maybe : MaybeIndex;
 import base.numbers : higherOf;
 import client.lettering : Lettering;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
 import common.material : Materials, has, materialCount;
+import common.signs : SIGN_SLOTS, SignStore, SignText;
 import contract.material : Material;
 
 static assert(MARK_JOINS == WINDOWS_PER_SIDE);
 enum uint TEXTURE_MIPS = 9;
 enum uint CORNERS_PER_TEXEL = 4;
+enum uint ONE_LAYER = 1;
+enum size_t SIGN_BYTES = layeredBytes(ONE_LAYER);
+
+uint materialLayers(ref const Materials materials) {
+    return materials.materialCount() - 1;
+}
 
 uint textureLayers(ref const Materials materials) {
-    return materials.materialCount() - 1;
+    return materials.materialLayers() + SIGN_SLOTS;
 }
 
 ubyte[] makeGrainPixels() {
@@ -24,27 +32,27 @@ ubyte[] makeGrainPixels() {
     return pixels;
 }
 
-size_t mipBytes(ref const Materials materials, uint mip) {
+size_t mipBytes(uint layers, uint mip) {
     size_t side = TEXTURE_SIZE >> mip;
-    return side * side * TEXEL_BYTES * materials.textureLayers();
+    return side * side * TEXEL_BYTES * layers;
 }
 
-size_t mipOffset(ref const Materials materials, uint mip) {
+size_t mipOffset(uint layers, uint mip) {
     size_t offset = 0;
     foreach (level; 0 .. mip) {
-        offset += materials.mipBytes(level);
+        offset += mipBytes(layers, level);
     }
     return offset;
 }
 
-size_t textureBytes(ref const Materials materials) {
-    return materials.mipOffset(TEXTURE_MIPS);
+size_t layeredBytes(uint layers) {
+    return mipOffset(layers, TEXTURE_MIPS);
 }
 
 void fillFirstMip(ref const Materials materials, ubyte[] pixels) {
-    size_t layerBytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
+    size_t layerBytes = mipBytes(ONE_LAYER, 0);
     Lettering lettering;
-    foreach (layer; 0 .. materials.textureLayers()) {
+    foreach (layer; 0 .. materials.materialLayers()) {
         Material material = Material(cast(ubyte)(layer + 1));
         ubyte[] texels = pixels[layer * layerBytes .. (layer + 1) * layerBytes];
         materials.fillLayer(material, texels);
@@ -82,12 +90,46 @@ void downsample(uint layers, const(ubyte)[] from, ubyte[] to, uint side) {
     }
 }
 
+void fillMips(uint layers, ubyte[] pixels) {
+    foreach (mip; 1 .. TEXTURE_MIPS) {
+        downsample(layers, pixels[mipOffset(layers, mip - 1) .. mipOffset(layers, mip)], pixels[mipOffset(layers, mip) .. mipOffset(layers, mip + 1)], TEXTURE_SIZE >> (mip - 1));
+    }
+}
+
 ubyte[] makeTexturePixels(ref const Materials materials) {
-    size_t bytes = materials.textureBytes();
+    size_t bytes = layeredBytes(materials.materialLayers());
     ubyte[] pixels = (cast(ubyte*) malloc(bytes))[0 .. bytes];
     materials.fillFirstMip(pixels);
-    foreach (mip; 1 .. TEXTURE_MIPS) {
-        downsample(materials.textureLayers(), pixels[materials.mipOffset(mip - 1) .. materials.mipOffset(mip)], pixels[materials.mipOffset(mip) .. materials.mipOffset(mip) + materials.mipBytes(mip)], TEXTURE_SIZE >> (mip - 1));
-    }
+    fillMips(materials.materialLayers(), pixels);
     return pixels;
+}
+
+struct SignPainter {
+    uint[SIGN_SLOTS] painted;
+    Lettering lettering;
+
+    MaybeIndex!uint next(ref const SignStore signs) {
+        uint slot = 0;
+        while (slot < SIGN_SLOTS && (signs.slots[slot].uses == 0 || signs.slots[slot].revision == painted[slot])) {
+            slot += 1;
+        }
+        return MaybeIndex!uint.within(slot, SIGN_SLOTS);
+    }
+
+    void paint(ref const Materials materials, ref const SignStore signs, uint slot, ubyte[] pixels) {
+        const(SignText)* shown = &signs.slots[slot].shown;
+        ubyte[] texels = pixels[0 .. mipBytes(ONE_LAYER, 0)];
+        materials.fillLayer(shown.material, texels);
+        lettering.write((*shown).slice(), materials.inks.ptr[shown.material.id], texels);
+        fillMips(ONE_LAYER, pixels);
+        painted[slot] = signs.slots[slot].revision;
+    }
+
+    void forget() {
+        painted = 0;
+    }
+
+    void release() {
+        lettering.release();
+    }
 }

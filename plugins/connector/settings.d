@@ -4,6 +4,7 @@ import contract.binding : List, Named, bound;
 import contract.content : Content;
 import contract.material : Material;
 import contract.site : Span;
+import contract.trees : GreatTree;
 
 enum int HALF_WIDTH = 4;
 enum int DOOR_TOP = 3;
@@ -96,6 +97,7 @@ struct Materials {
     Material window;
     Material light;
     Material knot;
+    GreatTree tree;
     Material rock;
     Sea sea;
     List!(Palette, MOST_PALETTES) palettes;

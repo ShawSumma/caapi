@@ -10,7 +10,7 @@ import plugins.game.bindings : Action;
 import plugins.game.equipment : slotTitle;
 import plugins.game.game : Game;
 import plugins.game.guide : aboutOf;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, DIM, GOLD, HOVERED, Hud, LINE_CAPACITY, Panel, RAISED, RIM, SOLID, STRIP_CELLS, TITLE_BAND, WHITE, faded, geneStrip, lineEnd, nextLineStart, stackName, strainColor;
+import plugins.game.hud : BAR_SHARE, Box, CYAN, DIM, GOLD, HOVERED, Hud, LINE_CAPACITY, Lettering, Panel, RAISED, RIM, SOLID, STRIP_CELLS, TITLE_BAND, WHITE, faded, geneStrip, lineEnd, nextLineStart, stackName, strainColor;
 import plugins.game.input : CAP_CAPACITY, NAMING_KEYS;
 import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : NameOwner;
@@ -24,6 +24,7 @@ enum uint LABEL_COLUMNS = 10;
 enum uint CHEAT_LABEL_COLUMNS = 7;
 enum uint STRAIN_COLUMNS = 22;
 enum uint HINT_ROWS = 2;
+enum size_t TOLD_CAPACITY = 768;
 
 alias NameAt = const(char)[] function(ref const Game game, uint index, char[] buffer);
 
@@ -81,6 +82,7 @@ struct Choice {
     const(char)[] label;
     UiAction action;
     ChoiceMark mark;
+    Lettering lettering;
 }
 
 enum ChoiceMark : ubyte {
@@ -109,7 +111,7 @@ void choiceGrid(ref Hud hud, ref Panel panel, float indent, const(char)[] label,
             foreach (index; first .. lowerOf(first + across, count)) {
                 Box cell = Box(panel.x + indent + (index - first) * (width + pad), panel.y, width, panel.row - hud.scale);
                 Choice choice = choiceAt(index, buffer[]);
-                hud.button(cell, choice.label, Maybe!UiAction.of(choice.action));
+                hud.button(cell, choice.label, Maybe!UiAction.of(choice.action), choice.lettering);
                 final switch (choice.mark) {
                     case ChoiceMark.plain:
                         break;
@@ -138,7 +140,9 @@ void choiceRows(ref Hud hud, ref const Game game, ref Panel panel, const(char)[]
     Choice choiceAt(uint index, char[] buffer) {
         return Choice(nameAt(game, index, buffer), actOn(act, index), markOf(isChosen(game, index)));
     }
-    heading(hud, panel, label);
+    if (label.length > 0) {
+        heading(hud, panel, label);
+    }
     choiceGrid(hud, panel, 0, "", count, &choiceAt);
 }
 
@@ -260,6 +264,16 @@ void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
                 hud.outline(Box(box.x + pad, top, box.w - 2 * pad, hud.atlas.lineHeight), hud.scale, GOLD);
             }
         }
+    } else if (stack.isFilled) {
+        char[TOLD_CAPACITY] storage;
+        const(char)[] told;
+        foreach (ref display; game.linkage.displays) {
+            if (told.length == 0) {
+                told = display.compoundTold(game, stack.compound, storage[]);
+            }
+        }
+        Tip[3] tips = [Tip(title, WHITE), Tip(told, CYAN), Tip(game.tables.guide.aboutOf(stack.item), DIM)];
+        tooltipLines(hud, tips[]);
     } else {
         itemTooltip(hud, game, title, stack.item);
     }
@@ -281,6 +295,28 @@ void heading(ref Hud hud, ref Panel panel, const(char)[] shown) {
         ruleAfter(hud, panel, hud.textWidth(shown));
         panel.advance();
     }
+}
+
+enum Folding : ubyte {
+    folded,
+    unfolded,
+}
+
+Folding foldingOf(bool shown) {
+    if (shown) {
+        return Folding.unfolded;
+    } else {
+        return Folding.folded;
+    }
+}
+
+void foldRow(ref Hud hud, ref Panel panel, const(char)[] title, Folding folding, UiAction turning) {
+    char[LINE_CAPACITY] buffer;
+    string sign = FOLDED_SIGN;
+    if (folding == Folding.unfolded) {
+        sign = UNFOLDED_SIGN;
+    }
+    buttonRow(hud, panel, printed(buffer[], "%.*s %.*s", cast(int) sign.length, sign.ptr, cast(int) title.length, title.ptr), Maybe!UiAction.of(turning));
 }
 
 void barRow(ref Hud hud, ref Panel panel, const(char)[] label, float share, uint color, const(char)[] after) {

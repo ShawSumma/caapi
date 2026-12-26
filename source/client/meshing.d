@@ -8,11 +8,13 @@ import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.marks : MARK_SIDES, columnOfJoins;
+import common.finish : Finish;
 import common.graph : Graph;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
-import common.material : MOST_CLEAR_MATERIALS, Materials, NOT_CLEAR, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
+import common.material : MOST_CLEAR_MATERIALS, Materials, NOT_CLEAR, clearSlotOf, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
 import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, outsideAxes;
-import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
+import common.node : Awaited, COARSE_SCALE, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
+import common.signs : SIGN_SLOTS;
 import common.worldgen.gravity : stepUpIn;
 import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
@@ -44,6 +46,8 @@ enum uint RISE_SHIFT = SURFACE_SHIFT + CORNERS_PER_FACE;
 enum uint RISE_BIT = 1 << (RISE_SHIFT + 2);
 enum uint LETTERED_BIT = 1 << (RISE_SHIFT + 3);
 static assert(LETTERED_BIT < 1 << WINDOW_SHIFT);
+enum uint SIGN_SHIFT = WINDOW_SHIFT + WINDOW_BITS;
+static assert(SIGN_SLOTS < 1 << (uint.sizeof * 8 - SIGN_SHIFT));
 enum uint LETTERS_SWAPPED = 1 << 0;
 enum uint LETTERS_TURNED_ACROSS = 1 << 1;
 enum uint LETTERS_TURNED_DOWN = 1 << 2;
@@ -554,6 +558,40 @@ struct ChunkCells {
         return window / WINDOWS_PER_SIDE * WINDOWS_PER_SIDE + columnOfJoins(joined);
     }
 
+    DeepCell heldAt(Vec3!int solid, size_t axis) const {
+        if (isInside(graph.layout.dimension, solid)) {
+            return DeepCell(chunk, solid);
+        } else {
+            CellHop hop = (*graph).hopCell(chunk, solid, axis);
+            return DeepCell(hop.chunk.value, hop.cell);
+        }
+    }
+
+    ChunkId idOf(ChunkSlot held) const {
+        return ChunkId((*graph).idAt(held.slot), held.corner);
+    }
+
+    uint signOn(Vec3!int solid, size_t axis) const {
+        DeepCell at = heldAt(solid, axis);
+        return graph.signs.shownAt(idOf(at.chunk), cast(uint) indexIn(dimension, at.cell));
+    }
+
+    uint finishOn(Vec3!int solid, size_t axis) const {
+        Vec3!int fine = solid;
+        if (level == Level.coarse) {
+            foreach (each; 0 .. AXIS_COUNT) {
+                fine[each] = lowerOf(higherOf(solid[each] * COARSE_SCALE, -1), cast(int) graph.layout.dimension);
+            }
+        }
+        DeepCell at = heldAt(fine, axis);
+        const(Finish)* finish = graph.finishes.at(idOf(at.chunk), cast(uint) indexIn(graph.layout.dimension, at.cell));
+        if (finish is null) {
+            return 0;
+        } else {
+            return finish.packed();
+        }
+    }
+
     uint letteringWindow(size_t axis, Facing facing) const {
         size_t upward = riseAxis();
         if (upward == AXIS_COUNT || upward == axis) {
@@ -598,6 +636,15 @@ struct ChunkCells {
             quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, water);
             if (graph.materials.lettered.has(material)) {
                 quads[count].materialWindow |= LETTERED_BIT;
+            }
+            if (level == Level.fine && graph.materials.writable.has(material)) {
+                Vec3!int solid = voxel;
+                solid[axis] -= 1 - solidSideStep(facing);
+                quads[count].materialWindow |= signOn(solid, axis) << SIGN_SHIFT;
+            } else if (graph.finishes.total > 0 && graph.materials.isFinishable(material)) {
+                Vec3!int solid = voxel;
+                solid[axis] -= 1 - solidSideStep(facing);
+                quads[count].materialWindow |= finishOn(solid, axis) << SIGN_SHIFT;
             }
             if (level == Level.fine) {
                 lightFace(quads[count], voxel, axis, facing);

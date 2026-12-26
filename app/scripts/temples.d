@@ -32,7 +32,7 @@ import geometry.cube : Cell;
 import geometry.lorentz : Motion, Point;
 import plugins.crafting.crafting : Product;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
-import plugins.game.altars : NO_MARKS, NO_VOTIVE, goToMark;
+import plugins.game.altars : NO_VOTIVE, goToMark;
 import plugins.game.areas : MapPlace = Place, PlaceKind, Travel;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
@@ -41,14 +41,15 @@ import plugins.game.game : Game, RouteWaypoint;
 import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls, ENTER_KEY, ESCAPE_KEY;
 import plugins.game.keys : Key;
-import plugins.game.marks : toggleMark;
-import plugins.game.mining : highestMiningTier, requiredTierOf;
+import plugins.game.marks : START_MARK, toggleMark;
+import plugins.game.mining : requiredTierOf, tierOf;
 import plugins.game.save : Writer, writeGame;
 import plugins.game.storage : chestAt, openChest, openedChest;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.turtle.vectors : Vec;
 import plugins.worlds.templedesign : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
 
+enum string IRON_PICKAXE = "game:iron-pickaxe";
 enum string TEMPLE_SIGHT = "Temple on the bottom rock";
 enum uint MOST_TEMPLE_CORNERS = 6561;
 
@@ -649,6 +650,8 @@ enum string LAB_STATION = "pharmacology:lab-station";
 enum string FILLING = "base:granite";
 enum uint VOTIVE_TEMPLES = 3;
 enum uint VOTIVES_GIVEN = 3;
+enum uint HOME_MARK = START_MARK + 1;
+enum uint TEMPLE_MARK = START_MARK + 2;
 enum uint CAST_COUNT = 3;
 enum double MARK_SETTLE_SECONDS = 1.5;
 enum double CAST_WAIT_SECONDS = 12;
@@ -778,8 +781,9 @@ void votiveRules(ref Script world) {
         bool told = world.game.screen == Screen.none && lastNote(world.game) == NO_VOTIVE;
         world.game.store(Stack(world.game.tables.roles.votiveItem, VOTIVES_GIVEN));
         world.interact();
-        bool unmarked = world.game.screen == Screen.none && lastNote(world.game) == NO_MARKS && votives(world) == VOTIVES_GIVEN;
-        world.claim(Topic.navigation, "An altar says what it needs: used with no votive carried it says so and where temples keep them, and with a votive but no mark made it says to mark a place first, keeps the votive and opens nothing.", aimed && told && unmarked && isSamePlace(world.game.characterState.position, atAltar), Measure.of("aimed at the altar", aimed), Measure.of("told it needs a votive", told), Measure.of("told to mark a place", unmarked), Measure.of("votives kept", votives(world)));
+        bool toStart = isOffering(world) && world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(START_MARK, PlaceKind.mark));
+        pressKey(world, controls, ESCAPE_KEY);
+        world.claim(Topic.navigation, "An altar says what it needs: used with no votive carried it says so and where temples keep them. With a votive it always offers the way back to where the world starts, though no place was marked.", aimed && told && toStart && isSamePlace(world.game.characterState.position, atAltar), Measure.of("aimed at the altar", aimed), Measure.of("told it needs a votive", told), Measure.of("offered the start", toStart), Measure.of("votives kept", votives(world)));
         world.game.placeAt(home, Length(0));
         world.wait(MARK_SETTLE_SECONDS);
         world.game.toggleMark();
@@ -799,7 +803,7 @@ void votiveRules(ref Script world) {
         pressKey(world, controls, ESCAPE_KEY);
         bool kept = world.game.screen == Screen.none && !world.game.offering.exists && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar);
         world.claim(Topic.navigation, "Used with a votive carried, an altar lists the marks with the first one chosen, and Esc closes it again with nothing spent and the body where it was.", offered && kept, Measure.of("offered the marks", offered), Measure.of("votives after Esc", votives(world)));
-        Position homeMark = world.game.marks.ptr[0].at;
+        Position homeMark = world.game.marks.ptr[HOME_MARK].at;
         world.game.generateWithin(homeMark, world.game.bodyReach());
         Maybe!BlockSpot spot = spotAt(world.game, homeMark);
         world.check(spot.exists, "the mark made at the start lies in no loaded chunk");
@@ -807,6 +811,7 @@ void votiveRules(ref Script world) {
             Cell cell = coordsOfBlock(world.game, spot.value);
             world.game.world.setVoxel(spot.value.chunk, cell, world.game.materialNamed(FILLING));
             world.interact();
+            keysTo(world, controls, MapPlace(HOME_MARK, PlaceKind.mark));
             pressKey(world, controls, ENTER_KEY);
             bool refused = isOffering(world) && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar);
             pressKey(world, controls, ESCAPE_KEY);
@@ -815,7 +820,7 @@ void votiveRules(ref Script world) {
             Writer writer;
             writeGame(world.game, writer);
             if (loadsBack(world, writer)) {
-                bool saved = votives(world) == VOTIVES_GIVEN && world.game.marks.length == 2 && isSamePlace(world.game.marks.ptr[0].at, homeMark);
+                bool saved = votives(world) == VOTIVES_GIVEN && world.game.marks.length == 3 && isSamePlace(world.game.marks.ptr[HOME_MARK].at, homeMark);
                 world.link(Topic.navigation, Topic.saves, "Votives and marks are kept in the save: loaded back between visits to an altar, the votives carried and the marks are the same.", saved, Measure.of("votives", votives(world)), Measure.of("marks", world.game.marks.length));
             }
             writer.bytes.release();
@@ -824,11 +829,12 @@ void votiveRules(ref Script world) {
             standAtAltar(world, seen);
             size_t crossings = world.game.areas.crossings.length;
             world.interact();
+            keysTo(world, controls, MapPlace(HOME_MARK, PlaceKind.mark));
             pressKey(world, controls, ENTER_KEY);
-            bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[0].at);
+            bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[HOME_MARK].at);
             bool spent = votives(world) == VOTIVES_GIVEN - 1 && world.game.screen == Screen.none && world.game.areas.travel == Travel.placed;
             world.wait(MARK_SETTLE_SECONDS);
-            bool placeThere = world.game.areas.current.leaf() == world.game.marks.ptr[0].area;
+            bool placeThere = world.game.areas.current.leaf() == world.game.marks.ptr[HOME_MARK].area;
             world.claim(Topic.navigation, "Chosen with Enter at a temple's altar, a mark takes the body there and one votive is spent: the body stands in the mark's node at the mark's frame, the map is closed, the place there is the mark's own, and no crossing is added, since the body was put there.", there && spent && placeThere && world.game.areas.crossings.length == crossings, Measure.of("at the mark", there), Measure.of("votives left", votives(world)), Measure.of("in the mark's place", placeThere), Measure.of("crossings added", world.game.areas.crossings.length - crossings));
             builtAltar(world, controls);
         }
@@ -852,22 +858,22 @@ void builtAltar(ref Script world, ref Controls controls) {
         bool aimed = walk.isMaterial(world, world.targetMaterial(), ALTAR);
         world.interact();
         bool offered = isOffering(world);
-        MapPlace home = MapPlace(0, PlaceKind.mark);
-        MapPlace temple = MapPlace(1, PlaceKind.mark);
+        MapPlace home = MapPlace(START_MARK, PlaceKind.mark);
+        MapPlace temple = MapPlace(TEMPLE_MARK, PlaceKind.mark);
         bool first = world.game.areas.chosen == Maybe!MapPlace.of(home);
         uint pressed = keysTo(world, controls, temple);
         bool keyed = world.game.areas.chosen == Maybe!MapPlace.of(temple);
         keysTo(world, controls, home);
         bool keyedBack = world.game.areas.chosen == Maybe!MapPlace.of(home);
-        world.claim(Topic.screens, "At an altar the marks are chosen with the movement keys as on the map: opened with the first mark chosen, the keys move the choice to the temple's mark and back.", offered && first && keyed && keyedBack, Measure.of("keys pressed to the temple's mark", pressed), Measure.of("reached it", keyed), Measure.of("came back", keyedBack));
+        world.claim(Topic.screens, "At an altar the marks are chosen with the movement keys as on the map: opened with the start of the world chosen, the keys move the choice to the temple's mark and back.", offered && first && keyed && keyedBack, Measure.of("keys pressed to the temple's mark", pressed), Measure.of("reached it", keyed), Measure.of("came back", keyedBack));
         Hud hud;
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-        Maybe!Box go = spotActing(hud, &goToMark, 1);
+        Maybe!Box go = spotActing(hud, &goToMark, TEMPLE_MARK);
         if (go.exists) {
             clickAt(world, hud, controls, go.value);
         }
         hud.release();
-        bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[1].at);
+        bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[TEMPLE_MARK].at);
         world.claim(Topic.navigation, "An altar set down away from any temple works as a temple's does: placed near the start of Worlds and used with a votive, one click on the temple's mark in its list takes the body back to the temple and spends one votive.", placed && aimed && offered && go.exists && there && votives(world) == VOTIVES_GIVEN - 2, Measure.of("altar set down", placed), Measure.of("mark listed", go.exists), Measure.of("at the temple's mark", there), Measure.of("votives left", votives(world)), Measure.of("last said", lastNote(world.game)));
     }
 }
@@ -878,7 +884,6 @@ void votiveEarned(ref Script world) {
     world.game.rules = Rules.survival;
     world.game.inventory = Inventory.init;
     world.wait(MARK_SETTLE_SECONDS);
-    world.game.toggleMark();
     Maybe!Seen found = nearestTemple(world);
     if (found.exists) {
         Seen seen = found.value;
@@ -905,8 +910,8 @@ void votiveEarned(ref Script world) {
         Controls controls = Controls.make(world.game.linkage.extras);
         world.interact();
         pressKey(world, controls, ENTER_KEY);
-        bool home = isSamePlace(world.game.characterState.position, world.game.marks.ptr[0].at);
-        world.claim(Topic.navigation, "In survival a votive is earned on the bottom rock and takes the body home: with the start of Worlds marked, a body walks from the bottom rock onto a temple's court, up its steps and through its door to the chest before the altar, opens it, takes the votive, lays it on the altar and stands at its mark, the votive spent.", walked.reached == ROUTE_STOPS && opened && taken == 1 && home && votives(world) == 0, Measure.of("stops reached of eleven", walked.reached), Measure.of("looked at first", seenFirst), Measure.of("chest opened", opened), Measure.of("votives taken", taken), Measure.of("looked at next", seenNext), Measure.of("last said", lastNote(world.game)), Measure.of("at the mark", home), Measure.of("votives left", votives(world)));
+        bool home = isSamePlace(world.game.characterState.position, world.game.marks.ptr[START_MARK].at);
+        world.claim(Topic.navigation, "In survival a votive is earned on the bottom rock and takes the body back to the start, though it marked nothing: a body walks from the bottom rock onto a temple's court, up its steps and through its door to the chest before the altar, opens it, takes the votive, lays it on the altar and stands where the world starts, the votive spent.", walked.reached == ROUTE_STOPS && opened && taken == 1 && home && votives(world) == 0, Measure.of("stops reached of eleven", walked.reached), Measure.of("looked at first", seenFirst), Measure.of("chest opened", opened), Measure.of("votives taken", taken), Measure.of("looked at next", seenNext), Measure.of("last said", lastNote(world.game)), Measure.of("at the mark", home), Measure.of("votives left", votives(world)));
         world.passage(claims.Place.bottomTemple, claims.Place.worldStart, Trip.votive, home);
     }
 }
@@ -941,8 +946,8 @@ void castVotive(ref Script world) {
     }
     bool atLab = world.game.crafting.stations.ptr[world.game.crafting.recipes.ptr[recipe].station.id].name == LAB_STATION;
     uint steelTier = world.game.tables.mining.requiredTierOf(world.game.materialNamed(STEEL));
-    uint bestTier = world.game.tables.mining.highestMiningTier();
-    world.claim(Topic.crafting, "A votive is cast at a lab from three temple iron and three steel: queued with them carried and no lab beside the body nothing is made, beside a lab one is; no recipe makes temple iron, which lies only in the temples on the bottom rock, and steel is mined only with the best pickaxe.", queued && early == 0 && placed && aimed && used && votives(world) == 1 && makers == 0 && atLab && steelTier == bestTier, Measure.of("made with no lab", early), Measure.of("lab set down", placed), Measure.of("lab used", used), Measure.of("made beside a lab", votives(world)), Measure.of("recipes that make temple iron", makers), Measure.of("tier steel needs", steelTier), Measure.of("best tier", bestTier));
+    uint ironTier = world.game.tables.mining.tierOf(world.game.named(IRON_PICKAXE));
+    world.claim(Topic.crafting, "A votive is cast at a lab from three temple iron and three steel: queued with them carried and no lab beside the body nothing is made, beside a lab one is; no recipe makes temple iron, which lies only in the temples on the bottom rock, and steel is mined only with an iron pickaxe or a better one.", queued && early == 0 && placed && aimed && used && votives(world) == 1 && makers == 0 && atLab && steelTier == ironTier, Measure.of("made with no lab", early), Measure.of("lab set down", placed), Measure.of("lab used", used), Measure.of("made beside a lab", votives(world)), Measure.of("recipes that make temple iron", makers), Measure.of("tier steel needs", steelTier), Measure.of("tier of an iron pickaxe", ironTier));
 }
 
 void votiveView(ref Script view) {

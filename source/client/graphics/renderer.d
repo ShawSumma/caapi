@@ -346,6 +346,7 @@ struct Renderer {
         frameTimes.updateMs[UpdatePart.farView] = far.partMs[FarPart.view] + nowMilliseconds() - since;
         frameTimes.updateMs[UpdatePart.lands] = far.partMs[FarPart.lands];
         voxels.updateCommonUbo(uniforms);
+        voxels.stageSigns(*materials, world.graph.signs);
         unseen = unseenMaterials(world, uniforms);
         frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
         startAhead(world);
@@ -398,6 +399,7 @@ struct Renderer {
     void updateChunks(ref LocalWorld world) {
         if (!worldEpoch.exists || world.epoch != worldEpoch.value) {
             meshes.forgetWorld();
+            voxels.signPainter.forget();
             worldEpoch = Maybe!uint.of(world.epoch);
         }
         double since = nowMilliseconds();
@@ -486,6 +488,7 @@ struct Renderer {
         vkBeginCommandBuffer(commands, &beginInfo);
         timer.begin(commands);
         if (scene == Scene.world) {
+            voxels.recordSigns(commands);
             meshes.recordUploads(commands);
             cull.record(commands, meshes.drawableCount);
         }

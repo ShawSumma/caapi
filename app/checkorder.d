@@ -20,6 +20,7 @@ import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.gravity : Gravity, ensureGravityAt;
+import common.worldgen.horospheres : CornerKey, ensureHorospheresAt;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, cubeCenter;
 import geometry.lorentz : Motion, Point;
 
@@ -110,6 +111,21 @@ void scoutStops(ref Graph graph, ref Places places) {
             places.add(graph, graph.structures.blueprint.route.ptr[index * stops / ORDER_STOPS].site.node);
         }
     }
+}
+
+void scoutOpened(ref Graph graph, ref Places places) {
+    Array!CornerKey opened;
+    foreach (ref const key, ref rise; graph.horospheres.forced) {
+        opened.append(key);
+    }
+    foreach (key; opened.slice()) {
+        foreach (near; graph.view.ensureHorospheresAt(graph.slotOf(key.node).value)) {
+            if (graph.horospheres.horosphere(near.horosphere).key == key) {
+                places.add(graph, graph.horospheres.horosphere(near.horosphere).footNode);
+            }
+        }
+    }
+    opened.release();
 }
 
 bool isChosenBefore(ref const Graph graph, uint round, NodeId candidate, NodeId best) {
@@ -379,6 +395,7 @@ ExitStatus checkOrder(ref const Worlds worlds, FILE* output, ubyte dimension, Wo
         places.add(scout, scout.anchorSlot);
         scout.scoutStops(places);
         scout.scoutWalks(places);
+        scout.scoutOpened(places);
         scout.scoutGrowth(places);
         problem = growthProblem(scout);
     }

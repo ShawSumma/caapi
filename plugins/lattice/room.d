@@ -4,11 +4,11 @@ import core.stdc.math : asinh, atanh, fabs;
 import contract.site : Pen;
 import plugins.turtle.lorentz : applied, boostTo, inverted, minkowski, pointAt;
 import plugins.turtle.turtle : Drawing, Turtle;
+import plugins.turtle.vectors : Vec, normalized;
 
 enum size_t MOST_CELLS_ACROSS = ubyte.max;
 enum double SLOPE_STEP = 1e-4;
 enum double BOULDER_MARGIN_CELLS = 1;
-
 struct Room {
     double[MOST_CELLS_ACROSS] centers;
     double[MOST_CELLS_ACROSS] slopes;
@@ -35,6 +35,26 @@ Room roomOf(Turtle chunk) {
     room.cell = room.edge / chunk.edgeCells();
     room.reach = atanh(chunk.gridKlein(room.across)) - BOULDER_MARGIN_CELLS * room.cell;
     return room;
+}
+
+struct Foot {
+    double[4] ground;
+    Vec up;
+
+    static Foot of(Drawing pen) {
+        double[16] fromPen = inverted(pen.pen.frame);
+        Foot foot = Foot(applied(fromPen, pen.pen.ground));
+        foot.up = spaceOf(foot.ground).normalized;
+        return foot;
+    }
+
+    double heightAt(double[4] point) const {
+        return asinh(minkowski(ground, point));
+    }
+}
+
+Vec spaceOf(double[4] point) {
+    return Vec(point[0], point[1], point[2]);
 }
 
 double[4] groundIn(Turtle chunk) {

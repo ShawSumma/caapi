@@ -135,6 +135,8 @@ struct Zone {
     uint author;
     Spin spin;
     ZoneTurn turn;
+    ulong tile;
+    uint order;
 
     float weightAt(float height) const {
         float share = clamped((height - box.low.z) / (box.high.z + 1 - box.low.z), 0.0f, 1.0f);
@@ -514,7 +516,7 @@ struct Blueprint {
         if (first != second) {
             return second.isBefore(first);
         } else {
-            return zone > other;
+            return BrushRank(zones.ptr[other].tile, second, zones.ptr[other].order).isBefore(BrushRank(zones.ptr[zone].tile, first, zones.ptr[zone].order));
         }
     }
 
@@ -750,13 +752,16 @@ struct Blueprint {
     }
 
     void addTileZone(uint tile, uint line, Zone zone) {
+        Zone ranked = zone;
+        ranked.tile = tileRank(PaintOwner.ofTile(tile));
+        ranked.order = takeOrders(1);
         uint index = cast(uint) zones.length;
         if (freeZones.length > 0) {
             freeZones.length -= 1;
             index = freeZones.ptr[freeZones.length];
-            zones.ptr[index] = zone;
+            zones.ptr[index] = ranked;
         } else {
-            zones.append(zone);
+            zones.append(ranked);
         }
         zonesOn[line].append(index);
         tiles[tile].zones.append(ZoneRef(line, index));
@@ -978,7 +983,10 @@ struct BlueprintBuilder {
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
             blueprint.zonesOn[found.line].append(cast(uint) blueprint.zones.length);
-            blueprint.zones.append(canonicalZone(box, canonical, found.transform, graph.layout.dimension, pull, author));
+            Zone made = canonicalZone(box, canonical, found.transform, graph.layout.dimension, pull, author);
+            made.tile = PLACED_RANK;
+            made.order = blueprint.takeOrders(1);
+            blueprint.zones.append(made);
         }
         return result;
     }

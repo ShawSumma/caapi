@@ -9,9 +9,11 @@ import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import common.look : Look, lookOf;
 import common.material : MaterialSet, Materials, has, including, materialCount, materialOfNode;
+import contract.binding : List, kebabOf;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import contract.registry : Form, Part;
+import contract.trees : GreatTree, Limbs;
 
 enum string MATERIAL = "material";
 enum string TREE = "tree";
@@ -147,43 +149,6 @@ enum uint MOST_DRESS_COVERS = 8;
 enum uint MOST_GROWN_RULES = 8;
 enum uint MOST_DRESS_PLANTS = 8;
 enum float FOLD_SHOULDER = 0.25f;
-enum float LIMB_SHARE = 1.2f;
-enum float CROWN_REACH = 1.5f;
-enum float LIMBED_SPREAD = 1.75f;
-enum float CAP_SPREAD = 3;
-enum float FROND_SPREAD = 0.65f;
-
-enum GreatForm : ubyte {
-    limbed,
-    cap,
-    frond,
-}
-
-struct GreatTree {
-    Material wood;
-    Material leaves;
-    GreatForm form;
-    float leastTrunk = 0;
-    float mostTrunk = 0;
-    float girth = 0;
-    float crown = 0;
-    uint limbs;
-
-    float reach() const {
-        return mostTrunk + CROWN_REACH * crown;
-    }
-
-    float spread() const {
-        final switch (form) {
-            case GreatForm.limbed:
-                return LIMBED_SPREAD * crown;
-            case GreatForm.cap:
-                return crown + CAP_SPREAD;
-            case GreatForm.frond:
-                return FROND_SPREAD * mostTrunk + crown;
-        }
-    }
-}
 
 struct GrownRule {
     Bounds wetness;
@@ -576,15 +541,39 @@ kind ground-dress {
     fold-share: number 0..1 = 0.3 "the share of each spacing that is ridge"
 }
 
+kind great-limb {
+    count: integer 1..12 = 1 "how many grow from each limb of the order before"
+    from: number 0..1 = 0 "the share along that limb where they begin"
+    to: number 0..1 = 1 "and where they end"
+    around: number = 137.5 "degrees round that limb from one to the next"
+    angle: number 0..180 = 0 "degrees away from the way that limb points"
+    spread: number 0..90 = 0 "how far a limb's own angle may be from that"
+    length: number 0.. = 1 "a share of that limb's length"
+    shorter: number 0..1 = 0 "how much shorter the farthest one along is"
+    width: number 0.. = 1 "a share of that limb's radius where they fork"
+    tip: number 0.. = 1 "a share of their own radius at the end"
+    wander: number 0.. = 0 "degrees they may bend in 3 cells"
+    elevation: number -90..90 = 0 "degrees over level they bend toward"
+    steer: number 0.. = 0 "degrees they bend toward it in 3 cells"
+    leaf-from: number 0..1 = 0 "the share along them where leaves begin"
+    twig-leaves: number 0.. = 0 "the radius of the leaves along them, in cells"
+    tip-leaves: number 0.. = 0 "the radius of the leaves at their end, in cells"
+    made: "wood" | "leaves" = "wood"
+}
+
 kind great-tree {
-    form: "limbed" | "cap" | "frond" = "limbed"
-    least-trunk: number 1.. "cells"
-    most-trunk: number 1.. "cells"
-    girth: number 0.5.. = 1.5 "the trunk's radius at its foot, in cells"
-    crown: number 1.. = 4 "the radius of a crown of leaves, in cells"
-    limbs: integer 0..5 = 3
     wood: one -> material
     leaves: one -> material
+    least-trunk: number 1.. = 1 "cells"
+    most-trunk: number 1.. = 1 "cells"
+    girth: number 0.5.. = 1.5 "the trunk's radius, in cells"
+    flare: number 0.. = 0 "how much wider it is at the ground, in cells"
+    flare-height: number 0.5.. = 4 "the height over which that is lost, in cells"
+    uneven: number 0..1 = 0 "how far the size of a ball of leaves may be from its own, as a share"
+    endless: number 0..1 = 0 "the share of these trees whose trunk has no end"
+    splits: number 0..1 = 0 "the share of the edges a long trunk passes in which it splits"
+    limbs: some -> great-limb "the trunk, then what grows from it, then what grows from that, and so on"
+    roots: many -> great-limb "their length and width are shares of the trunk's radius"
 }
 
 kind rock-layer {
@@ -892,6 +881,40 @@ uint addTerrain(ref ContentGraph graph, uint node, uint terrains, ref Palette pa
     return terrains + 1;
 }
 
+void readNumbers(T)(ref const ContentGraph graph, uint node, ref T into) {
+    ContentRef at = ContentRef(node, Holder.node);
+    static foreach (index; 0 .. T.tupleof.length) {
+        static if (is(typeof(T.tupleof[index]) == enum)) {
+            into.tupleof[index] = enumNamed!(typeof(T.tupleof[index]))(graph.textAt(at, kebabOf!(__traits(identifier, T.tupleof[index])))).value;
+        } else static if (__traits(isArithmetic, typeof(T.tupleof[index]))) {
+            into.tupleof[index] = cast(typeof(T.tupleof[index])) graph.number(at, kebabOf!(__traits(identifier, T.tupleof[index])));
+        }
+    }
+}
+
+void readLimbs(size_t capacity)(ref ContentGraph graph, uint node, const(char)[] kind, ref List!(Limbs, capacity) into) {
+    foreach (edge; graph.edgesFrom(node)) {
+        if (graph.isEdgeKind(edge, kind) && into.count < capacity) {
+            readNumbers(graph, graph.edges.ptr[edge].to, into.items[into.count]);
+            into.count += 1;
+        } else if (graph.isEdgeKind(edge, kind)) {
+            char[PROBLEM_CAPACITY] buffer;
+            const(char)[] name = graph.nameOf(node);
+            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the great tree '%.*s' has more than %u %.*s", cast(int) name.length, name.ptr, cast(uint) capacity, cast(int) kind.length, kind.ptr));
+        }
+    }
+}
+
+GreatTree greatTreeOf(ref ContentGraph graph, uint node) {
+    GreatTree tree;
+    readNumbers(graph, node, tree);
+    tree.wood = materialAlong(graph, node, "wood");
+    tree.leaves = materialAlong(graph, node, "leaves");
+    readLimbs(graph, node, "limbs", tree.limbs);
+    readLimbs(graph, node, "roots", tree.roots);
+    return tree;
+}
+
 void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms, ref const Materials materials, ref Palette palette) {
     palette.plantGrounds.resize(materials.materialCount());
     palette.ores.resize(materials.materialCount());
@@ -914,8 +937,7 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms, 
         } else if (graph.isKind(index, "ground-dress")) {
             palette.dresses.append(dressOf(graph, index));
         } else if (graph.isKind(index, "great-tree")) {
-            ContentRef at = ContentRef(index, Holder.node);
-            palette.greatTrees.append(GreatTree(materialAlong(graph, index, "wood"), materialAlong(graph, index, "leaves"), enumNamed!GreatForm(graph.textAt(at, "form")).value, numberAt(graph, at, "least-trunk"), numberAt(graph, at, "most-trunk"), numberAt(graph, at, "girth"), numberAt(graph, at, "crown"), cast(uint) graph.number(at, "limbs")));
+            palette.greatTrees.append(greatTreeOf(graph, index));
         } else if (graph.isKind(index, "rock-layer")) {
             addRockLayer(graph, index, palette);
         } else if (graph.isKind(index, TREE)) {
@@ -929,10 +951,10 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms, 
     foreach (ref dress; palette.dresses.slice()) {
         foreach (ref rule; dress.grows[0 .. dress.growCount]) {
             if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].reach() > dress.canopy) {
-                dress.canopy = palette.greatTrees.ptr[rule.tree].reach();
+                dress.canopy = cast(float) palette.greatTrees.ptr[rule.tree].reach();
             }
             if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].spread() > dress.spread) {
-                dress.spread = palette.greatTrees.ptr[rule.tree].spread();
+                dress.spread = cast(float) palette.greatTrees.ptr[rule.tree].spread();
             }
         }
     }

@@ -6,6 +6,7 @@ import contract.content : Content;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Site, SitePart, Span;
+import contract.trees : GreatTree;
 import plugins.buildings.building : BuildingMaterials = Materials, Traits;
 import plugins.buildings.types : buildingsOf;
 import plugins.connector.connector : Connection;
@@ -17,6 +18,9 @@ enum ulong RIVER_SALT = 0x52495645;
 enum size_t MOST_PALETTES = 8;
 enum size_t MOST_MARKS = 8;
 enum size_t MOST_BEDS = 8;
+enum size_t MOST_SHRUBS = 6;
+enum size_t MOST_PARK_TREES = 6;
+enum size_t MOST_CRYSTALS = 8;
 enum size_t MOST_TYPES = 16;
 enum size_t MOST_DISTRICTS = 16;
 enum int ROAD_HALF = 2;
@@ -55,6 +59,9 @@ struct Tuning {
     double abandonedOdds;
     double nicheOdds;
     double floodOdds;
+    double serviceDoorOdds;
+    double serviceWayOdds;
+    double breachOdds;
 }
 
 const(District)* districtAt(Turtle face, ref const Zoning zoning) {
@@ -102,6 +109,23 @@ struct Materials {
     Material path;
     Material outcrop;
     Material pipe;
+    Material soil;
+    Material litter;
+    Material flower;
+    Material pavilionRoof;
+    Material locker;
+    Material stove;
+    Material workbench;
+    Material anvil;
+    Material bedding;
+    Material pamphlet;
+    Material lever;
+    Material wire;
+    Material signalLamp;
+    Material ladder;
+    List!(Material, MOST_CRYSTALS) crystals;
+    List!(Material, MOST_SHRUBS) shrubs;
+    List!(GreatTree, MOST_PARK_TREES) parkTrees;
     List!(Material, MOST_BEDS) beds;
     List!(Material, MOST_MARKS) graffiti;
     List!(StationPalette, MOST_PALETTES) palettes;

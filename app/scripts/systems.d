@@ -31,13 +31,12 @@ import plugins.game.game : Held;
 import plugins.game.gliding : ZOOM_REACH;
 import plugins.game.keys : Key;
 import plugins.game.ranging : baselineOf, flatRange;
-import plugins.game.stacking : FRAMES_THAT_FIND, REFERENCES, Reference, addExposure, chooseReference, plateSeed, trueReference;
 import plugins.game.tags : Origin, Placer, Tag, tagOf;
 import plugins.game.usables : useStation;
 import plugins.pharmacology.assay : Screening, screeningOf;
 import plugins.pharmacology.breeding : mixtureOf;
-import plugins.pharmacology.compounds : breathedIn, chooseCompound, compoundIndexOf, keepCompound, pressLiving, testCompound;
-import plugins.pharmacology.drips : loadDrip;
+import plugins.pharmacology.compounds : breathedIn, compoundIndexOf, keepCompound, pressLiving;
+import plugins.pharmacology.doses : doseOf, dosesHeld, dropsFor, dropsHeld, readTest;
 import plugins.pharmacology.drives : Drives, lingering;
 import plugins.pharmacology.kinetics : Route, clearanceOf;
 import plugins.pharmacology.molecule : Fragment, Molecule, Property, propertyBit, withFragment;
@@ -45,6 +44,7 @@ import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.player : clearingAt;
 import plugins.pharmacology.state : Compound, compounds, organism, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesisBy, synthesized;
+import plugins.pharmacology.taps : TAP_DROP_SECONDS, Tapped, drain, tappedAt;
 import plugins.pharmacology.wild : Mixture, cellGenes, speciesGenes;
 
 enum double SYSTEMS_PITCH = 60;
@@ -101,23 +101,20 @@ void assay(ref Script world) {
         world.game.inventory = Inventory.init;
         world.game.inventory.slots[0] = Stack(chargeReagent, 2);
         world.game.inventory.slots[1] = Stack(bulkReagent, 2);
-        keepCompound(world.game, harmless, 0, 1);
-        chooseCompound(world.game, compoundIndexOf(world.game, harmless).value);
-        bool tried = testCompound(world.game, chargeTest);
+        Stack dose = doseOf(world.game, harmless, 1);
+        bool tried = world.game.combineStacks(dose, world.game.inventory.slots[0]);
         Screening first = screeningOfHeld(world, harmless);
         float harm = organism(world.game).dangerOf(harmless, Ratio(1)).value;
         world.claim(Topic.chemistry, "A reagent turns on any compound with a piece of its kind, so one test alone calls a compound that does no harm suspect.", tried && first == Screening.suspect && !(harm > 0), Measure.of("harm of the compound at one dose", harm));
-        bool crossed = testCompound(world.game, bulkTest);
+        bool crossed = world.game.combineStacks(dose, world.game.inventory.slots[1]);
         Screening second = screeningOfHeld(world, harmless);
         uint left = world.game.inventory.countOf(chargeReagent) + world.game.inventory.countOf(bulkReagent);
-        world.claim(Topic.chemistry, "A second reagent that stays clear on the same compound clears it, and each test spends one reagent.", crossed && second == Screening.cleared && left == 2, Measure.of("reagents left of four", left));
+        world.claim(Topic.chemistry, "A second reagent that stays clear on the same compound clears it, and each test spends one reagent.", crossed && second == Screening.cleared && left == 2 && dose.count == 1, Measure.of("reagents left of four", left));
         world.check(world.game.pharmacy.starter.vapor.exists, "no mod defines a vital site to test a harmful compound against");
         if (!world.isFailed) {
             Molecule harmful = world.game.pharmacy.starter.vapor.value;
-            keepCompound(world.game, harmful, 0, 1);
-            chooseCompound(world.game, compoundIndexOf(world.game, harmful).value);
-            testCompound(world.game, chargeTest);
-            testCompound(world.game, bulkTest);
+            readTest(world.game, harmful, chargeTest);
+            readTest(world.game, harmful, bulkTest);
             float settles = organism(world.game).dangerOf(harmful, Ratio(1)).value;
             world.claim(Topic.chemistry, "The compound shaped to the place where harm is done turns every reagent that bears on harm.", screeningOfHeld(world, harmful) == Screening.marked && settles > 0, Measure.of("harm of that compound at one dose", settles));
         }
@@ -136,21 +133,80 @@ void assay(ref Script world) {
         world.game.inventory.slots[2] = plant.stack;
         bool queued = pressLiving(world.game, 2);
         world.wait(COLUMN_SECONDS);
-        float least = float.infinity;
+        uint least = uint.max;
         float leastShare = float.infinity;
         foreach (index; 0 .. plant.mixture.count) {
-            MaybeIndex!uint held = compoundIndexOf(world.game, plant.mixture.molecules[index]);
-            float raw = 0;
-            if (held.exists) {
-                raw = compounds(world.game).ptr[held.value].raw;
-            }
-            least = lowerOf(least, raw);
+            least = lowerOf(least, dropsHeld(world.game, plant.mixture.molecules[index]));
             leastShare = lowerOf(leastShare, plant.mixture.shares[index]);
         }
-        float whole = world.game.extractOf("pharmacology:run-column");
-        world.claim(Topic.chemistry, "A column gives every compound of a plant's mixture whole, the scarce ones as much as the main one, where a press gives each its share.", queued && fabs(least - whole) < SYSTEMS_SLACK && leastShare < 1, Measure.of("compounds in the plant", plant.mixture.count), Measure.of("least extract of one from the column", least), Measure.of("that compound's share at a press", leastShare * world.game.extractOf("pharmacology:press-extract")));
+        uint whole = dropsFor(world.game.extractOf("pharmacology:run-column"));
+        world.claim(Topic.chemistry, "A column gives every compound of a plant's mixture whole, the scarce ones as much as the main one, where a press gives each its share.", queued && least == whole && leastShare < 1, Measure.of("compounds in the plant", plant.mixture.count), Measure.of("fewest drops of one from the column", least), Measure.of("that compound's share at a press", leastShare * world.game.extractOf("pharmacology:press-extract")));
     }
 }
+
+enum uint TAP_RINGS = 6;
+enum double TAP_WAIT_SECONDS = 90;
+enum float TAP_LOOK = 0.5f;
+
+Maybe!Placement trunkSide(ref Script world, Position near) {
+    Maybe!BlockSpot trunk = spotAt(world.game, near);
+    if (trunk.exists) {
+        return openBeside(world, Placement(trunk.value.chunk, coordsOfBlock(world.game, trunk.value)));
+    } else {
+        return Maybe!Placement.init;
+    }
+}
+
+void tap(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!Position wood = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed("base:oak-wood"), TAP_RINGS);
+    world.check(wood.exists, "no oak stands within %u hops of the start", TAP_RINGS);
+    if (!world.isFailed) {
+        world.game.generateWithin(wood.value, Length(TAP_LOOK));
+        Maybe!Placement side = trunkSide(world, wood.value);
+        world.check(side.exists && put(world, side.value, "pharmacology:tap"), "there is no room for a tap on the trunk");
+        if (!world.isFailed) {
+            BlockSpot at = spotOf(world.game, side.value);
+            Item extract = world.game.named("pharmacology:extract");
+            world.game.inventory = Inventory.init;
+            drain(world.game, at.chunk, at.cell);
+            uint early = world.game.inventory.countOf(extract);
+            world.wait(TAP_WAIT_SECONDS);
+            Maybe!Tapped tapped = tappedAt(world.game, at.chunk, at.cell);
+            uint shown = 0;
+            if (tapped.exists) {
+                shown = tapped.value.drops;
+            }
+            drain(world.game, at.chunk, at.cell);
+            uint drops = world.game.inventory.countOf(extract);
+            uint expected = cast(uint)(Time(TAP_WAIT_SECONDS) / TAP_DROP_SECONDS).value;
+            world.link(Topic.plants, Topic.chemistry, "A tap on the trunk of a tree that grew fills with drops of the tree's extract, one after another, and gives them when it is used.", early == 0 && shown == drops && drops + 1 >= expected && drops <= expected && tappedAt(world.game, at.chunk, at.cell).value.drops == 0, Measure.of("seconds waited", TAP_WAIT_SECONDS), Measure.of("drops", drops), Measure.of("expected", expected));
+        }
+    }
+}
+
+enum string SHEARED = "base:carpet";
+enum double SHEAR_SECONDS = 90;
+
+void shears(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = Stack(world.game.named(SHEARED), 1);
+    world.game.inventory.slots[1] = Stack(world.game.named("game:shears"), 1);
+    world.material(1);
+    world.look(degrees(0), degrees(SHEAR_PITCH));
+    world.step();
+    world.check(world.placeBlock(), "the carpet was not set down");
+    world.material(2);
+    world.press(SHEAR_SECONDS, Key.mine);
+    Maybe!Material left = world.targetMaterial();
+    uint pieces = world.game.inventory.countOf(world.game.named(SHEARED));
+    world.claim(Topic.crafting, "Shears cut pieces off carpet and leave the carpet in place, as a chisel does with rock.", pieces > 0 && left.exists && left.value == world.game.materialNamed(SHEARED), Measure.of("pieces", pieces), Measure.of("seconds held", SHEAR_SECONDS));
+}
+
+enum double SHEAR_PITCH = 35;
 
 enum uint DRIP_DOSES = 27;
 enum uint DRIP_SETTLING_SECONDS = 30;
@@ -180,13 +236,13 @@ void drip(ref Script world) {
         Maybe!Placement beside = openBeside(world, spot.value);
         world.check(beside.exists && put(world, beside.value, "game:lever"), "there is no room for a lever beside the drip");
         Molecule fed = world.game.pharmacy.starter.doses.ptr[0].molecule;
-        keepCompound(world.game, fed, 0, DRIP_DOSES);
-        chooseCompound(world.game, compoundIndexOf(world.game, fed).value);
+        world.game.inventory.slots[0] = doseOf(world.game, fed, DRIP_DOSES);
+        world.material(1);
+        world.step();
         uint loaded = 0;
         foreach (_; 0 .. DRIP_DOSES) {
-            if (loadDrip(world.game)) {
-                loaded += 1;
-            }
+            world.interact();
+            loaded = DRIP_DOSES - world.game.inventory.countOfKind(doseOf(world.game, fed, 1));
         }
         world.wait(1);
         float idle = organism(world.game).body.bloodOf(fed).value;
@@ -363,7 +419,7 @@ void cloneBody(ref Script world) {
                 startCloneOnSpool(world.game, index, spot.value.chunk, spot.value.coords, Placer.init);
                 bool started = world.game.clones.length == 2;
                 bool dosed = started && !world.game.reveal.touchable.within(world.game.clones.ptr[1].tape.body.solid).isEmpty;
-                float left = compounds(world.game).ptr[compoundIndexOf(world.game, taken).value].doses;
+                uint left = dosesHeld(world.game, taken);
                 world.link(Topic.body, Topic.clones, "A clone started from a spool stands on hidden blocks only if whoever sets it down hands it a dose of each compound the recording had taken: without one its body is plain, with one the dose goes to the clone.", plain && dosed && !(left > 0), Measure.of("doses left after the dosed clone started", left));
             }
         }
@@ -554,34 +610,5 @@ void sky(ref Script world) {
         world.material(1);
         size_t told = world.game.chat.length;
         world.claim(Topic.navigation, "Used in the hand, the rangefinder tells its reading and sets nothing down.", world.interact() && world.game.chat.length == told + 1 && world.game.inventory.countOf(rangefinder) == 1, Measure.of("notes it wrote", cast(uint)(world.game.chat.length - told)));
-    }
-    world.look(degrees(0), degrees(SYSTEMS_PITCH - RANGE_PITCHES[2]));
-    world.step();
-    Maybe!GraphCastHit console = world.game.world.castCenterRay();
-    world.check(console.exists, "no ground lies ahead to stand a console on");
-    if (!world.isFailed) {
-        BlockSpot at = spotOf(world.game, Placement(console.value.chunk, console.value.voxelCoords));
-        Reference right = trueReference(plateSeed(at.chunk, at.cell));
-        Reference wrong = cast(Reference)((right + 1) % REFERENCES);
-        world.game.machine = at.chunk;
-        world.game.machineCell = at.cell;
-        size_t marks = world.game.marks.length;
-        chooseReference(world.game, wrong);
-        foreach (_; 0 .. FRAMES_THAT_FIND) {
-            addExposure(world.game, 0);
-        }
-        size_t astray = world.game.marks.length;
-        chooseReference(world.game, right);
-        foreach (_; 0 .. FRAMES_THAT_FIND - 1) {
-            addExposure(world.game, 0);
-        }
-        size_t early = world.game.marks.length;
-        addExposure(world.game, 0);
-        size_t found = world.game.marks.length;
-        float away = 0;
-        if (found > marks) {
-            away = world.game.sightingOfPosition(world.game.marks.ptr[found - 1].at).distance.value;
-        }
-        world.claim(Topic.navigation, "A stack of exposures aligned on the right reference marks a place on the map when it holds its twenty-seventh, and one aligned on a wrong reference marks none.", astray == marks && early == marks && found == marks + 1, Measure.of("exposures that find", FRAMES_THAT_FIND), Measure.of("how far off the place it marked is", away));
     }
 }

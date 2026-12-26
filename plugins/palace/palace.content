@@ -6,7 +6,7 @@ palace-materials materials {
     ceiling -> base:plaster
     rod -> base:steel
     lamp -> base:light-panel
-    carpet -> base:wool-carpet
+    carpet -> base:dyed-carpet
     water -> base:water
     lawn -> base:grass
 }

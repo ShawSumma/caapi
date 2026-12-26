@@ -9,7 +9,7 @@ import base.splitmix : SplitMix;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
 import client.calls : ClearingCall, RoomCall, TileCall, TileCalls;
-import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, isLeastAround, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf;
+import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, distanceFromFoot, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, isLeastAround, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf;
 import client.plugins : Worlds;
 import client.sowing : probeSown;
 import client.tilepaint : Burial, CORNER_LINE_LEVELS, Census, FACE_CORNERS, Heft, MeasuredRise, PlanEnd, PlanOutputs, PlanResult, PlannedTile, Probe, ProbeKey, SPAN_NAMES, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, callFor, faceKey, heftOf, isFootOwner, risenOf, segmentKey, slotAlong, visitTilesAt;
@@ -27,7 +27,7 @@ import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, columnPoi
 import contract.api : Api, Structure;
 import contract.grounds : Risen, RoomRule, Traced;
 import contract.material : Material;
-import contract.site : Box, ContractRhythm = Rhythm, Cover, Pen, Pull, Repeat, Section, Site, SitePart, Span, Spin, Spot, Turn;
+import contract.site : Box, ContractRhythm = Rhythm, Cover, Pen, Profile, Pull, Repeat, Section, Site, SitePart, Span, Spin, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -491,11 +491,15 @@ struct TileHost {
         return (*view).penCrust(pen, horosphere);
     }
 
+    double penFromFootAt(Pen pen) {
+        return (*view).distanceFromFoot(pen, horosphere);
+    }
+
     double gridKleinAt(double grid) const {
         return view.layout.gridToKlein(cast(float) grid);
     }
 
-    void draw(Pen pen, Material material, double cells, double fromRadius, double toRadius, StrokeForm form) {
+    void draw(Pen pen, Material material, double cells, double fromRadius, double toRadius, StrokeForm form, Profile profile) {
         const(char)[] wrong = drawRefusal();
         if (wrong !is null) {
             refuse(wrong);
@@ -504,7 +508,7 @@ struct TileHost {
         } else {
             double cell = cellLength();
             PenFrame frame = PenFrame.fromPen(pen);
-            painter.stroke(*view, placedStroke(*view, frame.node, frame.frame, cells * cell, cast(float)(fromRadius * cell), cast(float)(toRadius * cell), material, form));
+            painter.stroke(*view, placedStroke(*view, frame.node, frame.frame, cells * cell, cast(float)(fromRadius * cell), cast(float)(toRadius * cell), material, form, profile));
         }
     }
 

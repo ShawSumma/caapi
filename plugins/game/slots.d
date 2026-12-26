@@ -1,17 +1,28 @@
 module plugins.game.slots;
 
+import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import common.content.graph : ContentGraph;
+import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, Wears, fitsIn, isSameKind, sectionOf;
-import plugins.crafting.items : Item, itemOf;
+import plugins.crafting.items : Item, WARE_KIND, itemOfNode;
 import plugins.game.clones : canTradeWith, cloneIndexOf;
+import plugins.game.finishing : looseFrom;
 import plugins.game.game : Game;
 import plugins.game.icons : iconOf;
 import plugins.game.notes : Note, NoteKind;
 import plugins.game.storage : openedChest;
 import plugins.game.tables : GameTables;
-import plugins.game.turning : restingForm;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
+
+void buildFilled(ref ContentGraph graph, ref Array!Item filled) {
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, WARE_KIND) && graph.number(ContentRef(node, Holder.node), "filled") != 0) {
+            filled.append(itemOfNode(graph, node).value);
+        }
+    }
+}
 
 bool turnBundleAt(ref Game game, Maybe!UiAction under, Cycle direction) {
     if (under.exists && under.value.kind == UiKind.slot && game.inventory.slots[under.value.index].isBundle) {
@@ -111,6 +122,12 @@ void clickStack(ref Game game, ref Stack clicked, uint slot, Click click) {
 }
 
 void clickPack(ref Game game, ref Stack clicked, uint slot, Click click) {
+    if (click == Click.quick || clicked.isEmpty || game.carried.isEmpty || !game.combineStacks(clicked, game.carried)) {
+        movePack(game, clicked, slot, click);
+    }
+}
+
+void movePack(ref Game game, ref Stack clicked, uint slot, Click click) {
     Stack* stack = &clicked;
     final switch (click) {
         case Click.primary:
@@ -321,8 +338,9 @@ void takeFromCatalog(ref Game game, Item item, Click click) {
 
 void pickBlock(ref Game game) {
     Maybe!Material target = game.world.targetMaterial();
-    if (target.exists && target.value != Material.none) {
-        Stack picked = Stack(itemOf(game.tables.turning.restingForm(target.value)), STACK_LIMIT);
+    if (target.exists && target.value != Material.none && game.aim.spot.exists) {
+        Stack picked = looseFrom(game, game.aim.spot.value, target.value);
+        picked.count = STACK_LIMIT;
         uint slot = 0;
         while (slot < HOTBAR_SLOTS && !(game.inventory.slots[slot].count > 0 && game.inventory.slots[slot].isSameKind(picked))) {
             slot += 1;

@@ -4,7 +4,8 @@ import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import plugins.blocks.blocks : District, FRONT, Materials, Root, Zoning, isOnRiver, probeOwner, probeRootVertex;
+import plugins.blocks.blocks : District, FRONT, Materials, Root, Streets, Zoning, isOnRiver, probeOwner, probeRootVertex;
+import plugins.blocks.parks : districtBeside, isParkland;
 import plugins.blocks.river : UNDER_DECK;
 import plugins.buildings.building : Form, Palette, Plot, Spec, Traits, pickCrown, widened;
 import types = plugins.buildings.types;
@@ -112,8 +113,10 @@ void pond(Area area, ref const Materials materials) {
 void garden(Area area, ulong seed, ref const Materials materials) {
     Span path = centered(GARDEN_PATH);
     Span ground = at(0);
-    area.tower.paint(materials.path, boxOf(path, area.side, ground));
-    area.tower.paint(materials.path, boxOf(area.side, path, ground));
+    area.tower.paint(Material.none, boxOf(path, area.side, ground));
+    area.tower.paint(Material.none, boxOf(area.side, path, ground));
+    area.tower.paint(materials.path, boxOf(path, area.side, at(-1)));
+    area.tower.paint(materials.path, boxOf(area.side, path, at(-1)));
     uint bed = 0;
     foreach (x; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
         foreach (y; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
@@ -296,6 +299,7 @@ enum Holding : ubyte {
     parking,
     open,
     building,
+    parkland,
 }
 
 immutable Holding[5] PARKS = [Holding.lawn, Holding.pond, Holding.garden, Holding.grove, Holding.outcrop];
@@ -366,6 +370,19 @@ LotPlan lotAt(ref const Turtle[CORNER_WAYS] quarters, ref const District distric
     }
 }
 
+LotPlan settledLot(ref const Turtle[CORNER_WAYS] quarters, ref const District district, ref const Root root) {
+    final switch (district.streets) {
+        case Streets.paved:
+            return lotAt(quarters, district, root);
+        case Streets.paths:
+            if (isParkland(quarters[0], root)) {
+                return LotPlan(quarters[0], Holding.parkland);
+            } else {
+                return lotAt(quarters, *districtBeside(quarters, root), root);
+            }
+    }
+}
+
 LotPlan rolledLot(Turtle site, ref const District district, ref const Root root) {
     if (site.rollPercent(district.parkPercent)) {
         return LotPlan(site, PARKS[site.pick(PARKS.length)]);
@@ -427,6 +444,7 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
             pave(area, materials.plaza);
             break;
         case Holding.river:
+        case Holding.parkland:
             break;
         case Holding.port:
             paveAroundPort(area, materials.plaza);
@@ -476,7 +494,7 @@ void planTile(Planning planning)(ref const Turtle[FACE_CORNERS] corners, ref con
     foreach (corner; corners) {
         Turtle[CORNER_WAYS] quarters = aroundCorner(corner);
         if (probeOwner(quarters)) {
-            LotPlan made = lotAt(quarters, district, root);
+            LotPlan made = settledLot(quarters, district, root);
             settleLot!planning(made, root);
             plan.add(made);
         }
@@ -496,6 +514,8 @@ enum uint SHOP_AREA = tagNamed("blocks:shop-area");
 enum uint OFFICES_AREA = tagNamed("blocks:offices-area");
 enum uint HALL_AREA = tagNamed("blocks:hall-area");
 enum uint WAREHOUSE_AREA = tagNamed("blocks:warehouse-area");
+enum uint PARK_AREA = tagNamed("blocks:park-area");
+enum int PARK_LOWEST = -6;
 
 struct HeldPiece {
     Span x;
@@ -616,6 +636,8 @@ RoomTag buildingRoomAt(ref const HeldLot lot, Turtle quarter, Spot spot) {
     }
     if (index < lot.count) {
         return useOf(lot, at.z);
+    } else if (lot.holding == Holding.parkland && at.z >= PARK_LOWEST) {
+        return RoomTag.of(PARK_AREA);
     } else {
         return RoomTag.init;
     }

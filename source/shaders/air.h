@@ -250,6 +250,20 @@ uint sea_beside(vec4 wet) {
     return found;
 }
 
+float depth_under_sea(vec4 point) {
+    float depth = LAND_NONE;
+    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
+        if (has_sea(plane) && over_sea(plane, point) < 0.0) {
+            depth = min(depth, -over_sea(plane, point));
+        }
+    }
+    if (depth < LAND_NONE) {
+        return depth;
+    } else {
+        return 0.0;
+    }
+}
+
 vec4 laid_on_sea(uint plane, vec4 point) {
     float along = minkowski(land_normals[plane], point);
     float level = land_bands[plane].z;

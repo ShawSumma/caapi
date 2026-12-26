@@ -19,8 +19,8 @@ import plugins.game.keys : Key;
 import plugins.game.mining : MiningRules, highestMiningTier, toolFor;
 
 enum uint TRUNK_BANDS = 4;
-enum uint TRUNK_SEAM_FIRST = 10;
-enum uint TRUNK_KEEL_FIRST = 33;
+enum uint TRUNK_SEAM_FIRST = 3;
+enum uint TRUNK_KEEL_FIRST = 9;
 enum float BAND_MOST_CHANGE = 0.1f;
 enum float BAND_SLACK = 0.002f;
 

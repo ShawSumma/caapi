@@ -21,6 +21,7 @@ import plugins.game.clones : Clone, figureTurn;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
 import plugins.game.game : Game;
 import plugins.game.hud : GOLD, Hud, ROUTE_COLOR, WHITE, rgba, swatchOf;
+import plugins.game.marks : isStartMark;
 import plugins.game.pipes : Parcel, shareMoved, spotBeside;
 
 enum float DROPPED_SHARE = 0.4f;
@@ -61,7 +62,10 @@ void buildMarkers(ref Hud hud, ref const Game game) {
         }
         foreach (index, ref mark; game.marks.slice()) {
             uint color = GOLD;
-            if (game.led == MaybeIndex!uint.of(cast(uint) index + 1)) {
+            if (isStartMark(cast(uint) index)) {
+                color = WHITE;
+            }
+            if (game.leading == MaybeIndex!uint.of(cast(uint) index)) {
                 color = ROUTE_COLOR;
             }
             addMarker(hud, game, nearby, eye, mark.at, MARK_HALF, color, MarkerLook.flat);

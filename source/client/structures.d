@@ -10,7 +10,7 @@ import base.parallel : Executor;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
 import client.calls : TileCalls;
-import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf, textIn;
+import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, distanceFromFoot, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf, textIn;
 import client.plugins : Worlds;
 import client.sowing : hasRolledVertex, probeSown, probeSownBy, visitRolledVertices;
 import client.tilelane : Covering;
@@ -29,7 +29,7 @@ import contract.grounds : HorosphereForm;
 import contract.material : Material;
 import contract.registry : Choices;
 import contract.sights : Sight;
-import contract.site : Box, ContractRhythm = Rhythm, Cover, Extent, Pen, Pull, Repeat, Section, Site, SitePart, Span, Spot;
+import contract.site : Box, ContractRhythm = Rhythm, Cover, Extent, Pen, Profile, Pull, Repeat, Section, Site, SitePart, Span, Spot;
 import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner;
 
@@ -643,11 +643,15 @@ struct StructureHost {
         return builder.graph.view.penCrust(pen, ROOT);
     }
 
+    double penFromFootAt(Pen pen) {
+        return builder.graph.view.distanceFromFoot(pen, ROOT);
+    }
+
     double gridKleinAt(double grid) const {
         return builder.graph.layout.gridToKlein(cast(float) grid);
     }
 
-    void draw(Pen pen, Material material, double cells, double fromRadius, double toRadius, StrokeForm form) {
+    void draw(Pen pen, Material material, double cells, double fromRadius, double toRadius, StrokeForm form, Profile profile) {
         if (builder.isGrowing) {
             refuse(ONLY_WORLD_DRAWS);
         } else if (!(cells >= 0) || !(fromRadius > 0) || !(toRadius > 0)) {
@@ -656,7 +660,7 @@ struct StructureHost {
             Graph* graph = builder.graph;
             double cell = cellLength();
             PenFrame frame = PenFrame.fromPen(pen);
-            PlacedStroke placed = placedStroke(graph.view, frame.node, frame.frame, cells * cell, cast(float)(fromRadius * cell), cast(float)(toRadius * cell), material, form);
+            PlacedStroke placed = placedStroke(graph.view, frame.node, frame.frame, cells * cell, cast(float)(fromRadius * cell), cast(float)(toRadius * cell), material, form, profile);
             graph.structures.addStroke(graph.view, PaintOwner.init, placed.node, placed.stroke);
         }
     }

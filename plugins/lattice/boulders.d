@@ -264,12 +264,9 @@ double sizeOf(ulong vertex, Bouldered held) {
     }
 }
 
-Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const Region kind, ref const Lattice lattice) {
+Boulder lumpOf(ulong vertex, ref const Room room, double size) {
     Boulder boulder;
-    boulder.materials = &lattice.materials;
-    boulder.growthCover = lattice.tuning.growthCover;
     boulder.seed = hashed(vertex, BOULDER_NOISE_SALT);
-    double size = sizeOf(vertex, held);
     boulder.lumps = between(vertex, BOULDER_LUMP_SALT, LEAST_LUMPS, MOST_LUMPS);
     boulder.reach = size * room.reach;
     double longest = boulder.reach / (1 + boulder.lumps * LUMP_BOUND);
@@ -295,6 +292,30 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
         surface *= 1 + boulder.lumps * lumpsAt(boulder, toward.scaled(surface));
         boulder.craters[index] = Crater(toward.scaled(surface + CRATER_RISE * radius), radius);
     }
+    return boulder;
+}
+
+void layLump(Turtle end, ulong edge, ref const Boulder boulder, ref const Room room, Material rock) {
+    void workOn(Turtle chunk) {
+        double[16] toBoulder = boulderFrom(chunk, boulder);
+        Solid solid = Solid.of(boulder, room, toBoulder);
+        bool isFilled(int x, int y, int z) {
+            return solid.isRock([x, y, z]);
+        }
+        void layRock(Box box) {
+            chunk.fill(rock, box);
+        }
+        eachRun!(isFilled, layRock)(room);
+        solid.release();
+    }
+    eachPaintedQuarter!workOn(end, edge);
+}
+
+Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const Region kind, ref const Lattice lattice) {
+    Boulder boulder = lumpOf(vertex, room, sizeOf(vertex, held));
+    double mean = cbrt(boulder.axes.x * boulder.axes.y * boulder.axes.z);
+    boulder.materials = &lattice.materials;
+    boulder.growthCover = lattice.tuning.growthCover;
     if (isGrownVertex(vertex, kind)) {
         boulder.growth = Found.some;
     }

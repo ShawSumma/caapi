@@ -25,10 +25,10 @@ enum Operation : ubyte {
 }
 
 immutable string[Operation.max + 1] OPERATION_WORK = [
-    Operation.cleave: "cuts a piece off",
-    Operation.attach: "adds a piece",
-    Operation.oxidize: "makes a piece polar",
-    Operation.conjugate: "flushes a compound out",
+    Operation.cleave: "cuts up compounds",
+    Operation.attach: "adds to compounds",
+    Operation.oxidize: "oxidizes compounds",
+    Operation.conjugate: "clears compounds",
 ];
 
 enum Presence : ubyte {

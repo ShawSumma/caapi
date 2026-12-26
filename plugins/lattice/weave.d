@@ -19,6 +19,7 @@ enum size_t MOST_REGION_WEAVES = 4;
 enum size_t MOST_REGIONS = 16;
 enum double HANG_CLEAR = 4;
 enum size_t MOST_FLOORS = 16;
+enum size_t MOST_TUFTS = 8;
 enum int WELL = 4;
 enum ulong STRAND_FRUIT_SALT = 0x53544652;
 enum int LEAST_STRAND = 4;
@@ -68,8 +69,9 @@ struct Materials {
     Material limb;
     Material star;
     Material beacon;
-    Material deck;
-    Material rafter;
+    Material mazePath;
+    Material hedge;
+    Material root;
 }
 
 struct Region {
@@ -96,6 +98,13 @@ struct Region {
     Material wayFloor;
     double wayWidth = 0;
     double wayLanding = 0;
+    Material wayTurf;
+    Material waySoil;
+    Material wayRock;
+    List!(Material, MOST_TUFTS) wayTufts;
+    Material wayGlow;
+    Material wayHang;
+    Material wayBloom;
 }
 
 struct Regions {
@@ -108,10 +117,7 @@ struct Tuning {
     double loadRadius;
     double seedOdds;
     double growthCover;
-    double mazeWalkOdds;
-    double mazeSpokeOdds;
-    double mazeSupportOdds;
-    double mazeStarOdds;
+    double mazeLoopOdds;
     uint regionCore;
     double regionFade;
     double crustPatchOdds;

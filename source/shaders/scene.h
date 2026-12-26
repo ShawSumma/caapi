@@ -5,6 +5,7 @@
 
 const float LEAST_LEAD = 1e-30;
 const float PI = 3.14159265358979;
+const float AXIS_SEED = 0.37;
 const mat4 LORENTZ_SIGNS = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0);
 
 mat4 motion_inverse(mat4 motion) {

@@ -13,6 +13,7 @@ import client.sights : sightAt, sightCount;
 import contract.sights : Sight, SightKind;
 import contract.tags : KindTag;
 import plugins.crafting.crafting : Insight, InsightRule, Product, Reward, Trigger, UPGRADE_KIND, nodeRef;
+import plugins.crafting.inventory : Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : grant;
 import plugins.game.game : Game, System;
@@ -172,6 +173,6 @@ bool isFirstEarning(ref const Game game, uint insight) {
 void grantEarned(ref Game game, Reward reward) {
     Earning earning = earningOf(game, reward);
     if (earning.needed > 0 && earning.done == earning.needed) {
-        game.grant(reward, 1);
+        game.grant(reward, Stack(reward.item, 1));
     }
 }

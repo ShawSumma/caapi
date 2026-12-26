@@ -9,16 +9,17 @@ import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.material : MATERIAL_KIND;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
+import plugins.crafting.inventory : Stack;
 import plugins.game.around : BlockSpot;
 import plugins.game.beacons : Beacon, sightingOf;
 import plugins.game.game : Game, STATION_REACH;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.turning : restingForm;
-import plugins.pharmacology.compounds : keepCompound, moleculeName;
+import plugins.pharmacology.compounds : dropsInDose, keepCompound, moleculeName;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
-import plugins.pharmacology.state : Compound, NAME_CAPACITY, Pharma, Told, pharma, pharmacy;
+import plugins.pharmacology.state : NAME_CAPACITY, Pharma, Told, pharma, pharmacy;
 
 struct DripRule {
     float rate = 0;
@@ -105,19 +106,6 @@ MaybeIndex!uint dripAt(ref const Game game, BlockSpot at) {
     }
 }
 
-MaybeIndex!uint dripNear(ref const Game game) {
-    const(Pharma)* own = &pharma(game);
-    uint index = 0;
-    while (index < own.drips.length && !isWithinReach(game, own.drips.ptr[index].at)) {
-        index += 1;
-    }
-    if (index < own.drips.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
-}
-
 void keepDrip(ref Game game, BlockSpot at) {
     if (!dripAt(game, at).exists) {
         pharma(game).drips.append(Drip(at));
@@ -132,35 +120,27 @@ void dropDrip(ref Game game, BlockSpot at) {
         own.drips.ptr[found.value] = own.drips.ptr[own.drips.length - 1];
         own.drips.length -= 1;
         if (dropped.doses > 0) {
-            keepCompound(game, dropped.molecule, 0, dropped.doses);
+            uint whole = cast(uint) dropped.doses;
+            keepCompound(game, dropped.molecule, cast(uint)((dropped.doses - whole) * dropsInDose(game)), whole);
         }
     }
 }
 
-bool loadDrip(ref Game game) {
+bool loadDrip(ref Game game, BlockSpot at, ref Stack dose) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
-    Pharma* own = &pharma(game);
-    MaybeIndex!uint near = dripNear(game);
-    if (!near.exists || !own.chosenCompound.exists) {
-        game.write(Told.dripRefused, "To load a drip, stand next to it and choose a compound on the Body screen.");
+    keepDrip(game, at);
+    Drip* drip = &pharma(game).drips.ptr[dripAt(game, at).value];
+    Molecule molecule = Molecule(dose.compound);
+    if (drip.doses > 0 && drip.molecule != molecule) {
+        game.write(Told.dripRefused, "The drip holds another compound. Break the drip to get it back.");
         return false;
     } else {
-        Drip* drip = &own.drips.ptr[near.value];
-        Compound* compound = &own.compounds.ptr[own.chosenCompound.value];
-        const(char)[] name = moleculeName(compound.molecule, storage[]);
-        if (compound.doses < 1) {
-            game.write(Told.dripRefused, printed(buffer[], "You have no dose of %.*s.", cast(int) name.length, name.ptr));
-            return false;
-        } else if (drip.doses > 0 && drip.molecule != compound.molecule) {
-            game.write(Told.dripRefused, "The drip holds another compound. Break the drip to get it back.");
-            return false;
-        } else {
-            compound.doses -= 1;
-            drip.molecule = compound.molecule;
-            drip.doses += 1;
-            game.write(Told.dripLoaded, printed(buffer[], "Loaded 1 dose of %.*s. Doses in the drip: %.1f.", cast(int) name.length, name.ptr, cast(double) drip.doses));
-            return true;
-        }
+        const(char)[] name = moleculeName(molecule, storage[]);
+        dose.draw(1);
+        drip.molecule = molecule;
+        drip.doses += 1;
+        game.write(Told.dripLoaded, printed(buffer[], "Loaded 1 dose of %.*s. Doses in the drip: %.1f.", cast(int) name.length, name.ptr, cast(double) drip.doses));
+        return true;
     }
 }

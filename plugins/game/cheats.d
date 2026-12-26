@@ -8,7 +8,7 @@ import base.units : Time;
 import client.sights : Arrival, arrivalsOf, sightAt, sightCount;
 import common.character.controller : MovementMode;
 import common.color : SpectralFilter;
-import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialOf, dialText;
+import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialText;
 import contract.flags : Flags;
 import contract.sights : SightKind;
 import plugins.crafting.crafting : Insight;
@@ -22,10 +22,11 @@ import plugins.game.input : CLOSE_LABEL;
 import plugins.game.names : displayName;
 import plugins.game.senses : dial, isSeeing, toggleSense, undial, undialAll;
 import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
-import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, heading, labelledButtons, markOf, titled, titledIn, windowOf;
+import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, foldRow, foldingOf, heading, labelledButtons, markOf, titled, titledIn, windowOf;
 
 enum uint SENSE_COLUMNS = 44;
 enum string SET_MARK = " *";
+enum string EYE_ABOUT = "Light has 5 basic colors. Your eye has 3 receptors, and what each takes in is shown as one of the 3 lights of your screen. The shares say how much of each basic color a receptor takes in. Below 0% it takes that much away.";
 enum Time FINISHING_TIME = Time(1e6f);
 immutable string[SightKind.max + 1] GO_TITLES = [SightKind.place: "Go to a landmark", SightKind.ground: "Go to the landscape nearest to the start", SightKind.sought: "Go to the find nearest to the start"];
 immutable string[MovementMode.max + 1] MODE_TITLES = [MovementMode.walk: "Walking", MovementMode.fly: "Flying", MovementMode.noclip: "Flying through walls"];
@@ -33,6 +34,29 @@ immutable string[MovementMode.max + 1] MODE_TITLES = [MovementMode.walk: "Walkin
 enum CheatGroup : ubyte {
     having,
     body,
+}
+
+enum CheatSection : ubyte {
+    having,
+    movement,
+    body,
+    senses,
+    places,
+    grounds,
+    finds,
+}
+
+static assert(CheatSection.finds - CheatSection.places == SightKind.max);
+
+void foldCheats(ref Game game, uint section) {
+    CheatSection which = cast(CheatSection) section;
+    game.cheatsShown.put(which, !game.cheatsShown.has(which));
+}
+
+bool isShown(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, CheatSection section) {
+    bool shown = game.cheatsShown.has(section);
+    foldRow(hud, panel, title, foldingOf(shown), actOn(&foldCheats, section));
+    return shown;
 }
 
 struct Cheat {
@@ -141,15 +165,14 @@ void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
                 }
             }
         }
-        if (offered.length > 0) {
-            heading(hud, panel, title);
+        if (offered.length > 0 && isShown(hud, game, panel, title, cast(CheatSection)(CheatSection.places + kind))) {
             choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
         }
     }
     offered.release();
 }
 
-void buildCheatGroup(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, CheatGroup group) {
+void buildCheatGroup(ref Hud hud, ref const Game game, ref Panel panel, CheatGroup group) {
     Array!uint listed;
     foreach (index; 0 .. cast(uint)(CHEAT_SCREENS.length + BUILT_IN_CHEATS.length + game.linkage.cheats.length)) {
         if (groupAt(game, index) == group) {
@@ -166,7 +189,6 @@ void buildCheatGroup(ref Hud hud, ref const Game game, ref Panel panel, const(ch
             return Choice(cheatAt(game, cheat).label(game, cheat, buffer), actOn(&runCheat, cheat), markOf(false));
         }
     }
-    heading(hud, panel, title);
     choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &choiceAt);
     listed.release();
 }
@@ -201,10 +223,18 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "Cheats", CLOSE_LABEL, closing);
     Panel panel = hud.scrollPanel(content, Column.first);
-    buildCheatGroup(hud, game, panel, "Items and progress", CheatGroup.having);
-    choiceRows(hud, game, panel, "Movement", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
-    buildCheatGroup(hud, game, panel, "Your body", CheatGroup.body);
-    choiceRows(hud, game, panel, "Senses", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
+    if (isShown(hud, game, panel, "Items and progress", CheatSection.having)) {
+        buildCheatGroup(hud, game, panel, CheatGroup.having);
+    }
+    if (isShown(hud, game, panel, "Movement", CheatSection.movement)) {
+        choiceRows(hud, game, panel, "", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
+    }
+    if (isShown(hud, game, panel, "Your body", CheatSection.body)) {
+        buildCheatGroup(hud, game, panel, CheatGroup.body);
+    }
+    if (isShown(hud, game, panel, "Ways of seeing", CheatSection.senses)) {
+        choiceRows(hud, game, panel, "", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
+    }
     buildSights(hud, game, panel);
     hud.closeScroll(panel, content, Column.first);
 }
@@ -249,6 +279,9 @@ void spectrumRows(ref Hud hud, ref Panel panel, SpectralFilter filter) {
 void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup group) {
     char[LINE_CAPACITY] buffer;
     heading(hud, panel, DIAL_GROUP_TITLES[group]);
+    if (group == DialGroup.firstEye) {
+        hud.row(panel, EYE_ABOUT, DIM);
+    }
     final switch (group) {
         case DialGroup.worldShapes:
             surfaceBandRows(hud, panel, game.world.view.bend.bands);
@@ -276,10 +309,9 @@ void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup grou
     }
     foreach (channel, ref dial; DIALS) {
         if (dial.group == group) {
-            float felt = game.perception.dialOf(cast(Channel) channel);
             float dialed = game.dialed[channel].value;
             char[LINE_CAPACITY] valued;
-            const(char)[] value = dialText(cast(Channel) channel, felt, valued[]);
+            const(char)[] value = dialText(game.perception, cast(Channel) channel, valued[]);
             string mark = "";
             uint color = WHITE;
             if (dialed != 0) {

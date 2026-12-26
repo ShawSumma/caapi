@@ -14,6 +14,7 @@ import contract.content : ContentRef, Holder;
 import contract.tags : KindTag, RoomTag, tagNamed;
 import geometry.lorentz : Point;
 import plugins.game.game : Game, System;
+import plugins.game.marks : START_MARK;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
 enum string AREA_KIND = "area";
@@ -397,6 +398,9 @@ void enterArea(ref Game game, AreaPath path) {
     if (leaf.exists && leaf != was && (finding == Finding.discovered || !isLeftLately(game, leaf.value))) {
         game.areas.toast = Maybe!Toast.of(Toast(path, game.time, finding));
     }
+    if (game.marks.length > START_MARK && !was.exists && !game.marks.ptr[START_MARK].area.exists) {
+        game.marks.ptr[START_MARK].area = leaf;
+    }
     game.areas.current = path;
     game.areas.travel = Travel.walked;
 }
@@ -559,8 +563,8 @@ void openedMap(ref Game game) {
     game.areas.seen = seenNow(game);
     game.areas.shownAt = game.time;
     game.areas.target = Maybe!Place.init;
-    if (game.led.exists && game.led.value > 0) {
-        game.areas.target = Maybe!Place.of(Place(cast(ushort)(game.led.value - 1), PlaceKind.mark));
+    if (game.leading.exists) {
+        game.areas.target = Maybe!Place.of(Place(cast(ushort) game.leading.value, PlaceKind.mark));
     }
     Maybe!AreaId here = game.areas.current.leaf();
     if (here.exists) {

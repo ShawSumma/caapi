@@ -32,6 +32,7 @@ import plugins.game.screens : isAddedShown;
 import plugins.game.ui : Screen;
 import plugins.library.flights : FlightStop, LIBRARY_STORY, eachFlightStop;
 import plugins.pharmacology.compounds : pressLiving;
+import plugins.pharmacology.doses : dropsFor;
 import plugins.pharmacology.panels : buildBench, buildCatalog;
 import plugins.pharmacology.state : compounds, pharmacy;
 import plugins.turtle.turtle : floorDiv;
@@ -479,7 +480,7 @@ void structureLibraryPress(ref Script world) {
         world.check(world.interact() && world.game.screen == Screen.station && world.game.crafting.stations.ptr[world.game.workstation.id].block == press, "using the press in the study did not open it");
         bool queued = world.game.pressLiving(0);
         world.wait(world.game.pharmacy.syntheses.rules.ptr[world.game.synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
-        world.link(Topic.structures, Topic.chemistry, "A press that stands in one of the library's study rooms works where it stands: opened there, it presses a living block into extract.", queued && world.game.crafts.length == 0 && world.game.compounds.length == 1 && world.game.compounds.ptr[0].raw == world.game.extractOf(PRESS_EXTRACT), Measure.of("press found this far from the entrance", away), Measure.of("compounds held after pressing", world.game.compounds.length), Measure.of("extract expected", world.game.extractOf(PRESS_EXTRACT)));
+        world.link(Topic.structures, Topic.chemistry, "A press that stands in one of the library's study rooms works where it stands: opened there, it presses a living block into extract.", queued && world.game.crafts.length == 0 && world.game.compounds.length == 1 && world.game.inventory.countOf(world.game.named("pharmacology:extract")) == dropsFor(world.game.extractOf(PRESS_EXTRACT)), Measure.of("press found this far from the entrance", away), Measure.of("compounds known after pressing", world.game.compounds.length), Measure.of("drops expected", dropsFor(world.game.extractOf(PRESS_EXTRACT))));
     }
 }
 

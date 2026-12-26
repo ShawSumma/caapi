@@ -136,9 +136,9 @@ immutable string[DialGroup.max + 1] DIAL_GROUP_TITLES = [
     DialGroup.body: "Body",
     DialGroup.view: "View",
     DialGroup.warp: "Swaying",
-    DialGroup.firstEye: "Direction 1 of 3 your eye sees",
-    DialGroup.secondEye: "Direction 2 of 3 your eye sees",
-    DialGroup.thirdEye: "Direction 3 of 3 your eye sees",
+    DialGroup.firstEye: "Your eye, receptor 1 of 3",
+    DialGroup.secondEye: "Your eye, receptor 2 of 3",
+    DialGroup.thirdEye: "Your eye, receptor 3 of 3",
     DialGroup.sharpening: "Sharpness",
     DialGroup.shading: "Shading",
     DialGroup.oreSight: "Ore sight",
@@ -146,7 +146,9 @@ immutable string[DialGroup.max + 1] DIAL_GROUP_TITLES = [
 ];
 
 enum Reading : ubyte {
-    level,
+    amount,
+    scale,
+    eyeShare,
     cyclesPerBlock,
     octaves,
     gain,
@@ -168,37 +170,37 @@ struct Dial {
     float least;
     float most;
     float step;
-    Reading reading;
+    Reading reading = Reading.amount;
     float plain = 0;
 }
 
 immutable Dial[CHANNEL_COUNT] DIALS = [
-    Channel.walkSpeed: Dial(DialGroup.body, "Walking speed", "Faster", "Slower", -2, 2, 0.2f),
-    Channel.gravity: Dial(DialGroup.body, "Weight", "Heavier", "Lighter", -2, 2, 0.2f),
-    Channel.jumpHeight: Dial(DialGroup.body, "Jump height", "Higher jumps", "Lower jumps", -2, 2, 0.2f),
-    Channel.fieldOfView: Dial(DialGroup.view, "Field of view", "Wider view", "Narrower view", -1, 1, 0.1f),
+    Channel.walkSpeed: Dial(DialGroup.body, "Walking speed", "Faster", "Slower", -2, 2, 0.2f, Reading.scale),
+    Channel.gravity: Dial(DialGroup.body, "Weight", "Heavier", "Lighter", -2, 2, 0.2f, Reading.scale),
+    Channel.jumpHeight: Dial(DialGroup.body, "Jump height", "Higher jumps", "Lower jumps", -2, 2, 0.2f, Reading.scale),
+    Channel.fieldOfView: Dial(DialGroup.view, "Field of view", "Wider view", "Narrower view", -1, 1, 0.1f, Reading.scale),
     Channel.eyeOffset: Dial(DialGroup.view, "View from behind", "View from behind", "View from behind", 0, 2, 0.1f),
     Channel.warp: Dial(DialGroup.warp, "Strength", "Swaying", "Swaying", 0, 0.15f, 0.015f),
-    Channel.warpFrequency: Dial(DialGroup.warp, "Narrowness of the waves", "Narrow waves", "Wide waves", -2, 2, 0.2f),
-    Channel.warpSpeed: Dial(DialGroup.warp, "Speed", "Fast swaying", "Slow swaying", -1, 3, 0.25f),
-    Channel.firstEyeRed: Dial(DialGroup.firstEye, "1st color", "Direction 1: more 1st color", "Direction 1: less 1st color", -2, 2, 0.1f),
-    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "2nd color", "Direction 1: more 2nd color", "Direction 1: less 2nd color", -2, 2, 0.1f),
-    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "3rd color", "Direction 1: more 3rd color", "Direction 1: less 3rd color", -2, 2, 0.1f),
-    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "4th color", "Direction 1: more 4th color", "Direction 1: less 4th color", -2, 2, 0.1f),
-    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "5th color", "Direction 1: more 5th color", "Direction 1: less 5th color", -2, 2, 0.1f),
-    Channel.secondEyeRed: Dial(DialGroup.secondEye, "1st color", "Direction 2: more 1st color", "Direction 2: less 1st color", -2, 2, 0.1f),
-    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "2nd color", "Direction 2: more 2nd color", "Direction 2: less 2nd color", -2, 2, 0.1f),
-    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "3rd color", "Direction 2: more 3rd color", "Direction 2: less 3rd color", -2, 2, 0.1f),
-    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "4th color", "Direction 2: more 4th color", "Direction 2: less 4th color", -2, 2, 0.1f),
-    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "5th color", "Direction 2: more 5th color", "Direction 2: less 5th color", -2, 2, 0.1f),
-    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "1st color", "Direction 3: more 1st color", "Direction 3: less 1st color", -2, 2, 0.1f),
-    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "2nd color", "Direction 3: more 2nd color", "Direction 3: less 2nd color", -2, 2, 0.1f),
-    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "3rd color", "Direction 3: more 3rd color", "Direction 3: less 3rd color", -2, 2, 0.1f),
-    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "4th color", "Direction 3: more 4th color", "Direction 3: less 4th color", -2, 2, 0.1f),
-    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "5th color", "Direction 3: more 5th color", "Direction 3: less 5th color", -2, 2, 0.1f),
+    Channel.warpFrequency: Dial(DialGroup.warp, "Narrowness of the waves", "Narrow waves", "Wide waves", -2, 2, 0.2f, Reading.scale),
+    Channel.warpSpeed: Dial(DialGroup.warp, "Speed", "Fast swaying", "Slow swaying", -1, 3, 0.25f, Reading.gain),
+    Channel.firstEyeRed: Dial(DialGroup.firstEye, "1st color", "Eye 1: more 1st color", "Eye 1: less 1st color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "2nd color", "Eye 1: more 2nd color", "Eye 1: less 2nd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "3rd color", "Eye 1: more 3rd color", "Eye 1: less 3rd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "4th color", "Eye 1: more 4th color", "Eye 1: less 4th color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "5th color", "Eye 1: more 5th color", "Eye 1: less 5th color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.secondEyeRed: Dial(DialGroup.secondEye, "1st color", "Eye 2: more 1st color", "Eye 2: less 1st color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "2nd color", "Eye 2: more 2nd color", "Eye 2: less 2nd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "3rd color", "Eye 2: more 3rd color", "Eye 2: less 3rd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "4th color", "Eye 2: more 4th color", "Eye 2: less 4th color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "5th color", "Eye 2: more 5th color", "Eye 2: less 5th color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "1st color", "Eye 3: more 1st color", "Eye 3: less 1st color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "2nd color", "Eye 3: more 2nd color", "Eye 3: less 2nd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "3rd color", "Eye 3: more 3rd color", "Eye 3: less 3rd color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "4th color", "Eye 3: more 4th color", "Eye 3: less 4th color", -2, 2, 0.1f, Reading.eyeShare),
+    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "5th color", "Eye 3: more 5th color", "Eye 3: less 5th color", -2, 2, 0.1f, Reading.eyeShare),
     Channel.afterimage: Dial(DialGroup.view, "Trails", "Trails", "Trails", 0, 1, 0.1f),
     Channel.textureSharpen: Dial(DialGroup.sharpening, "Strength", "Sharp textures", "Soft textures", -1, 3, 0.25f),
-    Channel.textureSharpenScale: Dial(DialGroup.sharpening, "Size", "Broad sharpening", "Fine sharpening", -1.5f, 4, 0.5f),
+    Channel.textureSharpenScale: Dial(DialGroup.sharpening, "Size", "Broad sharpening", "Fine sharpening", -1.5f, 4, 0.5f, Reading.octaves, PLAIN_SHARPEN_SCALE),
     Channel.flatten: Dial(DialGroup.view, "Flatness", "Flattened", "Flattened", 0, 0.85f, 0.1f),
     Channel.shapeFrequency: Dial(DialGroup.worldShapes, "Size of the shapes", "Smaller shapes change", "Larger shapes change", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock, PLAIN_SHAPE_FREQUENCY),
     Channel.shapeWidth: Dial(DialGroup.worldShapes, "Range of sizes", "More shapes change", "Fewer shapes change", -0.75f, 3, 0.25f, Reading.octaves, PLAIN_SHAPE_WIDTH),
@@ -219,25 +221,35 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.grainShift: Dial(DialGroup.grain, "Fineness", "Finer textures", "Coarser textures", -3, 3, 0.5f, Reading.octaveShift),
     Channel.cornerShading: Dial(DialGroup.shading, "Dark corners", "Darker corners", "Lighter corners", -1, 3, 0.25f, Reading.gain),
     Channel.oreSight: Dial(DialGroup.oreSight, "Strength", "Seeing ore", "Seeing ore", 0, 1, 0.1f),
-    Channel.oreSightGrey: Dial(DialGroup.oreSight, "Remaining light", "Brighter ore sight", "Darker ore sight", -1, 3, 0.25f),
-    Channel.starCount: Dial(DialGroup.oreSight, "Number of stars", "More stars", "Fewer stars", -0.05f, 0.45f, 0.05f),
-    Channel.starSize: Dial(DialGroup.oreSight, "Star size", "Bigger stars", "Smaller stars", -2, 2, 0.2f),
+    Channel.oreSightGrey: Dial(DialGroup.oreSight, "Remaining light", "Brighter ore sight", "Darker ore sight", -1, 3, 0.25f, Reading.gain),
+    Channel.starCount: Dial(DialGroup.oreSight, "Number of stars", "More stars", "Fewer stars", -0.05f, 0.45f, 0.05f, Reading.units, PLAIN_STAR_ODDS),
+    Channel.starSize: Dial(DialGroup.oreSight, "Star size", "Bigger stars", "Smaller stars", -2, 2, 0.2f, Reading.scale),
     Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "Number of colors", "Colorful highlights", "Plain highlights", -1, 3, 0.25f, Reading.huesPerUnit, PLAIN_SOUGHT_SPREAD),
     Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "Color changes", "Flickering highlights", "Steady highlights", -1, 3, 0.25f, Reading.huesPerSecond, PLAIN_SOUGHT_RATE),
     Channel.markRim: Dial(DialGroup.soughtMarks, "Outline width", "Thick outlines", "Thin outlines", -0.75f, 3, 0.25f, Reading.gain),
-    Channel.nightSight: Dial(DialGroup.view, "Night sight", "Night sight", "Night blindness", -2, 2, 0.2f),
-    Channel.darkColor: Dial(DialGroup.view, "Color in the dark", "Colors in the dark", "Colorless in dim light", -2, 2, 0.2f),
+    Channel.nightSight: Dial(DialGroup.view, "Night sight", "Night sight", "Night blindness", -2, 2, 0.2f, Reading.scale),
+    Channel.darkColor: Dial(DialGroup.view, "Color in the dark", "Colors in the dark", "Colorless in dim light", -2, 2, 0.2f, Reading.scale),
 ];
 
 double percentOf(float tuned, float plain) {
     return 100.0 * tuned / plain;
 }
 
-const(char)[] dialText(Channel channel, float level, char[] buffer) {
+float eyeShareOf(ref const Perception perception, Channel channel) {
+    uint index = channel - Channel.firstEyeRed;
+    return perception.eyeOf().looks[index / COLOR_CHANNELS][index % COLOR_CHANNELS];
+}
+
+const(char)[] dialText(ref const Perception perception, Channel channel, char[] buffer) {
     float plain = DIALS[channel].plain;
+    float level = perception.dialOf(channel);
     final switch (DIALS[channel].reading) {
-        case Reading.level:
-            return printed(buffer, "%+.2f", cast(double) level);
+        case Reading.amount:
+            return printed(buffer, "%.0f%%", percentOf(level, 1));
+        case Reading.scale:
+            return printed(buffer, "%.0f%%", percentOf(expf(level), 1));
+        case Reading.eyeShare:
+            return printed(buffer, "%.0f%%", percentOf(perception.eyeShareOf(channel), 1));
         case Reading.cyclesPerBlock:
             return printed(buffer, "%.1f blocks", cast(double)(1 / (plain * powf(2, level))));
         case Reading.octaves:

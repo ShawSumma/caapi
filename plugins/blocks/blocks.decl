@@ -59,6 +59,23 @@ kind blocks-materials {
     path: one -> material
     outcrop: one -> material
     pipe: one -> material
+    soil: one -> material
+    litter: one -> material
+    flower: one -> material
+    pavilion-roof: one -> material
+    locker: one -> material
+    stove: one -> material
+    workbench: one -> material
+    anvil: one -> material
+    bedding: one -> material
+    pamphlet: one -> material
+    lever: one -> material
+    wire: one -> material
+    signal-lamp: one -> material
+    ladder: one -> material
+    crystals: some -> material "what the hollows under the service rooms are lined with"
+    shrubs: some -> material
+    park-trees: some -> great-tree "what is planted in the great parks"
     beds: some -> material
     graffiti: some -> material
     palettes: some -> subway-palette

@@ -104,7 +104,7 @@ Material materialNear(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref
         }
         CellHop hop = graph.hopCell(chunk, cell, axis);
         if (hop.isPopulated) {
-            return graph.chunks.at(hop.chunk.value).voxels.at(indexIn(dimension, hop.cell));
+            return graph.materialNear(hop.chunk.value, hop.cell, lacking);
         } else {
             lacking.noteHop(chunk, borderCrossed(cell, axis), hop.chunk);
             return Material.none;

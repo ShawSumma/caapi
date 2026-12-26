@@ -24,6 +24,7 @@ import common.chunks : Cause;
 import common.content.content : contentApi, fire, keptText;
 import common.content.load : Loaded;
 import common.edits : BlockRecord;
+import common.finish : Finish;
 import common.graph : NodeId;
 import common.material : MaterialSet, has, joined, without;
 import common.neighbors : CellHop, hopCell, indexIn, isInside;
@@ -53,23 +54,23 @@ import plugins.game.areas : Areas, Travel, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Extra, Rules;
-import plugins.game.cheats : Cheat;
-import plugins.game.chipping : chipStep, chipTimeWith;
+import plugins.game.cheats : Cheat, CheatSection;
+import plugins.game.chipping : chipStep, chipTimeWith, isCutBy;
 import plugins.game.clockworks : Clockwork;
 import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN;
 import plugins.game.crafts : Crafting, advanceCrafting, cancelSeveral, cancelsFor, craftSeveral;
 import plugins.game.dropping : Dropped;
 import plugins.game.equipment : Power, hasPower, slotGiving;
+import plugins.game.finishing : dyeStack, dyeTarget, keepFinish, looseFrom;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.gliding : Dolly, DollyStage, glide, zoomWith;
 import plugins.game.guide : Deed, GuideShown, noticeDeed, noticeOpened, noticeUsed;
-import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.hud : Display;
 import plugins.game.journal : Journal, closedJournal, openedJournal;
 import plugins.game.keys : FrameInput, Key, axisValue;
 import plugins.game.landing : grantEarned;
-import plugins.game.marks : Mark, keepHome;
+import plugins.game.marks : Mark, markStart;
 import plugins.game.mining : highestMiningTier, requiredTierOf, takeUp, tierInUse, tierOf, toolFor, toolInUse;
 import plugins.game.naming : Label, NameOwner, Naming;
 import plugins.game.needle : needleOf;
@@ -85,15 +86,14 @@ import plugins.game.rumors : rumorAt;
 import plugins.game.save : Section;
 import plugins.game.screens : LinkedScreen, ScreenBuild;
 import plugins.game.senses : sensed, settleReveal;
-import plugins.game.signals : SignalWork, isLaidInLines, keepLine;
+import plugins.game.signals : SignalWork, adoptCircuit, isLaidInLines, isSignalBlock, keepField;
+import plugins.game.signs : keepSign;
 import plugins.game.slots : clickCloneSlot, clickSlot, clickTrash, refillHeld, takeFromCatalog;
 import plugins.game.spinning : SpinSetting, stepSpins;
-import plugins.game.stacking : KeptStack;
 import plugins.game.storage : Chest, clickChestSlot;
-import plugins.game.switching : CardState, followCards;
 import plugins.game.tables : GameTables;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
-import plugins.game.turning : isSprung, isTurnable, restingForm;
+import plugins.game.turning : isTurnable, restingForm;
 import plugins.game.ui : Click, Screen, UiAction, UiKind, craftsFor;
 import plugins.game.usables : USABLES, isUsable, usableOf;
 import plugins.game.worldmenu : DEFAULT_WORLD, Deleting, MOST_CHOICES, MenuStage, PickKind, Unfolded, WorldMenu, WorldPick;
@@ -230,6 +230,17 @@ struct Extension {
     void function(ref Game game) upgraded = &leaveGame;
     void function(ref const Game game, ref Tape tape) taped = &leaveTape;
     bool function(ref Game game, ref const Tape tape, Placer by, uint clone) dosing = &allowDosing;
+    bool function(ref Game game, Material target) offer = &leaveUnused;
+    bool function(ref Game game) consume = &leaveUnconsumed;
+    bool function(ref Game game, ref Stack onto, ref Stack held) combine = &leaveUncombined;
+}
+
+bool leaveUnconsumed(ref Game game) {
+    return false;
+}
+
+bool leaveUncombined(ref Game game, ref Stack onto, ref Stack held) {
+    return false;
 }
 
 void leaveBlock(ref Game game, ref Inventory into, BlockSpot at, Material broken) {
@@ -270,7 +281,7 @@ struct Linkage {
 }
 
 bool isCatalogued(ref const Game game, Item item) {
-    return item.kind == ItemKind.ware || (item.kind == ItemKind.block && game.tables.turning.restingForm(item.block) == item.block);
+    return (item.kind == ItemKind.ware && !item.isAmong(game.tables.filledItems.slice())) || (item.kind == ItemKind.block && game.tables.turning.restingForm(item.block) == item.block);
 }
 
 enum AimKind : ubyte {
@@ -381,8 +392,7 @@ struct Game {
     uint lastJob;
     uint lastQueued;
     @(Lasts.world) Array!Mark marks;
-    @(Lasts.world) Maybe!Position home;
-    @(Lasts.world) MaybeIndex!uint led;
+    @(Lasts.world) MaybeIndex!uint leading;
     @(Lasts.world) Dolly dolly;
     Array!Position sought;
     Time soughtAge;
@@ -412,9 +422,6 @@ struct Game {
     uint machineCell;
     ScreenBuild addedScreen;
     Maybe!BlockSpot offering;
-    @(Lasts.world) Array!CardState cardStates;
-    @(Lasts.world) Array!KeptStack stacks;
-    @(Lasts.world) Array!BlockSpot sprung;
     @(Lasts.world) Array!Chest chests;
     @(Lasts.world) Array!Clockwork clockworks;
     @(Lasts.world) Array!Dropped dropped;
@@ -438,6 +445,7 @@ struct Game {
     MovementMode mode = MovementMode.walk;
     IdSet seeing;
     Ratio[CHANNEL_COUNT] dialed;
+    Flags!CheatSection cheatsShown;
     Screen screen;
     WorldMenu worlds;
     Station workstation;
@@ -560,7 +568,7 @@ struct Game {
         }
         updateView();
         resetCompass();
-        keepHome(this, characterState.position);
+        markStart(this, characterState.position);
         return footing;
     }
 
@@ -1018,16 +1026,14 @@ struct Game {
                     clones.ptr[found.value].name = done.text;
                 }
                 break;
-            case NameOwner.cardNote:
-                if (done.id < cardStates.length) {
-                    cardStates.ptr[done.id].note = done.text;
-                }
-                break;
             case NameOwner.search:
                 search = done.text;
                 break;
             case NameOwner.program:
-                keepLine(this, done.id, done.text);
+                keepField(this, done.id, done.text);
+                break;
+            case NameOwner.sign:
+                keepSign(this, done.text);
                 break;
         }
         naming = Maybe!Naming.init;
@@ -1131,8 +1137,9 @@ struct Game {
         } else if (yielded == 0 && isFoundSpool(this, BlockSpot(chunk, cell), broken)) {
             storeInto(into, foundSpool(this, BlockSpot(chunk, cell)));
         } else if (yielded == 0) {
-            storeInto(into, Stack(itemOf(tables.turning.restingForm(broken)), 1));
+            storeInto(into, looseFrom(this, BlockSpot(chunk, cell), broken));
         }
+        keepFinish(this, BlockSpot(chunk, cell), Finish.init);
         foreach (ref system; linkage.systems) {
             system.broke(this, into, BlockSpot(chunk, cell), broken);
         }
@@ -1154,6 +1161,7 @@ struct Game {
     void settlePlaced(Stack kind, Material held, Placement spot, Placer by) {
         uint cell = cast(uint) cellIndex(world.graph.layout.dimension, spot.coords.x, spot.coords.y, spot.coords.z);
         keepPlacing(this, BlockSpot(spot.chunk, cell), by);
+        keepFinish(this, BlockSpot(spot.chunk, cell), kind.finish);
         if (kind.tape.exists) {
             Lineage written;
             written.seeds[0] = kind.tape.value;
@@ -1242,11 +1250,35 @@ struct Game {
         }
         if (target.exists && isLayingLine(target.value)) {
             return placeBlock();
-        } else if ((target.exists && useTarget(target.value, coords)) || wearStrip() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
+        } else if ((target.exists && (offerHeld(target.value) || useTarget(target.value, coords))) || wearStrip() || consumeHeld() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
             return true;
         } else {
             return placeBlock();
         }
+    }
+
+    bool offerHeld(Material target) {
+        size_t index = 0;
+        while (index < linkage.extensions.length && !linkage.extensions[index].offer(this, target)) {
+            index += 1;
+        }
+        return index < linkage.extensions.length || dyeTarget(this, target);
+    }
+
+    bool consumeHeld() {
+        size_t index = 0;
+        while (index < linkage.extensions.length && !linkage.extensions[index].consume(this)) {
+            index += 1;
+        }
+        return index < linkage.extensions.length;
+    }
+
+    bool combineStacks(ref Stack onto, ref Stack held) {
+        size_t index = 0;
+        while (index < linkage.extensions.length && !linkage.extensions[index].combine(this, onto, held)) {
+            index += 1;
+        }
+        return index < linkage.extensions.length || dyeStack(this, onto, held);
     }
 
     bool isLayingLine(Material target) const {
@@ -1289,12 +1321,8 @@ struct Game {
                 }
             }
             leaf.release();
-            if (turned) {
-                BlockSpot spot = BlockSpot(chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z));
-                if (tables.turning.isSprung(into)) {
-                    keepSprung(this, spot);
-                }
-                followCards(this, spot);
+            if (turned && tables.signals.isSignalBlock(into)) {
+                adoptCircuit(this, BlockSpot(chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z)));
             }
             return turned;
         }
@@ -1577,16 +1605,15 @@ struct Game {
         foreach (ref system; linkage.systems) {
             system.step(this, dt);
         }
-        releaseUnheld(this, input.held);
         Maybe!GraphCastHit hit = world.castCenterRay();
         updateAim(hit);
         if (!input.held.has(Key.mine)) {
             mining = Maybe!Mining.init;
             chipping = Maybe!Mining.init;
-        } else if (hit.exists && inventory.held() == tables.roles.chiselItem && tables.chippable.has(world.materialAtHit(hit.value))) {
+        } else if (hit.exists && tables.cutters.isCutBy(inventory.held(), world.materialAtHit(hit.value))) {
             mining = Maybe!Mining.init;
             chipStep(this, inventory, chipping, hit.value.chunk, hit.value.voxelCoords, dt);
-            noteTool(this, tables.roles.chiselItem);
+            noteTool(this, inventory.held());
             if (tables.mining.tierInUse(inventory) > 0) {
                 noteTool(this, tables.mining.toolInUse(inventory));
             }

@@ -1,3 +1,5 @@
+let crystals-from = 2.05
+let corundum-from = 3.4
 let built-second = 2.9
 let built-third = 3.9
 
@@ -19,7 +21,15 @@ caves-materials materials {
 
 caves-stack city-stack {
     ground: grounds:city
-    layers -> [culvert cistern { from: $built-second } slag { from: $built-third }]
+    layers -> [
+        culvert
+        quartz-cave { from: $crystals-from }
+        malachite-cave { from: $crystals-from }
+        pyrite-cave { from: $crystals-from }
+        fluorite-cave { from: $crystals-from }
+        garnet-cave { from: $crystals-from }
+        corundum-cave { from: $corundum-from }
+    ]
 }
 
 caves-theme culvert {
@@ -33,26 +43,74 @@ caves-theme culvert {
     formations -> [steel-beams]
 }
 
-caves-theme cistern {
-    floor-threshold: 0.4
-    patched -> base:water
-    elsewhere -> base:wet-concrete
-    ceiling-odds: 0.04
-    vein-odds: 0.06
-    lit -> base:light-panel
-    veined -> base:tide-stone
-    formations -> [brick-pillars]
+caves-theme quartz-cave {
+    floor-threshold: 0.7
+    patched -> quartz
+    ceiling-odds: 0.03
+    vein-odds: 0.12
+    patchiness: 1
+    lit -> fluorite
+    veined -> quartz
+    formations -> [quartz-points quartz-spears]
 }
 
-caves-theme slag {
-    floor-threshold: 0.55
-    patched -> base:lava
-    elsewhere -> base:gravel
-    ceiling-odds: 0.05
-    vein-odds: 0.15
-    lit -> base:sunlight
-    veined -> base:ember-stone
-    formations -> [basalt-columns steel-teeth]
+caves-theme malachite-cave {
+    floor-threshold: 0.6
+    patched -> malachite
+    elsewhere -> base:limestone
+    ceiling-odds: 0.03
+    vein-odds: 0.16
+    patchiness: 1
+    lit -> fluorite
+    veined -> malachite
+    formations -> [malachite-drips malachite-stumps]
+}
+
+caves-theme pyrite-cave {
+    floor-threshold: 0.65
+    patched -> pyrite
+    elsewhere -> base:slate
+    ceiling-odds: 0.03
+    vein-odds: 0.16
+    patchiness: 1
+    lit -> fluorite
+    veined -> pyrite
+    formations -> [pyrite-clusters]
+}
+
+caves-theme fluorite-cave {
+    floor-threshold: 0.65
+    patched -> fluorite
+    ceiling-odds: 0.08
+    vein-odds: 0.04
+    patchiness: 1
+    lit -> fluorite
+    veined -> quartz
+    formations -> [fluorite-chandelier fluorite-stumps]
+}
+
+caves-theme garnet-cave {
+    floor-threshold: 0.65
+    patched -> garnet
+    elsewhere -> base:shale
+    ceiling-odds: 0.03
+    vein-odds: 0.16
+    patchiness: 1
+    lit -> fluorite
+    veined -> garnet
+    formations -> [garnet-clusters]
+}
+
+caves-theme corundum-cave {
+    floor-threshold: 0.72
+    patched -> corundum
+    elsewhere -> base:marble
+    ceiling-odds: 0.03
+    vein-odds: 0.1
+    patchiness: 1
+    lit -> fluorite
+    veined -> corundum
+    formations -> [corundum-spears]
 }
 
 caves-stack backrooms-stack {
@@ -300,7 +358,6 @@ caves-theme ember {
 
 caves-formation icicles { growing: hanging, material -> base:ice, fewest: 7, most: 7, shortest: 2, longest: 5, thinnest: 0.9, thickest: 1.6 }
 caves-formation dripstone { growing: hanging, material -> base:tide-stone, fewest: 4, most: 4, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
-caves-formation steel-teeth { growing: hanging, material -> base:steel, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 caves-formation marble-teeth { growing: hanging, material -> base:marble, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 caves-formation ember-teeth { growing: hanging, material -> base:ember-stone, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 caves-formation limestone-spikes { growing: hanging, material -> base:limestone, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
@@ -315,7 +372,6 @@ caves-formation dolomite-stumps { growing: standing, material -> base:dolomite, 
 caves-formation basalt-columns { growing: standing, material -> base:basalt, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
 caves-formation sandstone-columns { growing: standing, material -> base:ferric-sandstone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
 caves-formation ember-columns { growing: standing, material -> base:ember-stone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
-caves-formation brick-pillars { growing: standing, material -> base:fired-brick, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation concrete-pillars { growing: standing, material -> base:concrete, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation plaster-pillars { growing: standing, material -> base:plaster, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
 caves-formation marble-pillars { growing: standing, material -> base:marble, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
@@ -326,4 +382,20 @@ caves-formation snow-chandelier { growing: chandelier, material -> base:snow, fe
 caves-formation steel-beams { growing: beam, material -> base:steel, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
 caves-formation selenite-beams { growing: beam, material -> selenite, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
 
+caves-formation quartz-points { growing: standing, material -> quartz, fewest: 4, most: 7, shortest: 2, longest: 6, thinnest: 1, thickest: 1.8 }
+caves-formation quartz-spears { growing: beam, material -> quartz, fewest: 2, most: 4, shortest: 7, longest: 14, thinnest: 0.9, thickest: 1.5 }
+caves-formation malachite-drips { growing: hanging, material -> malachite, fewest: 4, most: 7, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.8 }
+caves-formation malachite-stumps { growing: standing, material -> malachite, fewest: 3, most: 5, shortest: 1.5, longest: 3, thinnest: 1.8, thickest: 2.6 }
+caves-formation pyrite-clusters { growing: standing, material -> pyrite, fewest: 5, most: 9, shortest: 1.5, longest: 3, thinnest: 1.6, thickest: 2.4 }
+caves-formation fluorite-chandelier { growing: chandelier, material -> fluorite, fewest: 6, most: 9, shortest: 3, longest: 6, thinnest: 0.8, thickest: 1.2 }
+caves-formation fluorite-stumps { growing: standing, material -> fluorite, fewest: 2, most: 4, shortest: 1.5, longest: 3, thinnest: 1.4, thickest: 2 }
+caves-formation garnet-clusters { growing: standing, material -> garnet, fewest: 5, most: 8, shortest: 1.5, longest: 3.5, thinnest: 1.5, thickest: 2.2 }
+caves-formation corundum-spears { growing: beam, material -> corundum, fewest: 4, most: 6, shortest: 6, longest: 12, thinnest: 0.8, thickest: 1.3 }
+
 material selenite { color: #b4e2e6, faceted }
+material quartz { color: #e4e6ea, faceted }
+material malachite { color: #1f8f66, faceted }
+material pyrite { color: #c9ac52, faceted }
+material fluorite { color: #9a8fe0, faceted, glows }
+material garnet { color: #8a1f2e, faceted }
+material corundum { color: #3a5cc0, faceted }

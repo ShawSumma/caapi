@@ -31,7 +31,8 @@ import plugins.game.worldmenu : SaveEntry, SaveName, SaveState;
 import plugins.pharmacology.molecule : Fragment, Molecule, conjugated, withFragment;
 import plugins.pharmacology.panels : acting;
 import plugins.game.clones : toggleRecording;
-import plugins.pharmacology.compounds : chooseCompound, keepCompound, synthesize;
+import plugins.pharmacology.compounds : chooseCompound, dropsInDose, keepCompound, synthesize;
+import plugins.pharmacology.doses : dosesHeld, dropsHeld;
 import plugins.pharmacology.state : compounds, organism, pharma, pharmacy;
 
 enum double SAVED_YAW = 70;
@@ -207,12 +208,13 @@ void saveQueue(ref Script world) {
     Item planks = world.game.named("base:wood-planks");
     Item dirt = world.game.named("base:dirt");
     queuePlanksTwice(world, wood);
-    world.game.keepCompound(world.game.pharmacy.starter.doses.ptr[0].molecule, world.game.extractOf(PRESS_DOSE), 0);
+    Molecule pressed = world.game.pharmacy.starter.doses.ptr[0].molecule;
+    world.game.keepCompound(pressed, dropsInDose(world.game), 0);
     world.game.apply(acting(&chooseCompound, 0), Click.primary);
     world.check(world.game.synthesize(world.game.synthesisNamed(PRESS_DOSE)), "could not queue a pressing after the planks");
     world.step();
     size_t queued = world.game.crafts.length;
-    world.check(queued == 3 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.crafts.ptr[1].started == Readiness.pending && world.game.inventory.countOf(wood) == 0 && world.game.compounds.ptr[0].raw == 0, "the first planks did not start alone on the first step with all %zu steps paid for", queued);
+    world.check(queued == 3 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.crafts.ptr[1].started == Readiness.pending && world.game.inventory.countOf(wood) == 0 && dropsHeld(world.game, pressed) == 0, "the first planks did not start alone on the first step with all %zu steps paid for", queued);
     world.game.carried = Stack(dirt, CARRIED_DIRT);
     Writer writer;
     writeGame(world.game, writer);
@@ -249,7 +251,7 @@ void saveQueue(ref Script world) {
             left -= world.timestep.value;
         }
         uint yield = world.game.crafting.recipes.ptr[world.game.recipeNamed(PLANKS_RECIPE)].yield;
-        world.link(Topic.saves, Topic.crafting, "Work that was loaded from a save is done as it would have been.", copy.crafts.length == 0 && copy.inventory.countOf(planks) == yield && copy.compounds.length == 1 && copy.compounds.ptr[0].doses == 1, Measure.of("steps left queued", copy.crafts.length), Measure.of("planks made", copy.inventory.countOf(planks)), Measure.of("predicted", yield));
+        world.link(Topic.saves, Topic.crafting, "Work that was loaded from a save is done as it would have been.", copy.crafts.length == 0 && copy.inventory.countOf(planks) == yield && copy.compounds.length == 1 && dosesHeld(copy, pressed) == 1, Measure.of("steps left queued", copy.crafts.length), Measure.of("planks made", copy.inventory.countOf(planks)), Measure.of("predicted", yield));
     }
     data.release();
     copy.release();
@@ -284,6 +286,7 @@ void saveLostRecipe(ref Script world) {
     writer.bytes.release();
 }
 
+enum uint MADE_MARK = 1;
 enum float SAVE_WALK = 0.5f;
 enum double SAVE_STROLL_SECONDS = 1;
 enum float SAVE_PLACE_TOLERANCE = 1e-3f;
@@ -303,7 +306,7 @@ void saveRoundTrip(ref Script world) {
     world.game.toggleMark();
     world.game.leadToNextMark();
     world.game.leadToNextMark();
-    world.game.marks.ptr[0].name.append('a');
+    world.game.marks.ptr[MADE_MARK].name.append('a');
     world.game.toggleRecording();
     world.press(SAVE_STROLL_SECONDS, Key.forward);
     world.game.toggleRecording();
@@ -333,8 +336,8 @@ void saveRoundTrip(ref Script world) {
         float apart = (here.local * Point!float.origin()).distance(there.local * Point!float.origin());
         world.claim(Topic.saves, "A save keeps where the player stands.", here.node == there.node && apart < SAVE_PLACE_TOLERANCE, Measure.of("came back this far away", apart));
         float markApart = float.infinity;
-        if (copy.marks.length == 1 && copy.marks.ptr[0].at.node == world.game.marks.ptr[0].at.node && copy.marks.ptr[0].name == world.game.marks.ptr[0].name) {
-            markApart = (copy.marks.ptr[0].at.local * Point!float.origin()).distance(world.game.marks.ptr[0].at.local * Point!float.origin());
+        if (copy.marks.length == 2 && copy.marks.ptr[MADE_MARK].at.node == world.game.marks.ptr[MADE_MARK].at.node && copy.marks.ptr[MADE_MARK].name == world.game.marks.ptr[MADE_MARK].name) {
+            markApart = (copy.marks.ptr[MADE_MARK].at.local * Point!float.origin()).distance(world.game.marks.ptr[MADE_MARK].at.local * Point!float.origin());
         }
         size_t framesKept = 0;
         uint carried = 0;
@@ -345,7 +348,7 @@ void saveRoundTrip(ref Script world) {
             startApart = apartOn(world, world.game.clones.ptr[0].tape.start.position, copy.clones.ptr[0].tape.start.position);
         }
         world.link(Topic.saves, Topic.clones, "A save keeps every clone: its name, what it holds, where it starts and every frame of its recording.", copy.clones.length == world.game.clones.length && framesKept == world.game.clones.ptr[0].tape.frames.length && carried == GIVEN_BLOCKS && startApart < SAVE_PLACE_TOLERANCE, Measure.of("clones loaded back", copy.clones.length), Measure.of("frames", framesKept), Measure.of("blocks it holds", carried), Measure.of("start came back this far", startApart));
-        world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks, their names and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led.value));
+        world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks, their names and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.leading == world.game.leading, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.leading.value));
     }
     Game other = Game.make(Worldgen.makeDefault(world.game.loaded.palette), config.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     SaveData refused;

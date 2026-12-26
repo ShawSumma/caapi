@@ -42,7 +42,7 @@ struct SynthesisRule {
 
 struct DoseRoute {
     const(char)[] name;
-    const(char)[] title;
+    Item filled;
     Item device;
     uint uses;
     Route route;
@@ -85,7 +85,7 @@ void buildRoutes(ref ContentGraph graph, ref Syntheses made) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, ROUTE_KIND)) {
             ContentRef at = nodeRef(cast(uint) node);
-            DoseRoute route = DoseRoute(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), Item.init, 0, enumNamed!Route(graph.textAt(at, "route")).value);
+            DoseRoute route = DoseRoute(graph.nameOf(cast(uint) node), itemOfNode(graph, targetOf(graph, cast(uint) node, "filled").value).value, Item.init, 0, enumNamed!Route(graph.textAt(at, "route")).value);
             foreach (edge; graph.edgesFrom(cast(uint) node)) {
                 if (graph.isEdgeKind(edge, "needs-device")) {
                     route.device = itemOfNode(graph, graph.edges.ptr[edge].to).value;

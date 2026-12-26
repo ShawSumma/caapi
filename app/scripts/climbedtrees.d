@@ -19,11 +19,12 @@ import common.worldgen.horospheres : Horosphere, HorosphereStage;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, rootSite;
 import contract.material : Material;
 import contract.site : SitePart;
+import contract.trees : GreatTree;
 import geometry.lorentz : Vec4;
 import plugins.arbor.arbor : ARBOR_TAG, DECK_HUT, HUT_WALLS, Hut, isBalconyAt, isLadderAt;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.keys : Key;
-import plugins.tree.tree : END_ODDS, Growth, SPLIT_ODDS, THIRD_ODDS, hasThirdTrunk, isEnding, isGrownAt, isSplitAt;
+import plugins.tree.tree : Growth, THIRD_ODDS, hasThirdTrunk, isEnding, isGrownAt, isSplitAt;
 import plugins.turtle.turtle : mixed;
 
 enum uint MOST_DECKS = 6;
@@ -36,6 +37,20 @@ enum float BRIDGE_SIGHT = 20;
 enum float BRIDGE_PROBE_NEAR = 17;
 enum float BRIDGE_PROBE_FAR = 20;
 enum int LOWEST_BRIDGE_PLANK = -24;
+
+const(GreatTree)* splittingTree(ref Script world) {
+    const(GreatTree)[] trees = world.game.loaded.palette.greatTrees.slice();
+    size_t index = 0;
+    while (index < trees.length && !(trees[index].splits > 0)) {
+        index += 1;
+    }
+    assert(index < trees.length);
+    return &trees[index];
+}
+
+Growth growthAt(ref Script world, SiteFrame foot) {
+    return Growth(world.game.world.graph.view.ensureSiteHash(foot, SitePart.vertex), 0, splittingTree(world));
+}
 
 Maybe!Position plankOut(ref Script world, SiteFrame site, Balcony at, float radius) {
     Maybe!Position plank;
@@ -197,7 +212,7 @@ void splitView(ref Script view) {
     while (!foot.exists && index < view.game.world.graph.horospheres.horospheres.length) {
         Horosphere risen = view.game.world.graph.horospheres.horospheres.ptr[index];
         if (risen.stage != HorosphereStage.free && view.game.world.graph.horospheres.kinds.ptr[risen.kind].tag == ARBOR_TAG && decksSeen(view, risen.foot) > 0) {
-            Growth growth = Growth(view.game.world.graph.view.ensureSiteHash(risen.foot, SitePart.vertex), 0);
+            Growth growth = growthAt(view, risen.foot);
             segment = LOWEST_SHOWN_SPLIT;
             while (segment <= HIGHEST_SHOWN_SPLIT && !isSplitAt(growth, segment, edge)) {
                 segment += 1;
@@ -317,7 +332,7 @@ Maybe!Ladder findLadder(ref Script world) {
     while (!found.exists && tried < MOST_TREES && index < world.game.world.graph.horospheres.horospheres.length) {
         Horosphere risen = world.game.world.graph.horospheres.horospheres.ptr[index];
         if (risen.stage != HorosphereStage.free && world.game.world.graph.horospheres.kinds.ptr[risen.kind].tag == ARBOR_TAG) {
-            Growth growth = Growth(world.game.world.graph.view.ensureSiteHash(risen.foot, SitePart.vertex), 0);
+            Growth growth = growthAt(world, risen.foot);
             foreach (deck; 1 .. MOST_DECKS + 1) {
                 if (!found.exists && tried < MOST_TREES && isBalconyAt(growth, deck * DECK_SEGMENTS) && isLadderAt(growth, deck * DECK_SEGMENTS)) {
                     tried += 1;
@@ -483,7 +498,7 @@ void treeCensus(ref Script world) {
     uint split = 0;
     while (trees < COUNTED_VERTICES && corners.hasNext()) {
         SiteFrame corner = corners.ensureNext(world.game.world.graph.view);
-        Growth growth = Growth(world.game.world.graph.view.ensureSiteHash(corner, SitePart.vertex), 0);
+        Growth growth = growthAt(world, corner);
         trees += 1;
         if (isEnding(growth)) {
             ending += 1;
@@ -506,7 +521,7 @@ void treeCensus(ref Script world) {
         }
     }
     corners.release();
-    world.claim(Topic.structures, "Over the ground vertices a tree may stand on, about half the trees end and the rest go on; a segment below a tree's end splits rarely, about one in eight, and about three splits in ten put out two trunks besides the main one, the rest one.", isNearOdds(ending, trees, END_ODDS) && isNearOdds(splits, segments, SPLIT_ODDS) && isNearOdds(thirds, splits, THIRD_ODDS), Measure.of("trees", trees), Measure.of("ending", ending), Measure.of("segments below an end", segments), Measure.of("splits", splits), Measure.of("splits into three", thirds), Measure.of("trees with a split in their first 12 segments", split));
+    world.claim(Topic.structures, "Over the ground vertices a tree may stand on, about half the trees end and the rest go on; a segment below a tree's end splits rarely, about one in eight, and about three splits in ten put out two trunks besides the main one, the rest one.", isNearOdds(ending, trees, 1 - splittingTree(world).endless) && isNearOdds(splits, segments, splittingTree(world).splits) && isNearOdds(thirds, splits, THIRD_ODDS), Measure.of("trees", trees), Measure.of("ending", ending), Measure.of("segments below an end", segments), Measure.of("splits", splits), Measure.of("splits into three", thirds), Measure.of("trees with a split in their first 12 segments", split));
 }
 
 enum uint MOST_TREES = 12;

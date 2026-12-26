@@ -11,6 +11,7 @@ enum Record : ubyte {
     cut,
     picked,
     mending,
+    tap,
 }
 
 enum RecordTag BEACON_RECORD = RecordTag(Record.beacon);
@@ -21,3 +22,4 @@ enum RecordTag SPOOL_RECORD = RecordTag(Record.spool);
 enum RecordTag CUT_RECORD = RecordTag(Record.cut);
 enum RecordTag PICKED_RECORD = RecordTag(Record.picked);
 enum RecordTag MENDING_RECORD = RecordTag(Record.mending);
+enum RecordTag TAP_RECORD = RecordTag(Record.tap);

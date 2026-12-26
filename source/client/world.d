@@ -16,6 +16,7 @@ import client.streaming : Pacing, Streamer, isSamePoint;
 import common.chunks : Cause;
 import common.content.load : Loaded;
 import common.eviction : Evictor, Unloaded;
+import common.finish : Finish;
 import common.graph : Graph, MeshReach, Overlap, Quiet;
 import common.look : Look;
 import common.material : MaterialSet, has, including, isGlowing, joined, without;
@@ -25,6 +26,7 @@ import common.perception : Bend, Lenses, ViewEffects, isLens;
 import common.position : Position;
 import common.raycast.bent : bentRayCast;
 import common.raycast.graph : GraphCastHit, rayCast;
+import common.signs : SignText;
 import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS, fittedTo;
 import common.worldgen.blueprint : Under;
 import common.worldgen.generation : Worldgen;
@@ -865,8 +867,37 @@ struct LocalWorld {
             chunk.glow = Glow.shown;
         }
         graph.lapseLightBy(slot, cause);
-        graph.markChangedBy(slot, cause);
         graph.markAbsentBeside(slot);
+        redraw(slot, coords, cause);
+    }
+
+    void writeSign(ChunkId chunk, uint cell, SignText written) {
+        joinAhead();
+        graph.signs.write(chunk, cell, written);
+        redrawCell(chunk, cell);
+    }
+
+    void writeFinish(ChunkId chunk, uint cell, Finish finish) {
+        joinAhead();
+        if (finish.isPlain()) {
+            graph.finishes.drop(chunk, cell);
+        } else {
+            graph.finishes.put(chunk, cell, finish);
+        }
+        redrawCell(chunk, cell);
+    }
+
+    void redrawCell(ChunkId chunk, uint cell) {
+        ubyte dimension = graph.layout.dimension;
+        MaybeIndex!uint node = graph.slotOf(chunk.node);
+        if (node.exists && graph.chunks.at(ChunkSlot(node.value, chunk.corner)).state == ChunkState.populated) {
+            Cell coords = Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension)));
+            redraw(ChunkSlot(node.value, chunk.corner), coords, Cause.player);
+        }
+    }
+
+    void redraw(ChunkSlot slot, Cell coords, Cause cause) {
+        graph.markChangedBy(slot, cause);
         Array!ChunkSlot holders;
         if (graph.meshReach == MeshReach.surroundings) {
             graph.touchChunksSurrounding(slot, holders);

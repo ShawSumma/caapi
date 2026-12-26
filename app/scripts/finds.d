@@ -1,0 +1,155 @@
+module app.scripts.finds;
+
+import core.stdc.math : cos, sin;
+import app.caves : CaveCell, Ledges, WalkSpread, cellFloor, standingUnder, walkFrom;
+import app.script : Script, materialNamed;
+import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.structure_lattice : OPEN_BAND;
+import app.scripts.tests : apartOn;
+import walk = app.scripts.walk;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : RADIANS_PER_DEGREE;
+import base.units : Length;
+import client.sights : Arrival, Probed, ensureSpot, nearestBlock, probeSight, sightNamed;
+import common.graph : Graph;
+import common.position : Position;
+import common.worldgen.horospheres : edgeOf;
+import common.worldgen.structure : SiteFrame, frameOf;
+import contract.site : Spot;
+
+enum string BUNKER_SIGHT = "Buried bunker";
+enum string LAB_SIGHT = "Buried lab";
+enum float FIND_REACH = 0.8f;
+enum uint AROUND = 12;
+enum float WING_OUT = 7.5f;
+enum float RING_OUT = 5.5f;
+enum float CHAMBER_OUT = 2.5f;
+enum float MOST_ASIDE_CELLS = 2.5f;
+enum uint BUNKER_WINGS = 4;
+enum int DEEPEST_FIND = -96;
+enum size_t MOST_HELD = 4;
+enum float FARTHEST_EDGES = 8;
+
+struct FindWalk {
+    SiteFrame site;
+    float floor = 0;
+    WalkSpread spread;
+}
+
+float heightOn(ref Script world, SiteFrame site, Position at) {
+    Graph* graph = &world.game.world.graph;
+    float nearest = float.infinity;
+    float height = 0;
+    foreach (z; DEEPEST_FIND .. 0) {
+        float away = apartOn(world, at, ensureSpot(*graph, site, Spot(0, 0, z)));
+        if (away < nearest) {
+            nearest = away;
+            height = z;
+        }
+    }
+    return height;
+}
+
+Maybe!FindWalk walkFind(ref Script world, string title) {
+    Graph* graph = &world.game.world.graph;
+    MaybeIndex!uint index = sightNamed(*graph, title);
+    world.check(index.exists, "Worlds declares no sight called %s", title.ptr);
+    Maybe!FindWalk made;
+    if (index.exists) {
+        Probed probed = probeSight(*graph, index.value, Arrival.beside);
+        world.check(probed.found.exists, "no %s lies near where Worlds starts", title.ptr);
+        if (probed.found.exists) {
+            FindWalk found;
+            found.site = frameOf(probed.found.value.column);
+            Position start = probed.found.value.stand;
+            found.floor = heightOn(world, found.site, start);
+            world.game.generateWithin(start, Length(FIND_REACH));
+            Maybe!CaveCell under = (*graph).standingUnder(start);
+            world.check(under.exists, "nothing to stand on in the %s", title.ptr);
+            if (under.exists) {
+                walkFrom(*graph, under.value, OPEN_BAND, Ledges.taken, found.spread);
+                made = Maybe!FindWalk.of(found);
+            }
+        }
+    }
+    return made;
+}
+
+bool isTrodden(ref Script world, ref const FindWalk walked, float away, float degrees) {
+    Graph* graph = &world.game.world.graph;
+    float angle = degrees * RADIANS_PER_DEGREE;
+    Position at = ensureSpot(*graph, walked.site, Spot(away * cos(angle), away * sin(angle), walked.floor));
+    float reach = MOST_ASIDE_CELLS * world.game.blockLength().value;
+    size_t index = 0;
+    while (index < walked.spread.cells.length && !(apartOn(world, at, (*graph).cellFloor(walked.spread.cells.ptr[index].cell)) < reach)) {
+        index += 1;
+    }
+    return index < walked.spread.cells.length;
+}
+
+uint troddenAround(ref Script world, ref const FindWalk walked, float away, uint places) {
+    uint count = 0;
+    foreach (place; 0 .. places) {
+        if (isTrodden(world, walked, away, 360.0f * place / places)) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+struct Buried {
+    string sight;
+    string[MOST_HELD] held;
+}
+
+immutable Buried[3] BURIED = [
+    Buried("Geode", ["worlds:crystal", "", "", ""]),
+    Buried(BUNKER_SIGHT, ["game:spool", "game:sieve", "game:chest", "worlds:made-ground"]),
+    Buried(LAB_SIGHT, ["pharmacology:lab", "pharmacology:press", "game:chest", "worlds:crystal"]),
+];
+
+void holdBuried(ref Script world) {
+    foreach (ref buried; BURIED) {
+        world.defaultWorld();
+        Graph* graph = &world.game.world.graph;
+        MaybeIndex!uint index = sightNamed(*graph, buried.sight);
+        world.check(index.exists, "Worlds declares no sight called %s", buried.sight.ptr);
+        if (!world.isFailed) {
+            Probed probed = probeSight(*graph, index.value, Arrival.beside);
+            world.check(probed.found.exists, "no %s lies near where Worlds starts", buried.sight.ptr);
+            if (!world.isFailed) {
+                Position at = probed.found.value.stand;
+                world.game.generateWithin(at, Length(FIND_REACH));
+                uint wanted = 0;
+                uint found = 0;
+                foreach (name; buried.held) {
+                    if (name.length > 0) {
+                        wanted += 1;
+                        if (nearestBlock(*graph, at, world.game.materialNamed(name), Length(FIND_REACH)).exists) {
+                            found += 1;
+                        }
+                    }
+                }
+                float edges = apartOn(world, walk.ensureStartVertex(world), at) / graph.view.edgeOf();
+                world.claim(Topic.structures, "Under the default world there are things to dig into near spawn: a geode lined with crystal, a bunker with a spool, a sieve, a chest and packed dirt in its way out, and a lab with a bench, a press, a chest and a crystal.", found == wanted && edges < FARTHEST_EDGES, Measure.of("looked at", buried.sight), Measure.of("things it should hold", wanted), Measure.of("found there", found), Measure.of("edges from the start", edges));
+            }
+        }
+    }
+}
+
+void walkBuried(ref Script world) {
+    world.defaultWorld();
+    Maybe!FindWalk bunker = walkFind(world, BUNKER_SIGHT);
+    if (bunker.exists) {
+        uint wings = troddenAround(world, bunker.value, WING_OUT, BUNKER_WINGS);
+        world.claim(Topic.structures, "A buried bunker is a round hall with a wing on each of its four sides, and a body in the hall walks into all four.", wings == BUNKER_WINGS, Measure.of("wings walked into", wings), Measure.of("cells walked", bunker.value.spread.cells.length));
+        bunker.value.spread.release();
+    }
+    Maybe!FindWalk lab = walkFind(world, LAB_SIGHT);
+    if (lab.exists) {
+        uint ring = troddenAround(world, lab.value, RING_OUT, AROUND);
+        uint chamber = troddenAround(world, lab.value, CHAMBER_OUT, AROUND);
+        world.claim(Topic.structures, "A buried lab is a ring round a crystal behind glass: a body walks the whole way round the ring, and through a door in the glass to the crystal.", ring == AROUND && chamber > 0, Measure.of("places round the ring", AROUND), Measure.of("walked to", ring), Measure.of("places by the crystal walked to", chamber), Measure.of("cells walked", lab.value.spread.cells.length));
+        lab.value.spread.release();
+    }
+}

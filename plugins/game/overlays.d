@@ -19,10 +19,12 @@ import plugins.game.areas : AREA_TOAST, Finding, Toast, hasUnseen, pathText;
 import plugins.game.beacons : BeaconSighting, sightingOf;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.cheats : MODE_TITLES;
+import plugins.game.chipping : isCutBy;
 import plugins.game.clones : Taping, cloneIndexOf;
 import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isPlaceReady, isStationReady, timeOf;
+import plugins.game.finishing : finishAt, finishedName;
 import plugins.game.game : AimKind, Game, Mineable, NOTE_SECONDS;
-import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, goalTitle, rgba, stackName, wrapLines;
+import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, FINISHED_CAPACITY, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, markTitle, rgba, stackName, wrapLines;
 import plugins.game.input : CAP_CAPACITY, Controls, keyCap, keyLabel;
 import plugins.game.journal : hasJournalNews;
 import plugins.game.marks : MARK_REACH, route;
@@ -31,7 +33,7 @@ import plugins.game.names : NAME_CAPACITY, displayName, materialName, stationNam
 import plugins.game.notes : Note, describe;
 import plugins.game.senses : isSeeing;
 import plugins.game.signals : isSignalBlock, signalText;
-import plugins.game.turning : isSprung;
+import plugins.game.signs : writtenAt;
 import plugins.game.ui : Screen;
 import plugins.game.usables : USABLES, usableOf;
 import plugins.game.weighing : isWeighing, weightText;
@@ -120,8 +122,6 @@ string useVerb(ref const Game game, Material material) {
     MaybeIndex!uint usable = game.usableOf(material);
     if (usable.exists) {
         return USABLES[usable.value].verb;
-    } else if (game.tables.turning.isSprung(game.tables.turning.turnedInto.ptr[material.id])) {
-        return "Hold";
     } else {
         return "Use";
     }
@@ -237,7 +237,11 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
     char[NAME_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
     char[2 * LINE_CAPACITY] titled;
+    char[FINISHED_CAPACITY] finished;
     const(char)[] name = game.materialName(game.aim.material, storage[]);
+    if (game.aim.spot.exists) {
+        name = finishedName(game.loaded.materials, name, finishAt(game, game.aim.spot.value, game.aim.material), finished[]);
+    }
     char[CAP_CAPACITY] useCap;
     char[CAP_CAPACITY] mineCap;
     const(char)[] use = keyCap(controls.bindings.keys[Action.use].slice(), useCap[]);
@@ -267,6 +271,8 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
                 if (game.tables.signals.isSignalBlock(game.aim.material)) {
                     char[LINE_CAPACITY] signals;
                     name = signalTitle(name, signalText(game, game.aim.spot.value, signals[]), titled[]);
+                } else if (writtenAt(game, game.aim.spot.value).length > 0) {
+                    name = signalTitle(name, writtenAt(game, game.aim.spot.value), titled[]);
                 }
                 targetLines(hud, name, printed(buffer[], "%.*s %.*s", cast(int) use.length, use.ptr, cast(int) verb.length, verb.ptr));
                 break;
@@ -279,7 +285,7 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
 
 void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char)[] mine) {
     char[LINE_CAPACITY] buffer;
-    if (game.inventory.held() == game.tables.roles.chiselItem && game.tables.chippable.has(game.aim.material)) {
+    if (game.tables.cutters.isCutBy(game.inventory.held(), game.aim.material)) {
         targetLines(hud, name, printed(buffer[], "%.*s Cut off a piece", cast(int) mine.length, mine.ptr));
     } else if (game.isWeighing(game.aim.material)) {
         targetLines(hud, name, weightText(game, game.aim.spot.value, buffer[]));
@@ -464,8 +470,8 @@ void buildCompass(ref Hud hud, ref const Game game, float band) {
         char[LINE_CAPACITY] buffer;
         float rise = riseOf(game, route.value);
         char[NAME_CAPACITY] named;
-        const(char)[] ledName = goalTitle(game, game.led.value, named[]);
-        const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, %.0f %s", cast(int) ledName.length, ledName.ptr, game.inBlocks(route.value.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down"));
+        const(char)[] title = markTitle(game, game.leading.value, named[]);
+        const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, %.0f %s", cast(int) title.length, title.ptr, game.inBlocks(route.value.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down"));
         float wide = hud.textWidth(label) + 2 * hud.padding();
         ScreenPoint at = hud.place(Anchor.bottomRight, wide, hud.atlas.lineHeight);
         hud.rect(center.x + radius - wide, at.y, wide, hud.atlas.lineHeight, PANEL);

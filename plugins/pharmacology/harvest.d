@@ -34,6 +34,7 @@ import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt,
 import plugins.pharmacology.organism : Organism;
 import plugins.pharmacology.state : LivingReading, NAME_CAPACITY, Ripeness, Told, hasAssay, isRipened, organism, pharma, pharmacy;
 import plugins.pharmacology.strands : Hung, StrandRoot, hungAt, layStrand, relay;
+import plugins.pharmacology.taps : keepTap;
 import plugins.pharmacology.wild : cellGenes, irradiated, speciesGenes;
 
 enum float MOST_EXTRA_YIELD = 2;
@@ -73,7 +74,7 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
         if (branched.exists) {
             witherBranched(game, branched.value.organism);
         }
-        if (broken == game.pharmacy.machines.collectorBlock || game.pharmacy.habits.isLiving(broken)) {
+        if (broken == game.pharmacy.machines.collectorBlock || broken == game.pharmacy.machines.tapBlock || game.pharmacy.habits.isLiving(broken)) {
             game.world.graph.edits.dropRecord(chunk, cell);
         }
         if (!hung.exists && game.pharmacy.habits.hangingPlantOf(broken).exists && generatedMaterialAt(game, chunk, cell) == broken) {
@@ -239,6 +240,8 @@ void placed(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     Material block = stack.item.block;
     if (block == game.pharmacy.machines.collectorBlock) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(Lineage.init, game.time, cell, COLLECTOR_RECORD));
+    } else if (stack.item.kind == ItemKind.block && block == game.pharmacy.machines.tapBlock) {
+        keepTap(game, chunk, cell);
     } else if (game.pharmacy.habits.isLiving(block)) {
         placeLiving(game, chunk, cell, stack);
     } else if (stack.item.kind == ItemKind.block && game.isDrip(block)) {

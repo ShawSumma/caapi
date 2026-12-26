@@ -13,7 +13,7 @@ import contract.site : Spot;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
-import plugins.game.marks : keepHome;
+import plugins.game.marks : markStart;
 import plugins.game.notes : NOTE_CAPACITY;
 
 enum int DOWN_STEP_CELLS = 7;
@@ -82,7 +82,7 @@ bool startAtSight(ref Game game, uint index) {
     bool arrived = index < sightCount(game.world.graph) && arriveAtSight(game, index, firstArrivalOf(game, index));
     if (arrived) {
         game.mode = MovementMode.walk;
-        game.keepHome(game.characterState.position);
+        game.markStart(game.characterState.position);
     }
     return arrived;
 }

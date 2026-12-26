@@ -8,10 +8,10 @@ import plugins.game.areas : AreaId, AreaPath, Crossing, Place, PlaceKind, areaTi
 import plugins.game.beacons : BeaconSighting, sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
-import plugins.game.hud : CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, ROUTE_COLOR, WHITE, goalTitle;
-import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, keyCap;
-import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, markName, placeCode, renameMark, showWayBack, showWayTo, toggleLead, unmark, visitHome, visitMark;
-import plugins.game.marks : MARK_REACH, MOST_MARKS, markWithin;
+import plugins.game.hud : CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, ROUTE_COLOR, WHITE, markTitle;
+import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, ENTER_KEY, MARK_HERE_KEY, keyCap;
+import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, placeCode, renameMark, showWayBack, showWayTo, toggleLead, unmark, visitMark;
+import plugins.game.marks : MARK_REACH, MOST_MARKS, isStartMark, markWithin;
 import plugins.game.names : spanText;
 import plugins.game.naming : NameOwner;
 import plugins.game.overlays : inBlocks, riseOf;
@@ -23,11 +23,9 @@ enum string STARTED_HERE = "Nothing yet. You started here.";
 enum string NOT_WALKED = "Nothing yet. You have not walked between here and another place.";
 enum string HIDE_WAY = "Hide the way";
 enum string RENAME = "Rename";
-enum string REMOVE = "Remove this mark";
+enum string REMOVE = "Delete this mark";
 enum string GO_TO_MARK = "Go there";
-enum string MARK_HERE = "Add a mark here";
-enum string UNMARK_HERE = "Remove the mark here";
-enum string GO_HOME = "Go home";
+enum string MARK_HERE = "Mark where you stand";
 enum string SHOW_WAY = "Show the way";
 enum string WAY_SHOWN = "Showing the way";
 enum string OUTSIDE = "Outside any named place";
@@ -42,7 +40,7 @@ const(char)[] timesText(uint count, char[] buffer) {
 
 const(char)[] targetTitle(ref const Game game, char[] buffer) {
     if (game.areas.target.exists && game.areas.target.value.kind == PlaceKind.mark) {
-        return goalTitle(game, game.areas.target.value.index + 1, buffer);
+        return markTitle(game, game.areas.target.value.index, buffer);
     } else {
         return game.tables.areaKinds.slice().areaTitle(targetArea(game).value);
     }
@@ -136,16 +134,13 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
     if (isNaming(game, NameOwner.mark, mark)) {
         hud.row(panel, typedName(game, named[]), GOLD);
     } else {
-        heading(hud, panel, goalTitle(game, mark + 1, named[]));
+        heading(hud, panel, markTitle(game, mark, named[]));
     }
     Maybe!AreaId area = game.marks.ptr[mark].area;
     const(char)[] path = OUTSIDE;
     if (area.exists) {
         AreaPath chain = foundPathOf(game, area.value);
         path = game.tables.areaKinds.slice().pathText(chain.slice(), buffer[]);
-    }
-    if (markName(game, mark).length > 0) {
-        hud.row(panel, printed(named[], "Mark %u", mark + 1), WHITE);
     }
     hud.row(panel, path, WHITE);
     BeaconSighting seen = game.sightingOfPosition(game.marks.ptr[mark].at);
@@ -155,15 +150,17 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
         buttonRow(hud, panel, GO_TO_MARK, Maybe!UiAction.of(actOn(&visitMark, mark)));
     }
     string leading = SHOW_WAY;
-    if (game.led == MaybeIndex!uint.of(mark + 1)) {
+    if (game.leading == MaybeIndex!uint.of(mark)) {
         leading = HIDE_WAY;
     }
     buttonRow(hud, panel, leading, Maybe!UiAction.of(actOn(&toggleLead, mark)));
     buttonRow(hud, panel, RENAME, Maybe!UiAction.of(actOn(&renameMark, mark)));
-    buttonRow(hud, panel, REMOVE, Maybe!UiAction.of(actOn(&unmark, mark)));
+    if (!isStartMark(mark)) {
+        buttonRow(hud, panel, REMOVE, Maybe!UiAction.of(actOn(&unmark, mark)));
+    }
 }
 
-enum uint MOST_MAP_BUTTONS = 3;
+enum uint MOST_MAP_BUTTONS = 2;
 
 struct MapButtons {
     RowButton[MOST_MAP_BUTTONS] buttons;
@@ -181,12 +178,7 @@ struct MapButtons {
 
 MapButtons mapButtonsOf(ref const Game game) {
     MapButtons made;
-    if (game.home.exists && game.rules == Rules.creative) {
-        made.add(GO_HOME, actOn(&visitHome, 0));
-    }
-    if (game.markWithin(MARK_REACH).exists) {
-        made.add(UNMARK_HERE, actOn(&markHere, 0));
-    } else if (game.marks.length < MOST_MARKS) {
+    if (!game.markWithin(MARK_REACH).exists && game.marks.length < MOST_MARKS) {
         made.add(MARK_HERE, actOn(&markHere, 0));
     }
     UiAction closing = {kind: UiKind.close};
@@ -195,12 +187,10 @@ MapButtons mapButtonsOf(ref const Game game) {
 }
 
 const(char)[] keysHint(char[] buffer) {
-    char[CAP_CAPACITY][4] caps;
+    char[CAP_CAPACITY][2] caps;
     const(char)[] enter = keyCap(ENTER_KEY, caps[0][]);
     const(char)[] mark = keyCap(MARK_HERE_KEY, caps[1][]);
-    const(char)[] rename = keyCap(RENAME_KEY, caps[2][]);
-    const(char)[] remove = keyCap(REMOVE_KEY, caps[3][]);
-    return printed(buffer, "%.*s Show the way   %.*s Add a mark here   %.*s Rename   %.*s Remove   Wheel: zoom   Drag: move the map   Arrow keys: choose", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr, cast(int) rename.length, rename.ptr, cast(int) remove.length, remove.ptr);
+    return printed(buffer, "%.*s Show the way there   %.*s Mark where you stand", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr);
 }
 
 void buildAbout(ref Hud hud, ref const Game game, ref Panel panel, Maybe!Place place, const(AreaId)[] way, Joined joined) {

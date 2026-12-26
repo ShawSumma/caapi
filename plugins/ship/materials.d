@@ -7,19 +7,9 @@ import contract.material : Material;
 struct Materials {
     Material door;
     Material track;
-    Material plateA1;
-    Material plateA3;
-    Material plateB2;
-    Material plateP1;
-    Material handleRest;
-    Material deadLamp;
-    Material busCard;
-    Material airBoard;
-    Material stackConsole;
-    Material breakerClosed;
-    Material breakerOpen;
-    Material valveHalf;
-    Material valveFull;
+    Material lever;
+    Material wire;
+    Material signalLamp;
     Material hull;
     Material deck;
     Material rail;
@@ -43,20 +33,20 @@ struct Materials {
     Material groveLeaves;
     Material townWall;
     Material townRoof;
+    Material townPath;
+    Material townChest;
     Material pane;
     Material cloud;
     Material ringIce;
     Material carRail;
     Material car;
-    Material carDead;
     Material launchCar;
-    Material liftCard;
     List!(Material, SPINS) spinControls;
     Material haze;
     Material templeStone;
     Material templeFlame;
     List!(Material, AURORA_COLORS) auroras;
-    Material kickFrame;
+    Material roofChest;
     Material sulfurCrust;
     Material ventFire;
     Material ventBloom;
@@ -73,7 +63,7 @@ struct Materials {
 
 enum size_t CABIN_TRIMS = 3;
 enum size_t SPINS = 2;
-enum size_t AURORA_COLORS = 4;
+enum size_t AURORA_COLORS = 5;
 
 struct Trim {
     Material deck;

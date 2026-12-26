@@ -9,7 +9,7 @@ import contract.site : Cover, Site, SitePart, Span;
 import contract.tags : KindTag, RoomTag, tagNamed;
 import plugins.backrooms.rooms : SHAFT;
 import blocks = plugins.blocks.blocks;
-import plugins.blocks.subway : subwayRoomAt;
+import plugins.blocks.service : Service, belowRoomAt, serviceAt;
 import caves = plugins.caves.graph;
 import plugins.caves.routes : Entry, clearEntryAt, routeToDrain;
 import caveTables = plugins.caves.tables;
@@ -21,7 +21,7 @@ import lattice = plugins.lattice.lattice;
 import plugins.lattice.maze : hangMaze;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.weave : Rule;
-import plugins.turtle.turtle : Depth, Found, Lie, MouthAbove, Pass, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, flightAt, isTrunkLevel, isTrunkMouth, laidFlat, layLamp, lieOf, mouthAbove, nearEndOf, reversed, upwardFrom, wellSegmentOf, wholeDepthOf;
+import plugins.turtle.turtle : Depth, Drawing, Found, Lie, MouthAbove, Pass, STAIR_HEADROOM, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, centered, flightAt, isTrunkLevel, isTrunkMouth, isWellGround, laidFlat, layLamp, lieOf, lowerOf, mouthAbove, nearEndOf, reversed, rimBoxes, settled, surfaceCell, upwardFrom, wellSegmentOf, wholeDepthOf;
 import plugins.worlds.finds : findRoomOf, finds;
 import plugins.worlds.homesteads : SHELTER_SLACK, homesteadRoom, shelterAlong, standingAt;
 import plugins.worlds.ruins : isInRuin, ruins;
@@ -43,6 +43,9 @@ enum uint BOTTOM_ROCK_AREA = tagNamed("worlds:bottom-rock-area");
 enum uint RUIN_AREA = tagNamed("worlds:ruin-area");
 enum uint TEMPLE_AREA = tagNamed("worlds:temple-area");
 enum double BOTTOM_ROCK_EDGES = 1;
+enum string BOOK_VOID_LOOK = "library:endless";
+enum int SHAFT_HALF = 2;
+enum double HANGING_CLEAR = 40;
 
 void sink(const(Declare)* declare, ref const Land land) {
     const(Worlds)* worlds = land.worlds;
@@ -66,9 +69,9 @@ void sink(const(Declare)* declare, ref const Land land) {
         declare.crust(declare, library, Thickness.thick, tuning.libraryCrust);
         declare.crust(declare, KindTag.of(worlds.library.stacks.tag), Thickness.thick, tuning.libraryCrust);
         declare.abyss(declare, library, tuning.libraryAbyss);
-        lattice.deepen(declare, library, worlds.lattice);
+        declare.under(declare, library, BOOK_VOID_LOOK, LookBelow.crust, 0, worlds.lattice.tuning.loadRadius);
     }
-    hangMaze(declare, lattice.MAZE_TAG);
+    hangMaze(declare, lattice.MAZE_TAG, tuning.rootAbyss - tuning.mazeEdges);
 }
 
 void sinkGround(const(Declare)* declare, ref const GroundRule rule, ref const Worlds worlds) {
@@ -98,6 +101,24 @@ void deepen(const(Declare)* declare, KindTag ground, ref const Worlds worlds) {
     }
 }
 
+blocks.Root cityRootOf(const(Api)* api, ref const Risen risen, ref const Worlds worlds) {
+    const(blocks.Blocks)* city = &worlds.groundTables.city;
+    if (risen.hasRisen) {
+        return blocks.risenRootAt(Turtle(api, risen.foot), risen, risen.tag.value, Connection.rolled(&city.connector), city);
+    } else {
+        return blocks.rootless(Connection.rolled(&city.connector), city);
+    }
+}
+
+bool isHollowed(Turtle ground, ref const Risen risen, ref const Worlds worlds) {
+    if (risen.tag != CITY_TAG) {
+        return false;
+    } else {
+        blocks.Root root = cityRootOf(ground.api, risen, worlds);
+        return serviceAt(ground, root) == Service.breach;
+    }
+}
+
 RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
     const(Worlds)* worlds = land.worlds;
@@ -105,9 +126,8 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
     Turtle at = nearEndOf(start);
     RoomTag subway;
     if (risen.tag == CITY_TAG) {
-        const(blocks.Blocks)* city = &worlds.groundTables.city;
-        blocks.Root root = blocks.risenRootAt(Turtle(api, risen.foot), *risen, risen.tag.value, Connection.rolled(&city.connector), city);
-        subway = subwayRoomAt(at, root);
+        blocks.Root root = cityRootOf(api, *risen, *worlds);
+        subway = belowRoomAt(at, root);
     }
     if (risen.tag == escher.ESCHER_TAG) {
         return escher.roomAt(start, *risen, escher.Root(0, &worlds.escher));
@@ -121,7 +141,7 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
         Lie lie = lieOf(start);
         Below below = belowOf(start, lie);
         RoomTag found;
-        if (below.found == Found.some) {
+        if (below.found == Found.some && !isHollowed(below.ground, *risen, *worlds)) {
             caves.Memo memo;
             caves.Bed bed = caves.Bed.ofGround(&land.root, *risen, &memo);
             found = findRoomOf(below.ground, below.corner, below.depth, bed, worlds.finds);
@@ -229,7 +249,7 @@ Below belowPost(Turtle post, double height, double edge) {
 
 void findsBelow(Turtle start, Lie lie, ref const Land land, ref const Risen risen) {
     Below below = belowOf(start, lie);
-    if (below.found == Found.some) {
+    if (below.found == Found.some && !isHollowed(below.ground, risen, *land.worlds)) {
         caves.Memo memo;
         caves.Bed bed = caves.Bed.ofGround(&land.root, risen, &memo);
         finds(below.ground, below.corner, below.depth, bed, land.worlds.finds);
@@ -309,6 +329,43 @@ void mouthMark(Turtle start, Lie lie, ref const Fixtures fixtures) {
     }
 }
 
+bool isByHangingGround(Turtle end) {
+    Drawing pen = end.openPen();
+    return pen.relief() == 0 && pen.overLand() > -HANGING_CLEAR;
+}
+
+bool isMazeVertex(Turtle ground) {
+    return ground.probeRising() == lattice.MAZE_TAG && isWellGround(ground.probeRelief());
+}
+
+void mazeShaft(Turtle start, Lie lie, ref const Worlds worlds) {
+    Below below = belowOf(start, lie);
+    if (below.found == Found.some && below.depth < worlds.tuning.mazeEdges && isMazeVertex(below.ground)) {
+        Turtle line = settled(below.ground.pitchUp()).forward(-below.depth);
+        int cells = line.edgeCells();
+        int top = lowerOf(surfaceCell(below.ground.probeRelief()) + below.depth * cells + 1, -1);
+        line.paint(Material.none, boxOf(centered(SHAFT_HALF), centered(SHAFT_HALF), Span(-cells, top)));
+        line.paint(worlds.fixtures.ladder, boxOf(at(0), at(0), Span(-cells, top)));
+    }
+    MouthAbove mouth = mouthAbove(start, lie);
+    if (mouth.found == Found.some && isMazeVertex(mouth.up.pitchDown())) {
+        Turtle line = settled(mouth.up);
+        int surface = surfaceCell(mouth.up.probeRelief());
+        if (surface >= 0) {
+            Span through = Span(0, surface + STAIR_HEADROOM);
+            line.paint(Material.none, boxOf(centered(SHAFT_HALF), centered(SHAFT_HALF), through));
+            line.paint(worlds.fixtures.ladder, boxOf(at(0), at(0), Span(0, surface + 1)));
+            Span rim = centered(SHAFT_HALF + 1);
+            foreach (box; rimBoxes(rim, rim, Span(0, surface + 1))) {
+                line.paint(worlds.fixtures.cairn, box);
+            }
+            foreach (x; [rim.low, rim.high]) {
+                line.paint(worlds.fixtures.watchLamp, boxOf(at(x), at(x), at(surface + 2)));
+            }
+        }
+    }
+}
+
 void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)* data, Pass pass) {
     const(Land)* land = &dataOf!Land(data);
     const(Worlds)* worlds = land.worlds;
@@ -317,7 +374,9 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
     double abyss = abyssUnder(*risen, *worlds);
     KindTag stacks = KindTag.of(worlds.library.stacks.tag);
     if (!worlds.library.isIn(*risen)) {
-        voidOf(start, lie, abyss, worlds.voids.world, pass);
+        if (!isByHangingGround(start) && !isByHangingGround(start.forward(1))) {
+            voidOf(start, lie, abyss, worlds.voids.world, pass);
+        }
         trunkMark(start, lie, pass, worlds.fixtures);
         ruins(start, pass, *worlds);
         final switch (pass) {
@@ -336,6 +395,7 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
         temples(start, pass, *worlds);
         final switch (pass) {
             case Pass.paint:
+                mazeShaft(start, lie, *worlds);
                 shelterAlong(start, lie, *land);
                 trailAlong(start, lie, *land);
                 standingAt(start, lie, *land);

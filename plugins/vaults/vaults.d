@@ -13,7 +13,7 @@ import plugins.carve.carve : Cell3, Choice, Slab, emit;
 import plugins.carve.geometry : Folded, Point, QUARTER, Space, UPPER_COLUMN_REACH, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
 import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
-import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, signedKleinOf, unitOf, upright;
+import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, probeTaken, signedKleinOf, unitOf, upright;
 
 enum string LOOK = "vaults:look";
 
@@ -162,9 +162,8 @@ void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&vaultsIn(data).connector));
 }
 
-Clearing clearingAt(Turtle corner) {
-    bool clear = corner.probeRising().exists;
-    if (clear) {
+Clearing clearingAt(Turtle corner, ref const Risen risen) {
+    if (probeTaken(corner, risen)) {
         return Clearing.clear;
     } else {
         bool port = corner.probePort();
@@ -763,7 +762,7 @@ void hall(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
     Room made = roomOf(corners, space, *vaultsIn(data));
     Clearing[FACE_CORNERS] clearings;
     foreach (index, corner; corners) {
-        clearings[index] = clearingAt(corner);
+        clearings[index] = clearingAt(corner, *risen);
     }
     Column!(FLOOR - CRYPT_DEPTH - 1 - FOUNDATION, TOP) lower;
     Column!(0, 2 * QUARTER - 1) upper;

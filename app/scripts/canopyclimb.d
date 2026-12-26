@@ -29,7 +29,6 @@ import plugins.grounds.grounds : WILD_TAG;
 enum string CANOPY_SIGHT = "Canopy";
 enum float CANOPY_LEAST_EDGES = 1;
 enum float PULL_ALONG = 0.99f;
-enum double LOOK_BACK = 180;
 
 void startAtCanopy(ref Script world) {
     world.defaultWorld();
@@ -41,7 +40,6 @@ void inWorlds(ref Script view) {
     startAtCanopy(view);
     if (!view.isFailed) {
         view.wait(walk.LANDING_SECONDS);
-        view.look(degrees(LOOK_BACK), degrees(0));
         loadAround(view);
         view.step();
     }

@@ -104,6 +104,13 @@ enum Limb : ubyte {
     built,
     filled,
     leafy,
+    overgrown,
+}
+
+enum Profile : ubyte {
+    round,
+    domed,
+    capped,
 }
 
 enum Spin : ubyte {

@@ -2,10 +2,10 @@ module plugins.game.signals;
 
 import base.array : Array;
 import base.bits : Bits;
-import base.hashmap : HashMap;
+import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : enumNamed;
-import base.numbers : clamped;
+import base.numbers : clamped, lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.world : Placement;
@@ -23,7 +23,7 @@ import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : Label;
 import plugins.game.pipes : parcelAt;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signallang : FIRST_ITEM_SIGNAL, Line, LineState, Reading, Readings, Signal, assignmentOf, conditionOf, itemLineOf, resultOf, signalName, signalOfItem;
+import plugins.game.signallang : FIRST_ITEM_SIGNAL, Line, LineState, Reading, Readings, Signal, conditionOf, firstEqualsIn, itemLineOf, resultOf, ruleOf, signalName, signalOfItem, trimmed;
 import plugins.game.storage : chestAt;
 import plugins.game.turning : restingForm, targetedBy;
 
@@ -70,8 +70,11 @@ enum Playing : ubyte {
 
 struct SignalBlock {
     BlockSpot at;
+    Label[PROGRAM_LINES] sent;
     Label[PROGRAM_LINES] text;
+    Label[PROGRAM_LINES] when;
     Line[PROGRAM_LINES] lines;
+    Line[PROGRAM_LINES] conditions;
     Maybe!BlockSpot[SIDES] beside;
     MaybeIndex!uint[SIDES] joins;
     MaybeIndex!uint network;
@@ -89,6 +92,9 @@ struct SignalBlock {
     void release() {
         foreach (ref line; lines) {
             line.release();
+        }
+        foreach (ref condition; conditions) {
+            condition.release();
         }
         output.release();
         passed.release();
@@ -224,8 +230,10 @@ bool isNamedOnly(SignalPart part, uint line) {
 void readLines(ref const Game game, ref SignalBlock block) {
     foreach (index; 0 .. PROGRAM_LINES) {
         block.lines[index].release();
+        block.conditions[index].release();
+        block.conditions[index] = conditionOf(game, block.when[index].slice());
         if (block.part == SignalPart.logic) {
-            block.lines[index] = assignmentOf(game, block.text[index].slice());
+            block.lines[index] = ruleOf(game, block.sent[index].slice(), block.text[index].slice());
         } else if (isNamedOnly(block.part, index)) {
             block.lines[index] = itemLineOf(game, block.text[index].slice());
         } else {
@@ -244,6 +252,33 @@ void keepSignalBlock(ref Game game, BlockSpot at, Material placed) {
         game.signals.blocks.append(made);
     }
     game.signals.wired = false;
+}
+
+void adoptCircuit(ref Game game, BlockSpot from) {
+    HashMap!(BlockSpot, Present) seen;
+    Array!BlockSpot reached;
+    seen.insert(from, Present.init);
+    reached.append(from);
+    size_t next = 0;
+    while (next < reached.length) {
+        BlockSpot at = reached.ptr[next];
+        Maybe!Material shown = game.materialAt(at.chunk, at.cell);
+        if (shown.exists && game.tables.signals.isKeptWhenSet(shown.value)) {
+            if (game.signals.blockAt.find(at) is null) {
+                keepSignalBlock(game, at, shown.value);
+            }
+            foreach (direction; DIRECTIONS) {
+                Maybe!Held beside = game.heldBeside(Placement(at.chunk, coordsOfBlock(game, at)), direction);
+                if (beside.exists && game.tables.signals.isKeptWhenSet(beside.value.material) && seen.find(spotOf(game, beside.value.at)) is null && reached.length < MOST_SIGNAL_BLOCKS) {
+                    seen.insert(spotOf(game, beside.value.at), Present.init);
+                    reached.append(spotOf(game, beside.value.at));
+                }
+            }
+        }
+        next += 1;
+    }
+    seen.release();
+    reached.release();
 }
 
 void dropSignalBlock(ref Game game, uint index) {
@@ -462,6 +497,19 @@ Touching wiresTouched(ref const Game game, ref const SignalBlock block) {
     return touching;
 }
 
+Touching networksOn(ref const Game game, ref const SignalBlock block, Material wire) {
+    Touching touching;
+    foreach (join; block.joins) {
+        if (game.signals.wired && join.exists) {
+            const(SignalBlock)* beside = &game.signals.blocks.ptr[join.value];
+            if (beside.shown == wire && beside.network.exists) {
+                touching.add(beside.network.value);
+            }
+        }
+    }
+    return touching;
+}
+
 bool hasSignal(ref const Game game, ref const SignalBlock block) {
     return networksRead(game, block).count > 0;
 }
@@ -591,14 +639,30 @@ void think(ref Game game, ref SignalBlock block) {
         }
     }
     block.output.items.clear();
-    foreach (ref line; block.lines) {
-        if (line.state == LineState.works) {
+    foreach (index, ref line; block.lines) {
+        if (line.state == LineState.works && isMet(block.conditions[index], known)) {
             int made = resultOf(line, known);
             known.set(line.target, made);
             block.output.set(line.target, made);
         }
     }
+    foreach (ref line; block.lines) {
+        if (line.state == LineState.works && !block.output.has(line.target)) {
+            block.output.set(line.target, 0);
+        }
+    }
     known.release();
+}
+
+bool isMet(ref const Line condition, ref const Readings known) {
+    final switch (condition.state) {
+        case LineState.empty:
+            return true;
+        case LineState.wrong:
+            return false;
+        case LineState.works:
+            return resultOf(condition, known) != 0;
+    }
 }
 
 bool holds(ref const Game game, ref const SignalBlock block, uint line) {
@@ -795,7 +859,46 @@ void keepLine(ref Game game, uint line, Label text) {
     const(uint)* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
     if (found !is null) {
         SignalBlock* block = &game.signals.blocks.ptr[*found];
-        block.text[line] = text;
+        if (block.part == SignalPart.logic) {
+            const(char)[] whole = text.slice();
+            size_t equals = firstEqualsIn(whole);
+            block.sent[line] = Label.of(trimmed(whole[0 .. equals]));
+            block.text[line] = Label.of(trimmed(whole[lowerOf(equals + 1, whole.length) .. $]));
+        } else {
+            block.text[line] = text;
+        }
+        readLines(game, *block);
+    }
+}
+
+enum RulePart : ubyte {
+    sent,
+    worth,
+    when,
+}
+
+enum uint RULE_PARTS = RulePart.max + 1;
+
+uint fieldOf(uint line, RulePart part) {
+    return line * RULE_PARTS + part;
+}
+
+ref inout(Label) fieldIn(ref inout SignalBlock block, uint field) {
+    final switch (cast(RulePart)(field % RULE_PARTS)) {
+        case RulePart.sent:
+            return block.sent[field / RULE_PARTS];
+        case RulePart.worth:
+            return block.text[field / RULE_PARTS];
+        case RulePart.when:
+            return block.when[field / RULE_PARTS];
+    }
+}
+
+void keepField(ref Game game, uint field, Label text) {
+    const(uint)* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
+    if (found !is null) {
+        SignalBlock* block = &game.signals.blocks.ptr[*found];
+        fieldIn(*block, field) = Label.of(trimmed(text.slice()));
         readLines(game, *block);
     }
 }
@@ -825,8 +928,8 @@ void writeSignals(ref const Game game, ref Writer writer) {
         writer.put(block.part);
         writer.put(block.playing);
         writer.put(block.beside);
-        foreach (ref text; block.text) {
-            writer.put(text);
+        foreach (field; 0 .. PROGRAM_LINES * RULE_PARTS) {
+            writer.put(fieldIn(block, field));
         }
         uint made = cast(uint) block.output.items.length;
         writer.put(made);
@@ -851,8 +954,8 @@ void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         SignalBlock block;
         uint made;
         whole = reader.take(block.at) && reader.take(block.part) && reader.take(block.playing) && block.playing <= Playing.max && reader.take(block.beside);
-        foreach (ref text; block.text) {
-            whole = whole && reader.take(text);
+        foreach (field; 0 .. PROGRAM_LINES * RULE_PARTS) {
+            whole = whole && reader.take(fieldIn(block, field));
         }
         whole = whole && reader.take(made);
         uint read = 0;
@@ -961,7 +1064,7 @@ void signalBroke(ref Game game, ref Inventory, BlockSpot at, Material) {
 
 void signalPlaced(ref Game game, BlockSpot at, Material placed) {
     if (game.tables.signals.isKeptWhenSet(placed)) {
-        keepSignalBlock(game, at, placed);
+        adoptCircuit(game, at);
     }
 }
 

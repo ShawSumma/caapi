@@ -4,7 +4,7 @@ import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
 import contract.api : Api, Structure;
 import contract.grounds : Risen;
 import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
+import contract.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Profile, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
 import contract.tags : KindTag, RoomTag, TAG_MIX;
 import plugins.turtle.lorentz : minkowski;
 
@@ -65,7 +65,7 @@ pragma(inline, true) double unitOf(ulong hash, ulong salt) {
     return (hashed(hash, salt) >> UNIT_SHIFT) / cast(double) UNIT_STEPS;
 }
 
-double between(ulong hash, ulong salt, double low, double high) {
+double between()(ulong hash, ulong salt, double low, double high) {
     return low + (high - low) * unitOf(hash, salt);
 }
 
@@ -334,6 +334,25 @@ enum Side : ubyte {
 }
 
 immutable Side[4] SIDES = [Side.xLow, Side.yLow, Side.xHigh, Side.yHigh];
+
+struct Facing {
+    Turtle frame;
+    Span xs;
+    Span ys;
+}
+
+Facing facingOf(Turtle quarter, Span xs, Span ys, Side door) {
+    final switch (door) {
+        case Side.yLow:
+            return Facing(quarter, xs, ys);
+        case Side.xLow:
+            return Facing(quarter.rollRight(), negated(ys), xs);
+        case Side.xHigh:
+            return Facing(quarter.rollLeft(), ys, negated(xs));
+        case Side.yHigh:
+            return Facing(quarter.rollRight().rollRight(), negated(xs), negated(ys));
+    }
+}
 
 Box line(Along along, Span span, Span z) {
     if (along == Along.x) {
@@ -1244,6 +1263,10 @@ struct Drawing {
         return api.penClearance(api, pen);
     }
 
+    double fromFoot() const {
+        return api.penFromFoot(api, pen);
+    }
+
     double relief() const {
         return api.penRelief(api, pen);
     }
@@ -1261,18 +1284,26 @@ struct Drawing {
     }
 
     Drawing limb(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.solid);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.solid, Profile.round);
         return forward(cells);
     }
 
     Drawing limbBuilt(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.built);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.built, Profile.round);
         return forward(cells);
     }
 
     Drawing limbFilled(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.filled);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.filled, Profile.round);
         return forward(cells);
+    }
+
+    void dome(Material material, double radius, double height, Limb limb) const {
+        api.limb(api, pen, material, height, radius, radius, limb, Profile.domed);
+    }
+
+    void disc(Material material, double thickness, double fromRadius, double toRadius, Limb limb) const {
+        api.limb(api, pen, material, thickness, fromRadius, toRadius, limb, Profile.capped);
     }
 
     Drawing limbBoxed(Material material, double cells, Section section) const {
@@ -1289,7 +1320,7 @@ struct Drawing {
     }
 
     void leaves(Material material, double radius) const {
-        api.limb(api, pen, material, 0, radius, radius, Limb.leafy);
+        api.limb(api, pen, material, 0, radius, radius, Limb.leafy, Profile.round);
     }
 
     double rollUnit() const {

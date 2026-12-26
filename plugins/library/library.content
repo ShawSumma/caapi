@@ -10,6 +10,8 @@ extend connector-materials connector:materials {
 
 look look { glow: #f0dcb4, strength: 1.2, glows-from: -3, glows-to: 3 }
 
+look endless { glow: #c9b48c, strength: 0.35, glows-from: -14, glows-to: 2 }
+
 area library-area { title: "Library", ground: library:library }
 area stacks-area { title: "Library stacks", within -> library-area }
 area copy-room-area { title: "Copy room", within -> stacks-area }
@@ -46,7 +48,7 @@ library-materials materials {
     weight -> base:steel
     placed -> base:ferric-sandstone
     tallies -> [tally-none tally-once tally-twice tally-thrice]
-    floors -> [base:wood-planks base:spruce-wood base:marble base:wool-carpet]
+    floors -> [base:wood-planks base:spruce-wood base:marble base:dyed-carpet]
     books -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
     rooms -> [
         timber-room
@@ -77,7 +79,7 @@ library-void void-materials {
     step -> base:wood-planks
     lamp -> base:light-panel
     star -> base:light-panel
-    decks -> [base:wood-planks base:marble base:wool-carpet]
+    decks -> [base:wood-planks base:marble base:dyed-carpet]
     books -> [cloth-books linen-books leather-books vellum-books calfskin-books paper-books buckram-books]
     rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
@@ -100,7 +102,7 @@ group books {
 }
 
 recipe burn-books { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> books { count: 3 } }
-recipe unbind-books { seconds: 1, at -> game:workbench-station, produces -> base:wool-carpet, consumes -> books { count: 3 } }
+recipe unbind-books { seconds: 1, at -> game:workbench-station, produces -> base:carpet, consumes -> books { count: 3 } }
 
 library-room timber-room {
     level: main
@@ -250,7 +252,7 @@ material collation-plate {
     unbreakable
 }
 
-material stacks-notice { title: "sign: copy room, down these stairs", lettering: "COPY ROOM", ink: #2c1c10, color: #d6c48c, grain: 0.06, glows, unbreakable }
+material stacks-notice { title: "sign", lettering: "COPY ROOM", ink: #2c1c10, color: #d6c48c, grain: 0.06, glows, break-seconds: 0.5, unsignaled -> game:sign }
 
 insight the-copy-room {
     title: "The copy room"
@@ -273,8 +275,8 @@ library-room reading-room {
         { material -> base:spruce-wood, x: 1, y: 1, wide: 7, tall: 3 }
         { x: 1, y: 1, wide: 7, z: 2 }
         { material -> base:oak-wood, x: 3, y: 4, wide: 3 }
-        { material -> base:wool-carpet, x: 2, y: 4 }
-        { material -> base:wool-carpet, x: 6, y: 4 }
+        { material -> base:dyed-carpet, x: 2, y: 4 }
+        { material -> base:dyed-carpet, x: 6, y: 4 }
         pamphlet
     ]
 }
@@ -282,7 +284,7 @@ library-room reading-room {
 library-room childrens-corner {
     level: main
     wall -> base:plaster
-    floor -> base:wool-carpet
+    floor -> base:dyed-carpet
     light -> base:light-panel
     pieces -> [
         { x: 1, y: 1, wide: 7 }

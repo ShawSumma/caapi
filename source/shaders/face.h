@@ -9,6 +9,7 @@ const uint REVERSED_BIT = 1u << 2u;
 const uint MATERIAL_MASK = 0xFFu;
 const uint WINDOW_SHIFT = 16u;
 const uint WINDOW_MASK = 0xFFu;
+const uint SIGN_SHIFT = 24u;
 const uint COARSE_BIT = 1u << 4u;
 const uint COARSE_SIZE = 2u;
 const uint WATER_SHIFT = 5u;
@@ -101,6 +102,10 @@ uint face_material(Face face) {
 
 uint face_window(Face face) {
     return (face.material_window >> WINDOW_SHIFT) & WINDOW_MASK;
+}
+
+uint face_sign(Face face) {
+    return face.material_window >> SIGN_SHIFT;
 }
 
 bool is_lettered(Face face) {

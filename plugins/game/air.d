@@ -27,11 +27,6 @@ import plugins.crafting.crafting : Station;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game, Held;
-import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
-import plugins.game.input : CLOSE_LABEL;
-import plugins.game.roles : AIR_BOARD_ROLE, blocksFilling;
-import plugins.game.ui : UiAction, UiKind;
-import plugins.game.widgets : actOn, buttonRow, titled;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
 enum float VAPOR_REACH_BLOCKS = 8;
@@ -44,7 +39,6 @@ struct Air {
     float helium = 0;
     float burn = 1;
     float radiation = 0;
-    float fabricated = 0;
     float vapor = 0;
     float catalysis = 0;
     float flood = 0;
@@ -77,7 +71,6 @@ struct Atmosphere {
     Array!Fire fires;
     Array!float ventings;
     MaterialSet venting;
-    MaterialSet boards;
 }
 
 struct CellReading {
@@ -86,41 +79,22 @@ struct CellReading {
     float residual;
 }
 
-struct BoardReading {
-    float oxygen;
-    float helium;
-    float nitrogen;
-}
-
 CellReading cellReadingOf(Air air) {
     return CellReading(air.pressure, air.oxygen, 1 - air.oxygen);
 }
 
-BoardReading boardReadingOf(Air air) {
-    return BoardReading(air.oxygen, air.helium - air.fabricated, 1 - air.oxygen - air.helium + air.fabricated);
-}
-
-bool isLyingAir(Air air) {
-    return air.fabricated > 0;
-}
-
-bool isAirBoard(ref const Atmosphere atmosphere, Material material) {
-    return atmosphere.boards.has(material);
-}
-
 AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
     ContentRef at = ContentRef(node, Holder.node);
-    Air air = Air(cast(float) graph.number(at, "pressure"), cast(float) graph.number(at, "oxygen"), cast(float) graph.number(at, "helium"), cast(float) graph.number(at, "burn"), cast(float) graph.number(at, "radiation"), cast(float) graph.number(at, "fabricated"), cast(float) graph.number(at, "vapor"), cast(float) graph.number(at, "catalysis"));
-    if (air.oxygen + air.helium > 1 || air.fabricated > air.helium) {
+    Air air = Air(cast(float) graph.number(at, "pressure"), cast(float) graph.number(at, "oxygen"), cast(float) graph.number(at, "helium"), cast(float) graph.number(at, "burn"), cast(float) graph.number(at, "radiation"),cast(float) graph.number(at, "vapor"), cast(float) graph.number(at, "catalysis"));
+    if (air.oxygen + air.helium > 1) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Air '%.*s': oxygen and helium add up to more than 1, or fabricated is more than helium.", cast(int) name.length, name.ptr));
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Air '%.*s': oxygen and helium add up to more than 1.", cast(int) name.length, name.ptr));
     }
     return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress, cast(float) graph.number(at, "thins"));
 }
 
 void buildAir(ref ContentGraph graph, ref const Palette palette, ref Atmosphere made) {
-    made.boards = blocksFilling(graph, AIR_BOARD_ROLE);
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
@@ -394,23 +368,6 @@ float paceOf(ref const Game game, Station station) {
 
 bool isUnlit(ref const Game game, Station station) {
     return game.isUnlitIn(airAround(game), station);
-}
-
-void buildAirBoard(ref Hud hud, ref const Game game, Box area) {
-    UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "Air board", CLOSE_LABEL, closing);
-    Panel panel = hud.scrollPanel(content, Column.first);
-    BoardReading reading = boardReadingOf(airAround(game));
-    char[LINE_CAPACITY] buffer;
-    hud.row(panel, printed(buffer[], "Oxygen: %.0f%%", 100.0 * reading.oxygen), WHITE);
-    hud.row(panel, printed(buffer[], "Helium: %.0f%%", 100.0 * reading.helium), WHITE);
-    hud.row(panel, printed(buffer[], "Nitrogen: %.0f%%", 100.0 * reading.nitrogen), WHITE);
-    hud.row(panel, "Nitrogen rises by 0.3% a year.", DIM);
-    if (hasAirCell(game)) {
-        CellReading cell = cellReadingOf(airAround(game));
-        hud.row(panel, printed(buffer[], "Your own reading: %.0f%% oxygen, %.0f%% other gas", 100.0 * cell.oxygen, 100.0 * cell.residual), DIM);
-    }
-    hud.closeScroll(panel, content, Column.first);
 }
 
 bool hasAirCell(ref const Game game) {

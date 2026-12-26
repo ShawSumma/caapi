@@ -10,7 +10,7 @@ import base.stdio : printed;
 import base.units : Ratio;
 import client.drawing : HudVertex, MOST_VERTICES, Marker, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
-import common.material : ByteColor;
+import common.material : ByteColor, tinted;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import plugins.crafting.crafting : Product, Recipe, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Stack;
@@ -21,10 +21,12 @@ import plugins.game.clones : Clone;
 import plugins.game.config : ClientConfig;
 import plugins.game.crafts : CraftKind, Crafting;
 import plugins.game.disk : DiskPoint, DiskReach, buildPoincareDisk;
+import plugins.game.finishing : finishedName;
 import plugins.game.game : Game, MOST_NOTES;
 import plugins.game.guide : GuideShown, buildQuestPanel;
 import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
 import plugins.game.input : CAP_CLOSES, CAP_OPENS, Controls, keyCap;
+import plugins.game.marks : START_TITLE, isStartMark;
 import plugins.game.names : NAME_CAPACITY, itemName, rewardTitle;
 import plugins.game.overlays : buildCarried, buildCold, buildCompass, buildCrafting, buildEffects, buildHotbar, buildMiningRing, buildMode, buildNotes, buildRecording, buildTarget, buildToast, buildUnseen;
 import plugins.game.screens : ScreenBuild, buildScreen;
@@ -51,6 +53,7 @@ enum size_t COUNT_LABEL_CAPACITY = 12;
 enum float BAR_BACK_SHARE = 0.25f;
 enum float BAR_INSET_SHARE = 0.2f;
 enum size_t LINE_CAPACITY = 128;
+enum size_t FINISHED_CAPACITY = 3 * NAME_CAPACITY;
 enum uint MOST_NOTE_LINES = 3;
 enum float NEEDLE_THICKNESS = 1.5f;
 enum uint STRIP_CELLS = 16;
@@ -73,9 +76,8 @@ enum uint RED = rgba(240, 110, 90, 255);
 enum uint TRASH = rgba(150, 36, 30, 245);
 enum uint DIM = rgba(170, 175, 185, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
-enum uint KEY_CAP = rgba(62, 72, 98, 255);
 enum float CAP_INSET_SHARE = 0.4f;
-enum float CAP_RIM_SHARE = 0.55f;
+enum float CAP_LINE_SHARE = 0.55f;
 enum float STRAY_SLACK = 1.5f;
 
 struct Display {
@@ -84,6 +86,8 @@ struct Display {
     const(char)[] function(ref const Game game, ref const Stack stack, char[] buffer) strain;
     bool function(ref Hud hud, ref const Game game, Box content, Station station) station;
     void function(ref Hud hud, ref const Game game, ref Panel panel, uint slot) surroundings;
+    const(char)[] function(ulong[2] compound, char[] buffer) compoundName;
+    const(char)[] function(ref const Game game, ulong[2] compound, char[] buffer) compoundTold;
 }
 
 uint rgba(uint r, uint g, uint b, uint a) {
@@ -121,6 +125,10 @@ uint letterColor(ushort letter) {
     return markColor(cast(uint)(letter * LETTER_COLOR_MULTIPLIER));
 }
 
+uint compoundColor(ulong[2] compound) {
+    return markColor(cast(uint) SplitMix(compound[0] ^ SplitMix(compound[1]).next()).next());
+}
+
 uint strainColor(Lineage genes) {
     ulong mixed = 0;
     foreach (seed; genes.seeds) {
@@ -139,14 +147,23 @@ void geneStrip(ref Hud hud, float x, float y, float cell, Lineage genes) {
 const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
     char[NAME_CAPACITY] storage;
     char[NAME_CAPACITY] strainStorage;
-    const(char)[] name = itemName(game, stack.item, storage[]);
+    char[FINISHED_CAPACITY] finished;
+    const(char)[] name = finishedName(game.loaded.materials, itemName(game, stack.item, storage[]), stack.finish, finished[]);
     const(char)[] strain;
     foreach (ref display; game.linkage.displays) {
         if (stack.strainCount > 0 && strain.length == 0) {
             strain = display.strain(game, stack, strainStorage[]);
         }
     }
-    if (stack.tape.exists && game.tapes.ptr[stack.tape.value].weight.exists) {
+    const(char)[] compound;
+    foreach (ref display; game.linkage.displays) {
+        if (stack.isFilled && compound.length == 0) {
+            compound = display.compoundName(stack.compound, strainStorage[]);
+        }
+    }
+    if (compound.length > 0) {
+        return printed(buffer, "%.*s of %.*s", cast(int) name.length, name.ptr, cast(int) compound.length, compound.ptr);
+    } else if (stack.tape.exists && game.tapes.ptr[stack.tape.value].weight.exists) {
         return printed(buffer, "Recorded %.*s, made at %.1f g", cast(int) name.length, name.ptr, cast(double) game.tapes.ptr[stack.tape.value].weight.value.value);
     } else if (stack.tape.exists && game.tapes.ptr[stack.tape.value].copies > 0) {
         return printed(buffer, "Recorded %.*s, copy %u", cast(int) name.length, name.ptr, game.tapes.ptr[stack.tape.value].copies);
@@ -189,11 +206,11 @@ void craftIcon(ref Hud hud, ref const Game game, Box box, ref const Crafting cra
     }
 }
 
-const(char)[] goalTitle(ref const Game game, uint index, char[] buffer) {
-    if (index == 0) {
-        return "Home";
-    } else if (game.marks.ptr[index - 1].name.length > 0) {
-        return printed(buffer, "%.*s", cast(int) game.marks.ptr[index - 1].name.length, game.marks.ptr[index - 1].name.text.ptr);
+const(char)[] markTitle(ref const Game game, uint index, char[] buffer) {
+    if (game.marks.ptr[index].name.length > 0) {
+        return printed(buffer, "%.*s", cast(int) game.marks.ptr[index].name.length, game.marks.ptr[index].name.text.ptr);
+    } else if (isStartMark(index)) {
+        return START_TITLE;
     } else {
         return printed(buffer, "Mark %u", index);
     }
@@ -285,6 +302,11 @@ enum Column : ubyte {
     second,
 }
 
+enum Lettering : ubyte {
+    sentence,
+    exact,
+}
+
 enum Pointing : ubyte {
     unknown,
     known,
@@ -292,6 +314,7 @@ enum Pointing : ubyte {
 
 enum uint COLUMN_COUNT = Column.max + 1;
 enum uint WHEEL_ROWS = 3;
+enum float SCROLL_BAR_SCALES = 4;
 enum float ZOOM_STEP = 1.2f;
 enum float LEAST_MAP_ZOOM = 0.3f;
 enum float MOST_MAP_ZOOM = 2;
@@ -300,6 +323,20 @@ struct Scrolled {
     Box box = Box(0, 0, 0, 0);
     uint above;
     uint below;
+    uint shown;
+
+    uint total() const {
+        return above + shown + below;
+    }
+
+    void drawTo(float y) {
+        uint all = total();
+        if (all > shown && box.h > 0) {
+            float middle = (y - box.y) / box.h * all - shown / 2.0f;
+            above = cast(uint) clamped(roundf(middle), 0.0f, cast(float)(all - shown));
+            below = all - shown - above;
+        }
+    }
 }
 
 struct Panning {
@@ -403,6 +440,7 @@ struct Hud {
     Scrolled[COLUMN_COUNT] scrolled;
     Panning panning;
     Maybe!Dragging dragging;
+    Maybe!Column drawn;
     ScreenPoint cursor = ScreenPoint(0, 0);
     float width = 0;
     float height = 0;
@@ -495,9 +533,7 @@ struct Hud {
 
     void keyCapBehind(float pen, float top, size_t characters, uint color) {
         float inset = floorf(atlas.advance * CAP_INSET_SHARE);
-        Box cap = Box(pen + inset, floorf(top), characters * atlas.advance - 2 * inset, atlas.lineHeight);
-        rect(cap.x, cap.y, cap.w, cap.h, (KEY_CAP & 0x00FFFFFF) | (color & 0xFF000000));
-        outline(cap, scale, faded(color, CAP_RIM_SHARE));
+        rect(pen + inset, floorf(top) + atlas.lineHeight - scale, characters * atlas.advance - 2 * inset, scale, faded(color, CAP_LINE_SHARE));
     }
 
     void opening(float x, float top, const(char)[] line, uint color) {
@@ -683,7 +719,12 @@ struct Hud {
     }
 
     float scrollBar() const {
-        return 2 * scale;
+        return SCROLL_BAR_SCALES * scale;
+    }
+
+    Box barOf(Column column) const {
+        Box box = scrolled[column].box;
+        return Box(box.x + box.w - scrollBar() - padding(), box.y, scrollBar() + 2 * padding(), box.h);
     }
 
     Panel scrollPanel(Box box, Column column) const {
@@ -696,6 +737,7 @@ struct Hud {
         kept.above -= panel.skip;
         kept.below = panel.cut;
         uint shown = rowsIn(box);
+        kept.shown = shown;
         if (shown > 0 && kept.above + kept.below > 0) {
             uint total = kept.above + shown + kept.below;
             float x = box.x + box.w - scrollBar();
@@ -714,8 +756,14 @@ struct Hud {
         if (panning.box.holds(cursor)) {
             panning.zoomAbout(cursor, direction);
         }
+        uint under = 0;
         foreach (ref kept; scrolled) {
             if (kept.box.holds(cursor)) {
+                under += 1;
+            }
+        }
+        foreach (column, ref kept; scrolled) {
+            if (kept.box.holds(cursor) || (under == 0 && column == Column.first)) {
                 final switch (direction) {
                     case Cycle.back:
                         kept.above -= lowerOf(kept.above, WHEEL_ROWS);
@@ -742,16 +790,16 @@ struct Hud {
         hotspots.append(Hotspot(box, action));
     }
 
-    void button(Box box, const(char)[] label, Maybe!UiAction action) {
+    void button(Box box, const(char)[] label, Maybe!UiAction action, Lettering lettering = Lettering.sentence) {
         float room = box.w - 2 * padding();
-        buttonLabelledAt(box, floorf(higherOf(room - textWidth(label), 0.0f) / 2), label, action);
+        buttonLabelledAt(box, floorf(higherOf(room - textWidth(label), 0.0f) / 2), label, action, lettering);
     }
 
-    void listButton(Box box, const(char)[] label, Maybe!UiAction action) {
-        buttonLabelledAt(box, 0, label, action);
+    void listButton(Box box, const(char)[] label, Maybe!UiAction action, Lettering lettering = Lettering.sentence) {
+        buttonLabelledAt(box, 0, label, action, lettering);
     }
 
-    void buttonLabelledAt(Box box, float indent, const(char)[] label, Maybe!UiAction action) {
+    void buttonLabelledAt(Box box, float indent, const(char)[] label, Maybe!UiAction action, Lettering lettering) {
         uint color = DIM;
         uint fill = PANEL;
         if (action.exists) {
@@ -763,13 +811,23 @@ struct Hud {
             fill = HOVERED;
         }
         rect(box.x, box.y, box.w, box.h, fill);
-        clippedOpening(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
+        final switch (lettering) {
+            case Lettering.sentence:
+                clippedOpening(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
+                break;
+            case Lettering.exact:
+                clippedText(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
+                break;
+        }
     }
 
     void pointAt(float x, float y) {
         if (panning.grabbed.exists) {
             panning.by = ScreenPoint(panning.by.x + x - panning.grabbed.value.x, panning.by.y + y - panning.grabbed.value.y);
             panning.grabbed = Maybe!ScreenPoint.of(ScreenPoint(x, y));
+        }
+        if (drawn.exists) {
+            scrolled[drawn.value].drawTo(y);
         }
         cursor = ScreenPoint(x, y);
         pointing = Pointing.known;
@@ -779,10 +837,17 @@ struct Hud {
         if (pointing == Pointing.known && panning.box.holds(cursor)) {
             panning.grabbed = Maybe!ScreenPoint.of(cursor);
         }
+        foreach (column; 0 .. COLUMN_COUNT) {
+            if (pointing == Pointing.known && barOf(cast(Column) column).holds(cursor)) {
+                drawn = Maybe!Column.of(cast(Column) column);
+                scrolled[column].drawTo(cursor.y);
+            }
+        }
     }
 
     void letGo() {
         panning.grabbed = Maybe!ScreenPoint.init;
+        drawn = Maybe!Column.init;
         dragging = Maybe!Dragging.init;
     }
 
@@ -899,8 +964,11 @@ struct Hud {
     }
 
     void itemIcon(Box box, Item item, float strength) {
+        coloredIcon(box, item, swatchOf(*tables, item), strength);
+    }
+
+    void coloredIcon(Box box, Item item, uint color, float strength) {
         if (item.kind != ItemKind.nothing) {
-            uint color = swatchOf(*tables, item);
             rect(box.x, box.y, box.w, box.h, faded(color, strength));
             drawIcon(box, DRAWINGS[iconOf(*tables, item)], faded(lightened(color, ICON_INK_LIGHT), strength), faded(shaded(color, ICON_EDGE_SHADE), strength));
         }
@@ -910,7 +978,12 @@ struct Hud {
         rect(box.x, box.y, box.w, box.h, fill);
         if (!stack.isEmpty) {
             float inset = box.w * SWATCH_INSET_SHARE;
-            itemIcon(Box(box.x + inset, box.y + inset, box.w - 2 * inset, box.h - 2 * inset), stack.item, 1);
+            ByteColor own = (*tables.materials).tinted(tables.crafting.items.colorOf(stack.item), stack.finish);
+            uint color = rgba(own.red, own.green, own.blue, 255);
+            if (stack.isFilled) {
+                color = compoundColor(stack.compound);
+            }
+            coloredIcon(Box(box.x + inset, box.y + inset, box.w - 2 * inset, box.h - 2 * inset), stack.item, color, 1);
             if (stack.isBundle) {
                 float wide = (box.w - 2 * inset) / stack.strainCount;
                 foreach (index, ref run; stack.strains[0 .. stack.strainCount]) {

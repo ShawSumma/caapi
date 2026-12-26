@@ -5,8 +5,11 @@ import contract.api : Api;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
+import plugins.ship.auroras : MONU_SKIES, OCHRE_SKIES, auroras;
+import plugins.ship.clouds : clouds;
 import plugins.ship.materials : Materials;
-import plugins.turtle.turtle : FACE_CORNERS, PI, Rows, TURN_TREADS, Turtle, at, between, boxOf, centered, cornersOf, discRows, higherOf, lowerOf, mixed, probeFoot, rimBoxes, ringRows, roll, unitOf, upright, wedgeRows;
+import plugins.ship.towns : towns;
+import plugins.turtle.turtle : FACE_CORNERS, PI, Rows, TURN_TREADS, Turtle, at, between, boxOf, centered, cornersOf, discRows, higherOf, lowerOf, mixed, probeFoot, ringRows, roll, upright, wedgeRows;
 
 enum int FOOTING = 6;
 enum ulong TOWER_SALT = 0x544F_5752;
@@ -59,15 +62,10 @@ struct Heights {
         made.far = far;
         foreach (x; 0 .. far + 1) {
             foreach (y; 0 .. far + 1) {
-                made.low[x][y] = 1;
-                made.high[x][y] = 0;
+                made.clear(x, y);
             }
         }
         return made;
-    }
-
-    bool isEmpty(int x, int y) const {
-        return low[x][y] > high[x][y];
     }
 
     bool isHeld(int x, int y, int z) const {
@@ -136,32 +134,16 @@ double hump(double across, double radius) {
     }
 }
 
-enum ulong HEAP_SALT = 0x4845_4150;
-enum ulong SHEET_SALT = 0x5348_4554;
 enum ulong TEMPLE_SALT = 0x5445_4D50;
 enum ulong HOLE_SALT = 0x484F_4C45;
-enum ulong PUFF_SALT = 0x5055_4646;
-enum double HEAP_ODDS = 0.3;
-enum double SHEET_ODDS = 0.45;
-enum double CLUSTER_ODDS = 0.5;
 enum double TEMPLE_ODDS = 0.1;
-enum int HEAP_BASE = 38;
-enum int SHEET_BASE = 46;
 enum int TEMPLE_BASE = 32;
 enum uint ALTITUDES = 4;
 enum int ALTITUDE_STEP = 3;
-enum double LEAST_HEAP = 5;
-enum double HEAP_SPREAD = 9;
-enum double LEAST_DOME = 3;
-enum double DOME_SPREAD = 5;
 enum double MOST_LOBE = 0.35;
 enum uint MOST_HOLES = 3;
 enum double LEAST_HOLE = 1.5;
 enum double HOLE_SPREAD = 2.5;
-enum uint MOST_PUFFS = 2;
-enum double LEAST_PUFF = 1.5;
-enum double PUFF_SPREAD = 2;
-enum double SHEET_SWELL = 2;
 enum int CLOUD_THICK = 3;
 enum double RIM_THICK = 3;
 enum double STYLOBATE = 8.5;
@@ -174,26 +156,6 @@ enum int TEMPLE_TALL = 2 + COLUMN_TALL + 1 + ROOF_TIERS;
 
 int altitudeOf(ulong hash, ulong salt, int base) {
     return base + ALTITUDE_STEP * cast(int)(mixed(hash, salt + 1) % ALTITUDES);
-}
-
-void puffs(ref Heights heights, ulong hash, int base) {
-    int far = heights.far;
-    uint count = cast(uint)(mixed(hash, PUFF_SALT) % (MOST_PUFFS + 1));
-    foreach (puff; 0 .. count) {
-        double radius = between(hash, PUFF_SALT + 2 + puff, LEAST_PUFF, LEAST_PUFF + PUFF_SPREAD);
-        double centerX = between(hash, PUFF_SALT + 5 + puff, radius + 1, far - radius);
-        double centerY = between(hash, PUFF_SALT + 8 + puff, radius + 1, far - radius);
-        foreach (x; 0 .. far + 1) {
-            foreach (y; 0 .. far + 1) {
-                double across = sqrt((x + 0.5 - centerX) * (x + 0.5 - centerX) + (y + 0.5 - centerY) * (y + 0.5 - centerY));
-                if (across < radius && heights.isEmpty(x, y)) {
-                    heights.set(x, y, base, base + cast(int) round(radius * hump(across, radius)));
-                } else if (across < radius) {
-                    heights.set(x, y, lowerOf(heights.low[x][y], base), higherOf(heights.high[x][y], base + cast(int) round(radius * hump(across, radius))));
-                }
-            }
-        }
-    }
 }
 
 void holes(ref Heights heights, ulong hash) {
@@ -213,62 +175,13 @@ void holes(ref Heights heights, ulong hash) {
     }
 }
 
-void heap(Turtle quarter, ulong vertex, ulong own, ref const Materials materials) {
-    int far = quarter.column().high;
-    Heights heights = Heights.empty(far);
-    int base = altitudeOf(vertex, HEAP_SALT, HEAP_BASE);
-    double radius = between(vertex, HEAP_SALT + 2, LEAST_HEAP, LEAST_HEAP + HEAP_SPREAD);
-    double dome = between(vertex, HEAP_SALT + 3, LEAST_DOME, LEAST_DOME + DOME_SPREAD);
-    double second = between(own, HEAP_SALT + 4, -MOST_LOBE, MOST_LOBE);
-    double fourth = between(own, HEAP_SALT + 5, -MOST_LOBE, MOST_LOBE);
-    foreach (x; 0 .. far + 1) {
-        foreach (y; 0 .. far + 1) {
-            Spot spot = spotOf(x, y);
-            double edge = radius * lobed(spot.angle, second, fourth);
-            if (spot.across < edge) {
-                int bottom = base + cast(int) round(1 - hump(spot.across, edge));
-                int top = base + 1 + cast(int) round(dome * hump(spot.across, edge) * lobed(spot.angle, fourth, second));
-                heights.set(x, y, bottom, top);
-            }
-        }
-    }
-    puffs(heights, own, base + 1);
-    fillHeights(quarter, materials.cloud, heights);
-}
-
-void pancake(Turtle quarter, ulong vertex, ulong own, ref const Materials materials) {
-    int far = quarter.column().high;
-    Heights heights = Heights.empty(far);
-    int base = altitudeOf(vertex, SHEET_SALT, SHEET_BASE);
-    double radius = between(vertex, SHEET_SALT + 2, far - LEAST_HEAP, far + 1.5);
-    double second = between(own, SHEET_SALT + 4, -MOST_LOBE, MOST_LOBE);
-    double fourth = between(own, SHEET_SALT + 5, -MOST_LOBE, MOST_LOBE);
-    double swell = between(own, SHEET_SALT + 6, -SHEET_SWELL, SHEET_SWELL);
-    foreach (x; 0 .. far + 1) {
-        foreach (y; 0 .. far + 1) {
-            Spot spot = spotOf(x, y);
-            if (spot.across < radius * lobed(spot.angle, second, fourth)) {
-                int lifted = base + cast(int) round(swell * sin(2 * spot.angle) * hump(spot.across, radius));
-                heights.set(x, y, lifted, lifted + 1);
-            }
-        }
-    }
-    holes(heights, own);
-    fillHeights(quarter, materials.cloud, heights);
-}
-
-void cluster(Turtle quarter, ulong own, ref const Materials materials) {
-    int far = quarter.column().high;
-    Heights heights = Heights.empty(far);
-    puffs(heights, own, altitudeOf(own, PUFF_SALT, HEAP_BASE));
-    fillHeights(quarter, materials.cloud, heights);
-}
-
 void cloudTemple(Turtle quarter, ulong vertex, ref const Materials materials) {
     Span column = Span(0, quarter.column().high);
     int base = altitudeOf(vertex, TEMPLE_SALT, TEMPLE_BASE);
     double widest = column.high - 0.5;
     int floorLevel = base + CLOUD_THICK;
+    Rows inside = discRows(column, 0, 0, widest - RIM_THICK);
+    quarter.paintRows(Material.none, inside, Span(floorLevel, floorLevel + TEMPLE_TALL));
     Rows bowl = discRows(column, 0, 0, widest);
     quarter.fillRows(materials.cloud, bowl, Span(base, floorLevel - 1));
     Rows rim = ringRows(column, widest - RIM_THICK, widest);
@@ -333,36 +246,21 @@ enum double RING_WIDE = 2.5;
 void iceRing(Turtle quarter, ulong vertex, ref const Materials materials) {
     Rows ring = ringRows(Span(0, quarter.column().high), RING_INNER, RING_INNER + RING_WIDE);
     int base = altitudeOf(vertex, RING_SALT, RING_BASE);
-    quarter.fillRows(materials.ringIce, ring, at(base));
+    quarter.paintRows(materials.ringIce, ring, at(base));
 }
 
-void clouds(Turtle corner, ulong faceHash, ref const Materials materials) {
+void aloft(Turtle corner, ref const Materials materials) {
     ulong vertex = corner.probeHash(SitePart.vertex);
-    ulong own = vertex ^ faceHash;
-    Turtle quarter = upright(corner);
     if (isTowerAt(vertex)) {
-        iceRing(quarter, vertex, materials);
+        iceRing(upright(corner), vertex, materials);
     } else if (roll(vertex, TEMPLE_SALT) < TEMPLE_ODDS) {
-        cloudTemple(quarter, vertex, materials);
-    } else if (!isTowerAt(vertex) && roll(vertex, HEAP_SALT) < HEAP_ODDS) {
-        heap(quarter, vertex, own, materials);
-    } else if (!isTowerAt(vertex) && roll(vertex, SHEET_SALT) < SHEET_ODDS) {
-        pancake(quarter, vertex, own, materials);
-    } else if (!isTowerAt(vertex) && roll(own, PUFF_SALT) < CLUSTER_ODDS) {
-        cluster(quarter, own, materials);
+        cloudTemple(upright(corner), vertex, materials);
     }
 }
 
-enum ulong AURORA_SALT = 0x4155_524F;
 enum ulong RAVINE_SALT = 0x5241_5649;
 enum ulong ARCH_SALT = 0x4152_4348;
-enum int SKY_EDGES = 2;
 enum uint MOST_WAVES = 3;
-enum int CURTAIN_SWING = 4;
-enum int CURTAIN_SAG = 3;
-enum int LEAST_CURTAIN = 8;
-enum uint CURTAIN_CHOICES = 8;
-enum int FRINGE = 2;
 enum int RAVINE_EDGES = 1;
 enum int RAVINE_SWING = 2;
 enum int LEAST_RAVINE_WIDTH = 1;
@@ -371,13 +269,6 @@ enum double RAVINE_ODDS = 0.6;
 enum double ARCH_ODDS = 0.25;
 enum int ARCH_TALL = 4;
 enum int ARCH_HALF = 2;
-
-struct Sky {
-    double odds;
-}
-
-immutable Sky OCHRE_SKY = Sky(0.08);
-immutable Sky MONU_SKY = Sky(0.45);
 
 bool isLeadingEdge(Turtle[FACE_CORNERS] corners, uint index) {
     return corners[index].probeHash(SitePart.vertex) < corners[(index + 1) % FACE_CORNERS].probeHash(SitePart.vertex);
@@ -398,37 +289,6 @@ int wave(ulong hash, ulong salt, int along, int length, int swing) {
         sign = -1;
     }
     return cast(int) round(sign * swing * sin(PI * waves * (along + 0.5) / length));
-}
-
-void curtain(Turtle sky, ulong line, ref const Materials materials) {
-    Span column = sky.column();
-    int length = sky.edgeCells();
-    int tall = LEAST_CURTAIN + cast(int)(mixed(line, AURORA_SALT + 2) % CURTAIN_CHOICES);
-    Material body = materials.auroras.items[0];
-    Material fringe = materials.auroras.items[1 + mixed(line, AURORA_SALT + 3) % (materials.auroras.count - 1)];
-    int before = wave(line, AURORA_SALT + 4, 0, length, CURTAIN_SWING);
-    foreach (along; 0 .. length) {
-        int across = wave(line, AURORA_SALT + 4, along, length, CURTAIN_SWING);
-        int bottom = column.low + 1 + wave(line, AURORA_SALT + 6, along, length, CURTAIN_SAG) + CURTAIN_SAG;
-        int top = lowerOf(bottom + tall, column.high - 1);
-        Span x = Span(lowerOf(before, across), higherOf(before, across));
-        before = across;
-        sky.fill(body, boxOf(x, Span(bottom, top - FRINGE), at(along)));
-        sky.fill(fringe, boxOf(x, Span(top - FRINGE + 1, top), at(along)));
-    }
-}
-
-void auroras(Turtle face, Sky sky, ref const Materials materials) {
-    Turtle[FACE_CORNERS] corners = cornersOf(face);
-    foreach (index, corner; corners) {
-        if (isLeadingEdge(corners, cast(uint) index)) {
-            Turtle up = shiftedLevel(corner, SKY_EDGES);
-            ulong line = up.probeHash(SitePart.line);
-            if (roll(line, AURORA_SALT) < sky.odds) {
-                curtain(up, line, materials);
-            }
-        }
-    }
 }
 
 void ravine(Turtle level, ulong line, RavinePart part) {
@@ -468,141 +328,18 @@ void arch(Turtle corner) {
     corner.replace(Material.none, boxOf(centered(ARCH_HALF), Span(1, ARCH_TALL), Span(length / 3, 2 * length / 3)));
 }
 
-enum ulong TOWN_SALT = 0x544F_574E;
-enum double TOWN_ODDS = 0.6;
 enum double TOWN_FLAT_CELLS = 2;
-enum int STREET = 2;
-enum int LEAST_LOT = 4;
-enum uint LOT_CHOICES = 4;
-enum int TOWN_STORY = 4;
-enum uint MOST_TOWN_STORIES = 3;
-enum int TOWN_DOOR = 3;
-enum uint LIT_ONE_IN = 4;
-enum ulong COURTYARD_SALT = 0x434F_5552;
-enum ulong SQUARE_SALT = 0x5351_5541;
-enum int COURTYARD_LOT = 6;
-enum double COURTYARD_ODDS = 0.45;
-enum double SQUARE_ODDS = 0.35;
 
 bool isValleyFloor(Lows reliefs) {
     return !(reliefs.lowest < 0) && reliefs.highest < TOWN_FLAT_CELLS;
 }
 
-void house(Turtle quarter, Span xs, Span ys, ulong hash, ref const Materials materials) {
-    int stories = 1 + cast(int)(mixed(hash, TOWN_SALT) % MOST_TOWN_STORIES);
-    int top = stories * TOWN_STORY;
-    Span inX = Span(xs.low + 1, xs.high - 1);
-    Span inY = Span(ys.low + 1, ys.high - 1);
-    quarter.fill(materials.townWall, boxOf(xs, ys, Span(-2, -1)));
-    quarter.paint(materials.townWall, boxOf(xs, ys, Span(0, top - 1)));
-    quarter.paint(Material.none, boxOf(inX, inY, Span(0, top - 1)));
-    quarter.paint(materials.townRoof, boxOf(xs, ys, at(top)));
-    foreach (box; rimBoxes(xs, ys, at(top + 1))) {
-        quarter.paint(materials.townWall, box);
-    }
-    int door = (xs.low + xs.high) / 2;
-    quarter.paint(Material.none, boxOf(at(door), at(ys.low), Span(0, TOWN_DOOR - 1)));
-    foreach (story; 0 .. stories) {
-        int sill = story * TOWN_STORY + 2;
-        Material pane = Material.none;
-        if (mixed(hash, TOWN_SALT + 1 + story) % LIT_ONE_IN == 0) {
-            pane = materials.lamp;
-        }
-        quarter.paint(pane, boxOf(at(door), at(ys.high), at(sill)));
-        quarter.paint(pane, boxOf(at(xs.low), at((ys.low + ys.high) / 2), at(sill)));
-    }
-    int steps = lowerOf(top, inX.high - inX.low + 1);
-    foreach (step; 0 .. steps) {
-        quarter.paint(materials.townRoof, boxOf(at(inX.low + step), at(inY.high), at(step)));
-    }
-    if (steps == top) {
-        quarter.paint(Material.none, boxOf(Span(inX.low + top - 2, inX.low + top - 1), at(inY.high), at(top)));
-    }
-}
-
-void courtyardHouse(Turtle quarter, Span xs, Span ys, ref const Materials materials) {
-    Span court = Span(xs.low + 2, xs.high - 2);
-    Span courtY = Span(ys.low + 2, ys.high - 2);
-    quarter.fill(materials.townWall, boxOf(xs, ys, Span(-2, -1)));
-    quarter.paint(materials.townWall, boxOf(xs, ys, Span(0, TOWN_STORY - 1)));
-    quarter.paint(Material.none, boxOf(Span(xs.low + 1, xs.high - 1), Span(ys.low + 1, ys.high - 1), Span(0, TOWN_STORY - 1)));
-    quarter.paint(materials.townRoof, boxOf(xs, ys, at(TOWN_STORY)));
-    quarter.paint(Material.none, boxOf(court, courtY, at(TOWN_STORY)));
-    int[2] postXs = [court.low, court.high];
-    int[2] postYs = [courtY.low, courtY.high];
-    foreach (x; postXs) {
-        foreach (y; postYs) {
-            quarter.paint(materials.townWall, boxOf(at(x), at(y), Span(0, TOWN_STORY - 1)));
-        }
-    }
-    int middleX = (court.low + court.high) / 2;
-    int middleY = (courtY.low + courtY.high) / 2;
-    quarter.paint(materials.tank, boxOf(at(middleX), at(middleY), at(-1)));
-    int door = (xs.low + xs.high) / 2;
-    quarter.paint(Material.none, boxOf(at(door), at(ys.low), Span(0, TOWN_DOOR - 1)));
-    foreach (box; rimBoxes(xs, ys, at(TOWN_STORY + 1))) {
-        quarter.paint(materials.townWall, box);
-    }
-}
-
-void square(Turtle quarter, Span xs, Span ys, ref const Materials materials) {
-    quarter.paint(materials.townRoof, boxOf(xs, ys, at(-1)));
-    quarter.paint(Material.none, boxOf(xs, ys, Span(0, TOWN_STORY)));
-    quarter.paint(materials.tank, boxOf(at(0), at(0), Span(-2, -1)));
-    quarter.paint(materials.townWall, boxOf(at(1), Span(0, 1), at(0)));
-    quarter.paint(materials.townWall, boxOf(at(0), at(1), at(0)));
-}
-
-int lotEnd(int start, int far, ulong hash) {
-    return lowerOf(start + LEAST_LOT - 1 + cast(int)(hash % LOT_CHOICES), far - 1);
-}
-
-bool isCourtyardLot(Span xs, Span ys, ulong hash) {
-    return xs.high - xs.low + 1 >= COURTYARD_LOT && ys.high - ys.low + 1 >= COURTYARD_LOT && roll(hash, COURTYARD_SALT) < COURTYARD_ODDS;
-}
-
-void town(Turtle quarter, ulong hash, ulong vertex, ref const Materials materials) {
-    int far = quarter.column().high;
-    int x = STREET;
-    uint row = 0;
-    while (x + LEAST_LOT - 1 < far) {
-        int xEnd = lotEnd(x, far, mixed(hash, row));
-        int y = STREET;
-        uint lot = 0;
-        while (y + LEAST_LOT - 1 < far) {
-            int yEnd = lotEnd(y, far, mixed(hash, row * LOT_CHOICES * 8 + lot + 1));
-            ulong own = mixed(hash, row * 97 + lot);
-            if (row == 0 && lot == 0 && roll(vertex, SQUARE_SALT) < SQUARE_ODDS) {
-                square(quarter, Span(0, xEnd), Span(0, yEnd), materials);
-            } else if (isCourtyardLot(Span(x, xEnd), Span(y, yEnd), own)) {
-                courtyardHouse(quarter, Span(x, xEnd), Span(y, yEnd), materials);
-            } else {
-                house(quarter, Span(x, xEnd), Span(y, yEnd), own, materials);
-            }
-            y = yEnd + 2;
-            lot += 1;
-        }
-        x = xEnd + 2;
-        row += 1;
-    }
-}
-
-void towns(Turtle face, ref const Risen risen, ref const Materials materials) {
-    ulong hash = face.probeHash(SitePart.face);
-    if (roll(hash, TOWN_SALT) < TOWN_ODDS && isValleyFloor(reliefsOf(face))) {
-        foreach (corner; cornersOf(face)) {
-            if (!isFootAt(corner, risen)) {
-                ulong vertex = corner.probeHash(SitePart.vertex);
-                town(upright(corner), vertex ^ hash, vertex, materials);
-            }
-        }
-    }
-}
-
 void monuSteps(const(Api)* api, Site site, ref const Risen risen, ref const Moon moon) {
     Turtle face = Turtle(api, site);
-    auroras(face, MONU_SKY, *moon.materials);
-    towns(face, risen, *moon.materials);
+    auroras(face, MONU_SKIES[], *moon.materials);
+    if (isValleyFloor(reliefsOf(face))) {
+        towns(face, risen, *moon.materials);
+    }
     Turtle[FACE_CORNERS] corners = cornersOf(face);
     foreach (index, corner; corners) {
         if (isLeadingEdge(corners, cast(uint) index) && !isFootAt(corner, risen)) {
@@ -684,7 +421,7 @@ enum double FINIAL = 2.5;
 enum int FINIAL_TALL = 3;
 enum uint ROOM_KINDS = 4;
 enum int TOWER_CROWN = FINIAL_TALL + 2;
-enum int MOST_TOWER_TOP = SHEET_BASE + ALTITUDE_STEP * (ALTITUDES - 1) + cast(int) SHEET_SWELL + 1;
+enum int MOST_TOWER_TOP = 58;
 
 Rhythm onStory(int floorLevel, int within) {
     return Rhythm(TOWER_STORY, (floorLevel + within) % TOWER_STORY, 1);
@@ -737,22 +474,25 @@ void tower(Turtle quarter, ulong spot, int low, int floorLevel, int stories, ref
     foreach (story; 0 .. stories) {
         furnishStory(quarter, spot, floorLevel + story * TOWER_STORY, materials);
     }
+    Rows clear = discRows(column, 0, 0, widest);
+    quarter.paintRows(Material.none, clear, Span(roof + 1, roof + TOWER_CROWN + DOOR_HEIGHT));
     Rows parapet = ringRows(column, widest - BEAD[0] - SHELL, widest - BEAD[0]);
     quarter.paintRows(materials.towerStone, parapet, Span(roof, roof + 1));
     Rows finial = discRows(column, 0, 0, FINIAL);
     quarter.paintRows(materials.towerStone, finial, Span(roof + 1, roof + FINIAL_TALL));
     quarter.paint(materials.lamp, boxOf(at(0), at(0), at(roof + FINIAL_TALL + 1)));
-    quarter.paint(materials.kickFrame, boxOf(at(0), at(0), at(roof + FINIAL_TALL + 2)));
+    quarter.paint(materials.roofChest, boxOf(at(0), at(0), at(roof + FINIAL_TALL + 2)));
 }
 
 void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const Moon moon) {
     Turtle face = Turtle(api, site);
-    auroras(face, OCHRE_SKY, *moon.materials);
+    auroras(face, OCHRE_SKIES[], *moon.materials);
+    clouds(face, moon.materials.cloud);
     ulong hash = face.probeHash(SitePart.face);
     Lows reliefs = reliefsOf(face);
     int low = cast(int) floor(reliefs.lowest) - FOOTING;
     foreach (corner; cornersOf(face)) {
-        clouds(corner, hash, *moon.materials);
+        aloft(corner, *moon.materials);
         ulong vertex = corner.probeHash(SitePart.vertex);
         if (!isFootAt(corner, risen) && !isTowerAt(vertex) && roll(vertex, HAZE_SALT) < HAZE_ODDS) {
             hazeBank(corner, vertex, vertex ^ hash, *moon.materials);

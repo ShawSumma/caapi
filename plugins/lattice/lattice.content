@@ -1,4 +1,5 @@
 look look { glow: #8ea2c8, strength: 0.9, glows-from: -12, glows-to: 4 }
+look maze-look { glow: #e6dcb4, strength: 0.9, glows-from: -12, glows-to: 4 }
 
 area maze-area { title: "Hanging maze", ground: lattice:maze }
 area lattice-area { title: "Lattice", under: lattice:look }
@@ -38,8 +39,9 @@ lattice-materials lattice:materials {
     limb -> base:marble
     star -> base:light-panel
     beacon -> base:sunlight
-    deck -> base:wood-planks
-    rafter -> base:spruce-wood
+    maze-path -> base:gravel
+    hedge -> base:oak-leaves
+    root -> base:spruce-wood
 }
 
 lattice-weave lattice:plain { stair-odds: 0.5 }
@@ -57,6 +59,13 @@ lattice-region lattice:works {
     area: lattice:works-area
     way-floor -> base:diorite
     way-landing: 5.5
+    way-turf -> base:coarse-grass
+    way-soil -> base:sandy-loam
+    way-rock -> base:shale
+    way-tufts -> [base:thornbush base:moss]
+    way-glow -> base:bead-lamp
+    way-hang -> base:spruce-wood
+    way-bloom -> base:bead-lamp
 }
 
 lattice-region lattice:gardens {
@@ -67,6 +76,14 @@ lattice-region lattice:gardens {
     strand-odds: 0.9
     area: lattice:gardens-area
     way-floor -> base:sandstone
+    way-width: 6
+    way-turf -> base:lush-grass
+    way-soil -> base:dirt
+    way-rock -> base:clay-loam
+    way-tufts -> [base:fern base:flower base:fern]
+    way-glow -> base:hangfruit
+    way-hang -> base:hangvine
+    way-bloom -> base:hangfruit
 }
 
 lattice-region lattice:grove {
@@ -76,6 +93,13 @@ lattice-region lattice:grove {
     ring-odds: 0.3
     area: lattice:grove-area
     way-floor -> base:dolomite
+    way-turf -> base:moss
+    way-soil -> base:silt
+    way-rock -> base:marble
+    way-tufts -> [base:petals base:flower]
+    way-glow -> base:ring-lamp
+    way-hang -> base:willow-leaves
+    way-bloom -> base:ring-lamp
 }
 
 lattice-region lattice:islands {
@@ -86,6 +110,14 @@ lattice-region lattice:islands {
     star -> base:bead-lamp
     area: lattice:islands-area
     way-floor -> base:limestone
+    way-width: 5.5
+    way-turf -> base:grass
+    way-soil -> base:dirt
+    way-rock -> base:andesite
+    way-tufts -> [base:flower base:fern base:flower]
+    way-glow -> base:sunlight
+    way-hang -> base:hangvine
+    way-bloom -> base:hangfruit
 }
 
 lattice-region lattice:rocks {
@@ -96,6 +128,13 @@ lattice-region lattice:rocks {
     cluster-odds: 0.05
     area: lattice:rocks-area
     way-floor -> base:slate
+    way-turf -> base:cave-grass
+    way-soil -> base:clay-loam
+    way-rock -> base:granite
+    way-tufts -> [base:moss base:manyhead]
+    way-glow -> base:rockglow
+    way-hang -> base:moss
+    way-bloom -> base:rockglow
 }
 
 lattice-region lattice:open {
@@ -103,6 +142,14 @@ lattice-region lattice:open {
     pole-odds: 0.01
     area: lattice:open-area
     way-floor -> base:lime-brick
+    way-width: 4.5
+    way-turf -> base:dry-grass
+    way-soil -> base:silty-loam
+    way-rock -> base:slate
+    way-tufts -> [base:moss base:thornbush]
+    way-glow -> base:manyhead-bud
+    way-hang -> base:manyhead
+    way-bloom -> base:manyhead-bud
 }
 
 lattice-region lattice:frame {
@@ -114,6 +161,12 @@ lattice-region lattice:frame {
     ring-odds: 0.2
     bead-odds: 0.15
     way-floor -> base:wood-planks
+    way-turf -> base:grass
+    way-soil -> base:dirt
+    way-rock -> base:andesite
+    way-glow -> base:sunlight
+    way-hang -> base:hangvine
+    way-bloom -> base:hangfruit
 }
 
 lattice-regions lattice:regions {

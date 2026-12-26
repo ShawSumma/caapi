@@ -4,9 +4,12 @@ import base.array : Array;
 import common.material : MaterialSet, Materials;
 import plugins.crafting.crafting : CraftingTables;
 import plugins.crafting.inventory : Wears;
+import plugins.crafting.items : Item;
 import plugins.game.air : Atmosphere;
 import plugins.game.areas : AreaKind;
+import plugins.game.chipping : Cutters;
 import plugins.game.equipment : Equipment;
+import plugins.game.finishing : Dyestuff;
 import plugins.game.found : FoundTape;
 import plugins.game.guide : GuideTables;
 import plugins.game.icons : Icon;
@@ -18,7 +21,6 @@ import plugins.game.riding : Cars;
 import plugins.game.roles : Roles;
 import plugins.game.signals : Signals;
 import plugins.game.storage : Storage;
-import plugins.game.switching : Switching;
 import plugins.game.tags : Laying;
 import plugins.game.turning : Turning;
 
@@ -28,12 +30,10 @@ struct GameTables {
     MiningRules mining;
     Roles roles;
     Turning turning;
-    Switching switching;
     Array!float conditioningPaces;
     Atmosphere atmosphere;
-    MaterialSet stackConsoles;
     Storage storage;
-    MaterialSet chippable;
+    Cutters cutters;
     MaterialSet weighing;
     Equipment equipment;
     Signals signals;
@@ -48,6 +48,8 @@ struct GameTables {
     Array!float turnSeconds;
     Iron iron;
     Array!AreaKind areaKinds;
+    Array!Item filledItems;
+    Array!Dyestuff dyestuffs;
 
     const(Wears)[] worn() const return {
         return equipment.worn.slice();

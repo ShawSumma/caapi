@@ -29,7 +29,7 @@ import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.around : BlockSpot;
 import plugins.game.beacons : Beacon, sightingOfPosition;
 import plugins.game.bindings : Rules;
-import plugins.game.chipping : chipStep;
+import plugins.game.chipping : chipStep, isCutFrom;
 import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
 import plugins.game.game : Game, Mineable, Mining, STATION_REACH, System, levelMoveOf;
@@ -267,7 +267,7 @@ Vec3!float offCellCenter(ref const Game game) {
 }
 
 bool isTool(ref const Game game, Item item) {
-    return game.tables.mining.tierOf(item) > 0 || game.tables.worn().wearsOf(item) != Wears.nothing || item == game.tables.roles.chiselItem;
+    return game.tables.mining.tierOf(item) > 0 || game.tables.worn().wearsOf(item) != Wears.nothing || item == game.tables.roles.chiselItem || item == game.tables.roles.shearsItem;
 }
 
 void setAside(ref Game game) {
@@ -555,7 +555,7 @@ void actAs(ref Game game, ref Clone clone, CloneFrame at) {
     if (hit.exists && at.use == Use.used) {
         useAs(game, hit.value);
     }
-    if (hit.exists && at.use == Use.chipping && clone.inventory.countOf(game.tables.roles.chiselItem) > 0) {
+    if (hit.exists && at.use == Use.chipping && game.tables.cutters.isCutFrom(clone.inventory, game.world.materialAtHit(hit.value))) {
         chipStep(game, clone.inventory, clone.chipping, hit.value.chunk, hit.value.voxelCoords, at.dt);
     } else {
         clone.chipping = Maybe!Mining.init;

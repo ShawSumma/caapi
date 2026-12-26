@@ -37,7 +37,7 @@ enum Room : ubyte {
     assemblyTrack,
     gym,
     waterReclaim,
-    busRoom,
+    powerRoom,
     gallery,
     arboretum,
     promenade,
@@ -94,9 +94,9 @@ MaybeIndex!uint placedAt(const(Placed)[] rows, CabinKind kind, int deck, int wit
 }
 
 immutable Placed[44] ROOMS = [
-    Placed(CabinKind.light, 4, 8, Room.busRoom),
-    Placed(CabinKind.middle, 5, 4, Room.busRoom),
-    Placed(CabinKind.heavy, 5, 7, Room.busRoom),
+    Placed(CabinKind.light, 4, 8, Room.powerRoom),
+    Placed(CabinKind.middle, 5, 4, Room.powerRoom),
+    Placed(CabinKind.heavy, 5, 7, Room.powerRoom),
     Placed(CabinKind.light, 1, 0, Room.observation),
     Placed(CabinKind.light, 1, 2, Room.relay),
     Placed(CabinKind.light, 1, 3, Room.postings),
@@ -152,20 +152,11 @@ Room roomAt(CabinKind kind, Layout layout, int deck, int within) {
     }
 }
 
-enum ulong VALVE_LEFT_HALF = 3;
-enum int VALVE_HEIGHT = 2;
-enum int VALVE_ALONG = 2;
-enum int BREAKERS = 3;
-enum int PIVOT_FEED = 2;
-enum int BREAKERS_APART = 3;
-enum int BREAKER_HEIGHT = 2;
-enum int PANEL_FIRST = 7;
-static assert(CARD_ALONG < HANDLE_ALONG && HANDLE_ALONG < PANEL_FIRST);
-enum int PANEL_LAST = 15;
-enum int PLATE_HEIGHT = 3;
-enum int HANDLE_ALONG = 5;
-enum int CARD_ALONG = 3;
-enum ulong RENUMBERED_ONE_IN = 3;
+enum int CIRCUIT_HEIGHT = 2;
+enum int SPIN_ALONG = 3;
+enum int LEVER_ALONG = 6;
+enum int LAMPS_FROM = 9;
+enum int CIRCUIT_LAST = 18;
 
 enum int AISLE = 2;
 enum int ROOM_HEIGHT = 3;
@@ -225,7 +216,6 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
         case Room.observation:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(5, 6), Span(5, 12), LOW, 7, 1);
-            room.panel(materials.stackConsole, at(5), at(TALL), at(5));
             room.put(room.trim.furniture, Span(4, 7), Span(15, 17), LOW);
             room.both(room.trim.furniture, Span(3, wall), at(21), FULL);
             room.put(room.trim.metal, Span(-wall - 1, -wall), Span(2, 4), TALL);
@@ -324,36 +314,15 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.row(room.trim.metal, at(wall), Span(13, 19), FULL, 4, 1);
             room.put(room.trim.paper, at(-wall - 1), Span(11, 12), LOW);
             room.panel(materials.window, at(-wall - 1), Span(2, 3), Span(11, 12));
-            Material valve = materials.valveFull;
-            if (site.probeHash(SitePart.edge) % VALVE_LEFT_HALF == 0) {
-                valve = materials.valveHalf;
-            }
-            room.panel(valve, at(wall), at(VALVE_HEIGHT), at(VALVE_ALONG));
             break;
-        case Room.busRoom:
+        case Room.powerRoom:
             endWalls(room, materials);
-            room.panel(room.trim.metal, at(wall), Span(1, FULL), Span(CARD_ALONG - 1, PANEL_LAST));
-            foreach (breaker; 0 .. BREAKERS) {
-                Material form = materials.breakerClosed;
-                if (breaker == PIVOT_FEED) {
-                    form = materials.breakerOpen;
-                }
-                int along = PANEL_FIRST + 1 + breaker * BREAKERS_APART;
-                room.panel(form, at(wall), at(BREAKER_HEIGHT), at(along));
-            }
-            Material first = materials.plateA1;
-            if (site.probeHash(SitePart.edge) % RENUMBERED_ONE_IN == 0) {
-                first = materials.plateA3;
-            }
-            Material[BREAKERS] plates = [first, materials.plateB2, materials.plateP1];
-            foreach (breaker, plate; plates) {
-                int along = PANEL_FIRST + 1 + cast(int) breaker * BREAKERS_APART;
-                room.panel(plate, at(wall), at(PLATE_HEIGHT), at(along));
-            }
-            room.panel(materials.handleRest, at(wall), at(BREAKER_HEIGHT), at(HANDLE_ALONG));
-            room.panel(materials.busCard, at(wall), at(BREAKER_HEIGHT), at(CARD_ALONG));
-            room.panel(spinControl, at(wall), at(BREAKER_HEIGHT), at(CARD_ALONG - 1));
-            room.panel(materials.deadLamp, at(wall), at(1), Span(PANEL_FIRST + 1, PANEL_LAST - 1));
+            room.panel(room.trim.metal, at(wall), Span(1, FULL), Span(SPIN_ALONG, CIRCUIT_LAST + 1));
+            room.panel(spinControl, at(wall), at(CIRCUIT_HEIGHT), at(SPIN_ALONG));
+            room.panel(materials.lever, at(wall), at(CIRCUIT_HEIGHT), at(LEVER_ALONG));
+            room.panel(materials.wire, at(wall), at(CIRCUIT_HEIGHT), Span(LEVER_ALONG + 1, CIRCUIT_LAST));
+            room.panel(materials.signalLamp, at(wall), at(CIRCUIT_HEIGHT - 1), Span(LAMPS_FROM, CIRCUIT_LAST));
+            room.panel(materials.signalLamp, at(wall), at(CIRCUIT_HEIGHT + 1), Span(LAMPS_FROM, CIRCUIT_LAST));
             break;
         case Room.council:
             endWalls(room, materials);

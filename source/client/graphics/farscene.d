@@ -8,7 +8,7 @@ import client.farfield : ShellColors;
 import client.farlamps : FarLamps;
 import client.farlands : FarLands, LandPlanes, settleAir, settleLit;
 import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
-import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, waterUniforms;
+import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, layTints, layerNoises, waterUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
 import client.texels : Subpixels;
 import client.world : LocalWorld;
@@ -125,6 +125,9 @@ struct FarScene {
         settleLit(world.graph, planes, uniforms.lands);
         timePart(FarPart.lands, since);
         uniforms.water = waterUniforms(world);
+        uniforms.noises = layerNoises(world.graph.materials());
+        layTints(world.graph.materials().makes.slice(), uniforms.makeTints);
+        layTints(world.graph.materials().dyes.slice(), uniforms.dyeTints);
         if (placed.version_ != placedBefore) {
             return LandMap.changed;
         } else {

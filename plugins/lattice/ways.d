@@ -3,11 +3,11 @@ module plugins.lattice.ways;
 import core.stdc.math : fabs;
 import contract.material : Material;
 import contract.site : Box, Cover, SitePart, Span;
-import plugins.lattice.decks : Grid, eachDeckRun, eachLampRun, eachLandingRun;
 import plugins.lattice.regions : EdgeMemo, Laid, unitRoll;
-import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, isWalkway, keep, recalled, runThrough;
+import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, keep, recalled, runThrough;
+import plugins.lattice.tendrils : layTendrils;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Region, Rule, WELL, leastWayShareOf, placeAt, shareOfWaysAt = wayShareAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, QUARTERS, Tread, Turtle, WELL_TREADS, Winding, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, treadRhythm, waysFrom, wellTreadAt, wound;
+import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, Tread, Turtle, WELL_TREADS, Winding, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, treadRhythm, waysFrom, wellTreadAt, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -41,12 +41,14 @@ struct TileWalker {
     HeightMemo memo;
     GroundEdges rawWalks;
     GroundEdges walkways;
+    GroundEdges climbs;
 
     static TileWalker make(Turtle start, ref Rule rule) {
         TileWalker made;
         made.rule = rule;
         made.rawWalks = GroundEdges(&rule.memo.rawWalks, rule.ground);
         made.walkways = GroundEdges(&rule.memo.walkways, rule.ground);
+        made.climbs = GroundEdges(&rule.memo.climbs, rule.ground);
         made.ways = rule.lattice.wayRules;
         made.cells = start.edgeCells();
         return made;
@@ -125,11 +127,6 @@ Ends endsAt(ref TileWalker walker, Turtle up) {
     return ends;
 }
 
-bool isStairTop(ref TileWalker walker, Turtle end) {
-    Turtle up = upwardAt(walker, end);
-    return isUpward(up) && endsAt(walker, up).below.climb == Climb.stair;
-}
-
 Turtle upwardAt(ref TileWalker walker, Turtle vertex) {
     Turtle best = vertex;
     double highest = -double.infinity;
@@ -143,46 +140,24 @@ Turtle upwardAt(ref TileWalker walker, Turtle vertex) {
     return best;
 }
 
-void layWalkway(ref TileWalker walker, Turtle start, ref const Region kind) {
-    Grid grid = Grid.of(start);
-    foreach (end; bothEnds(start)) {
-        int from = 0;
-        if (isStairTop(walker, end)) {
-            from = WELL;
-        }
-        Turtle chunk = end;
-        foreach (quarter; 0 .. QUARTERS) {
-            void layFloor(Box box) {
-                chunk.paint(kind.wayFloor, box);
-            }
-            eachDeckRun!layFloor(chunk, grid, kind.wayWidth, from);
-            chunk = chunk.rollRight();
-        }
-    }
-}
-
 bool isClimbed(ref const Ends ends) {
     return ends.above.climb != Climb.none || ends.below.climb != Climb.none;
 }
 
-void eachRoundLanding(alias work)(ref TileWalker walker, Turtle start) {
-    ulong edge = walker.edgeHashOf(start);
-    foreach (end; bothEnds(start)) {
-        Found found = Found.none;
-        Found asked = Found.none;
-        void workOn(Turtle chunk) {
-            if (asked == Found.none) {
-                asked = Found.some;
-                Landing landing = landingAt(walker, upwardAt(walker, end));
-                if (landing.found == Found.some && !isClimbed(landing.ends)) {
-                    found = Found.some;
-                }
+bool isClimbedAt(ref TileWalker walker, Turtle vertex) {
+    ulong hash = walker.vertexHashOf(vertex);
+    final switch (walker.climbs.known(hash)) {
+        case Laid.unknown:
+            Turtle up = upwardAt(walker, vertex);
+            Ends ends;
+            if (isUpward(up)) {
+                ends = endsAt(walker, up);
             }
-            if (found == Found.some) {
-                work(chunk);
-            }
-        }
-        eachPaintedQuarter!workOn(end, edge);
+            return walker.climbs.keep(hash, isClimbed(ends));
+        case Laid.no:
+            return false;
+        case Laid.yes:
+            return true;
     }
 }
 
@@ -270,10 +245,12 @@ void layLanding(ref TileWalker walker, Turtle up, ref Rule rule) {
         Material floor = kind.wayFloor;
         Span layer = at(0);
         if (ends.below.climb == Climb.stair) {
-            Span whole = centered(STAIR_HALF);
-            Span hole = centered(WELL);
-            foreach (box; boxesAround(whole, whole, hole, hole, layer)) {
-                up.paint(floor, box);
+            if (!hasWalkways(walker, up, 1)) {
+                Span whole = centered(STAIR_HALF);
+                Span hole = centered(WELL);
+                foreach (box; boxesAround(whole, whole, hole, hole, layer)) {
+                    up.paint(floor, box);
+                }
             }
         } else {
             int half = WELL;
@@ -376,33 +353,14 @@ void layWays(Turtle start, ref Rule rule, Pass pass) {
         layLamp(up, pass, lamp, box, Cover.over);
     }
     eachLandingLamp!layUnder(walker, start, back);
-    void layRound(Turtle chunk) {
-        Grid grid = Grid.of(chunk);
-        void layGlow(Box box) {
-            layLamp(chunk, pass, lamp, box, Cover.over);
-        }
-        if (pass == Pass.paint) {
-            layRoundFloor(chunk, grid, *placeAt(chunk, rule).kind);
-        }
-        eachLampRun!layGlow(chunk, grid);
+    ulong edge = walker.edgeHashOf(start);
+    void layLand(Turtle chunk) {
+        layTendrils(walker, chunk, edge, *placeAt(chunk, rule).kind, rule.lattice.materials, pass);
     }
-    eachRoundLanding!layRound(walker, start);
+    foreach (end; bothEnds(start)) {
+        eachPaintedQuarter!layLand(end, edge);
+    }
     if (pass == Pass.paint) {
-        layAlong(walker, start, rule);
-    }
-}
-
-void layRoundFloor(Turtle chunk, ref const Grid grid, ref const Region kind) {
-    void layFloor(Box box) {
-        chunk.paint(kind.wayFloor, box);
-    }
-    eachLandingRun!layFloor(chunk, grid, kind.wayLanding);
-}
-
-void layAlong(ref TileWalker walker, Turtle start, ref Rule rule) {
-    if (isWalkway(walker, start)) {
-        layWalkway(walker, start, *placeAt(start, rule).kind);
-    } else {
         Run!Turtle run = runThrough(walker, start);
         if (run.climb != Climb.none) {
             layClimb(walker, run, placeAt(start, rule).kind.wayFloor);

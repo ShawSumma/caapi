@@ -9,9 +9,9 @@ import contract.tags : KindTag, RoomTag, tagNamed;
 import plugins.ship.materials : Materials;
 import plugins.turtle.turtle : Doorstep, NEWEL, PORT, Tread, Turtle, at, boxOf, centered, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, middle, negated, reversed, surfaceCell, treadAround;
 
-enum int LANDINGS = 43;
-enum int SEAM_FIRST_LANDING = 10;
-enum int KEEL_FIRST_LANDING = 33;
+enum int LANDINGS = 12;
+enum int SEAM_FIRST_LANDING = 3;
+enum int KEEL_FIRST_LANDING = 9;
 enum int SHELL = PORT + 1;
 enum int SIDE_TREADS = 2;
 enum int QUARTER_TREADS = 1 + SIDE_TREADS;
@@ -27,8 +27,6 @@ enum int LEG_EDGES = 2;
 enum int LEG_WIDTH = 3;
 enum double BAND_WEIGHT = 0.1;
 enum int WEIGHT_BAND_ACROSS = 2;
-enum int BOARD_OUT = 3;
-enum int BOARD_ACROSS = 4;
 enum int MAST_FIRST_WINDOW_LANDING = 5;
 enum int BUTTRESS_STEPS = 4;
 enum int BUTTRESS_TREAD = 1;
@@ -37,7 +35,6 @@ immutable int[4] CATAPULT_TRACKS = [-8, -5, 4, 7];
 enum int LIFT_ACROSS = -1;
 enum int LIFT_OUT = -SHELL - 2;
 enum int LIFT_ROOM = 1;
-enum int LIFT_BREAKER = 2;
 enum int LAUNCH_RAMP = 3;
 enum int FOOT_WALK = LIFT_ROOM - LIFT_OUT - SHELL;
 enum int FOOT_STEPS = FOOT_WALK + 1;
@@ -151,16 +148,9 @@ void trunkLift(Turtle up, Span heights, int foot, ref const Materials materials)
     Span rail = at(LIFT_OUT);
     Span sill = Span(LIFT_OUT + 1, -SHELL - 1);
     paintWithin(up, heights, materials.carRail, across, rail, Span(foot, top));
-    paintWithin(up, heights, materials.carDead, across, rail, at(foot));
+    paintWithin(up, heights, materials.car, across, rail, at(foot));
     paintWithin(up, heights, materials.deck, across, sill, at(top));
     paintWithin(up, heights, Material.none, across, at(-SHELL), Span(top + 1, top + DOOR_HEIGHT));
-    if (heights.low <= foot) {
-        Span beside = at(-SHELL - 1);
-        up.paint(materials.metal, boxOf(Span(LIFT_BREAKER, LIFT_BREAKER + 1), beside, at(foot)));
-        up.paint(materials.breakerClosed, boxOf(at(LIFT_BREAKER), beside, at(foot + 1)));
-        up.paint(materials.plateA3, boxOf(at(LIFT_BREAKER), beside, at(foot + 2)));
-        up.paint(materials.liftCard, boxOf(at(LIFT_BREAKER + 1), beside, at(foot + 1)));
-    }
 }
 
 double weightAt(int edge, Weights weights, int height) {
@@ -269,13 +259,6 @@ void trunkLegs(Turtle up, Span heights, ref const Materials materials) {
     }
 }
 
-void trunkFootBoard(Turtle up, Material board, int foot, ref const Materials materials) {
-    Span x = at(-SHELL - BOARD_OUT);
-    Span y = at(BOARD_ACROSS);
-    up.paint(materials.rail, boxOf(x, y, at(foot)));
-    up.paint(board, boxOf(x, y, at(foot + 1)));
-}
-
 int footLevel(Turtle up) {
     int feet = surfaceCell(up.openPen().relief()) + 1;
     return TURN_RISE * cast(int) floor(cast(double) feet / TURN_RISE + 0.5);
@@ -360,7 +343,6 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
     if (heights.low == 0 && dress == FootDress.mast) {
         mastRails(up, foot, materials);
         mastLauncher(up, foot, materials);
-        trunkFootBoard(up, materials.airBoard, foot, materials);
     }
     trunkZones(up, painted, weights, dress);
     up.room(boxOf(centered(SHELL), centered(SHELL), painted), RoomTag.of(TRUNK_AREA));

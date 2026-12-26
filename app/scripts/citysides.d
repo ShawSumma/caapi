@@ -34,10 +34,8 @@ enum int DOOR_Z = 4;
 enum int DOOR_RUN = 5;
 enum string SUBWAY_ABANDONED_WALL = "base:wet-concrete";
 enum string RIVER_WATER = "base:water";
-enum string PARK_PATH = "base:sandy-loam";
 enum int RIVER_LOW = -5;
 enum int RIVER_ASIDE = 2;
-enum int PARK_EYE = 10;
 
 enum Mirror : ubyte {
     same,
@@ -113,10 +111,6 @@ bool hasRailing(ref Script world, Sided end) {
 
 bool isUnderBridge(ref Script world, Sided end) {
     return end.holds(world, RIVER_ASIDE, RIVER_LOW, SUBWAY_TRACK_Z, RIVER_WATER) && !end.holds(world, SUBWAY_TRACK_Z, RIVER_LOW, RIVER_ASIDE, RIVER_WATER);
-}
-
-bool isParkPath(ref Script world, Sided end) {
-    return end.holds(world, PARK_EYE, 0, PARK_EYE, PARK_PATH);
 }
 
 bool isAbandonedStation(ref Script world, Sided end) {

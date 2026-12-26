@@ -16,7 +16,7 @@ import plugins.pharmacology.molecule : GRID_CELLS, Molecule, ROTATION_COUNT, fra
 import plugins.pharmacology.state : Compound, NAME_CAPACITY, ShapeFilter, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture, speciesGenes;
 
-enum float FOUND_DOSES = 3;
+enum uint FOUND_DOSES = 3;
 
 struct FoundCompound {
     Molecule molecule;

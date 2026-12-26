@@ -10,7 +10,7 @@ import common.position : Position;
 import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Motion;
-import plugins.crafting.crafting : Product, Recipe, Shortfall, Station, canCraft, isConsumedBy, shortOf, stationOf, takeIngredients;
+import plugins.crafting.crafting : Product, Recipe, Shortfall, Station, Taken, canCraft, isConsumedBy, madeBy, shortOf, stationOf, takeIngredients;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.air : Air, airAt, isUnlitIn, paceIn;
@@ -24,8 +24,8 @@ import plugins.game.names : NAME_CAPACITY, displayName, rewardTitle, stationName
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.pipes : ensureChest, hasRoom, isWorking;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signals : SignalPart, forgetSignalBlock, keepSignalBlock, signalText;
-import plugins.game.signalscreen : hintRows, lineRow;
+import plugins.game.signals : forgetSignalBlock, keepSignalBlock, signalText;
+import plugins.game.signalscreen : settingRows;
 import plugins.game.storage : buildChest, chestAt, emptyChest;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.widgets : RowButton, actOn, buttonRow, choiceRows, heading, labelledButtons, titled, titledAmong, window;
@@ -145,8 +145,8 @@ Waiting storeWaiting(ref const Game game, BlockSpot at, ref const Recipe recipe)
     if (!trial.canCraft(recipe)) {
         return Waiting.ingredients;
     } else {
-        trial.takeIngredients(recipe);
-        Stack made = Stack(recipe.made.item, recipe.yield);
+        Taken taken = trial.takeIngredients(recipe).value;
+        Stack made = game.crafting.madeBy(recipe, taken);
         if (hasRoom(trial, made)) {
             return Waiting.nothing;
         } else {
@@ -177,8 +177,8 @@ Waiting waitingOf(ref const Game game, ref const Clockwork clockwork) {
 
 void finishWork(ref Game game, ref Clockwork clockwork, ref const Recipe recipe) {
     uint chest = ensureChest(game, clockwork.at);
-    game.chests.ptr[chest].held.takeIngredients(recipe);
-    Stack made = Stack(recipe.made.item, recipe.yield);
+    Taken taken = game.chests.ptr[chest].held.takeIngredients(recipe).value;
+    Stack made = game.crafting.madeBy(recipe, taken);
     game.chests.ptr[chest].held.pourWithin(0, SLOT_COUNT, made);
     clockwork.left = recipe.time;
     game.noticeCrafted(recipe);
@@ -370,8 +370,7 @@ void clockworkRows(ref Hud hud, ref const Game game, ref Panel panel, ref const 
     labelledButtons(hud, panel, "", WHITE, acts[]);
     const(uint)* found = game.signals.blockAt.find(clockwork.at);
     if (found !is null) {
-        lineRow(hud, game, panel, game.signals.blocks.ptr[*found], 0);
-        hintRows(hud, panel, SignalPart.works);
+        settingRows(hud, game, panel, game.signals.blocks.ptr[*found]);
     }
     choiceRows(hud, game, panel, "Makes", game.crafting.recipes.slice().recipesAt(station), &recipeTitle, &isRecipeChosen, &chooseRecipe);
     hud.row(panel, "It uses the same ingredients and time as you do.", DIM);

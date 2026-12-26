@@ -202,7 +202,7 @@ subPackage {
 	sourcePaths "plugins/connector"
 	excludedSourceFiles "plugins/connector/plugin.d"
 	importPaths
-	dependency "caapi:turtle" version="*"
+	dependency "caapi:tree" version="*"
 }
 
 subPackage {
@@ -643,7 +643,7 @@ subPackage {
 	sourcePaths "plugins/canopy"
 	excludedSourceFiles "plugins/canopy/plugin.d"
 	importPaths
-	dependency "caapi:turtle" version="*"
+	dependency "caapi:tree" version="*"
 }
 
 subPackage {

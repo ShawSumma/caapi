@@ -1,15 +1,19 @@
 module app.scripts.homesteads;
 
+import app.caves : CaveCell, Ledges, WalkSpread, cellFloor, standingUnder, walkFrom;
 import app.script : Script, degrees;
 import app.scripts.areapaths : areaOf, generatedCell, isOpenCell, isSolidCell, pathAt, upright;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import app.scripts.grounds : groundsAround;
+import app.scripts.structure_lattice : OPEN_BAND;
 import app.scripts.structure_subway : standAt;
+import app.scripts.tests : apartOn;
 import app.scripts.views : viewColumn;
 import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.units : Length;
 import base.vector3 : Vec3;
 import client.sights : Arrival, Probed, probeSight, sightNamed;
 import client.tilepaint : FACE_CORNERS;
@@ -43,7 +47,7 @@ struct Homesteads {
 
 enum string LEAVES_SUFFIX = "-leaves";
 enum Span WATCHTOWER_CELLS = Span(0, 5);
-enum Span TOWER_RING_CELLS = Span(5, 11);
+enum Span TOWER_RING_CELLS = Span(2, 11);
 enum Span PALACE_CELLS = Span(0, 11);
 enum int LEAF_TOP = 16;
 
@@ -135,13 +139,13 @@ void homesteads(ref Script world) {
             }
             if (tower) {
                 seen.towers += 1;
-                if (isOpenCell(world, column, 0, 0, ROOM_CELL_Z) && isSolidCell(world, column, -5, -5, 1)) {
+                if (isOpenCell(world, column, 0, 0, ROOM_CELL_Z) && isSolidCell(world, column, 4, 2, 1)) {
                     seen.walledTowers += 1;
                 }
             }
             if (ring) {
                 seen.rings += 1;
-                if (isOpenCell(world, column, 8, 8, ROOM_CELL_Z) && isSolidCell(world, column, 5, 10, ROOM_CELL_Z)) {
+                if (isOpenCell(world, column, 8, 8, ROOM_CELL_Z) && isSolidCell(world, column, 5, 2, ROOM_CELL_Z)) {
                     seen.walledRings += 1;
                 }
             }
@@ -155,8 +159,71 @@ void homesteads(ref Script world) {
         }
     }
     grounds.release();
-    world.claim(Topic.navigation, "Watchtowers, rings of towers and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a ring of towers in a walled tower of the ring, and where it names a palace in a hall under its ceiling.", seen.towers > 0 && seen.walledTowers == seen.towers && seen.walledRings == seen.rings && seen.roofedPalaces == seen.palaces, Measure.of("quarters in a watchtower", seen.towers), Measure.of("walled", seen.walledTowers), Measure.of("in a ring of towers", seen.rings), Measure.of("walled", seen.walledRings), Measure.of("in a palace", seen.palaces), Measure.of("under its ceiling", seen.roofedPalaces));
+    world.claim(Topic.navigation, "Watchtowers, rings of towers and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a ring of towers in the open court between its towers, and where it names a palace in a hall under its ceiling.", seen.towers > 0 && seen.walledTowers == seen.towers && seen.walledRings == seen.rings && seen.roofedPalaces == seen.palaces, Measure.of("quarters in a watchtower", seen.towers), Measure.of("walled", seen.walledTowers), Measure.of("in a ring of towers", seen.rings), Measure.of("walled", seen.walledRings), Measure.of("in a palace", seen.palaces), Measure.of("under its ceiling", seen.roofedPalaces));
     world.claim(Topic.structures, "No tree grows through a house on Worlds' ground: over the quarters of the faces near the start that a watchtower, a ring of towers or a palace stands on, no cell the building covers, from the ground to sixteen cells up, holds leaves.", seen.leafy == 0, Measure.of("quarters built on", seen.towers + seen.rings + seen.palaces), Measure.of("with leaves", seen.leafy), Measure.of("the last in a watchtower", seen.leafyTower), Measure.of("its leaves", seen.leaf.name), Measure.of("at x", seen.leaf.cell.x), Measure.of("y", seen.leaf.cell.y), Measure.of("z", seen.leaf.cell.z));
+}
+
+enum float TOWERS_REACH = 1.6f;
+enum float CLIMBED_CELLS = 2.5f;
+enum float GROUND_CELLS = 5;
+immutable float[3] WATCH_FLOOR = [2.5f, 0.5f, 1.5f];
+immutable float[3] WATCH_GALLERY = [5.5f, 0.5f, 16.5f];
+immutable float[3][4] WATCH_OUTSIDE = [[9.5f, 0.5f, 1.5f], [-9.5f, 0.5f, 1.5f], [0.5f, 9.5f, 1.5f], [0.5f, -9.5f, 1.5f]];
+immutable float[3] RING_COURT = [8.5f, 8.5f, 1.5f];
+immutable float[3][2] RING_WALKS = [[11.5f, 6, 12.5f], [6, 11.5f, 12.5f]];
+immutable float[3][2] RING_OUTSIDE = [[11.5f, 0.5f, 1.5f], [0.5f, 11.5f, 1.5f]];
+
+WalkSpread spreadFrom(ref Script world, SiteFrame column, float[3] from) {
+    Graph* graph = &world.game.world.graph;
+    Position start = walk.columnPosition(world, column, from[0], from[1], from[2]);
+    world.game.generateWithin(start, Length(TOWERS_REACH));
+    WalkSpread spread;
+    Maybe!CaveCell under = (*graph).standingUnder(start);
+    world.check(under.exists, "nothing to stand on inside the towers");
+    if (under.exists) {
+        walkFrom(*graph, under.value, OPEN_BAND, Ledges.taken, spread);
+    }
+    return spread;
+}
+
+uint walkedTo(ref Script world, ref const WalkSpread spread, SiteFrame column, const(float[3])[] places, float cells) {
+    Graph* graph = &world.game.world.graph;
+    float reach = cells * world.game.blockLength().value;
+    uint count = 0;
+    foreach (place; places) {
+        Position at = walk.columnPosition(world, column, place[0], place[1], place[2]);
+        size_t index = 0;
+        while (index < spread.cells.length && !(apartOn(world, at, (*graph).cellFloor(spread.cells.ptr[index].cell)) < reach)) {
+            index += 1;
+        }
+        if (index < spread.cells.length) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+void climbTowers(ref Script world) {
+    world.defaultWorld();
+    Maybe!SiteFrame tower = quarterNamed(world, 0.5f, WATCHTOWER_AREA);
+    world.check(tower.exists, "no watchtower stands near where the default world starts");
+    if (tower.exists) {
+        WalkSpread spread = spreadFrom(world, tower.value, WATCH_FLOOR);
+        immutable float[3][1] gallery = [WATCH_GALLERY];
+        uint top = walkedTo(world, spread, tower.value, gallery[], CLIMBED_CELLS);
+        uint out_ = walkedTo(world, spread, tower.value, WATCH_OUTSIDE[], GROUND_CELLS);
+        world.claim(Topic.structures, "A watchtower is climbed on foot: from its floor a body walks out of the door onto the land, and up the stair along the wall onto the gallery round the beacon.", top == gallery.length && out_ > 0, Measure.of("on the gallery", top), Measure.of("sides of it walked to outside", out_), Measure.of("cells walked", spread.cells.length));
+        spread.release();
+    }
+    Maybe!SiteFrame quarter = quarterNamed(world, 8.5f, TOWER_RING_AREA);
+    world.check(quarter.exists, "no ring of towers stands near where the default world starts");
+    if (quarter.exists) {
+        WalkSpread spread = spreadFrom(world, quarter.value, RING_COURT);
+        uint walls = walkedTo(world, spread, quarter.value, RING_WALKS[], CLIMBED_CELLS);
+        uint gates = walkedTo(world, spread, quarter.value, RING_OUTSIDE[], GROUND_CELLS);
+        world.claim(Topic.structures, "A ring of towers is walked: from its court a body goes out through the gates in the wall, and up inside a tower onto the walk along the wall to both towers beside it.", walls == RING_WALKS.length && gates == RING_OUTSIDE.length, Measure.of("walks along the wall", walls), Measure.of("gates", gates), Measure.of("cells walked", spread.cells.length));
+        spread.release();
+    }
 }
 
 enum float PALACE_DOOR_X = 3;
@@ -204,6 +271,21 @@ void palaceStair(ref Script world) {
 enum float HOUSE_AWAY = -11;
 enum float HOUSE_EYE = 12;
 enum double HOUSE_PITCH = 15;
+
+enum float COURT_AT = 10.5f;
+enum float COURT_EYE = 2.6f;
+enum double COURT_PITCH = -25;
+
+void courtView(ref Script view) {
+    view.defaultWorld();
+    Maybe!SiteFrame quarter = quarterNamed(view, 8.5f, TOWER_RING_AREA);
+    view.check(quarter.exists, "no %s stands near where the default world starts", TOWER_RING_AREA.ptr);
+    if (!view.isFailed) {
+        viewColumn(view, quarter.value, COURT_AT, 8.5f, COURT_EYE, 5.5f, 5.5f, COURT_EYE);
+        view.look(degrees(0), degrees(COURT_PITCH));
+        view.step();
+    }
+}
 
 void houseView(string area, float at)(ref Script view) {
     view.defaultWorld();

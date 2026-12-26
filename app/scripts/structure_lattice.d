@@ -2,14 +2,14 @@ module app.scripts.structure_lattice;
 
 import core.stdc.math : ceil, fabs;
 import app.caves : CaveBand, CaveCell, Ledges, VertexCount, WalkSpread, caveIndexOf, cellFloor, countVertices, standingUnder, walkFrom;
-import app.script : Script, StepHook, degrees, materialNamed;
+import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
-import app.scripts.grounds : MAZE_DECK, POLE_LINE_EDGES, POLE_STEP, ensureMaze, stairPairOn;
+import app.scripts.grounds : POLE_LINE_EDGES, POLE_STEP, stairPairOn;
 import app.scripts.structure_caves : LEAST_TREAD_TURN, MOST_TREAD_TURN, turnBetween;
-import app.scripts.structure_subway : Stops, standAt;
+import app.scripts.structure_subway : standAt;
 import app.scripts.tests : apartOn;
-import walk = app.scripts.walk : Motion;
+import walk = app.scripts.walk;
 import app.voidsites : brokenTop;
 import base.array : Array;
 import base.maybe : Maybe;
@@ -17,8 +17,7 @@ import base.units : Length;
 import client.sights : Corners;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.climatehere : ensurePlaneHeight;
-import common.worldgen.horospheres : HorosphereId, edgeOf;
+import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
 import contract.material : Material;
 import contract.site : Turn;
@@ -27,7 +26,7 @@ import plugins.turtle.turtle : WELL_TREADS;
 
 enum uint MOST_SLIPS = 12;
 enum float GOAL_REACHED = 0.12f;
-enum CaveBand OPEN_BAND = CaveBand(-1000, 1000);
+enum CaveBand OPEN_BAND = CaveBand(-float.infinity, float.infinity);
 
 struct WalkProof {
     size_t waypoints;
@@ -242,82 +241,4 @@ void structureVoidFlight(ref Script world) {
     world.defaultWorld();
     int highest = -1 - cast(int) ceil(brokenTop(world.game.world.graph));
     checkPoleFlights(world, Turn.pitchUp, highest - VOID_FLIGHT_SPAN, highest, VOID_FLIGHTS);
-}
-
-enum float DECK_ASIDE = 1.5f;
-enum float OFF_DECK_ASIDE = 6;
-immutable int[6] DECK_PROBES = [6, 12, 18, 30, 36, 42];
-enum int MAZE_WALK_CELLS = 47;
-enum float MAZE_STOP_EVERY = 6;
-enum float MAZE_STANDING = 0.12f;
-enum float MAZE_FELL = 0.1f;
-enum double OFF_DECK_SECONDS = 1;
-
-bool isDeckAt(ref Script world, SiteFrame way, int z) {
-    Material deck = world.game.materialNamed(MAZE_DECK);
-    world.game.generateWithin(walk.columnPosition(world, way, DECK_ASIDE, 0, z + 0.5f), world.game.blockLength());
-    Maybe!Material over = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, 0.5f, z + 0.5f));
-    Maybe!Material under = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, -0.5f, z + 0.5f));
-    return (over.exists && over.value == deck) || (under.exists && under.value == deck);
-}
-
-Maybe!SiteFrame ensureMazeWalk(ref Script world, HorosphereId maze) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame foot = graph.horospheres.horosphere(maze).foot;
-    SiteFrame[4] ways = walk.waysAt(*graph, foot);
-    Maybe!SiteFrame found;
-    foreach (way; ways) {
-        uint decked = 0;
-        foreach (z; DECK_PROBES) {
-            if (isDeckAt(world, way, z)) {
-                decked += 1;
-            }
-        }
-        if (!found.exists && decked == DECK_PROBES.length) {
-            found = Maybe!SiteFrame.of(way);
-        }
-    }
-    return found;
-}
-
-float heightOver(ref Script world, HorosphereId maze) {
-    return world.game.world.graph.view.ensurePlaneHeight(maze, world.game.characterState.position);
-}
-
-void structureMaze(ref Script world) {
-    world.defaultWorld();
-    Maybe!HorosphereId maze = ensureMaze(world);
-    if (!world.isFailed) {
-        Maybe!SiteFrame way = ensureMazeWalk(world, maze.value);
-        world.check(way.exists, "no walkway of the maze runs two edges on from its foot");
-        if (!world.isFailed) {
-            standAt(world, walk.columnPosition(world, way.value, DECK_ASIDE, 0, 0.5f));
-            float stood = heightOver(world, maze.value);
-            bool standing = world.isOnGround() && stood > 0 && stood < MAZE_STANDING;
-            world.claim(Topic.structures, "The hanging maze holds a body up: set down on a walkway, it stands on the deck just over the maze's plane.", standing, Measure.of("standing this far over the plane", stood));
-            Stops stops;
-            float z = MAZE_STOP_EVERY;
-            while (z < MAZE_WALK_CELLS) {
-                stops.add(walk.columnPosition(world, way.value, DECK_ASIDE, 0, z + 0.5f));
-                z += MAZE_STOP_EVERY;
-            }
-            stops.add(walk.columnPosition(world, way.value, DECK_ASIDE, 0, MAZE_WALK_CELLS + 0.5f));
-            Motion motion;
-            walk.trackMotion(world, &motion);
-            float start = world.traveled().value;
-            size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
-            world.wait(walk.SETTLE_SECONDS);
-            world.onStep(StepHook.init);
-            float walked = world.traveled().value - start;
-            float edges = walked / world.game.world.graph.view.edgeOf();
-            float after = heightOver(world, maze.value);
-            Maybe!Material below = walk.lookBelow(world);
-            world.claim(Topic.structures, "The hanging maze's walkways run on along the honeycomb's lines: a body walks along one from beside a vertex to beside the vertex two edges on and never leaves the deck.", reached == stops.count && motion.offGround == 0 && world.isOnGround() && walk.isMaterial(world, below, MAZE_DECK) && after > 0 && after < MAZE_STANDING, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("edges walked", edges), Measure.of("steps off the ground", motion.offGround), Measure.of("over the plane at the end", after));
-            world.look(climb.waypointTo(world, walk.columnPosition(world, way.value, OFF_DECK_ASIDE, 0, MAZE_WALK_CELLS - MAZE_STOP_EVERY)).yaw, degrees(0));
-            world.press(OFF_DECK_SECONDS, Key.forward);
-            world.wait(OFF_DECK_SECONDS);
-            float off = heightOver(world, maze.value);
-            world.claim(Topic.structures, "The hanging maze has no walls or rails: a body that walks off the side of a walkway falls below the maze's plane.", off < -MAZE_FELL, Measure.of("over the plane a second after stepping off", off));
-        }
-    }
 }

@@ -13,6 +13,7 @@ import app.scripts.ways : standOn;
 import base.maybe : Maybe;
 import base.units : Length;
 import base.vector3 : dot;
+import client.sights : firstCorner;
 import common.character.controller : MovementMode;
 import common.graph : NodeId;
 import common.position : Position;
@@ -20,7 +21,7 @@ import common.worldgen.blueprint : Zone;
 import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.gravity : gravityAt;
 import common.worldgen.horospheres : Ground, HorosphereStage, ROOT, edgeOf;
-import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, turnSite;
+import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
 import contract.material : Material;
 import contract.site : SitePart, Spin, Spot, Turn;
 import contract.tags : KindTag;
@@ -398,6 +399,88 @@ Position onRootLine(ref Script world, float x, float y, float z) {
     int edge = cast(int) floor(z / cells + 0.5f);
     SiteFrame site = world.game.world.graph.view.moveToLevel(forwarded(rootLine(world), edge), 0);
     return walk.columnPosition(world, site, x, y, z - edge * cells);
+}
+
+enum string BALCONY_TREAD = "base:sandstone";
+enum uint HALL_SITES = 600;
+enum float TREAD_FROM = -9;
+enum float BACK_LANE = -8;
+enum float SIDE_LANE = 8;
+enum int BALCONY_RISE = 4;
+
+struct Hall {
+    SiteFrame column;
+    uint quarters;
+}
+
+Position inHall(ref Script world, ref const Hall hall, float x, float y, float z) {
+    Across at = quartered(Across(x, y), hall.quarters);
+    return walk.columnPosition(world, hall.column, at.x, at.y, z);
+}
+
+bool isInHall(ref Script world, ref const Hall hall, float x, float y, int z, string wanted) {
+    Position at = inHall(world, hall, x, y, z + 0.5f);
+    world.game.generateWithin(at, Length(0));
+    return walk.isMaterial(world, walk.generatedAt(world, at), wanted);
+}
+
+bool isHallFilled(ref Script world, ref const Hall hall, float x, float y, int z) {
+    Maybe!Material held = walk.generatedAt(world, inHall(world, hall, x, y, z + 0.5f));
+    return held.exists && held.value != Material.none;
+}
+
+bool isDecked(ref Script world, ref const Hall hall) {
+    int deck = FLOOR_CELL + BALCONY_RISE;
+    return isHallFilled(world, hall, 0.5f, BACK_LANE, deck) && !isHallFilled(world, hall, 0.5f, BACK_LANE, deck - 1) && !isHallFilled(world, hall, 0.5f, BACK_LANE, deck + 2) && isHallFilled(world, hall, SIDE_LANE, 0.5f, deck);
+}
+
+Maybe!Hall balconyHall(ref Script world) {
+    Maybe!Hall found;
+    bool isBalconied(SiteFrame site) {
+        foreach (level; 0 .. cast(int) ROCK_EDGES) {
+            SiteFrame up = world.game.world.graph.view.moveToLevel(forwarded(world.game.world.graph.view.turnSite(site, Turn.pitchUp), -level), 0);
+            foreach (quarters; 0 .. 2 * QUARTERS) {
+                Hall hall = Hall(up, quarters);
+                if (!found.exists && isInHall(world, hall, TREAD_FROM, BACK_LANE, FLOOR_CELL + 1, BALCONY_TREAD) && isInHall(world, hall, SIDE_LANE, -TREAD_FROM, FLOOR_CELL + 1, BALCONY_TREAD) && isDecked(world, hall)) {
+                    found = Maybe!Hall.of(hall);
+                }
+            }
+        }
+        return found.exists;
+    }
+    firstCorner!isBalconied(world.game.world.graph, rootSite(world.game.world.graph.anchorSlot), HALL_SITES);
+    return found;
+}
+
+void overBalcony(ref Script world) {
+    world.structure("escher");
+    Maybe!Hall found = balconyHall(world);
+    world.check(found.exists, "no Escher hall with a balcony lies near the start");
+    if (found.exists) {
+        Hall hall = found.value;
+        float floor = FLOOR_CELL + 1;
+        standOn(world, inHall(world, hall, -3, -4, floor));
+        world.game.placeAt(inHall(world, hall, -9, -5, floor + 1), Length(0));
+        world.wait(walk.SETTLE_SECONDS);
+        Position[8] stops = [inHall(world, hall, -9, BACK_LANE, floor + 1), inHall(world, hall, -5, BACK_LANE, floor + 3), inHall(world, hall, -1, BACK_LANE, floor + BALCONY_RISE), inHall(world, hall, SIDE_LANE, BACK_LANE, floor + BALCONY_RISE), inHall(world, hall, SIDE_LANE, 0, floor + BALCONY_RISE), inHall(world, hall, SIDE_LANE, 5, floor + 3), inHall(world, hall, SIDE_LANE, 8.5f, floor + 1), inHall(world, hall, 4, 8.5f, floor)];
+        size_t reached = climb.followPath(world, stops[]);
+        world.wait(walk.SETTLE_SECONDS);
+        world.claim(Topic.structures, "A stair in an Escher hall leads somewhere: a body walks up it onto a balcony, along two walls of the hall and over a doorway, and down the stair at its other end.", reached == stops.length && world.isOnGround(), Measure.of("stops", stops.length), Measure.of("stops reached", reached), Measure.of("blocks away from the next", climb.waypointTo(world, stops[lowerOf(reached, stops.length - 1)]).horizontal.value / world.game.blockLength().value), Measure.of("blocks up to it", climb.waypointTo(world, stops[lowerOf(reached, stops.length - 1)]).rise.value / world.game.blockLength().value));
+    }
+}
+
+void hallView(ref Script view) {
+    view.structure("escher");
+    Maybe!Hall found = balconyHall(view);
+    view.check(found.exists, "no Escher hall with a balcony lies near the start");
+    if (found.exists) {
+        Hall hall = found.value;
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(inHall(view, hall, -8, BACK_LANE, FLOOR_CELL + 5), Length(0));
+        view.wait(walk.SETTLE_SECONDS);
+        view.look(climb.waypointTo(view, inHall(view, hall, 0, BACK_LANE, FLOOR_CELL + 5)).yaw, degrees(0));
+        view.step();
+    }
 }
 
 void axisOpen(ref Script world) {

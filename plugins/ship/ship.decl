@@ -1,21 +1,11 @@
 names ground [ship:ochre ship:monu ship:toxic]
 
 kind ship-materials {
-    breaker-closed: one -> material
-    breaker-open: one -> material
-    valve-half: one -> material
-    valve-full: one -> material
+    lever: one -> material
+    wire: one -> material
+    signal-lamp: one -> material
     door: one -> material
     track: one -> material
-    plate-a-1: one -> material
-    plate-a-3: one -> material
-    plate-b-2: one -> material
-    plate-p-1: one -> material
-    handle-rest: one -> material
-    dead-lamp: one -> material
-    bus-card: one -> material
-    air-board: one -> material
-    stack-console: one -> material
     decks: 3..3 -> material "a light, a middle and a heavy cabin's deck"
     furnitures: 3..3 -> material
     seats: 3..3 -> material
@@ -50,15 +40,15 @@ kind ship-materials {
     ring-ice: one -> material
     car-rail: one -> material
     car: one -> material
-    car-dead: one -> material
     launch-car: one -> material
-    lift-card: one -> material
     spin-controls: 2..2 -> material "the control of a cabin that turns in 43 seconds, then of one that turns in 45"
     haze: one -> material
     temple-stone: one -> material
     temple-flame: one -> material
     auroras: some -> material
-    kick-frame: one -> material
+    roof-chest: one -> material "stands on the roofs of the towers on Ochre"
+    town-path: one -> material
+    town-chest: one -> material
     sulfur-crust: one -> material
     vent-fire: one -> material
     vent-bloom: one -> material

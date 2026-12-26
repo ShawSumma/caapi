@@ -21,7 +21,6 @@ import common.worldgen.gardens : Garden, GardenSpot, LEAST_GARDEN_LEVEL, MazeSpo
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : HEDGE_CELLS, WorldShell;
-import common.worldgen.structure : SiteFrame;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.keys : Key;
@@ -499,19 +498,6 @@ void mazeWalk(ref Script view) {
             view.check(view.isOnGround() && height > 0 && height < MAZE_STAND, "the body set down on a walkway of the maze is %.3f over the maze's plane, %s", height, textFor(view.isOnGround(), "standing", "not standing"));
             view.look(degrees(0), degrees(MAZE_PITCH));
         }
-    }
-    view.step();
-}
-
-void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref Script view) {
-    view.defaultWorld();
-    Maybe!HorosphereId maze = ensureMaze(view);
-    if (maze.exists) {
-        Graph* graph = &view.game.world.graph;
-        SiteFrame foot = graph.horospheres.horosphere(maze.value).foot;
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(walk.columnPosition(view, foot, x, y, z), Length(0));
-        view.look(climb.waypointTo(view, walk.columnPosition(view, foot, toX, 0, toZ)).yaw, degrees(pitch));
     }
     view.step();
 }

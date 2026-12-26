@@ -1,10 +1,10 @@
 module web.renderer;
 
 import core.stdc.math : fabsf, lround;
-import core.stdc.stdlib : free;
+import core.stdc.stdlib : free, malloc;
 import base.array : Array, grownCapacity;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import base.parallel : Help;
 import base.units : Speed, Time;
@@ -16,7 +16,7 @@ import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.matrices : determinant, matrixMultiply, transformed;
 import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
 import client.graphics.voxels.drawlist : ClearPass, CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
-import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, textureLayers;
+import client.graphics.voxels.textures : SIGN_BYTES, SignPainter, TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, materialLayers, textureLayers;
 import client.meshing : Quad;
 import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXTURE_SIZE;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
@@ -25,6 +25,7 @@ import common.detail : FaceDetail;
 import common.graph : NodeId;
 import common.material : MaterialSet, Materials;
 import common.node : ChunkLayout;
+import common.signs : SignStore;
 import common.traversal : NearbyScratch;
 import common.worldgen.farmap : LAND_AZIMUTHS;
 import contract.material : Material;
@@ -181,7 +182,8 @@ uint[LIT_WORDS] groundsLighting(ref const LandUniforms lands, Vec4!float at) {
 
 extern (C) nothrow @nogc {
     void web_gl_program(uint program, const(char)* vertex, uint vertexLength, const(char)* fragment, uint fragmentLength);
-    void web_gl_setup(const(ubyte)* pixels, uint size, uint mips, uint layers, const(ubyte)* grain, uint grainSize, uint grainMips, uint grainLayers, uint faceCapacity);
+    void web_gl_setup(const(ubyte)* pixels, uint size, uint mips, uint filled, uint layers, const(ubyte)* grain, uint grainSize, uint grainMips, uint grainLayers, uint faceCapacity);
+    void web_gl_sign(const(ubyte)* pixels, uint size, uint mips, uint layer);
     void web_gl_grow_faces(uint capacity);
     void web_gl_upload_faces(uint offset, uint count, const(Quad)* faces);
     void web_gl_resize_details(uint capacity);
@@ -311,6 +313,16 @@ struct WebRenderer {
     Maybe!double previousFrame;
     FarScene far;
     double updateMilliseconds = 0;
+    SignPainter signPainter;
+    ubyte* signPixels;
+
+    void uploadSign(ref const Materials materials, ref const SignStore signs) {
+        MaybeIndex!uint slot = signPainter.next(signs);
+        if (slot.exists) {
+            signPainter.paint(materials, signs, slot.value, signPixels[0 .. SIGN_BYTES]);
+            web_gl_sign(signPixels, TEXTURE_SIZE, TEXTURE_MIPS, materials.materialLayers() + slot.value);
+        }
+    }
 
     void setup(ubyte chunkDimension, uint pixelsWide, uint pixelsHigh, ref const Materials materials) {
         width = pixelsWide;
@@ -322,9 +334,10 @@ struct WebRenderer {
         }
         ubyte[] pixels = materials.makeTexturePixels();
         ubyte[] grain = makeGrainPixels();
-        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, materials.textureLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
+        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, materials.materialLayers(), materials.textureLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
         free(pixels.ptr);
         free(grain.ptr);
+        signPixels = cast(ubyte*) malloc(SIGN_BYTES);
     }
 
     void resize(uint pixelsWide, uint pixelsHigh) {
@@ -340,6 +353,7 @@ struct WebRenderer {
         Maybe!uint epoch = Maybe!uint.of(world.epoch);
         if (epoch != worldEpoch) {
             meshes.forgetWorld();
+            signPainter.forget();
             worldEpoch = epoch;
         }
         meshes.forget(world.unloaded.slice());
@@ -383,6 +397,7 @@ struct WebRenderer {
         size_t unloadedCount = world.unloaded.length;
         double updateStart = nowMilliseconds();
         updateChunks(world);
+        uploadSign(world.graph.materials(), world.graph.signs);
         updateMilliseconds = nowMilliseconds() - updateStart;
         CommonUniforms uniforms;
         LandMap lands = far.prepare(world, meshes, width, height, scale, walkSpeed, RenderPace.paced, uniforms);

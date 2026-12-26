@@ -90,7 +90,7 @@ enum LineState : ubyte {
 
 enum Fault : ubyte {
     none,
-    assignment,
+    target,
     unknownItem,
     firstValue,
     value,
@@ -126,6 +126,14 @@ struct Readings {
         } else {
             return 0;
         }
+    }
+
+    bool has(Signal signal) const {
+        uint index = 0;
+        while (index < items.length && items.ptr[index].signal != signal) {
+            index += 1;
+        }
+        return index < items.length;
     }
 
     void add(Signal signal, int value) {
@@ -446,22 +454,6 @@ struct Parser {
         next();
     }
 
-    void parseTarget() {
-        Token named = token;
-        next();
-        if (named.kind != TokenKind.name || token.kind != TokenKind.sign || token.sign.op != Op.equals) {
-            fail(Fault.assignment, named);
-        } else {
-            Maybe!Signal signal = signalCalled(*game, text[named.from .. named.to]);
-            if (signal.exists) {
-                made.target = signal.value;
-            } else {
-                fail(Fault.unknownItem, named);
-            }
-            next();
-        }
-    }
-
     void parseWhole() {
         parse(Level.or);
         if (isFine() && token.kind != TokenKind.end) {
@@ -493,16 +485,40 @@ Line conditionOf(ref const Game game, const(char)[] text) {
     }
 }
 
-Line assignmentOf(ref const Game game, const(char)[] text) {
-    if (isBlank(text)) {
+const(char)[] trimmed(const(char)[] text) {
+    size_t from = afterSpaces(text, 0);
+    size_t to = text.length;
+    while (to > from && text[to - 1] == ' ') {
+        to -= 1;
+    }
+    return text[from .. to];
+}
+
+size_t firstEqualsIn(const(char)[] text) {
+    size_t at = 0;
+    while (at < text.length && text[at] != '=') {
+        at += 1;
+    }
+    return at;
+}
+
+Line ruleOf(ref const Game game, const(char)[] sent, const(char)[] worth) {
+    if (isBlank(sent) && isBlank(worth)) {
         return Line.init;
     } else {
-        Parser parser = Parser.of(game, text);
-        parser.parseTarget();
-        if (parser.isFine()) {
-            parser.parseWhole();
+        Parser parser = Parser.of(game, worth);
+        parser.parseWhole();
+        Line made = parser.finished();
+        Maybe!Signal signal = signalCalled(game, trimmed(sent));
+        if (signal.exists) {
+            made.target = signal.value;
+        } else {
+            made.state = LineState.wrong;
+            made.fault = Fault.target;
+            made.faultFrom = 0;
+            made.faultTo = 0;
         }
-        return parser.finished();
+        return made;
     }
 }
 
@@ -511,10 +527,7 @@ Line itemLineOf(ref const Game game, const(char)[] text) {
         return Line.init;
     } else {
         size_t from = afterSpaces(text, 0);
-        size_t to = text.length;
-        while (text[to - 1] == ' ') {
-            to -= 1;
-        }
+        size_t to = from + trimmed(text).length;
         Line made;
         Maybe!Item item = itemCalled(game, text[from .. to]);
         if (item.exists) {
@@ -535,8 +548,8 @@ const(char)[] faultText(ref const Line line, const(char)[] text, char[] buffer) 
     final switch (line.fault) {
         case Fault.none:
             return null;
-        case Fault.assignment:
-            return "Start with a signal and =, such as c = a + 2";
+        case Fault.target:
+            return "Choose what to send: a letter or the name of an item";
         case Fault.unknownItem:
             return printed(buffer, "Unknown item: %.*s", cast(int) word.length, word.ptr);
         case Fault.firstValue:

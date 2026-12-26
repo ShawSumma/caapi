@@ -10,7 +10,7 @@ import plugins.game.areas : AreaId, AreaPath, Place, PlaceKind, foundPathOf, tar
 import plugins.game.bindings : ACTION_COUNT, Action, Bound, Rules, isExtra;
 import plugins.game.finding : arriveAt;
 import plugins.game.game : Game;
-import plugins.game.marks : leadTo, removeMark, toggleMark;
+import plugins.game.marks : isStartMark, leadTo, removeMark, toggleMark;
 import plugins.game.naming : NameOwner;
 import plugins.game.ui : Screen;
 
@@ -537,25 +537,17 @@ void markHere(ref Game game, uint index) {
 }
 
 void leadToMark(ref Game game, uint mark) {
-    game.leadTo(MaybeIndex!uint.of(mark + 1));
+    game.leadTo(MaybeIndex!uint.of(mark));
     game.areas.chosen = Maybe!Place.of(markPlace(mark));
     game.areas.target = Maybe!Place.of(markPlace(mark));
 }
 
 void toggleLead(ref Game game, uint mark) {
-    if (game.led == MaybeIndex!uint.of(mark + 1)) {
+    if (game.leading == MaybeIndex!uint.of(mark)) {
         game.leadTo(MaybeIndex!uint.init);
         game.areas.target = Maybe!Place.init;
     } else {
         leadToMark(game, mark);
-    }
-}
-
-void toggleLeadHome(ref Game game, uint index) {
-    if (game.led == MaybeIndex!uint.of(0)) {
-        game.leadTo(MaybeIndex!uint.init);
-    } else {
-        game.leadTo(MaybeIndex!uint.of(0));
     }
 }
 
@@ -578,13 +570,6 @@ void visitMark(ref Game game, uint mark) {
     }
 }
 
-void visitHome(ref Game game, uint index) {
-    if (game.rules == Rules.creative) {
-        arriveAt(game, game.home.value);
-        game.closeScreen();
-    }
-}
-
 void renameChosen(ref Game game) {
     Maybe!Place chosen = chosenNow(game);
     if (chosen.exists && chosen.value.kind == PlaceKind.mark) {
@@ -594,7 +579,7 @@ void renameChosen(ref Game game) {
 
 void removeChosen(ref Game game) {
     Maybe!Place chosen = chosenNow(game);
-    if (chosen.exists && chosen.value.kind == PlaceKind.mark) {
+    if (chosen.exists && chosen.value.kind == PlaceKind.mark && !isStartMark(chosen.value.index)) {
         unmark(game, chosen.value.index);
     }
 }

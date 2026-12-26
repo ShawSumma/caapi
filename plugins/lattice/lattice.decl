@@ -30,8 +30,9 @@ kind lattice-materials {
     limb: one -> material
     star: one -> material
     beacon: one -> material "the lamps that spiral up a tall pole"
-    deck: one -> material
-    rafter: one -> material
+    maze-path: one -> material
+    hedge: one -> material "the walls of the hanging maze"
+    root: one -> material "the great roots that hold the maze from the crust over it"
 }
 
 kind lattice-weave {
@@ -64,9 +65,16 @@ kind lattice-region {
     star: optional -> material "what those lamp cells are"
     pole-odds: odds = 0 "share of steep lines along which a tall pole with a spiral of bead lamps stands through the region"
     area: name area? "the place a body is in among its pieces"
-    way-floor: one -> material "what its walkways, stairs and landings are made of"
-    way-width: number 2..6 = 4 "how wide its walkways are, in cells, measured evenly to both sides of the level line between two landings"
-    way-landing: number 3..8 = 4 "radius, in cells, of the round landing where its walkways meet or end"
+    way-floor: one -> material "the trodden path along its ways, and its stairs and landings"
+    way-width: number 2..8 = 5 "how wide the land of its ways is on average, in cells"
+    way-landing: number 3..7 = 5 "how far, in cells, the land reaches round where its ways meet"
+    way-turf: one -> material "what covers the land beside the path"
+    way-soil: one -> material
+    way-rock: one -> material "the underside of the land where it is thick"
+    way-tufts: 0..8 -> material "what grows on the turf"
+    way-glow: one -> material "the glowing growth that stands among it"
+    way-hang: one -> material "what hangs from the underside"
+    way-bloom: one -> material "the glowing tips of what hangs there"
 }
 
 kind lattice-regions {

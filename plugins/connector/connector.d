@@ -7,7 +7,7 @@ import contract.material : Material;
 import contract.site : Box, Cover, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag;
 import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
-import plugins.connector.dress : End, Half, band, boughs, crown, lamp, lampsInside, roomsOf, roots, trunk;
+import plugins.connector.dress : End, Half, band, boughs, lamp, lampsInside, roomsOf, trunk;
 import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
 import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, Offset, STORY, Turtle, aroundCorner, at, boxOf, cellFrom, centered, floorMod, laidFlat, layDoorstep, mixed, probeBuilt, reversed, rimBoxes, risenSpan, surfaceCell, upright;
@@ -16,6 +16,8 @@ enum int BROAD_HALF = 10;
 enum int SPIRAL_HALF = 9;
 enum int COLUMN_HALF = 2;
 enum int COLUMN_LAMP_EVERY = 14;
+enum ulong CENTER_SALT = 0x4F50454E;
+immutable int[2] TREAD_CORNERS = [-7, 6];
 enum int PAD_DEPTH = 8;
 enum Span PAD_WIDTH = Span(-8, 7);
 enum int INNER = HALF_WIDTH - 1;
@@ -212,10 +214,37 @@ void ring(Turtle tower, Material material, int half, Span z, Rhythm rows) {
     }
 }
 
-void spiral(Turtle tower, Palette palette, Layout layout, Material light) {
+enum Center : ubyte {
+    column,
+    open,
+}
+
+Center centerOf(Turtle site) {
+    if (mixed(site.probeHash(SitePart.vertex), CENTER_SALT) % 2 == 0) {
+        return Center.column;
+    } else {
+        return Center.open;
+    }
+}
+
+void spiral(Turtle tower, Palette palette, Layout layout, Center center, Material light) {
     deck(tower, palette, SPIRAL_HALF, layout);
-    tower.paint(palette.wall, square(COLUMN_HALF, riseOf(layout)));
-    ring(tower, light, COLUMN_HALF, roomOf(layout), Rhythm(COLUMN_LAMP_EVERY, floorMod(layout.base + COLUMN_LAMP_EVERY / 2, COLUMN_LAMP_EVERY), 1));
+    final switch (center) {
+        case Center.column:
+            tower.paint(palette.wall, square(COLUMN_HALF, riseOf(layout)));
+            ring(tower, light, COLUMN_HALF, roomOf(layout), Rhythm(COLUMN_LAMP_EVERY, floorMod(layout.base + COLUMN_LAMP_EVERY / 2, COLUMN_LAMP_EVERY), 1));
+            break;
+        case Center.open:
+            break;
+    }
+}
+
+void treadLamps(Turtle tower, Layout layout, Material light) {
+    foreach (x; TREAD_CORNERS) {
+        foreach (y; TREAD_CORNERS) {
+            tower.replace(light, boxOf(at(x), at(y), roomOf(layout)));
+        }
+    }
 }
 
 void pad(Turtle door, int half, int floor, Material material) {
@@ -306,10 +335,8 @@ void dress(Turtle tower, Dress dress, Palette palette, Half half, ref const Mate
             windows(tower, roomsOf(half), band(half, 1, 2), materials);
             break;
         case Dress.trunk:
-            crown(tower, palette.trim, half);
-            boughs(tower, palette, half);
-            roots(tower, palette.wall, half);
-            trunk(tower, palette.wall, half, materials.knot);
+            boughs(tower, half, materials.tree);
+            trunk(tower, half, materials.knot, materials.tree);
             lampsInside(tower, half, materials.light);
             lamp(tower, half, materials.light);
             break;
@@ -656,6 +683,7 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
     }
     Stair stair = stairOf(kind, layout);
     Turtle tower = towerOf(site, risen);
+    Center center = centerOf(site);
     int plane = risen.edges * site.edgeCells();
     if (plane < layout.base + layout.top) {
         tower.paint(Material.none, square(stair.half, Span(plane, layout.base + layout.top - 1)));
@@ -665,7 +693,7 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
             shell(tower, palette, layout, *materials);
             break;
         case Shell.spiral:
-            spiral(tower, palette, layout, materials.light);
+            spiral(tower, palette, layout, center, materials.light);
             break;
         case Shell.hall:
             hall(tower, palette, layout, *materials);
@@ -691,6 +719,8 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
         core(tower, palette.trim, palette.trim, palette.trim, layout);
     } else if (stair.course is &TIGHT) {
         core(tower, palette.wall, above.wall, materials.light, layout);
+    } else if (kind == Shell.spiral && center == Center.open) {
+        treadLamps(tower, layout, materials.light);
     }
     Material landing = materials.landing;
     if (kind == Shell.hidden) {

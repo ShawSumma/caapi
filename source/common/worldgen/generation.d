@@ -439,15 +439,23 @@ struct ChunkParams {
         return altitudes(index).low > -undersideUnder(thinnestCrust(index), climate.lowest.swell, highestOver(index).relief);
     }
 
+    bool isAtBottom(uint index) const {
+        return altitudes(index).low < -bottomAt(ground(index).crust, climate.lowest.swell);
+    }
+
     bool isClearOf(uint index) const {
-        return ground(index).fill == Fill.none || groundRange(index).low > terrainCeiling(index) || isBelowCrust(index);
+        if (ground(index).fill == Fill.none) {
+            return !isAtBottom(index);
+        } else {
+            return groundRange(index).low > terrainCeiling(index) || isBelowCrust(index);
+        }
     }
 
     bool isFullOf(uint index) const {
         float highest = groundRange(index).high;
         final switch (ground(index).fill) {
             case Fill.none:
-                return false;
+                return isBelowBottom(index);
             case Fill.flat:
                 return highest < 0 && isSolidBand(index);
             case Fill.terrain:
@@ -508,6 +516,7 @@ struct ChunkParams {
         foreach (index; 0 .. grounds.count) {
             final switch (ground(index).fill) {
                 case Fill.none:
+                    generator.generateBottom(index);
                     break;
                 case Fill.flat:
                     generator.generateFlat(index);
@@ -986,6 +995,30 @@ struct TerrainGenerator {
                     foreach (z; 0 .. dimension) {
                         setIfEmpty(Vec3!int(x, y, z), material);
                     }
+                }
+            }
+        }
+    }
+
+    void generateBottom(uint ground) {
+        if (params.isAtBottom(ground)) {
+            ValueRange altitudes = params.altitudes(ground);
+            Maybe!Material rock = palette.uniformRock(-altitudes.high, -altitudes.low, params.climate.lowest, params.climate.highest);
+            if (params.isBelowBottom(ground) && rock.exists) {
+                fillEmpty(rock.value);
+            } else {
+                prepareCells();
+                foreach (x; 0 .. params.dimension) {
+                    foreach (y; 0 .. params.dimension) {
+                        foreach (z; 0 .. params.dimension) {
+                            float altitude = surfaces[ground].distanceTo(cubePoint(toNode, centerOf(x, y, z)));
+                            Climate here = climateOfCell(Vec3!uint(x, y, z));
+                            if (altitude < -bottomAt(params.ground(ground).crust, here.swell)) {
+                                setIfEmpty(Vec3!int(x, y, z), palette.underAt(-altitude, here));
+                            }
+                        }
+                    }
+                    yield.now();
                 }
             }
         }

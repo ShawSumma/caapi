@@ -28,7 +28,7 @@ insight monu-landfall like landfall {
 }
 
 look ochre-sky { glow: #f0c898, strength: 1.375 }
-look monu-sky { glow: #a8b4d0, strength: 0.875 }
+look monu-sky { glow: #a8b4d0, strength: 0.875, glows-to: 1.6 }
 look toxic-sky { glow: #d6dc8c, strength: 1.125 }
 
 material peroxide { color: #0e0d12, grain: 0.02, fluid, break-seconds: 0.7 }
@@ -44,30 +44,15 @@ air-layer ochre-air like thick { thins: 9 }
 air-layer ochre-terraces like thick { from: 1, radiation: 0.3 }
 air-layer ochre-heights like thick { from: 2.5, radiation: 0.8 }
 
-table air-layer [from: pressure: oxygen: helium: fabricated: burn: radiation:] {
-    monu-caverns [_ 0.31 0.97 0 _ 5 _]
-    monu-valley [-2 0.29 0.76 0.24 0.07 4 0.2]
-    monu-mid-slope [0.4 0.2 0.68 0.32 0.05 1 0.4]
-    monu-high-slope [1.2 0.13 0.59 0.41 0.07 0.25 0.6]
-    monu-high-flats [2 0.09 0.54 0.46 0.07 0 0.8]
+table air-layer [from: pressure: oxygen: helium: burn: radiation:] {
+    monu-caverns [_ 0.31 0.97 0 5 _]
+    monu-valley [-2 0.29 0.76 0.24 4 0.2]
+    monu-mid-slope [0.4 0.2 0.68 0.32 1 0.4]
+    monu-high-slope [1.2 0.13 0.59 0.41 0.25 0.6]
+    monu-high-flats [2 0.09 0.54 0.46 0 0.8]
 }
 
 air-layer toxic-air { pressure: 1.4, oxygen: 0.06, helium: 0, burn: 0.2, radiation: 1, vapor: 0.003, catalysis: 1 }
-
-material stack-console {
-    color: #242c34
-    unbreakable
-    title: "stacking console"
-    fills -> game:stack-console-role
-    about: "Combines exposures into a picture of a place."
-}
-
-material air-board {
-    color: #22282e
-    unbreakable
-    fills -> game:air-board-role
-    about: "Shows what the air here is made of."
-}
 
 material sulfur-crust { color: #d6c43e, grain: 0.25, break-seconds: 1.5, fumes: 0.004 }
 material vent-bloom { color: #78d2c4, grain: 0.3, break-seconds: 0.3, living, plant, thrives: arid, title: "vent flower", about: "A plant that grows next to the vents of the toxic moon. It likes dry ground." }
@@ -76,9 +61,9 @@ recipe crush-sulfur-crust { seconds: 1, at -> game:workbench-station, produces -
 recipe sulfur-glass { seconds: 2, at -> game:furnace-station, produces -> base:glass, consumes -> [sulfur-crust { count: 3 } game:sands] }
 
 material vent-ash { color: #4a4640, grain: 0.3, break-seconds: 0.5, about: "Ash from a vent. A furnace turns it into charcoal." }
-material vent-throat { color: #e8641e, grain: 0.2, glows, fluid, break-seconds: 2, vents: 0.008, title: "vent opening", about: "Gives off a vapor that builds up in your body. It cools into basalt." }
-recipe cool-vent-throat { seconds: 2, produces -> base:basalt, consumes -> vent-throat }
-recipe throat-glass { seconds: 1, at -> game:furnace-station, produces -> base:glass, consumes -> [vent-throat game:sands] }
+material fuming-lava { color: #e8641e, grain: 0.2, noise -> base:cracks, glows, fluid, break-seconds: 2, vents: 0.008, about: "Gives off a vapor that builds up in your body. It cools into basalt." }
+recipe cool-fuming-lava { seconds: 2, produces -> base:basalt, consumes -> fuming-lava }
+recipe fuming-lava-glass { seconds: 1, at -> game:furnace-station, produces -> base:glass, consumes -> [fuming-lava game:sands] }
 material salt-pan { color: #e8e2d0, grain: 0.08, break-seconds: 0.9 }
 
 recipe burn-ash { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> vent-ash { count: 3 } }
@@ -144,18 +129,28 @@ caves-theme sulfur-lakes {
     formations -> [caves:basalt-columns sulfur-teeth]
 }
 
-material kick-frame {
+ware kick-frame {
     color: #c4965c
-    grain: 0.05
-    break-seconds: 0.7
     equips: frame { kicks }
-    about: "Put it in the frame slot. Jump next to a wall without holding a movement key to push off from it."
+    about: "Put it in the frame slot. Next to a wall in the air, let go of the movement keys and jump to push off from it. You can make it into a glider."
 }
 
-insight kick-frame-found {
-    title: "Kick-frames"
-    notice: "Somebody left this light frame on a roof on Ochre. In the frame slot, it lets you push off walls. Next to a wall in the air, let go of the movement keys and jump. You can also make it into a glider in your inventory."
-    noticed: breaking { broken -> kick-frame }
+material roof-chest { title: "chest", color: #8c6236, grain: 0.1, container, draws: 1, finds -> { item -> kick-frame }, unsignaled -> game:chest }
+
+material town-chest {
+    title: "chest"
+    color: #8c6236
+    grain: 0.1
+    container
+    draws: 3
+    finds -> [
+        { item -> game:iron-bar, count: 3, share: 3 }
+        { item -> game:lens, count: 3, share: 2 }
+        { item -> meteoric-iron, count: 3, share: 2 }
+        { item -> game:charcoal, count: 3, share: 2 }
+        { item -> game:rangefinder }
+    ]
+    unsignaled -> game:chest
 }
 
 recipe strap-glider { seconds: 1, at -> crafting:hand, produces -> game:glider, consumes -> kick-frame }
@@ -212,11 +207,63 @@ recipe sift-dry-turf { seconds: 2, produces -> base:sandy-loam { yield: 3 }, con
 recipe stalk-planks { seconds: 1, at -> game:workbench-station, produces -> base:wood-planks { yield: 3 }, consumes -> fern-stalk }
 recipe stalk-charcoal { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> fern-stalk }
 
-great-tree ochre-oak { least-trunk: 11, most-trunk: 16, girth: 1.8, crown: 4, limbs: 4, wood -> base:oak-wood, leaves -> base:oak-leaves }
-great-tree ochre-birch { least-trunk: 10, most-trunk: 15, girth: 1.2, crown: 3, limbs: 3, wood -> base:birch-wood, leaves -> base:birch-leaves }
-great-tree ochre-fern { form: frond, least-trunk: 7, most-trunk: 12, girth: 1.5, crown: 4, wood -> fern-stalk, leaves -> base:fern }
-great-tree ochre-cap { form: cap, least-trunk: 8, most-trunk: 15, girth: 1.6, crown: 5, wood -> base:mushroom-stem, leaves -> base:mushroom-cap }
-great-tree ochre-bloom { form: cap, least-trunk: 6, most-trunk: 11, girth: 1, crown: 4, wood -> base:flower-stem, leaves -> base:petals }
+great-tree ochre-oak {
+    wood -> base:oak-wood
+    leaves -> base:oak-leaves
+    least-trunk: 11
+    most-trunk: 16
+    girth: 1.8
+    limbs -> [
+        { tip: 0.5, tip-leaves: 4 }
+        { count: 4, from: 0.55, angle: 55, length: 0.35, width: 0.5, tip: 0.6, tip-leaves: 3 }
+    ]
+}
+
+great-tree ochre-birch {
+    wood -> base:birch-wood
+    leaves -> base:birch-leaves
+    least-trunk: 10
+    most-trunk: 15
+    girth: 1.2
+    limbs -> [
+        { tip: 0.5, tip-leaves: 3 }
+        { count: 3, from: 0.55, angle: 55, length: 0.28, width: 0.5, tip: 0.6, tip-leaves: 2.25 }
+    ]
+}
+
+great-tree ochre-fern {
+    wood -> fern-stalk
+    leaves -> base:fern
+    girth: 1.5
+    limbs -> [
+        { }
+        { count: 6, from: 0.7, around: 60, angle: 40, spread: 4, length: 3.2, width: 0.5, tip: 0.6, twig-leaves: 1.6 }
+    ]
+}
+
+great-tree ochre-cap {
+    wood -> base:mushroom-stem
+    leaves -> base:mushroom-cap
+    least-trunk: 8
+    most-trunk: 15
+    girth: 1.6
+    limbs -> [
+        { tip: 0.5, tip-leaves: 2.6 }
+        { count: 6, from: 1, around: 60, angle: 100, length: 0.4, width: 1.6, made: leaves }
+    ]
+}
+
+great-tree ochre-bloom {
+    wood -> base:flower-stem
+    leaves -> base:petals
+    least-trunk: 6
+    most-trunk: 11
+    girth: 1
+    limbs -> [
+        { tip: 0.7, tip-leaves: 2.6 }
+        { count: 6, from: 1, around: 60, angle: 100, length: 0.42, width: 1.8, made: leaves }
+    ]
+}
 
 ground-dress ochre-ground {
     sea-level: $sea
@@ -303,17 +350,21 @@ insight three-moon-compound {
 }
 
 recipe forge-meteoric-steel { seconds: 3, at -> game:anvil-station, produces -> base:steel, consumes -> meteoric-iron { count: 3 } }
+ware meteor-pickaxe { color: #9c988c, mining-tier: 6, equips: tool, about: "Faster than a steel pickaxe. Breaks everything a steel pickaxe does." }
+recipe make-meteor-pickaxe { seconds: 27, at -> game:anvil-station, produces -> meteor-pickaxe, consumes -> [meteoric-iron { count: 81 } base:steel { count: 27 }] }
 recipe smelt-meteoric-iron { seconds: 2, at -> game:furnace-station, produces -> game:iron-bar { yield: 3 }, consumes -> meteoric-iron }
 
-template aurora-light { grain: 0.02, see-through, passable, glows, break-seconds: 0.7 }
+template aurora-light { grain: 0.02, hazy, passable, glows, break-seconds: 0.7 }
 
 material oxygen-aurora like aurora-light { color: #8ee39a }
 material hydrogen-aurora like aurora-light { color: #e58a96 }
-material nitrogen-aurora like aurora-light { color: #a08ce6 }
+material nitrogen-aurora like aurora-light { color: #d77fd0 }
+material thin-oxygen-aurora like aurora-light { color: #d2504c, about: "Oxygen glows like this only where the air is very thin, so it is the top of an aurora." }
+material nitrogen-ion-aurora like aurora-light { color: #7c7ce6 }
 
 group auroras {
     label: "aurora"
-    member -> [oxygen-aurora hydrogen-aurora nitrogen-aurora]
+    member -> [oxygen-aurora hydrogen-aurora nitrogen-aurora thin-oxygen-aurora nitrogen-ion-aurora]
 }
 
 insight aurora-light {
@@ -441,67 +492,19 @@ ground-dress monu-ground {
     fold-share: 0.3
 }
 
-material breaker-closed { title: "breaker (closed)", color: #b02c26, unbreakable, turns -> breaker-open }
-material breaker-open { title: "breaker (open)", color: #e8e8e0, unbreakable, turns -> breaker-closed }
-material valve-off { title: "valve (shut)", color: #3a3c44, unbreakable, turns -> valve-half }
-material valve-half { title: "valve (half open)", color: #d68a24, unbreakable, turns -> valve-full }
-material valve-full { title: "valve (open)", color: #3e9454, unbreakable, turns -> valve-off }
-
-template hinged { color: #8c7054, unbreakable, turns-together }
-
-material door like hinged { grain: 0.05, turns -> door-open }
-material door-open like hinged { see-through, passable, turns -> door }
-
 material weight-band {
-    title: "weight band"
+    title: "gravity gauge"
     color: #e2e0d6
-    unbreakable
+    icon: instrument
+    break-seconds: 0.5
     weighs
-    about: "Shows the gravity at the spot where it is."
+    about: "Shows the gravity at the spot where it is. Look at it to read it."
 }
-
-template plate { color: #e4e2da, unbreakable, plate }
-
-material plate-a1 like plate { title: "Breaker A-1" }
-material plate-a3 like plate { title: "Breaker A-3" }
-material plate-b2 like plate { title: "Breaker B-2" }
-material plate-p1 { title: "Hinge breaker P-1", color: #e8c434, unbreakable, plate }
-
-material handle-rest { title: "bypass handle (off)", color: #d66e1e, unbreakable, turns -> handle-detent, about: "Hold use to keep it at the notch. It goes back when you let go." }
-material handle-detent { title: "bypass handle (at the notch)", color: #e69a3c, unbreakable, turns -> handle-full, springs -> handle-rest }
-material handle-full { title: "bypass handle (on)", color: #f0c868, unbreakable, turns -> handle-rest }
-
-material dead-lamp { title: "lamp without power", color: #34363a, unbreakable }
-material bus-card { title: "power card", color: #ece6d0, unbreakable, card -> ring-a-card, about: "Lists the steps that turn the lights in this part of the Ship back on." }
-
-switching-card ring-a-card {
-    title: "No power in ring A"
-    step -> [
-        { text: "Open breaker A-1.", wants -> breaker-open, plate -> plate-a1 }
-        { text: "Hold the bypass handle at the notch.", wants -> handle-detent }
-        { text: "While it is held there, close hinge breaker P-1.", wants -> breaker-closed, plate -> plate-p1, holding -> handle-detent }
-        { text: "Push the bypass handle past the notch, all the way.", wants -> handle-full }
-        { text: "Ring B has no power either. Open breaker B-2.", wants -> breaker-open, plate -> plate-b2 }
-    ]
-    dark -> dead-lamp
-    lit -> base:light-panel
-}
+recipe make-gravity-gauge { seconds: 2, at -> game:anvil-station, produces -> weight-band, consumes -> [game:iron-bar game:lens] }
 
 material car-rail { title: "guide rail", color: #9aa0a8, see-through, passable, unbreakable }
 material car { title: "car", color: #d6a11e, unbreakable, car-speed: 12, rides -> car-rail, about: "Stand on it and hold use. It moves along its rail, the way you look." }
-material car-dead { title: "car without power", color: #5a544a, unbreakable }
 material launch-car { title: "launch car", color: #c23a2a, unbreakable, car-speed: 60, rides -> car-rail, about: "Stand on it, look along the rail and hold use. At the end of the rail you fly on at the speed of the car." }
-material lift-card { title: "elevator card", color: #ece6d0, unbreakable, card -> lift-brake-card, about: "Lists the steps that release the brake of the elevator." }
-
-switching-card lift-brake-card {
-    title: "Elevator: the brake is on"
-    step -> [
-        { text: "Open breaker A-3.", wants -> breaker-open, plate -> plate-a3 }
-        { text: "Close breaker A-3. The brake lets go.", wants -> breaker-closed, plate -> plate-a3 }
-    ]
-    dark -> car-dead
-    lit -> car
-}
 
 template spin-dial { title: "spin control", color: #2a3240, unbreakable, about: "Changes how fast the cabin spins. The faster it spins, the heavier you are." }
 
@@ -512,26 +515,16 @@ material track { title: "running track", color: #d6cebc, grain: 0.04, unbreakabl
 
 ship-materials materials {
     track -> track
-    plate-a-1 -> plate-a1
-    plate-a-3 -> plate-a3
-    plate-b-2 -> plate-b2
-    plate-p-1 -> plate-p1
-    handle-rest -> handle-rest
-    dead-lamp -> dead-lamp
-    bus-card -> bus-card
-    air-board -> air-board
-    stack-console -> stack-console
+    lever -> game:lever
+    wire -> game:thick-wire
+    signal-lamp -> game:signal-lamp
     weight-band -> weight-band
     decks -> [base:sandstone base:wood-planks base:basalt]
     furnitures -> [base:birch-wood base:oak-wood base:gabbro]
-    seats -> [base:wool-carpet base:wool-carpet base:slate]
+    seats -> [base:dyed-carpet base:dyed-carpet base:slate]
     metals -> [base:steel base:steel base:steel]
     papers -> [base:limestone base:plaster base:ferric-sandstone]
-    door -> door
-    breaker-closed -> breaker-closed
-    breaker-open -> breaker-open
-    valve-half -> valve-half
-    valve-full -> valve-full
+    door -> game:door
     hull -> hull
     deck -> base:concrete
     rail -> base:fired-brick
@@ -540,7 +533,7 @@ ship-materials materials {
     band -> base:lime-brick
     furniture -> base:wood-planks
     soil -> base:dirt
-    seat -> base:wool-carpet
+    seat -> base:dyed-carpet
     metal -> base:steel
     paper -> base:plaster
     tank -> base:water
@@ -555,22 +548,22 @@ ship-materials materials {
     grove-leaves -> base:birch-leaves
     town-wall -> base:steel
     town-roof -> base:concrete
+    town-path -> base:dusty-regolith
+    town-chest -> town-chest
     pane -> base:glass
     cloud -> cloud
     ring-ice -> ring-ice
     car-rail -> car-rail
     car -> car
-    car-dead -> car-dead
     launch-car -> launch-car
-    lift-card -> lift-card
     spin-controls -> [spin-control spin-control-slow]
     haze -> haze
     temple-stone -> base:marble
     temple-flame -> base:sunlight
-    auroras -> [oxygen-aurora hydrogen-aurora nitrogen-aurora]
-    kick-frame -> kick-frame
+    auroras -> [oxygen-aurora hydrogen-aurora nitrogen-aurora thin-oxygen-aurora nitrogen-ion-aurora]
+    roof-chest -> roof-chest
     sulfur-crust -> sulfur-crust
-    vent-fire -> vent-throat
+    vent-fire -> fuming-lava
     vent-bloom -> vent-bloom
     crops -> [base:fern base:flower base:moss base:thornbush]
     light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:book-finder]

@@ -2,10 +2,13 @@ module app.scripts.ways;
 
 import core.stdc.math : cosh, fabs;
 import core.stdc.stdlib : calloc, free;
+import app.caves : CaveCell, Ledges, WalkSpread, cellFloor, standingUnder, walkFrom;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import app.scripts.grounds : liftedAlong;
+import app.scripts.structure_lattice : OPEN_BAND, WalkProof, walkAlong;
+import app.scripts.tests : apartOn;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
 import app.scripts.wilds : WILD_STEP;
@@ -14,9 +17,8 @@ import app.voidregions : Step, besideSteps;
 import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, planeHeightOf = heightOf, sampleVoid, seedUnderSpawn, upAt;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.numbers : PI, higherOf, lowerOf;
+import base.numbers : higherOf, lowerOf;
 import base.units : Length, Time;
-import base.vector3 : Vec3;
 import common.character.controller : MovementMode;
 import common.content.content : contentApi;
 import common.content.load : Loaded;
@@ -43,24 +45,17 @@ enum string REGIONS_NODE = "lattice:regions";
 enum string VINE = "base:hangvine";
 enum string FRUIT = "base:hangfruit";
 enum size_t MOST_WAY_KINDS = 16;
-enum size_t LANDING_SAMPLES = 400;
 enum size_t SEARCH_SAMPLES = 800;
-enum size_t WALK_SAMPLES = 300;
-enum uint LANDING_WAYS = 8;
-enum float LANDING_AWAY = 1.7f;
-enum int LANDING_STEPS = 3;
-enum int SMALL_HALF = 2;
+enum uint CROSSING_WAYS = 3;
+enum int LAND_ASIDE = 7;
+enum int LAND_OVER = 9;
+enum float CROSSING_REACH = 9;
+enum float TROD_WITHIN = 2.2f;
+enum size_t TROD_SAMPLES = 400;
+enum size_t LEAST_TRODDEN = 6;
+enum float LAND_REACHED = 0.2f;
 enum int WELL_HALF = 4;
 enum int BIG_HALF = 8;
-enum int EDGE_PROBE = 8;
-enum int VINE_PROBE = 4;
-enum int CORE_HALF = 4;
-enum int STRIP_FROM = 1;
-enum int STRIP_TO = 10;
-enum int STRIP_EVERY = 3;
-enum int STRIP_AHEAD = 20;
-enum int HIGHEST_LIFT = 4;
-enum int DEEPEST_SAG = -5;
 enum int STAIR_LOWEST = -8;
 enum uint STAIR_LANDING_CELLS = 16;
 enum int HEADROOM = 3;
@@ -113,24 +108,9 @@ struct WayFloors {
     }
 }
 
-enum Toward : ubyte {
-    east,
-    north,
-    west,
-    south,
-}
-
-immutable Toward[4] TOWARDS = [Toward.east, Toward.north, Toward.west, Toward.south];
-
 struct Square {
     int x;
     int y;
-}
-
-struct Strip {
-    SiteFrame up;
-    Toward toward;
-    int across;
 }
 
 struct Vine {
@@ -163,28 +143,14 @@ struct Climb {
 }
 
 struct Searched {
-    Maybe!Strip strip;
     Maybe!SiteFrame stair;
     Maybe!Vine vine;
     size_t searched;
 }
 
-struct Halves {
-    size_t whole;
-    size_t torn;
-    size_t stairs;
-}
-
 struct Trail {
     SiteFrame at;
     uint tried;
-    uint ways;
-}
-
-struct Walked {
-    uint deepest;
-    size_t vertices;
-    size_t deadEnds;
 }
 
 struct Row {
@@ -343,7 +309,7 @@ struct RuleWalked {
 RuleWalked walkRule(ref GraphWalker walker, SiteFrame start, ref Array!ulong walked) {
     Array!Trail path;
     Array!ulong seen;
-    path.append(Trail(start, 0, 0));
+    path.append(Trail(start, 0));
     seen.append(walker.vertexHashOf(start));
     RuleWalked made;
     while (path.length > 0 && made.deepest < WALK_EDGES && seen.length < MOST_WALKED) {
@@ -357,7 +323,7 @@ RuleWalked walkRule(ref GraphWalker walker, SiteFrame start, ref Array!ulong wal
             ulong vertex = walker.vertexHashOf(next);
             if (!isSeen(seen.slice(), vertex)) {
                 seen.append(vertex);
-                path.append(Trail(next, 0, 0));
+                path.append(Trail(next, 0));
                 if (path.length - 1 > made.deepest) {
                     made.deepest = cast(uint)(path.length - 1);
                 }
@@ -509,19 +475,6 @@ void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(
     walker.release();
 }
 
-Square squareToward(Toward toward, int along, int across) {
-    final switch (toward) {
-        case Toward.east:
-            return Square(along, across);
-        case Toward.north:
-            return Square(across, along);
-        case Toward.west:
-            return Square(-1 - along, across);
-        case Toward.south:
-            return Square(across, -1 - along);
-    }
-}
-
 Material heldAt(ref Script world, SiteFrame frame, int x, int y, int z) {
     Maybe!Material held = walk.generatedAt(world, walk.cellPosition(world, frame, x, y, z));
     if (held.exists) {
@@ -559,152 +512,135 @@ void generateAround(ref Script world, SiteFrame vertex) {
     world.game.generateWithin(walk.ensureVertex(world.game.world.graph, vertex), world.game.blockLength());
 }
 
-bool isHalfLaid(ref Script world, ref const WayFloors floors, SiteFrame up, Toward toward) {
-    bool laid = true;
-    foreach (along; 0 .. SMALL_HALF) {
-        foreach (across; -SMALL_HALF .. SMALL_HALF) {
-            Square at = squareToward(toward, along, across);
-            laid = laid && floorLayerAt(world, floors, up, at.x, at.y).exists;
-        }
-    }
-    return laid;
-}
-
-bool isLaidToward(ref Script world, ref const WayFloors floors, SiteFrame at, uint way) {
-    float cell = world.game.blockLength().value;
-    Position vertex = walk.ensureVertex(world.game.world.graph, at);
-    Position aside = walk.hopped(world, vertex, way * 2 * PI / LANDING_WAYS, LANDING_AWAY * cell);
-    Vec3!float asideUp = world.game.world.graph.ensureGravityAt(aside).up;
-    int step = -LANDING_STEPS;
-    bool laid = false;
-    while (!laid && step <= LANDING_STEPS) {
-        Maybe!Material held = walk.generatedAt(world, liftedAlong(world, aside, asideUp, step * cell / 2));
-        laid = held.exists && floors.isFloor(held.value);
-        step += 1;
-    }
-    return laid;
-}
-
-bool isLandingAt(ref Script world, ref const WayFloors floors, SiteFrame up) {
-    return isHalfLaid(world, floors, up, Toward.east) && isHalfLaid(world, floors, up, Toward.west) && isHalfLaid(world, floors, up, Toward.north) && isHalfLaid(world, floors, up, Toward.south);
-}
-
-void landingsWhole(ref Script world) {
-    world.defaultWorld();
+Maybe!CaveCell landNear(ref Script world, SiteFrame up) {
     Graph* graph = &world.game.world.graph;
-    Maybe!SiteFrame seed = seedUnderSpawn(*graph, Section.structured);
-    world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
-    if (seed.exists) {
-        WayFloors floors = WayFloors.read(world.game.loaded);
-        Array!Sample samples;
-        sampleVoid(*graph, seed.value, LANDING_SAMPLES, samples, Section.structured);
-        Halves halves;
-        foreach (ref sample; samples.slice()) {
-            generateAround(world, sample.up);
-            uint whole = 0;
-            uint torn = 0;
-            foreach (index; 0 .. LANDING_WAYS / 2) {
-                bool first = isLaidToward(world, floors, sample.up, index);
-                bool second = isLaidToward(world, floors, sample.up, index + LANDING_WAYS / 2);
-                if (first && second) {
-                    whole += 1;
-                } else if (first || second) {
-                    torn += 1;
+    Position vertex = ensureVertex(*graph, up);
+    Maybe!CaveCell found;
+    float nearest = CROSSING_REACH * world.game.blockLength().value;
+    foreach (x; -LAND_ASIDE .. LAND_ASIDE + 1) {
+        foreach (y; -LAND_ASIDE .. LAND_ASIDE + 1) {
+            Maybe!CaveCell under = (*graph).standingUnder(walk.cellPosition(world, up, x, y, LAND_OVER));
+            if (under.exists) {
+                float away = apartOn(world, vertex, (*graph).cellFloor(under.value));
+                if (away < nearest) {
+                    nearest = away;
+                    found = under;
                 }
             }
-            if (isStairBelow(world, floors, sample.up)) {
-                halves.stairs += 1;
-            } else if (torn > 0) {
-                halves.torn += 1;
-            } else if (whole > 0) {
-                halves.whole += 1;
-            }
-        }
-        world.claim(Topic.structures, "A landing where ways meet or end in the void is laid whole and level round its vertex: among the vertices of the open void nearest spawn that no stair comes up through, none has floor to one side at the vertex's height and none to the opposite side.", halves.whole > 0 && halves.torn == 0, Measure.of("vertices read", samples.length), Measure.of("with a stair up through them", halves.stairs), Measure.of("with a whole landing", halves.whole), Measure.of("with half a landing", halves.torn));
-        samples.release();
-    }
-}
-
-bool isWithin(int at, int half) {
-    return at >= -half && at < half;
-}
-
-bool isFloorEdge(ref Script world, ref const WayFloors floors, SiteFrame axis) {
-    bool crossed = false;
-    foreach (x; -CORE_HALF .. CORE_HALF) {
-        foreach (y; -CORE_HALF .. CORE_HALF) {
-            crossed = crossed || isFloorAt(world, floors, axis, x, y, EDGE_PROBE);
         }
     }
-    return crossed;
+    return found;
 }
 
-bool isVineAcross(ref Script world, SiteFrame axis, int z) {
-    bool crossed = false;
-    foreach (x; -CORE_HALF .. CORE_HALF) {
-        foreach (y; -CORE_HALF .. CORE_HALF) {
-            crossed = crossed || isVineAt(world, axis, Square(x, y), z);
-        }
-    }
-    return crossed;
+struct Trodden {
+    WalkSpread spread;
+    size_t vertices;
+    size_t ways;
+    size_t broken;
+    size_t farthest;
+    float far = 0;
 }
 
-bool isVineEdge(ref Script world, SiteFrame axis) {
-    return isVineAcross(world, axis, VINE_PROBE) && isVineAcross(world, axis, edgeCells(world.game.world.graph.layout.dimension) - VINE_PROBE);
-}
-
-bool isWayEdge(ref Script world, ref const WayFloors floors, SiteFrame axis) {
-    return isFloorEdge(world, floors, axis) || isVineEdge(world, axis);
-}
-
-Walked walkOn(ref Script world, ref const WayFloors floors, SiteFrame start, ref Array!ulong walked) {
+bool isReachedAt(ref Script world, ref const WalkSpread spread, Position vertex) {
     Graph* graph = &world.game.world.graph;
-    Array!Trail path;
-    Array!ulong seen;
-    path.append(Trail(start, 0, 0));
-    seen.append(graph.view.ensureSiteHash(start, SitePart.vertex));
-    generateAround(world, start);
-    Walked made;
-    while (path.length > 0 && made.deepest < WALK_EDGES && seen.length < MOST_WALKED) {
-        Trail* top = &path.ptr[path.length - 1];
-        if (top.tried == AXES) {
-            if (top.ways == 1) {
-                made.deadEnds += 1;
-            }
-            path.resize(path.length - 1);
-        } else {
-            SiteFrame axis = axesAt(*graph, top.at)[top.tried];
-            top.tried += 1;
-            if (isWayEdge(world, floors, axis)) {
-                top.ways += 1;
-                SiteFrame next = nextVertex(*graph, axis);
-                ulong vertex = graph.view.ensureSiteHash(next, SitePart.vertex);
-                if (!isSeen(seen.slice(), vertex)) {
-                    seen.append(vertex);
-                    generateAround(world, next);
-                    path.append(Trail(next, 0, 0));
-                    if (path.length - 1 > made.deepest) {
-                        made.deepest = cast(uint)(path.length - 1);
+    float reach = CROSSING_REACH * world.game.blockLength().value;
+    size_t index = 0;
+    while (index < spread.cells.length && !(apartOn(world, vertex, (*graph).cellFloor(spread.cells.ptr[index].cell)) < reach)) {
+        index += 1;
+    }
+    return index < spread.cells.length;
+}
+
+uint walkwaysAt(ref GraphWalker walker, SiteFrame at) {
+    uint count = 0;
+    foreach (edge; walker.edgesAt(at)) {
+        if (isWalkway(walker, edge)) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+Maybe!SiteFrame crossingNear(ref Script world, SiteFrame seed) {
+    Graph* graph = &world.game.world.graph;
+    GraphWalker walker = GraphWalker.make(*graph, world.game.loaded);
+    Array!Sample samples;
+    sampleVoid(*graph, seed, SEARCH_SAMPLES, samples, Section.structured);
+    Maybe!SiteFrame found;
+    size_t index = 0;
+    while (!found.exists && index < samples.length) {
+        if (walkwaysAt(walker, samples.ptr[index].at) >= CROSSING_WAYS) {
+            found = Maybe!SiteFrame.of(samples.ptr[index].up);
+        }
+        index += 1;
+    }
+    samples.release();
+    walker.release();
+    return found;
+}
+
+Trodden treadFrom(ref Script world, SiteFrame crossing, CaveCell start) {
+    Graph* graph = &world.game.world.graph;
+    Trodden made;
+    walkFrom(*graph, start, OPEN_BAND, Ledges.taken, made.spread);
+    Position from = ensureVertex(*graph, crossing);
+    foreach (index, ref walked; made.spread.cells.slice()) {
+        float away = apartOn(world, from, (*graph).cellFloor(walked.cell));
+        if (away > made.far && away < TROD_WITHIN) {
+            made.far = away;
+            made.farthest = index;
+        }
+    }
+    GraphWalker walker = GraphWalker.make(*graph, world.game.loaded);
+    Array!Sample samples;
+    sampleVoid(*graph, crossing, TROD_SAMPLES, samples, Section.structured);
+    foreach (ref sample; samples.slice()) {
+        Position vertex = ensureVertex(*graph, sample.at);
+        if (apartOn(world, from, vertex) < TROD_WITHIN && isReachedAt(world, made.spread, vertex)) {
+            made.vertices += 1;
+            foreach (edge; walker.edgesAt(sample.at)) {
+                Position next = ensureVertex(*graph, walker.onwardOf(edge));
+                if (isWalkway(walker, edge) && apartOn(world, from, next) < TROD_WITHIN) {
+                    made.ways += 1;
+                    if (!isReachedAt(world, made.spread, next)) {
+                        made.broken += 1;
                     }
                 }
             }
         }
     }
-    made.vertices = seen.length;
-    walked.appendAll(seen.slice());
-    path.release();
-    seen.release();
+    samples.release();
+    walker.release();
     return made;
 }
 
-uint waysAt(ref Script world, ref const WayFloors floors, SiteFrame at) {
-    uint ways = 0;
-    foreach (axis; axesAt(world.game.world.graph, at)) {
-        if (isWayEdge(world, floors, axis)) {
-            ways += 1;
+void waysTrodden(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    Maybe!SiteFrame seed = seedUnderSpawn(*graph, Section.structured);
+    world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
+    if (seed.exists) {
+        Maybe!SiteFrame crossing = crossingNear(world, seed.value);
+        world.check(crossing.exists, "no crossing of the ways lies near spawn");
+        if (crossing.exists) {
+            world.game.generateWithin(ensureVertex(*graph, crossing.value), Length(TROD_WITHIN + 1));
+            Maybe!CaveCell start = landNear(world, crossing.value);
+            world.check(start.exists, "no land lies where the ways cross");
+            if (start.exists) {
+                Trodden trod = treadFrom(world, crossing.value, start.value);
+                world.claim(Topic.structures, "The hanging ways are land that can be walked: from a crossing near spawn a body gets on foot along every way between two crossings, however it winds, to the crossing at its other end.", trod.ways >= LEAST_TRODDEN && trod.broken == 0, Measure.of("crossings reached", trod.vertices), Measure.of("ways looked at from their ends", trod.ways), Measure.of("not joined", trod.broken), Measure.of("cells walked", trod.spread.cells.length));
+                if (!world.isFailed) {
+                    WalkProof proof = walkAlong(world, trod.spread, trod.farthest, OPEN_BAND);
+                    world.claim(Topic.structures, "A body walks along the hanging ways from a crossing to a place more than an edge away without falling off.", !world.isFailed && trod.far > graph.view.edgeOf() && proof.left < LAND_REACHED, Measure.of("this far away", trod.far), Measure.of("waypoints", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from it", proof.left));
+                }
+                trod.spread.release();
+            }
         }
     }
-    return ways;
+}
+
+bool isWithin(int at, int half) {
+    return at >= -half && at < half;
 }
 
 void waysEndless(ref Script world) {
@@ -723,70 +659,7 @@ void waysEndless(ref Script world) {
         waysGraph(world, seed.value, all.slice(), whole.slice());
         whole.release();
         all.release();
-        WayFloors floors = WayFloors.read(world.game.loaded);
-        Array!Sample samples;
-        sampleVoid(*graph, seed.value, WALK_SAMPLES, samples, Section.structured);
-        Array!ulong walked;
-        uint starts = 0;
-        uint endless = 0;
-        uint deepest = 0;
-        size_t vertices = 0;
-        size_t largest = 0;
-        size_t deadEnds = 0;
-        size_t index = 0;
-        while (starts < STARTS && index < samples.length) {
-            Sample sample = samples.ptr[index];
-            index += 1;
-            if (!isSeen(walked.slice(), sample.vertex)) {
-                generateAround(world, sample.at);
-                if (waysAt(world, floors, sample.at) > 0) {
-                    Walked made = walkOn(world, floors, sample.at, walked);
-                    starts += 1;
-                    vertices += made.vertices;
-                    deadEnds += made.deadEnds;
-                    if (made.vertices > largest) {
-                        largest = made.vertices;
-                    }
-                    if (made.deepest > deepest) {
-                        deepest = made.deepest;
-                    }
-                    if (made.deepest >= WALK_EDGES) {
-                        endless += 1;
-                    }
-                }
-            }
-        }
-        world.claim(Topic.navigation, "Following the void's ways keeps finding a way on: from starts on separate pieces of the network near spawn, a walk along walkways, stairs and vines that turns back only at dead ends reaches thirty vertices or more from at least one of them.", starts == STARTS && largest >= LEAST_NETWORK, Measure.of("starts", starts), Measure.of("walks that went on past thirty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by all the walks", vertices), Measure.of("vertices reached by the largest walk", largest), Measure.of("vertices a walk may reach", MOST_WALKED), Measure.of("dead ends the walks turned back at", deadEnds));
-        walked.release();
-        samples.release();
     }
-}
-
-Maybe!int floorLayerAt(ref Script world, ref const WayFloors floors, SiteFrame up, int x, int y) {
-    int z = HIGHEST_LIFT;
-    while (z >= DEEPEST_SAG && !isFloorAt(world, floors, up, x, y, z)) {
-        z -= 1;
-    }
-    if (z >= DEEPEST_SAG) {
-        return Maybe!int.of(z);
-    } else {
-        return Maybe!int.init;
-    }
-}
-
-Maybe!Strip stripFrom(ref Script world, ref const WayFloors floors, SiteFrame up) {
-    Maybe!Strip found;
-    if (isLandingAt(world, floors, up)) {
-        foreach (toward; TOWARDS) {
-            foreach (across; -1 .. 1) {
-                Square at = squareToward(toward, STRIP_TO, across);
-                if (!found.exists && floorLayerAt(world, floors, up, at.x, at.y).exists) {
-                    found = Maybe!Strip.of(Strip(up, toward, across));
-                }
-            }
-        }
-    }
-    return found;
 }
 
 bool isOutside(int at) {
@@ -917,12 +790,9 @@ Searched findWays(ref Script world, ref const WayFloors floors) {
         Array!Sample samples;
         sampleVoid(*graph, seed.value, SEARCH_SAMPLES, samples, Section.structured);
         size_t index = 0;
-        while (index < samples.length && !(found.strip.exists && found.stair.exists && found.vine.exists)) {
+        while (index < samples.length && !(found.stair.exists && found.vine.exists)) {
             SiteFrame up = samples.ptr[index].up;
             generateAround(world, up);
-            if (!found.strip.exists) {
-                found.strip = stripFrom(world, floors, up);
-            }
             if (!found.vine.exists) {
                 Maybe!Square vine = vineUp(world, floors, up);
                 if (vine.exists) {
@@ -990,19 +860,6 @@ bool isWhole(ref Script world, ref const Stretch stretch) {
     return stretch.stops > 1 && stretch.reached == stretch.stops && world.isOnGround();
 }
 
-void stripStops(ref Script world, ref const WayFloors floors, Strip strip, ref Array!Position stops) {
-    generateAround(world, strip.up);
-    int along = STRIP_FROM;
-    while (along <= STRIP_TO) {
-        Square at = squareToward(strip.toward, along, strip.across);
-        Maybe!int layer = floorLayerAt(world, floors, strip.up, at.x, at.y);
-        if (layer.exists) {
-            stops.append(standing(world, strip.up, at.x + 0.5f, at.y + 0.5f, layer.value));
-        }
-        along += STRIP_EVERY;
-    }
-}
-
 bool isClearOver(ref Script world, SiteFrame up, int x, int y) {
     int z = 1;
     while (z <= HEADROOM && heldAt(world, up, x, y, z) == Material.none) {
@@ -1045,7 +902,7 @@ void stairStops(ref Script world, ref const WayFloors floors, SiteFrame up, ref 
         foreach (y; -BIG_HALF .. BIG_HALF) {
             float dx = x + 0.5f - last.x;
             float dy = y + 0.5f - last.y;
-            if (!(isWithin(x, WELL_HALF) && isWithin(y, WELL_HALF)) && dx * dx + dy * dy < nearest && isFloorAt(world, floors, up, x, y, 0) && isClearOver(world, up, x, y)) {
+            if (!(isWithin(x, WELL_HALF) && isWithin(y, WELL_HALF)) && dx * dx + dy * dy < nearest && heldAt(world, up, x, y, 0) != Material.none && isClearOver(world, up, x, y)) {
                 nearest = dx * dx + dy * dy;
                 landing = Maybe!Square.of(Square(x, y));
             }
@@ -1081,14 +938,9 @@ void waysWalked(ref Script world) {
     world.defaultWorld();
     WayFloors floors = WayFloors.read(world.game.loaded);
     Searched found = findWays(world, floors);
-    world.check(found.strip.exists && found.stair.exists && found.vine.exists, "among %zu vertices of the open void nearest spawn: a junction's walkway %d, a stair %d, a vine %d", found.searched, cast(int) found.strip.exists, cast(int) found.stair.exists, cast(int) found.vine.exists);
+    world.check(found.stair.exists && found.vine.exists, "among %zu vertices of the open void nearest spawn: a stair %d, a vine %d", found.searched, cast(int) found.stair.exists, cast(int) found.vine.exists);
     if (!world.isFailed) {
         Array!Position stops;
-        stripStops(world, floors, found.strip.value, stops);
-        Stretch strip = follow(world, stops.slice());
-        Maybe!Material under = walk.lookBelow(world);
-        bool walked = isWhole(world, strip) && under.exists && floors.isFloor(under.value);
-        stops.clear();
         stairStops(world, floors, found.stair.value, stops);
         Stretch stair = follow(world, stops.slice());
         bool climbed = isWhole(world, stair);
@@ -1096,7 +948,7 @@ void waysWalked(ref Script world) {
         vineStops(world, found.vine.value, stops);
         Stretch vine = follow(world, stops.slice());
         bool vined = isWhole(world, vine);
-        world.claim(Topic.structures, "A body goes the void's ways near spawn: it walks from a junction's landing out along a walkway past the landing's edge without falling off, climbs a stair from under a vertex tread by tread onto the landing round its well, and climbs a vine from one vertex's landing to the landing of the vertex above, stepping off it onto the landing above.", walked && climbed && vined, Measure.of("vertices searched", found.searched), Measure.of("walkway stops", strip.stops), Measure.of("walkway stops reached", strip.reached), Measure.of("stair stops", stair.stops), Measure.of("stair stops reached", stair.reached), Measure.of("cells the stair rose", stair.rose), Measure.of("vine stops", vine.stops), Measure.of("vine stops reached", vine.reached), Measure.of("cells the vine rose", vine.rose));
+        world.claim(Topic.structures, "A body goes from one storey of the void's ways to the next near spawn: it climbs a stair from under a crossing tread by tread onto the land round its well, and climbs a vine from one landing to the landing above, stepping off it there.", climbed && vined, Measure.of("vertices searched", found.searched), Measure.of("stair stops", stair.stops), Measure.of("stair stops reached", stair.reached), Measure.of("cells the stair rose", stair.rose), Measure.of("vine stops", vine.stops), Measure.of("vine stops reached", vine.reached), Measure.of("cells the vine rose", vine.rose));
         Hang hang = hangOn(world, stops.slice());
         float block = world.game.blockLength().value;
         world.claim(Topic.structures, "A vine holds a body that has taken hold of it and lets one fall that has not: a body that climbs a vine in the void and lets go of every key stays where it is on the vine, and a body put beside the same vine with no key held falls past it.", hang.held && hang.slipped < MOST_HANG_SLIP * block && hang.fell > LEAST_FALL_PAST * block, Measure.of("stops reached before letting go", hang.reached), Measure.of("blocks slipped with no key held", hang.slipped / block), Measure.of("still holding", cast(size_t) hang.held), Measure.of("blocks fallen when put beside it", hang.fell / block));
@@ -1190,20 +1042,28 @@ void vineKept(ref Script world) {
 
 void wayAlongView(ref Script view) {
     view.defaultWorld();
-    WayFloors floors = WayFloors.read(view.game.loaded);
-    Searched found = findWays(view, floors);
-    view.check(found.strip.exists, "no walkway leaves a junction's landing among %zu vertices of the open void nearest spawn", found.searched);
-    if (!view.isFailed) {
-        Strip strip = found.strip.value;
-        Array!Position stops;
-        stripStops(view, floors, strip, stops);
-        view.check(stops.length > 1, "the walkway found has no floor to stand on");
-        if (!view.isFailed) {
-            standOn(view, stops.ptr[stops.length - 1]);
-            Square ahead = squareToward(strip.toward, STRIP_AHEAD, strip.across);
-            view.look(climb.waypointTo(view, standing(view, strip.up, ahead.x + 0.5f, ahead.y + 0.5f, 0)).yaw, degrees(ALONG_PITCH));
+    Graph* graph = &view.game.world.graph;
+    Maybe!SiteFrame seed = seedUnderSpawn(*graph, Section.structured);
+    view.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
+    if (seed.exists) {
+        Maybe!SiteFrame crossing = crossingNear(view, seed.value);
+        view.check(crossing.exists, "no crossing of the ways lies near spawn");
+        if (crossing.exists) {
+            generateAround(view, crossing.value);
+            Maybe!CaveCell start = landNear(view, crossing.value);
+            view.check(start.exists, "no land lies where the ways cross");
+            if (start.exists) {
+                Position floor = (*graph).cellFloor(start.value);
+                standOn(view, liftedAlong(view, floor, (*graph).ensureGravityAt(floor).up, STAND * view.game.blockLength().value));
+                GraphWalker walker = GraphWalker.make(*graph, view.game.loaded);
+                foreach (edge; walker.edgesAt(crossing.value)) {
+                    if (isWalkway(walker, edge)) {
+                        view.look(climb.waypointTo(view, ensureVertex(*graph, walker.onwardOf(edge))).yaw, degrees(ALONG_PITCH));
+                    }
+                }
+                walker.release();
+            }
         }
-        stops.release();
     }
     view.step();
 }

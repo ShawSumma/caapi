@@ -27,8 +27,8 @@ import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
 import plugins.game.keys : Key, KeyStroke;
 import plugins.game.landing : nearestGroundTag;
-import plugins.game.mapgraph : visitHome, visitMark;
-import plugins.game.marks : toggleMark;
+import plugins.game.mapgraph : visitMark;
+import plugins.game.marks : START_MARK, toggleMark;
 
 enum double PICK_PITCH = 60;
 enum string PICK_KEY = "button2";
@@ -177,7 +177,7 @@ void creativeVisits(ref Script world) {
             }
             world.press(BETWEEN_VISITS_SECONDS, Key.forward);
             world.game.openScreen(Screen.map);
-            visitMark(world.game, 0);
+            visitMark(world.game, START_MARK + 1);
             visits += 1;
             if (isInOpen(world)) {
                 open += 1;
@@ -186,7 +186,7 @@ void creativeVisits(ref Script world) {
         }
     }
     world.game.openScreen(Screen.map);
-    visitHome(world.game, 0);
+    visitMark(world.game, START_MARK);
     visits += 1;
     if (isInOpen(world)) {
         open += 1;

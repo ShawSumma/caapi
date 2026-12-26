@@ -144,7 +144,7 @@ const(Rules)* themeOf(ref const Vertex at, ref Bed bed) {
         case Place.mouth:
             return &bed.materials.opening;
         case Place.chamber:
-            return themeIn(*bed.stack, depthOf(at));
+            return themeIn(*bed.stack, depthOf(at), at.frame.probeHash(SitePart.vertex));
     }
 }
 

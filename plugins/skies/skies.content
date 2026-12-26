@@ -3,7 +3,7 @@ look garden { glow: #a09cd8, strength: 1 }
 look trellis { glow: #bfe8dc, strength: 1.375 }
 
 area terraces-area { title: "Terraces", ground: skies:terraces }
-area garden-area { title: "Sky garden", ground: skies:garden }
+area garden-area { title: "Sculpture garden", ground: skies:garden }
 area trellis-area { title: "Trellis", ground: skies:trellis }
 
 table connector-pair [lower: upper: straight: hall:] {
@@ -18,17 +18,108 @@ extend connector-materials connector:materials {
 }
 
 skies-materials skies:materials {
+    water -> base:water
     terraces -> [skies:pale skies:sand skies:slate]
-    garden -> [skies:night skies:ash skies:rust]
+    garden -> [skies:frost-beds skies:shade-beds skies:meadow-beds skies:dry-beds]
     trellis -> [skies:glass skies:timber]
-    beds -> [base:flower base:fern base:moss base:thornbush]
 }
 
 skies-palette skies:pale { floor -> base:marble, step -> base:dolomite, accent -> base:limestone, light -> base:sunlight }
 skies-palette skies:sand { floor -> base:sandstone, step -> base:ferric-sandstone, accent -> base:limestone, light -> base:sunlight }
 skies-palette skies:slate { floor -> base:slate, step -> base:diorite, accent -> base:marble, light -> base:light-panel }
-skies-palette skies:night { floor -> base:basalt, step -> base:marble, accent -> base:ferric-sandstone, light -> base:light-panel }
-skies-palette skies:ash { floor -> base:slate, step -> base:snow, accent -> base:steel, light -> base:sunlight }
-skies-palette skies:rust { floor -> base:basalt, step -> base:ferric-sandstone, accent -> base:glass, light -> base:light-panel }
 skies-palette skies:glass { floor -> base:glass, step -> base:wood-planks, accent -> base:steel, light -> base:sunlight }
 skies-palette skies:timber { floor -> base:glass, step -> base:spruce-wood, accent -> base:oak-wood, light -> base:light-panel }
+
+skies-biome skies:frost-beds {
+    paving -> base:slate
+    cover -> base:snow
+    path -> base:gravel
+    stone -> base:diorite
+    accent -> base:steel
+    light -> base:light-panel
+    plants -> [base:moss base:moss base:ice]
+    tree -> skies:bare-spruce
+}
+
+skies-biome skies:shade-beds {
+    paving -> base:basalt
+    cover -> base:mud-grass
+    path -> base:sandy-loam
+    stone -> base:marble
+    accent -> base:olivine
+    light -> base:light-panel
+    plants -> [base:fern base:fern base:moss base:rockglow]
+    tree -> skies:cap-tree
+}
+
+skies-biome skies:meadow-beds {
+    paving -> base:limestone
+    cover -> base:lush-grass
+    path -> base:sandy-loam
+    stone -> base:marble
+    accent -> base:dolomite
+    light -> base:sunlight
+    plants -> [base:flower base:flower base:petals base:fern]
+    tree -> skies:blossom-tree
+}
+
+skies-biome skies:dry-beds {
+    paving -> base:sandstone
+    cover -> base:ferric-sand
+    path -> base:sand
+    stone -> base:basalt
+    accent -> base:ferric-sandstone
+    light -> base:sunlight
+    plants -> [base:thornbush base:thornbush base:cactus]
+    tree -> skies:thorn-tree
+}
+
+great-tree skies:bare-spruce {
+    wood -> base:spruce-wood
+    leaves -> base:snow
+    least-trunk: 7
+    most-trunk: 11
+    girth: 0.9
+    limbs -> [
+        { tip: 0.6, wander: 6, elevation: 85, steer: 2 }
+        { count: 7, from: 0.35, angle: 60, spread: 12, length: 0.4, shorter: 0.5, width: 0.7, tip: 0.7, wander: 9, elevation: 35, steer: 4 }
+    ]
+}
+
+great-tree skies:cap-tree {
+    wood -> base:mushroom-stem
+    leaves -> base:mushroom-cap
+    least-trunk: 5
+    most-trunk: 9
+    girth: 1.1
+    limbs -> [
+        { tip: 0.7, tip-leaves: 2.4 }
+        { count: 7, from: 1, around: 51.4, angle: 98, length: 0.45, width: 1.8, made: leaves }
+    ]
+}
+
+great-tree skies:blossom-tree {
+    wood -> base:cherry-wood
+    leaves -> base:cherry-leaves
+    least-trunk: 7
+    most-trunk: 10
+    girth: 1
+    uneven: 0.2
+    limbs -> [
+        { tip: 0.7, wander: 9, elevation: 82, steer: 3, tip-leaves: 2.4 }
+        { count: 6, from: 0.6, angle: 64, spread: 10, length: 0.45, shorter: 0.3, width: 0.7, tip: 0.7, tip-leaves: 2.2 }
+    ]
+}
+
+great-tree skies:thorn-tree {
+    wood -> base:acacia-wood
+    leaves -> base:acacia-leaves
+    least-trunk: 6
+    most-trunk: 9
+    girth: 1
+    uneven: 0.15
+    limbs -> [
+        { tip: 0.7, wander: 7, elevation: 80, steer: 2 }
+        { count: 5, from: 0.75, angle: 50, spread: 8, length: 0.55, width: 0.7, tip: 0.6, twig-leaves: 1, tip-leaves: 1.9 }
+    ]
+}

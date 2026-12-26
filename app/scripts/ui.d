@@ -25,13 +25,12 @@ import geometry.cube : Cell;
 import plugins.crafting.crafting : HAND, IdSet, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount;
-import plugins.game.air : buildAirBoard;
 import plugins.game.altars : offerAtAltar;
 import plugins.game.areas : AreaId, AreaPath, Finding, MapPlace = Place, Toast;
 import plugins.game.around : BlockSpot;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.chat : CHAT;
-import plugins.game.cheats : BUILT_IN_CHEATS;
+import plugins.game.cheats : BUILT_IN_CHEATS, CheatSection;
 import plugins.game.clicks : HudClick, Pressed, clickHud, pointHud;
 import plugins.game.clones : toggleRecording;
 import plugins.game.clonescreen : buildSpoolEditor;
@@ -45,9 +44,9 @@ import plugins.game.input : Controls, ESCAPE_KEY, Request;
 import plugins.game.itemscreen : clearTrash, miningLine;
 import plugins.game.keys : FrameInput, Key, KeyStroke;
 import plugins.game.mapabout : aboutArea;
-import plugins.game.mapgraph : markPlace, renameMark, visitHome, visitMark;
+import plugins.game.mapgraph : markPlace, renameMark, unmark, visitMark;
 import plugins.game.markers : buildMarkers;
-import plugins.game.marks : toggleMark;
+import plugins.game.marks : START_MARK, toggleMark;
 import plugins.game.menuscreen : unfold;
 import plugins.game.mining : highestMiningTier, toolFor;
 import plugins.game.names : NAME_CAPACITY, itemName;
@@ -62,29 +61,28 @@ import plugins.game.signals : keepSignalBlock;
 import plugins.game.signalscreen : buildSignalScreen;
 import plugins.game.slots : moveOneAt, sortOf;
 import plugins.game.spinning : buildSpinControl;
-import plugins.game.stacking : buildStack;
 import plugins.game.storage : Chest, buildChest;
 import plugins.game.surroundings : surroundingRows;
-import plugins.game.switching : buildCard;
 import plugins.game.turning : restingForm;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.game.visited : ABOUT_COLUMNS;
-import plugins.game.widgets : actOn;
+import plugins.game.widgets : TOLD_CAPACITY, actOn;
 import plugins.game.worldmenu : MOST_CHOICES, MenuStage, PickKind, SaveName, Unfolded, WorldPick;
 import plugins.pharmacology.air : GAS_MOLECULES;
 import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, moleculeName;
+import plugins.pharmacology.doses : consume, doseOf, dosesHeld;
 import plugins.pharmacology.eating : mixtureText;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule, rotated;
 import plugins.pharmacology.organism : Dose;
-import plugins.pharmacology.panels : acting, actTakeDose, actTest, buildBench, buildBody, buildCatalog, buildCollector;
+import plugins.pharmacology.panels : acting, compoundTold, buildBench, buildBody, buildCatalog, buildCollector;
 import plugins.pharmacology.player : BODY, toggleReceptors;
 import plugins.pharmacology.search : FoundCompound, gatherCompounds, isFoundBy, isWithinText, takeFound;
 import plugins.pharmacology.state : ReceptorsShown, ShapeFilter, chosenCompound, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
 
 enum uint CHAT_POSTED = 10;
-immutable ScreenBuild[11] ADDED_SCREENS = [&buildSpinControl, &buildSignalScreen, &buildSpoolEditor, &buildCard, &buildAirBoard, &buildStack, &buildChest, &buildBench, &buildCollector, &buildCatalog, &buildBody];
+immutable ScreenBuild[8] ADDED_SCREENS = [&buildSpinControl, &buildSignalScreen, &buildSpoolEditor, &buildChest, &buildBench, &buildCollector, &buildCatalog, &buildBody];
 
 void uiChat(ref Script world) {
     world.plane(degrees(0));
@@ -166,7 +164,7 @@ bool clickFor(ref Script world, ref Hud hud, ref const Controls controls, UiActi
     return found.exists;
 }
 
-enum float BODY_TEST_DOSES = 3;
+enum uint BODY_TEST_DOSES = 3;
 
 void uiBody(ref Script world) {
     world.plane(degrees(0));
@@ -182,18 +180,19 @@ void uiBody(ref Script world) {
     bool closed = clickFor(world, hud, controls, closing) && world.game.screen == Screen.none;
     world.claim(Topic.screens, "The inventory has a button that opens the body screen, the body screen has one that turns back to the inventory, and its close button closes it.", linked && back && closed);
     Molecule molecule = world.game.pharmacy.starter.doses.ptr[0].molecule;
-    world.game.keepCompound(molecule, 0, BODY_TEST_DOSES);
-    world.game.inventory.slots[0] = Stack(world.game.named("pharmacology:charge-reagent"), 1);
     world.game.openAdded(&buildBody);
-    uint receptors = cast(uint) world.game.organism.receptors.length;
+    bool folded = pharma(world.game).receptorsShown == ReceptorsShown.none;
     bool unfolded = clickFor(world, hud, controls, acting(&toggleReceptors, 0)) && pharma(world.game).receptorsShown == ReceptorsShown.all;
-    bool chose = clickFor(world, hud, controls, acting(&chooseCompound, 0)) && world.game.chosenCompound == MaybeIndex!uint.of(0);
-    bool dosed = clickFor(world, hud, controls, acting(&actTakeDose, 0));
-    float left = world.game.compounds.ptr[0].doses;
-    bool tested = clickFor(world, hud, controls, acting(&actTest, 0)) && (world.game.compounds.ptr[0].tested & 1) != 0;
-    world.step();
-    bool inside = world.game.organism.body.count > 0;
-    world.claim(Topic.screens, "On the body screen a compound carried is chosen with a click, its dose button puts a dose in the body and its test button spends a reagent on it; the receptors at rest unfold with a click.", unfolded && chose && dosed && left == BODY_TEST_DOSES - 1 && tested && inside, Measure.of("doses left", left), Measure.of("compounds in the body", world.game.organism.body.count), Measure.of("receptors", receptors));
+    world.claim(Topic.screens, "The body screen opens on how the body feels and what is in it, and its receptors, signals and enzymes unfold with a click.", folded && unfolded);
+    world.game.closeScreen();
+    world.game.rules = Rules.survival;
+    char[TOLD_CAPACITY] before;
+    char[TOLD_CAPACITY] after;
+    world.game.inventory.slots[0] = doseOf(world.game, molecule, 1);
+    const(char)[] unknown = compoundTold(world.game, molecule.packed, before[]);
+    consume(world.game);
+    const(char)[] known = compoundTold(world.game, molecule.packed, after[]);
+    world.claim(Topic.screens, "A dose tells what it does once one has been taken, and not before.", isWithinText("do not know", unknown) && isWithinText("What it does", known), Measure.of("told after", known));
     hud.release();
 }
 
@@ -361,6 +360,12 @@ void dragAndSort(ref Script world) {
     world.claim(Topic.blocks, "When the last block in the hand is placed, more of the same comes up from the pack.", placed && world.game.inventory.slots[0] == Stack(dirt, DRAGGED_SLOTS) && world.game.inventory.slots[PACK_SLOT].isEmpty, Measure.of("in the hand after", world.game.inventory.slots[0].count));
 }
 
+void unfoldCheats(ref Script world) {
+    foreach (section; 0 .. CheatSection.max + 1) {
+        world.game.cheatsShown.set(cast(CheatSection) section);
+    }
+}
+
 void uiCatalog(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
@@ -372,6 +377,7 @@ void uiCatalog(ref Script world) {
     bool byKey = world.game.screen == Screen.catalog;
     controls.keyDown(world.game, ACTIONS[Action.catalog].key, KeyStroke.first);
     bool closedByKey = world.game.screen == Screen.none;
+    unfoldCheats(world);
     world.game.openScreen(Screen.cheats);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     Maybe!UiAction button = opening(hud, Screen.catalog);
@@ -411,7 +417,7 @@ void uiCatalog(ref Script world) {
             states += 1;
         }
     }
-    world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them, and no block that is only a state another block is in, such as a lever that is on.", states > 0 && offered == world.game.crafting.items.itemCount() - 1 - states && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", world.game.crafting.items.itemCount() - 1), Measure.of("states among them", states), Measure.of("water taken", world.game.carried.count));
+    world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them, but no block that is only a state another block is in, such as a lever that is on, and no ware that exists only with a compound in it.", states > 0 && offered == world.game.crafting.items.itemCount() - 1 - states - world.game.tables.filledItems.length && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", world.game.crafting.items.itemCount() - 1), Measure.of("states among them", states), Measure.of("water taken", world.game.carried.count));
     uint unmarked = 0;
     foreach (index; 1 .. world.game.crafting.items.itemCount()) {
         if (iconOf(*world.game.tables, world.game.crafting.items.itemAt(index)) == Icon.none) {
@@ -693,7 +699,7 @@ void uiCompoundSearch(ref Script world) {
         uint before = cast(uint) world.game.compounds.length;
         takeFound(world.game, cast(uint) found.length - 1);
         MaybeIndex!uint taken = compoundIndexOf(world.game, wanted.molecule);
-        world.claim(Topic.screens, "Picking a found compound in creative gives doses of it.", taken.exists && world.game.compounds.ptr[taken.value].doses >= 1, Measure.of("compounds held before", before), Measure.of("after", world.game.compounds.length));
+        world.claim(Topic.screens, "Picking a found compound in creative gives doses of it.", taken.exists && dosesHeld(world.game, wanted.molecule) >= 1, Measure.of("compounds held before", before), Measure.of("after", world.game.compounds.length));
         Mixture mixed;
         mixed.add(found.ptr[0].molecule, 1 - SEARCH_LEAK_SHARE);
         mixed.add(wanted.molecule, SEARCH_LEAK_SHARE);
@@ -772,6 +778,7 @@ void uiFits(ref Script world) {
     measured += measurePages(world, hud, controls, broken);
     world.game.openScreen(Screen.catalog);
     measured += measurePages(world, hud, controls, broken);
+    unfoldCheats(world);
     world.game.openScreen(Screen.cheats);
     measured += measurePages(world, hud, controls, broken);
     world.game.openScreen(Screen.journal);
@@ -844,6 +851,7 @@ void uiFitsSights(ref Script world) {
     Hud hud;
     Controls controls = Controls.make(world.game.linkage.extras);
     uint broken = 0;
+    unfoldCheats(world);
     world.game.openScreen(Screen.cheats);
     measureFit(world, hud, controls, broken);
     uint pages = measurePages(world, hud, controls, broken);
@@ -1042,16 +1050,19 @@ void uiCheats(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.rules = Rules.creative;
-    Position start = world.game.home.value;
+    Position start = world.game.marks.ptr[START_MARK].at;
     world.press(CHEAT_WALK_SECONDS, Key.forward);
     world.game.toggleMark();
     world.game.openScreen(Screen.cheats);
     Hud hud;
     Controls controls = Controls.make(world.game.linkage.extras);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    uint offered = hotspotsOf(hud, UiKind.act);
+    uint folds = hotspotsOf(hud, UiKind.act);
+    unfoldCheats(world);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    uint offered = hotspotsOf(hud, UiKind.act) - folds;
     uint expected = cast(uint)(MovementMode.max + 1 + world.game.loaded.lenses.presets.length + BUILT_IN_CHEATS.length + world.game.linkage.cheats.length);
-    world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
+    world.claim(Topic.screens, "The cheats screen opens as a short list of sections, and unfolded they offer every movement mode, every perception preset and every cheat.", folds < CheatSection.max + 1 && offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
     uint widens = presetIndexOf(world, "base:wide-view");
     uint lightens = presetIndexOf(world, "base:light");
     world.game.toggleSense(widens);
@@ -1061,16 +1072,17 @@ void uiCheats(ref Script world) {
     world.game.toggleSense(0);
     float after = world.game.perception.level[Channel.fieldOfView].value;
     world.claim(Topic.screens, "Two ways of seeing chosen on the cheats screen act together, and plain drops them all.", wide > 0 && light < 0 && !(after > 0), Measure.of("field of view, both chosen", wide), Measure.of("gravity, both chosen", light), Measure.of("field of view after plain", after));
-    Position marked = world.game.marks.ptr[0].at;
+    Position marked = world.game.marks.ptr[START_MARK + 1].at;
     world.game.openScreen(Screen.map);
-    world.game.areas.chosen = Maybe!MapPlace.of(markPlace(0));
+    world.game.areas.chosen = Maybe!MapPlace.of(markPlace(START_MARK));
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint travelling = hotspotsOf(hud, UiKind.act);
-    Maybe!Box going = spotActing(hud, &visitHome, 0);
+    Maybe!Box going = spotActing(hud, &visitMark, START_MARK);
+    bool kept = !spotActing(hud, &unmark, START_MARK).exists;
     world.game.rules = Rules.survival;
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint staying = hotspotsOf(hud, UiKind.act);
-    world.claim(Topic.screens, "In creative the map offers to go to the chosen mark and home, and in survival it does not.", travelling == staying + 2 && going.exists, Measure.of("buttons in creative", travelling), Measure.of("buttons in survival", staying));
+    world.claim(Topic.screens, "The start of the world is always a mark, one that cannot be deleted. In creative the map offers to go to the chosen mark, and in survival it does not.", travelling == staying + 1 && going.exists && kept, Measure.of("buttons in creative", travelling), Measure.of("buttons in survival", staying));
     world.game.rules = Rules.creative;
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     if (going.exists) {
@@ -1078,8 +1090,8 @@ void uiCheats(ref Script world) {
     }
     Position back = world.game.characterState.position;
     float apart = largestDifference(start.local, back.local);
-    world.claim(Topic.screens, "Going home from the map puts the body back at home, where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
-    world.game.apply(actOn(&visitMark, 0), Click.primary);
+    world.claim(Topic.screens, "Going to the start from the map puts the body back where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
+    world.game.apply(actOn(&visitMark, START_MARK + 1), Click.primary);
     Position there = world.game.characterState.position;
     float off = largestDifference(marked.local, there.local);
     world.claim(Topic.screens, "Going to a mark from the map in creative puts the body at the mark.", there.node == marked.node && off < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", off));

@@ -7,12 +7,13 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.material : ByteColor, MATERIAL_KIND, MaterialSet, Materials, familyNamed, including;
+import common.finish : USUAL_MAKE;
+import common.material : ByteColor, MATERIAL_KIND, MaterialSet, Materials, familyNamed, has, including;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import contract.tags : tagNamed;
 import plugins.crafting.inventory : Inventory, Stack, Wears, isAmong;
-import plugins.crafting.items : Item, Items, WARE_KIND, WareInfo, itemOfNode;
+import plugins.crafting.items : Item, ItemKind, Items, WARE_KIND, WareInfo, itemOfNode;
 
 enum uint MOST_INGREDIENTS = 2;
 enum uint MOST_OPTIONS = 32;
@@ -393,6 +394,21 @@ Maybe!Taken takeIngredients(ref Inventory inventory, ref const Recipe recipe) {
         }
         return Maybe!Taken.of(taken);
     }
+}
+
+Stack madeBy(ref const CraftingTables tables, ref const Recipe recipe, ref const Taken taken) {
+    const(Materials)* materials = tables.items.materials;
+    Stack made = Stack(recipe.made.item, recipe.yield);
+    if (made.item.kind == ItemKind.block && materials.takesMake.has(made.item.block)) {
+        foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
+            foreach (option, item; ingredient.accepted) {
+                if (taken.counts[need][option] > 0 && item.kind == ItemKind.block && materials.makeOf[item.block.id] != USUAL_MAKE) {
+                    made.finish.make = materials.makeOf[item.block.id];
+                }
+            }
+        }
+    }
+    return made;
 }
 
 struct Shortfall {

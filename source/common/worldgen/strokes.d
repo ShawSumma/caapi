@@ -10,6 +10,7 @@ import common.traversal : MIRRORED_ORIGINS;
 import common.view : GraphView;
 import common.worldgen.blueprint : PaintOwner;
 import contract.material : Material;
+import contract.site : Profile;
 import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, exactMirror;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -24,6 +25,7 @@ enum StrokeForm : ubyte {
     built,
     filled,
     boxed,
+    overgrown,
 }
 
 enum StrokeLayer : ubyte {
@@ -39,6 +41,7 @@ StrokeLayer layerOf(StrokeForm form) {
             return StrokeLayer.underStructure;
         case StrokeForm.built:
         case StrokeForm.boxed:
+        case StrokeForm.overgrown:
             return StrokeLayer.overStructure;
     }
 }
@@ -46,6 +49,7 @@ StrokeLayer layerOf(StrokeForm form) {
 bool isIntoAir(StrokeForm form) {
     final switch (form) {
         case StrokeForm.leafy:
+        case StrokeForm.overgrown:
         case StrokeForm.filled:
             return true;
         case StrokeForm.solid:
@@ -83,9 +87,12 @@ struct Stroke {
     Vec4!float across;
     Vec4!float up;
     float[4] sinhBox = 0;
+    Profile profile;
 
-    static Stroke make(Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
-        return between(frame.m.column(3), frame.m.column(2), length, startRadius, endRadius, material, form);
+    static Stroke make(Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form, Profile profile = Profile.round) {
+        Stroke made = between(frame.m.column(3), frame.m.column(2), length, startRadius, endRadius, material, form);
+        made.profile = profile;
+        return made;
     }
 
     static Stroke between(Vec4!double start, Vec4!double heading, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
@@ -173,21 +180,44 @@ struct Stroke {
         if (form == StrokeForm.boxed) {
             return isInBox(point);
         } else {
-            return isInTube(point, roll);
+            final switch (profile) {
+                case Profile.round:
+                    return isInTube(point, roll);
+                case Profile.domed:
+                    return isInCut(point) && coshAside(point) <= coshf(startRadius * domeShare(lengthTo(point) / length));
+                case Profile.capped:
+                    return isInCut(point) && coshAside(point) <= coshf(radiusBeside(point));
+            }
         }
+    }
+
+    bool isInCut(Vec4!float point) const {
+        float a = -point.minkowski(start);
+        float b = point.minkowski(along);
+        return b > 0 && b < a * tanhLength;
+    }
+
+    float coshAside(Vec4!float point) const {
+        float a = -point.minkowski(start);
+        float b = point.minkowski(along);
+        return sqrtf(a * a - b * b);
     }
 
     bool isInTube(Vec4!float point, float roll) const {
         float coshDistance = coshDistanceTo(point);
         if (coshDistance > coshReach) {
             return false;
-        } else if (form != StrokeForm.leafy) {
+        } else if (form != StrokeForm.leafy && form != StrokeForm.overgrown) {
             return startRadius == endRadius || coshDistance <= coshf(radiusBeside(point));
         } else {
             float depth = acoshf(higherOf(1.0f, coshDistance)) / radiusBeside(point);
             return depth <= 1 && roll < leafDensity(depth);
         }
     }
+}
+
+float domeShare(float along) {
+    return sqrtf(higherOf(1 - along * along, 0.0f));
 }
 
 float leafDensity(float depth) {
@@ -373,9 +403,9 @@ struct PlacedStroke {
     Stroke stroke;
 }
 
-PlacedStroke placedStroke(ref GraphView view, uint node, Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
+PlacedStroke placedStroke(ref GraphView view, uint node, Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form, Profile profile = Profile.round) {
     StrokeVisit home = homeOf(view, node, frame, length);
-    return PlacedStroke(home.slot, Stroke.make((home.motion * frame).orthonormalized(), length, startRadius, endRadius, material, form));
+    return PlacedStroke(home.slot, Stroke.make((home.motion * frame).orthonormalized(), length, startRadius, endRadius, material, form, profile));
 }
 
 PlacedStroke placedBox(ref GraphView view, uint node, Motion!double frame, double length, BoxSection section, Material material) {

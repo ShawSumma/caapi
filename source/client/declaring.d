@@ -11,7 +11,7 @@ import client.structures : KeptSight, StructureHost, copied, mainApi;
 import common.graph : Graph, NodeId;
 import common.look : Look, lookNamed;
 import common.worldgen.blueprint : Under;
-import common.worldgen.horospheres : Fill, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, Rise, TileReach, fillOfForm, openHorosphere;
+import common.worldgen.horospheres : Fill, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
 import common.worldgen.measure : ensureColumnSite;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
@@ -380,7 +380,7 @@ void declareAbyss(const(Declare)* declare, KindTag ground, double edges) {
     float units = unitsOf(declare, edges);
     if (!(edges > 0)) {
         host.refuse("a ground's bottom lies deeper than zero edges");
-    } else if (!ground.exists && !horospheres.rootCrust.isShallowerThan(units)) {
+    } else if (!ground.exists && horospheres.fillOf(ROOT) != Fill.none && !horospheres.rootCrust.isShallowerThan(units)) {
         host.refuse(BOTTOM_UNDER_CRUST);
     } else if (!ground.exists) {
         horospheres.rootAbyss = Maybe!float.of(units);

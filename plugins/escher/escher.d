@@ -1,12 +1,13 @@
 module plugins.escher.escher;
 
 import contract.api : Api, dataOf;
-import contract.binding : bound, settingsOf;
+import contract.binding : List, bound, settingsOf;
 import contract.content : Content, stateOf;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Down, Site, SitePart, Span, Spot, Weight;
 import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
+import plugins.escher.halls : BALCONY_BACK, BALCONY_SIDE, MOST_RINGS, Piece, Setting, ceilingPiece, floorPiece, floorPieceOf, stoneworkOf;
 import plugins.turtle.turtle : Axis, CROSS, Depth, Flight, Found, Tread, Turtle, Way, Winding, along, at, backOf, boxOf, centered, flightAt, higherOf, lowerOf, near, nearEndOf, negated, probeFootHash, riseOf, roll, upwardFrom, verticalOf, wayOf, wholeDepthOf, wound;
 
 enum string LOOK = "escher:look";
@@ -23,7 +24,8 @@ enum int SIDE = 10;
 enum int FLOOR = -4;
 enum int CEILING = 8;
 enum int HEAD = -1;
-enum int MIDDLE = 3;
+enum int MIDDLE = 4;
+enum int OVER_BALCONY = 2;
 enum Span DOORWAY = Span(-2, 1);
 enum int CORNER = 4;
 enum int STRIP = 2;
@@ -32,10 +34,7 @@ enum Span WALL_LANE = Span(2, 5);
 enum Span SHAFT_LANE = Span(6, 9);
 enum Span SHAFT_ACROSS = Span(-SIDE, -SIDE + 4);
 enum Span WALL_FACE = Span(-SIDE - 1, -SIDE - 1);
-enum int FLIGHT_FROM = 3;
-enum int FLIGHT_TREADS = 6;
-enum Span FLOOR_FLIGHT = Span(-9, -6);
-enum Span CEILING_FLIGHT = Span(5, 8);
+enum size_t MOST_STONEWORKS = 8;
 immutable Span[2] LAMPS = [Span(-8, -6), Span(5, 7)];
 enum Span BEAM = Span(-1, 0);
 enum Span KNOT = Span(-3, 2);
@@ -46,16 +45,24 @@ enum ulong SHAFT_SALT = 0x53484654;
 enum ulong BOX_SALT = 0x424F5845;
 immutable int[2] SIGNS = [1, -1];
 
-struct Materials {
+struct Stonework {
     Material wall;
     Material floor;
     Material ceiling;
+    Material trim;
+}
+
+struct Materials {
     Material light;
-    Material plaster;
     Material walk;
     Material tube;
     Material tread;
     Material beam;
+    Material water;
+    Material soil;
+    Material wood;
+    Material leaves;
+    List!(Stonework, MOST_STONEWORKS) stoneworks;
 }
 
 struct Tuning {
@@ -273,7 +280,7 @@ void beams(ref const Half half, ref const Materials materials) {
     layer(half, materials.beam, KNOT, KNOT, KNOT.low, KNOT.high);
 }
 
-void passage(ref const Half half, ref const Materials materials, Axis axis, int sign, Cube cube) {
+void passage(ref const Half half, ref const Materials materials, Material wall, Axis axis, int sign, Cube cube) {
     Span x = DOORWAY;
     Span y = near(sign, SIDE, half.cells - 1);
     Span walledX = Span(DOORWAY.low - 1, DOORWAY.high + 1);
@@ -286,7 +293,7 @@ void passage(ref const Half half, ref const Materials materials, Axis axis, int 
         walledY = walled;
     }
     if (cube == Cube.room) {
-        layer(half, materials.wall, walledX, walledY, FLOOR, CEILING);
+        layer(half, wall, walledX, walledY, FLOOR, CEILING);
     }
     layer(half, Material.none, x, y, FLOOR + 1, CEILING - 1);
     layer(half, materials.walk, x, y, FLOOR, FLOOR);
@@ -325,16 +332,6 @@ void shaft(ref const Half half, ref const Materials materials, Cube cube, int lo
     pull(half, Down.xLow, SHAFT_ACROSS, SHAFT_LANE, low, high);
 }
 
-void flights(ref const Half half, Material tread) {
-    foreach (step; 0 .. FLIGHT_TREADS) {
-        Span x = at(FLIGHT_FROM + step);
-        int top = FLOOR + 1 + step;
-        int under = CEILING - 1 - step;
-        layer(half, tread, x, FLOOR_FLIGHT, higherOf(top - 1, FLOOR + 1), top);
-        layer(half, tread, x, CEILING_FLIGHT, under, lowerOf(under + 1, CEILING - 1));
-    }
-}
-
 void lamps(ref const Half half, Material light) {
     foreach (across; LAMPS) {
         foreach (sign; SIGNS) {
@@ -348,9 +345,11 @@ void lamps(ref const Half half, Material light) {
 
 void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex) {
     const(Materials)* materials = &root.escher.materials;
-    Material shell = materials.wall;
+    ulong hash = half.up.probeHash(SitePart.vertex);
+    const(Stonework)* stone = &stoneworkOf(hash, *materials);
+    Setting setting = Setting.inRock;
     if (vertex.cube == Cube.box) {
-        shell = materials.plaster;
+        setting = Setting.hung;
     }
     Found pit = Found.none;
     if (vertex.rooted == Found.some && -half.up.openPen().height() < BAND_SHARE * half.up.edgeCells()) {
@@ -358,19 +357,34 @@ void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex
     }
     Span outer = centered(SIDE + 1);
     Span inner = centered(SIDE);
-    layer(half, shell, outer, outer, FLOOR, CEILING);
+    layer(half, stone.wall, outer, outer, FLOOR, CEILING);
     layer(half, Material.none, inner, inner, FLOOR + 1, CEILING - 1);
-    layer(half, materials.floor, inner, inner, FLOOR, FLOOR);
-    layer(half, materials.ceiling, inner, inner, CEILING, CEILING);
+    layer(half, stone.floor, inner, inner, FLOOR, FLOOR);
+    layer(half, stone.ceiling, inner, inner, CEILING, CEILING);
     lamps(half, materials.light);
     if (pit == Found.none) {
-        pull(half, Down.zHigh, inner, inner, MIDDLE, CEILING - 1);
-        flights(half, materials.tread);
+        int highest = CEILING - 1;
+        if (setting == Setting.inRock) {
+            highest = CEILING + MOST_RINGS;
+        }
+        if (vertex.rooted == Found.none && floorPieceOf(hash, setting) == Piece.balcony) {
+            Span besideX = Span(-SIDE, BALCONY_SIDE.low - 1);
+            Span besideY = Span(BALCONY_BACK.high + 1, SIDE - 1);
+            pull(half, Down.zHigh, besideX, besideY, MIDDLE, highest);
+            pull(half, Down.zHigh, inner, BALCONY_BACK, MIDDLE + OVER_BALCONY, highest);
+            pull(half, Down.zHigh, BALCONY_SIDE, besideY, MIDDLE + OVER_BALCONY, highest);
+        } else {
+            pull(half, Down.zHigh, inner, inner, MIDDLE, highest);
+        }
+        ceilingPiece(half, hash, setting, *materials);
+    }
+    if (vertex.rooted == Found.none) {
+        floorPiece(half, hash, setting, *materials);
     }
     foreach (axis; CROSS) {
         foreach (sign; SIGNS) {
             if (isPassage(sideOf(half, axis, sign), root)) {
-                passage(half, *materials, axis, sign, vertex.cube);
+                passage(half, *materials, stone.wall, axis, sign, vertex.cube);
             } else if (vertex.cube == Cube.box) {
                 window(half, materials.tube, axis, sign);
             }

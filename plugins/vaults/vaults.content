@@ -15,7 +15,7 @@ vaults-materials vaults:materials {
     lamp -> base:light-panel
     water -> base:water
     brazier -> base:lava
-    runner -> base:wool-carpet
+    runner -> base:dyed-carpet
     palettes -> [vaults:marble vaults:dolomite vaults:sandstone vaults:diorite]
 }
 

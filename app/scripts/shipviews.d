@@ -4,8 +4,8 @@ import app.script : Script, degrees, materialNamed;
 import climb = app.scripts.climb;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, isLongCut, liftedOver, nearestAtHeight, ontoMoon, ontoMoonUnder, walkMoon;
 import app.scripts.ochre : ochreTowerStair;
-import app.scripts.ship : BusRoom, GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, SHIP_BUS_RISE, SHIP_BUS_X, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, busRoomOf, pushToward, shipDeckStand;
-import app.scripts.tests : BOARD_SEARCH_RINGS, DOOR_STAND_LIFT, SHIP_HEAVY, SHIP_LIGHT, ShipFoot, middleArmBeyond, otherTrunkUp, shipArm, shipGround, shipPath, trunkUpFrom;
+import app.scripts.ship : GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, PowerRoom, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, SHIP_LEVER_ALONG, SHIP_POWER_RISE, SHIP_POWER_X, powerBlock, powerRoomOf, pushToward, shipDeckStand;
+import app.scripts.tests : DOOR_STAND_LIFT, SHIP_HEAVY, SHIP_LIGHT, ShipFoot, middleArmBeyond, otherTrunkUp, shipArm, shipGround, shipPath, trunkUpFrom, turnAt;
 import app.scripts.views : aimAt, noclip, viewColumn;
 import walk = app.scripts.walk : SETTLE_SECONDS;
 import app.trunks : Trunk, findTrunks;
@@ -19,12 +19,9 @@ import common.worldgen.climatehere : ensureHorosphereHeight;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, turnSite;
 import contract.site : Turn;
-import plugins.game.air : buildAirBoard;
-import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use;
 import plugins.game.keys : Key;
-import plugins.game.screens : ScreenBuild;
 
 enum float VENTS_LIFT_EDGES = 0.4f;
 enum double VENTS_PITCH = 15;
@@ -139,16 +136,16 @@ void trunkStairView(ref Script view) {
     facingNext(view, TRUNK_VIEW_STOP);
 }
 
-enum float SHIP_BUS_VIEW_X = 4.5f;
-enum float SHIP_BUS_VIEW_ALONG = 9;
+enum float SHIP_POWER_VIEW_X = 4.5f;
+enum float SHIP_POWER_VIEW_ALONG = 9;
 
-void shipBusView(ref Script view) {
+void shipPowerView(ref Script view) {
     view.structure("ship");
-    BusRoom room = busRoomOf(view);
-    float stand = room.deck + 1;
-    view.game.placeAt(walk.columnPosition(view, room.near, SHIP_BUS_VIEW_X, stand, SHIP_BUS_VIEW_ALONG), Length(DOOR_STAND_LIFT));
+    PowerRoom room = powerRoomOf(view);
+    turnAt(view, powerBlock(view, room, SHIP_POWER_RISE, SHIP_LEVER_ALONG));
+    view.game.placeAt(walk.columnPosition(view, room.near, SHIP_POWER_VIEW_X, room.deck + 1, SHIP_POWER_VIEW_ALONG), Length(DOOR_STAND_LIFT));
     view.wait(SETTLE_SECONDS);
-    view.look(climb.waypointTo(view, walk.columnPosition(view, room.near, SHIP_BUS_X, room.deck + SHIP_BUS_RISE, SHIP_BUS_VIEW_ALONG)).yaw, degrees(0));
+    view.look(climb.waypointTo(view, walk.columnPosition(view, room.near, SHIP_POWER_X, room.deck + SHIP_POWER_RISE, SHIP_POWER_VIEW_ALONG)).yaw, degrees(0));
     view.step();
 }
 
@@ -213,31 +210,6 @@ void moonView(uint kind)(ref Script view) {
         view.check(view.isOnGround(), "none of %u places walked to over the moon gave the body somewhere to stand", MOON_VIEW_TRIES);
         view.look(degrees(0), degrees(MOON_VIEW_PITCH));
         view.step();
-    }
-}
-
-void machineAt(ref Script view, Maybe!Position found, ScreenBuild screen) {
-    view.check(found.exists, "found no block to open");
-    if (found.exists) {
-        view.game.rules = Rules.creative;
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(found.value, Length(0));
-        view.wait(SETTLE_SECONDS);
-        Maybe!BlockSpot spot = spotAt(view.game, found.value);
-        view.check(spot.exists, "the block found is in no loaded chunk");
-        if (spot.exists) {
-            view.game.machine = spot.value.chunk;
-            view.game.machineCell = spot.value.cell;
-            view.game.openAdded(screen);
-            view.step();
-        }
-    }
-}
-
-void airBoardView(ref Script view) {
-    MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
-    if (!view.isFailed) {
-        machineAt(view, walk.ensureNearest(view, walker.at, view.game.materialNamed("ship:air-board"), BOARD_SEARCH_RINGS), &buildAirBoard);
     }
 }
 
@@ -309,10 +281,7 @@ void ochreTower(Angle turned)(ref Script view) {
     view.step();
 }
 
-enum float COURT_OVER_BASIN = 2.5f;
-enum double COURT_LOOK_DOWN = 25;
-
-void monuCourt(ref Script view) {
+void monuTown(float over, double pitch)(ref Script view) {
     MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
     Maybe!Position basin;
     if (!view.isFailed) {
@@ -325,9 +294,9 @@ void monuCourt(ref Script view) {
     view.check(basin.exists, "no basin of a Monu town found");
     if (!view.isFailed) {
         view.game.rules = Rules.creative;
-        view.game.placeAt(liftedOver(view, basin.value, COURT_OVER_BASIN), Length(0));
+        view.game.placeAt(liftedOver(view, basin.value, over), Length(0));
         view.mode(MovementMode.noclip);
-        view.look(degrees(0), degrees(COURT_LOOK_DOWN));
+        view.look(degrees(0), degrees(pitch));
         view.step();
     }
 }

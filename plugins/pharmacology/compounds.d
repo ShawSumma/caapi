@@ -2,34 +2,36 @@ module plugins.pharmacology.compounds;
 
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Ratio, Time;
 import contract.flags : Flags;
-import plugins.crafting.crafting : Station, Step, Taken;
+import plugins.crafting.crafting : IdSet, Station, Step, Taken;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.air : Air, airAround;
 import plugins.game.clones : Dosage, MOST_TAPE_CONTENTS, Tape;
+import plugins.game.conditioning : Conditioning;
 import plugins.game.crafts : CraftKind, Crafting, Work, queue;
 import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
+import plugins.game.senses : undialAll;
 import plugins.game.tags : PLACED_BY_YOU, Placer;
 import plugins.pharmacology.air : GAS_COUNT, GAS_MOLECULES, GAS_NAMES;
-import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, screeningOf, turnsOn;
 import plugins.pharmacology.breeding : mixtureOf, productOf;
-import plugins.pharmacology.genome : Genome;
+import plugins.pharmacology.doses : doseOf, dosesHeld, dropsFor, dropsHeld, dropsOf;
 import plugins.pharmacology.grounds : CompoundMark, isWhole, marksGivenAt;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
 import plugins.pharmacology.living : isLivingItem;
-import plugins.pharmacology.molecule : Molecule;
+import plugins.pharmacology.molecule : Molecule, fragmentCount;
 import plugins.pharmacology.organism : Dose, Organism;
+import plugins.pharmacology.player : starterOf;
 import plugins.pharmacology.pocket : Binding;
-import plugins.pharmacology.state : Compound, MOST_SCANNED_RECEPTORS, NAME_CAPACITY, Pharma, Told, catalysisAround, chosenCompound, compounds, exhaledFrom, hasAssay, isRipened, organism, pharma, pharmacy;
-import plugins.pharmacology.synthesis : DoseRoute, Oxidant, Reaction, Synthesis, SynthesisRule, Syntheses, synthesisBy, synthesized, synthesizedWith, takesLiving;
+import plugins.pharmacology.state : Compound, Eating, Knowledge, MOST_SCANNED_RECEPTORS, NAME_CAPACITY, Pharma, Told, catalysisAround, chosenCompound, compounds, exhaledFrom, hasAssay, isRipened, organism, pharma, pharmacy;
+import plugins.pharmacology.synthesis : Oxidant, Reaction, Synthesis, SynthesisRule, Syntheses, synthesisBy, synthesized, synthesizedWith, takesLiving;
 import plugins.pharmacology.wild : Mixture;
 
 enum Ratio DOSE_SIZE = Ratio(1);
@@ -143,35 +145,6 @@ Dose doseBy(ref const Game game, Molecule molecule, Route route) {
     }
 }
 
-bool testCompound(ref Game game, uint index) {
-    char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
-    Pharma* own = &pharma(game);
-    if (!own.chosenCompound.exists || index >= game.pharmacy.tests.length) {
-        return false;
-    } else {
-        const(ReagentTest)* test = &game.pharmacy.tests.ptr[index];
-        Compound* compound = &own.compounds.ptr[own.chosenCompound.value];
-        const(char)[] reagent = game.itemName(test.reagent, itemStorage[]);
-        const(char)[] name = moleculeName(compound.molecule, storage[]);
-        if (!game.inventory.spend(test.reagent, 1)) {
-            game.write(Told.needsReagent, printed(buffer[], "You need 1 %.*s.", cast(int) reagent.length, reagent.ptr));
-            return false;
-        } else {
-            compound.tested |= 1u << index;
-            string result = "stayed clear";
-            if (turnsOn(*test, compound.molecule)) {
-                compound.turned |= 1u << index;
-                result = "changed color";
-            }
-            string read = SCREENING_TEXTS[game.pharmacy.screeningOf(compound.tested, compound.turned)];
-            game.write(Told.tested, printed(buffer[], "The %.*s %.*s with %.*s. %.*s", cast(int) reagent.length, reagent.ptr, cast(int) result.length, result.ptr, cast(int) name.length, name.ptr, cast(int) read.length, read.ptr));
-            return true;
-        }
-    }
-}
-
 void taped(ref const Game game, ref Tape tape) {
     const(Body)* body = &pharma(game).organism.body;
     foreach (ref held; body.species[0 .. body.count]) {
@@ -184,8 +157,7 @@ void taped(ref const Game game, ref Tape tape) {
 }
 
 bool hasDoseOf(ref const Game game, ref const Dosage needed) {
-    MaybeIndex!uint found = compoundIndexOf(game, Molecule(needed.compound));
-    return found.exists && !(pharma(game).compounds.ptr[found.value].doses < 1);
+    return dosesHeld(game, Molecule(needed.compound)) > 0;
 }
 
 bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
@@ -201,7 +173,7 @@ bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
         return false;
     } else {
         foreach (ref needed; tape.contents[0 .. tape.contentCount]) {
-            pharma(game).compounds.ptr[compoundIndexOf(game, Molecule(needed.compound)).value].doses -= 1;
+            game.inventory.spendKind(doseOf(game, Molecule(needed.compound), 1));
         }
         return true;
     }
@@ -304,15 +276,15 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
         const(char)[] item = game.itemName(crafting.held.item, itemStorage[]);
         size_t length = printed(buffer[], "Extract from the %.*s:", cast(int) item.length, item.ptr).length;
         foreach (index; 0 .. pressed.count) {
-            float share = game.shareGained(crafting.index, pressed.shares[index]);
-            keepCompound(game, pressed.molecules[index], gained * share, 0);
+            uint drops = dropsFor(gained * game.shareGained(crafting.index, pressed.shares[index]));
+            keepCompound(game, pressed.molecules[index], drops, 0);
             mark(game, pressed.molecules[index], grown);
             const(char)[] molecule = moleculeName(pressed.molecules[index], storage[]);
             string joining = ",";
             if (index == 0) {
                 joining = "";
             }
-            length += printed(buffer[length .. $], "%.*s %.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * share), cast(int) molecule.length, molecule.ptr).length;
+            length += printed(buffer[length .. $], "%.*s %u drops of %.*s", cast(int) joining.length, joining.ptr, drops, cast(int) molecule.length, molecule.ptr).length;
         }
         game.write(Told.extracted, buffer[0 .. length]);
     } else {
@@ -346,7 +318,7 @@ void refundSynthesis(ref Game game, ref const Crafting crafting) {
     if (game.isExtracting(crafting.index)) {
         game.store(crafting.held);
     } else if (game.isPressing(crafting.index)) {
-        keepCompound(game, moleculeOf(crafting), rule.extract, 0);
+        keepCompound(game, moleculeOf(crafting), dropsFor(rule.extract), 0);
     } else {
         keepCompound(game, moleculeOf(crafting), 0, 1);
     }
@@ -386,16 +358,13 @@ void tellNoGenes(ref Game game, Item item) {
 }
 
 bool canPay(ref const Game game, ref const Crafting crafting) {
-    MaybeIndex!uint found = compoundIndexOf(game, moleculeOf(crafting));
     const(SynthesisRule)* rule = game.ruleOf(crafting.index);
-    if (!found.exists) {
-        return false;
-    } else if (needsReagent(game, *rule) && game.inventory.countCarried(rule.reagent) == 0) {
+    if (needsReagent(game, *rule) && game.inventory.countCarried(rule.reagent) == 0) {
         return false;
     } else if (game.isPressing(crafting.index)) {
-        return game.compounds.ptr[found.value].raw >= rule.extract;
+        return dropsHeld(game, moleculeOf(crafting)) >= dropsFor(rule.extract);
     } else {
-        return game.compounds.ptr[found.value].doses >= 1;
+        return dosesHeld(game, moleculeOf(crafting)) >= 1;
     }
 }
 
@@ -405,9 +374,9 @@ void pay(ref Game game, ref const Crafting crafting) {
         game.inventory.spend(rule.reagent, 1);
     }
     if (game.isPressing(crafting.index)) {
-        game.compounds.ptr[compoundIndexOf(game, moleculeOf(crafting)).value].raw -= rule.extract;
+        game.inventory.spendKind(dropsOf(game, moleculeOf(crafting), 1), dropsFor(rule.extract));
     } else {
-        game.compounds.ptr[compoundIndexOf(game, moleculeOf(crafting)).value].doses -= 1;
+        game.inventory.spendKind(doseOf(game, moleculeOf(crafting), 1));
     }
 }
 
@@ -426,7 +395,7 @@ bool synthesize(ref Game game, Synthesis synthesis) {
         Crafting made = game.synthesisOf(synthesis.id, molecule, Stack.init);
         const(char)[] name = moleculeName(molecule, storage[]);
         Item reagent = game.ruleOf(synthesis.id).reagent;
-        if (!product.exists || (!game.isPressing(synthesis.id) && product.value == molecule)) {
+        if (!product.exists || fragmentCount(product.value) == 0 || (!game.isPressing(synthesis.id) && product.value == molecule)) {
             game.write(Told.unchanged, printed(buffer[], "That does nothing to %.*s.", cast(int) name.length, name.ptr));
             return false;
         } else if (!canPay(game, made) && reagent.kind == ItemKind.nothing) {
@@ -444,24 +413,42 @@ bool synthesize(ref Game game, Synthesis synthesis) {
     }
 }
 
-void keepCompound(ref Game game, Molecule molecule, float raw, float doses) {
+ref Compound knownCompound(ref Game game, Molecule molecule) {
     MaybeIndex!uint found = compoundIndexOf(game, molecule);
     uint index = game.compounds.slotFor(molecule);
-    game.compounds.ptr[index].raw += raw;
-    game.compounds.ptr[index].doses += doses;
     if (!found.exists) {
         assay(game, game.compounds.ptr[index]);
     }
+    return game.compounds.ptr[index];
+}
+
+void keepCompound(ref Game game, Molecule molecule, uint drops, uint doses) {
+    knownCompound(game, molecule);
+    if (drops > 0) {
+        game.store(dropsOf(game, molecule, drops));
+    }
+    if (doses > 0) {
+        game.store(doseOf(game, molecule, doses));
+    }
+}
+
+uint dropsInDose(ref const Game game) {
+    MaybeIndex!uint pressing = game.pharmacy.syntheses.synthesisBy(Reaction.press);
+    if (pressing.exists) {
+        return dropsFor(game.ruleOf(pressing.value).extract);
+    } else {
+        return 0;
+    }
+}
+
+bool isRevealed(ref const Game game, ref const Compound compound) {
+    return hasAssay(game) || compound.knowledge == Knowledge.taken;
 }
 
 void assay(ref Game game, ref Compound compound) {
     Organism* body = &game.organism;
-    compound.receptors = 0;
-    compound.danger = Ratio(0);
-    if (hasAssay(game)) {
-        compound.danger = body.dangerOf(compound.molecule, DOSE_SIZE);
-        compound.receptors = scanReceptors(*body, compound.molecule, compound.affinity, compound.efficacy);
-    }
+    compound.danger = body.dangerOf(compound.molecule, DOSE_SIZE);
+    compound.receptors = scanReceptors(*body, compound.molecule, compound.affinity, compound.efficacy);
 }
 
 uint scanReceptors(ref Organism body, Molecule molecule, ref Ratio[MOST_SCANNED_RECEPTORS] affinity, ref Ratio[MOST_SCANNED_RECEPTORS] efficacy) {
@@ -492,63 +479,15 @@ void tellDosed(ref Game game, Molecule molecule, Route route) {
     game.write(Told.dosed, printed(buffer[], "You %.*s 1 dose of %.*s.", cast(int) how.length, how.ptr, cast(int) name.length, name.ptr));
 }
 
-bool takeDose(ref Game game, uint routeIndex) {
-    char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    const(DoseRoute)* route = &game.pharmacy.syntheses.routes.ptr[routeIndex];
-    if (!game.chosenCompound.exists || game.compounds.ptr[game.chosenCompound.value].doses < 1) {
-        game.write(Told.noDose, "You have no doses of that. Make 1 at an extract press.");
-        return false;
-    } else if (!game.organism.body.hasRoomFor(game.compounds.ptr[game.chosenCompound.value].molecule)) {
-        game.write(Told.bodyFull, BODY_FULL);
-        return false;
-    } else if (route.device.kind != ItemKind.nothing && game.inventory.countOf(route.device) < higherOf(route.uses, 1u)) {
-        const(char)[] device = game.itemName(route.device, storage[]);
-        game.write(Told.needsDevice, printed(buffer[], "You need 1 %.*s.", cast(int) device.length, device.ptr));
-        return false;
-    } else {
-        if (route.device.kind != ItemKind.nothing && route.uses > 0) {
-            game.inventory.spend(route.device, route.uses);
-        }
-        Compound* compound = &game.compounds.ptr[game.chosenCompound.value];
-        Dose taken = doseBy(game, compound.molecule, route.route);
-        game.organism.dose(taken);
-        compound.doses -= 1;
-        tellDosed(game, taken.molecule, route.route);
-        game.happen(DOSED, route.name);
-        return true;
-    }
-}
-
-void doseNext(ref Game game) {
+void resetBody(ref Game game) {
     Pharma* own = &pharma(game);
-    const(Dose)[] doses = game.pharmacy.starter.doses.slice();
-    if (doses.length == 0) {
-        game.write(Told.noTestDose, "There is no test dose.");
-    } else {
-        Dose given = doses[own.doses % doses.length];
-        own.organism.dose(given);
-        own.doses += 1;
-        tellDosed(game, given.molecule, given.route);
-    }
-}
-
-const(char)[] doseNextName(ref const Game game, uint index, char[] buffer) {
-    const(Dose)[] doses = game.pharmacy.starter.doses.slice();
-    if (doses.length == 0) {
-        return printed(buffer, "There is no test dose");
-    } else {
-        char[NAME_CAPACITY] storage;
-        Dose given = doses[pharma(game).doses % doses.length];
-        const(char)[] name = moleculeName(given.molecule, storage[]);
-        string how = ROUTE_WORDS[given.route];
-        return printed(buffer, "Take a test dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr);
-    }
-}
-
-void clearBody(ref Game game) {
-    Pharma* own = &pharma(game);
-    Genome genome = own.organism.genome;
     own.organism.release();
-    own.organism = Organism.make(genome, game.pharmacy.starter.vital);
+    own.organism = game.starterOf();
+    own.settled = airAround(game).pressure;
+    own.historyCount = 0;
+    own.eating = Maybe!Eating.init;
+    game.conditioning = Conditioning.init;
+    game.turnsick = Ratio(0);
+    game.seeing = IdSet.init;
+    game.undialAll();
 }

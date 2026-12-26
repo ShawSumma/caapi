@@ -30,6 +30,11 @@ enum Icon : ubyte {
     frame,
     instrument,
     vial,
+    thinLine,
+    doubleLine,
+    thickLine,
+    dottedLine,
+    coredLine,
 }
 
 alias Drawing = string[ICON_SIDE];
@@ -178,7 +183,93 @@ immutable Drawing[Icon.max + 1] DRAWINGS = [
         "#########",
         ".#######.",
     ],
+    Icon.thinLine: [
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+        "#########",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+    ],
+    Icon.doubleLine: [
+        ".........",
+        ".........",
+        ".........",
+        "#########",
+        ".........",
+        "#########",
+        ".........",
+        ".........",
+        ".........",
+    ],
+    Icon.thickLine: [
+        ".........",
+        ".........",
+        ".........",
+        "#########",
+        "#########",
+        "#########",
+        ".........",
+        ".........",
+        ".........",
+    ],
+    Icon.dottedLine: [
+        ".........",
+        ".........",
+        ".........",
+        "##.###.##",
+        "##.###.##",
+        "##.###.##",
+        ".........",
+        ".........",
+        ".........",
+    ],
+    Icon.coredLine: [
+        ".........",
+        ".........",
+        "#########",
+        ".........",
+        "#########",
+        ".........",
+        "#########",
+        ".........",
+        ".........",
+    ],
 ];
+
+struct WireIcon {
+    string mark;
+    Icon icon;
+}
+
+immutable WireIcon[5] WIRE_ICONS = [WireIcon("thin", Icon.thinLine), WireIcon("double", Icon.doubleLine), WireIcon("thick", Icon.thickLine), WireIcon("dotted", Icon.dottedLine), WireIcon("cored", Icon.coredLine)];
+
+Icon groupOf(Icon icon) {
+    size_t index = 0;
+    while (index < WIRE_ICONS.length && WIRE_ICONS[index].icon != icon) {
+        index += 1;
+    }
+    if (index < WIRE_ICONS.length) {
+        return Icon.electrical;
+    } else {
+        return icon;
+    }
+}
+
+Icon signalIconOf(const(char)[] mark) {
+    size_t index = 0;
+    while (index < WIRE_ICONS.length && WIRE_ICONS[index].mark != mark) {
+        index += 1;
+    }
+    if (index < WIRE_ICONS.length) {
+        return WIRE_ICONS[index].icon;
+    } else {
+        return Icon.electrical;
+    }
+}
 
 immutable Drawing TRASH_DRAWING = [
     "...###...",
@@ -238,10 +329,12 @@ bool isStone(ref const ContentGraph graph, uint node) {
 Icon blockIconOf(ref const GameTables tables, ref const ContentGraph graph, uint node, Material material) {
     if ((*tables.crafting).stationOf(material).exists) {
         return Icon.station;
+    } else if (graph.textAt(ContentRef(node, Holder.node), "equips") == "frame") {
+        return Icon.frame;
     } else if (tables.storage.isContainer(material)) {
         return Icon.storage;
     } else if (tables.signals.isSignalBlock(material) || tables.pipes.conveysOf.ptr[material.id] != Conveys.none) {
-        return Icon.electrical;
+        return signalIconOf(graph.textAt(ContentRef(node, Holder.node), "mark"));
     } else if (tables.materials.fluids.has(material)) {
         return Icon.liquid;
     } else if (isPlant(graph, node)) {

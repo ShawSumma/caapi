@@ -16,7 +16,7 @@ import plugins.game.crafts : Crafting, RecipePlan, StationsNear, activeCraft, is
 import plugins.game.game : Game, isCatalogued;
 import plugins.game.guide : aboutOf;
 import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, RED, TRASH, WHITE, craftIcon, craftLabel, faded;
-import plugins.game.icons : Icon, TRASH_DRAWING, iconOf;
+import plugins.game.icons : Icon, TRASH_DRAWING, groupOf, iconOf;
 import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls;
 import plugins.game.mining : toolFor;
 import plugins.game.names : NAME_CAPACITY, displayName, itemName, stationName, toolName, withArticle;
@@ -48,8 +48,9 @@ immutable CatalogGroup[12] CATALOG_GROUPS = [
 
 enum uint ITEM_ROWS = 2;
 enum float SLOTS_SHARE = 0.45f;
-enum float LEAST_CELL_LINES = 1.5f;
-enum uint CRAFT_COLUMNS = 34;
+enum float LEAST_CELL_LINES = 1;
+enum float GRID_SHARE = 0.45f;
+enum uint CRAFT_COLUMNS = 28;
 enum uint SORT_COLUMNS = 6;
 enum float WAITING_SHADE = 0.35f;
 enum float NEVER_SHADE = 0.55f;
@@ -116,7 +117,7 @@ void cataloguedAs(ref const Game game, Icon icon, ref Array!Item items) {
     items.clear();
     foreach (index; 1 .. game.crafting.items.itemCount()) {
         Item item = game.crafting.items.itemAt(index);
-        if (game.isCatalogued(item) && iconOf(*game.tables, item) == icon) {
+        if (game.isCatalogued(item) && groupOf(iconOf(*game.tables, item)) == icon) {
             items.append(item);
         }
     }
@@ -181,7 +182,7 @@ void buildCatalog(ref Hud hud, ref const Game game, Box content) {
 
 void catalogTooltip(ref Hud hud, ref const Game game, Item item, const(char)[] name) {
     if (item.kind == ItemKind.block && game.loaded.materials.isHidden(item.block)) {
-        Tip[2] tips = [Tip(name, WHITE), Tip("You can see it only with its sense on. Turn that on under Cheats, Senses.", DIM)];
+        Tip[2] tips = [Tip(name, WHITE), Tip("You can see it only with its sense on. Turn that on under Cheats, Ways of seeing.", DIM)];
         tooltipLines(hud, tips[]);
     } else {
         itemTooltip(hud, game, name, item);
@@ -238,15 +239,16 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     float least = hud.atlas.lineHeight * LEAST_CELL_LINES;
     float craftWidth = hud.columns(CRAFT_COLUMNS);
     uint gridRows = PACK_ROWS + 1;
-    float beside = (content.w - craftWidth - 2 * pad) / HOTBAR_SLOTS - pad;
-    float cell = lowerOf(hud.hotbarSide(), (content.h - 3 * row - 2 * pad) / (gridRows + 1) - pad);
+    float beside = floorf((content.w - craftWidth - 2 * pad) / HOTBAR_SLOTS - pad);
+    float cell = floorf(lowerOf(hud.hotbarSide(), (content.h - 3 * row - 2 * pad) / (gridRows + 1) - pad));
     Box crafting;
     if (lowerOf(beside, cell) >= least) {
         cell = lowerOf(beside, cell);
         float gridWidth = HOTBAR_SLOTS * (cell + pad);
         crafting = Box(content.x + gridWidth + pad, content.y, content.w - gridWidth - pad, content.h);
     } else {
-        cell = higherOf(lowerOf(cell, (content.w / HOTBAR_SLOTS) - pad), least);
+        float shared_ = (GRID_SHARE * content.h - 3 * row - 2 * pad) / (gridRows + 1) - pad;
+        cell = floorf(higherOf(lowerOf(lowerOf(cell, shared_), (content.w / HOTBAR_SLOTS) - pad), hud.atlas.lineHeight));
         float gridHigh = 3 * row + (gridRows + 1) * (cell + pad) + 2 * pad;
         crafting = Box(content.x, content.y + gridHigh + pad, content.w, content.h - gridHigh - pad);
     }
@@ -285,7 +287,7 @@ const(char)[] miningLine(ref const Game game, char[] buffer) {
         const(char)[] tool = game.toolName(game.tables.mining.toolFor(game.miningTier()), named[]);
         return printed(buffer, "You mine with %.*s.", cast(int) tool.length, tool.ptr);
     } else {
-        return "No pickaxe. Put one in the tool slot.";
+        return "No pickaxe in the tool slot.";
     }
 }
 
@@ -436,7 +438,7 @@ Maybe!Run buildQueue(ref Hud hud, ref const Game game, ref Panel panel) {
         float label = hud.columns(6);
         hud.put(panel, 0, "Queue", GOLD);
         if (game.crafts.length == 0) {
-            hud.put(panel, label, "Click a recipe below.", DIM);
+            hud.put(panel, label, "Empty", DIM);
         }
         MaybeIndex!uint active = game.activeCraft();
         StationsNear near;

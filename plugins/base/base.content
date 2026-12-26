@@ -1,92 +1,113 @@
-table material [color: grain:] {
-    dirt [#78553a 0.13]
-    sand [#dbcb96 0.05]
-    ferric-sand [#be643c 0.06]
-    silt [#a08c6e 0.08]
-    clay [#aa6e50 0.08]
-    mud [#5a4632 0.1]
-    sandy-loam [#967850 0.1]
-    silty-loam [#82694b 0.1]
-    clay-loam [#875a41 0.1]
-    gravel [#87827d 0.22]
-    grass [#7c9650 0.2]
-    lush-grass [#669448 0.2]
-    coarse-grass [#8a8f58 0.2]
-    dry-grass [#b8a868 0.18]
-    mud-grass [#757a48 0.2]
-    cave-grass [#466450 0.12]
-    snow [#f5f8fa 0.02]
-    ice [#b4d7f0 0.03]
-    ice-slush [#c8dce6 0.04]
-    limestone [#c8c3af 0.08]
-    dolomite [#d2cdbe 0.08]
-    shale [#5f5f64 0.1]
-    slate [#4b505a 0.1]
-    sandstone [#cdaf7d 0.08]
-    ferric-sandstone [#aa5037 0.09]
-    marble [#ebebe6 0.04]
-    granite [#a59691 0.14]
-    diorite [#c8c8c3 0.14]
-    andesite [#828282 0.1]
-    gabbro [#3c3c3c 0.14]
-    basalt [#323237 0.1]
-    olivine [#6e823c 0.14]
+table noise [pattern: finest: fine: broad: broadest:] {
+    crumbs [cloudy 1.2 1.2 1 1.4]
+    grit [cloudy 2.4 0.4 0.1 0.6]
+    drifts [cloudy 0.3 0.4 1.6 3.4]
+    pebbles [speckled 0 0.7 1.2 0]
+    crystals [speckled 0.9 0.8 0.2 0.3]
+    coarse-crystals [speckled 0.4 1.1 0.9 0]
+    blades [speckled 0.8 0.5 0.3 1.8]
+    foliage [speckled 0.5 1 0.8 0.6]
+    veins [veined 0 0 1.6 2.2]
+    cracks [veined 0 0.8 1.1 0]
+    pores [pitted 0.8 0.7 0.3 0]
+    vugs [pitted 0 0.4 1.4 0.9]
+    beds [layered 0.3 0.9 1.4 2]
+    laminae [layered 1.5 1.4 0.6 0.5]
+    boards [layered 0.7 0.8 1.3 1.8]
+    bark [streaked 0.7 1.5 1.3 0.3]
+    brushed [streaked 2.4 0.7 0 0.2]
+    weave [cloudy 2.6 0.2 0 0.4]
+}
+
+table material [color: grain: noise ->] {
+    dirt [#78553a 0.13 crumbs]
+    sand [#dbcb96 0.05 grit]
+    ferric-sand [#be643c 0.07 grit]
+    silt [#a08c6e 0.06 drifts]
+    clay [#aa6e50 0.07 drifts]
+    mud [#5a4632 0.12 vugs]
+    sandy-loam [#967850 0.1 grit]
+    silty-loam [#82694b 0.09 crumbs]
+    clay-loam [#875a41 0.1 crumbs]
+    gravel [#87827d 0.16 pebbles]
+    grass [#7c9650 0.13 blades]
+    lush-grass [#669448 0.12 blades]
+    coarse-grass [#8a8f58 0.16 blades]
+    dry-grass [#b8a868 0.13 blades]
+    mud-grass [#757a48 0.15 blades]
+    cave-grass [#466450 0.1 blades]
+    snow [#f5f8fa 0.02 drifts]
+    ice [#b4d7f0 0.05 cracks]
+    ice-slush [#c8dce6 0.05 vugs]
+    limestone [#c8c3af 0.07 pores]
+    dolomite [#d2cdbe 0.06 beds]
+    shale [#5f5f64 0.14 laminae]
+    slate [#4b505a 0.11 laminae]
+    sandstone [#cdaf7d 0.08 beds]
+    ferric-sandstone [#aa5037 0.12 beds]
+    marble [#ebebe6 0.09 veins]
+    granite [#a59691 0.16 coarse-crystals]
+    diorite [#c8c8c3 0.2 crystals]
+    andesite [#828282 0.08 crystals]
+    gabbro [#3c3c3c 0.26 coarse-crystals]
+    basalt [#323237 0.16 pores]
+    olivine [#6e823c 0.2 crystals]
 }
 
 material water { color: #1f5866, grain: 0.04, fluid, clear, transmits: #9ccad0, refraction: 1.333 }
-material lava { color: #dc5014, grain: 0.3, glows, fluid }
+material lava { color: #dc5014, grain: 0.3, noise -> cracks, glows, fluid }
 
-table material [color: grain:] {
-    oak-wood [#694b2d 0.1]
-    oak-leaves [#5c7d3c 0.28]
-    birch-wood [#d7d2c3 0.05]
-    birch-leaves [#93ab58 0.28]
-    spruce-wood [#503a26 0.1]
-    spruce-leaves [#465f42 0.28]
-    wood-planks [#b48c5a 0.07]
-    fired-brick [#828287 0.07]
-    lime-brick [#dcdcd7 0.05]
-    concrete [#a0a09b 0.05]
-    steel [#737882 0.03]
+table material [color: grain: noise ->] {
+    oak-wood [#694b2d 0.16 bark]
+    oak-leaves [#5c7d3c 0.2 foliage]
+    birch-wood [#d7d2c3 0.1 laminae]
+    birch-leaves [#93ab58 0.18 foliage]
+    spruce-wood [#503a26 0.2 bark]
+    spruce-leaves [#465f42 0.22 foliage]
+    wood-planks [#b48c5a 0.08 boards]
+    fired-brick [#828287 0.07 pores]
+    lime-brick [#dcdcd7 0.04 drifts]
+    concrete [#a0a09b 0.05 pores]
+    steel [#737882 0.04 brushed]
 }
 
 material glass { color: #a5cde1, see-through }
 
-table material [color: grain:] {
-    jungle-wood [#7d5f37 0.1]
-    jungle-leaves [#4a7c38 0.28]
-    acacia-wood [#8c735f 0.1]
-    acacia-leaves [#8f9448 0.28]
-    cherry-wood [#7a4238 0.08]
-    cherry-leaves [#eeb4c4 0.2]
-    maple-wood [#a98a68 0.08]
-    maple-leaves [#cc7440 0.26]
-    willow-leaves [#9fab5e 0.28]
-    cactus [#46823c 0.08]
-    wallpaper [#d6c57c 0.025]
-    stained-wallpaper [#bca862 0.05]
-    carpet [#a6945c 0.07]
-    damp-carpet [#847648 0.09]
-    ceiling-tile [#e0dac2 0.02]
+table material [color: grain: noise ->] {
+    jungle-wood [#7d5f37 0.13 bark]
+    jungle-leaves [#4a7c38 0.2 foliage]
+    acacia-wood [#8c735f 0.15 bark]
+    acacia-leaves [#8f9448 0.2 foliage]
+    cherry-wood [#7a4238 0.12 laminae]
+    cherry-leaves [#eeb4c4 0.14 foliage]
+    maple-wood [#a98a68 0.1 bark]
+    maple-leaves [#cc7440 0.18 foliage]
+    willow-leaves [#9fab5e 0.2 foliage]
+    cactus [#46823c 0.1 brushed]
+    wallpaper [#d6c57c 0.03 brushed]
+    stained-wallpaper [#bca862 0.09 drifts]
+    carpet [#a6945c 0.06 weave]
+    damp-carpet [#847648 0.1 drifts]
+    ceiling-tile [#e0dac2 0.05 pores]
 }
 
 material light-panel { color: #fcfaec, glows }
-material wool-carpet { color: #802428, grain: 0.07 }
+material dyed-carpet { color: #802428, grain: 0.08, noise -> weave, laid-dye -> berry-dyed }
 material sunlight { color: #fceca8, glows }
-material plaster { color: #dad0ba, grain: 0.025 }
-material wet-concrete { color: #767670, grain: 0.07 }
-material glazed-tile { color: #e8c030, grain: 0.04 }
+material plaster { color: #dad0ba, grain: 0.025, noise -> drifts }
+material wet-concrete { color: #767670, grain: 0.09, noise -> drifts }
+material glazed-tile { color: #e8c030, grain: 0.04, noise -> cracks }
 
-material mist-stone { color: #b0bed6, grain: 0.06, hidden-in -> mist }
+material mist-stone { color: #b0bed6, grain: 0.06, noise -> drifts, hidden-in -> mist }
 material mist-light { color: #dee8fc, glows, hidden-in -> mist }
-material ember-stone { color: #964a34, grain: 0.1, hidden-in -> ember }
+material ember-stone { color: #964a34, grain: 0.14, noise -> cracks, hidden-in -> ember }
 material ember-light { color: #ff9658, glows, hidden-in -> ember }
-material tide-stone { color: #347880, grain: 0.08, hidden-in -> tide }
+material tide-stone { color: #347880, grain: 0.1, noise -> beds, hidden-in -> tide }
 material tide-light { color: #6eecdc, glows, hidden-in -> tide }
 
-material iron-ore { color: #8c6050, grain: 0.25, vein-in -> [granite diorite andesite gabbro basalt olivine] }
-material copper-ore { color: #509678, grain: 0.25, vein-in -> [marble slate] }
-material sulfur { color: #e1d246, grain: 0.2, vein-in -> [limestone dolomite shale sandstone ferric-sandstone] }
+material iron-ore { color: #8c6050, grain: 0.3, noise -> pebbles, vein-in -> [granite diorite andesite gabbro basalt olivine] }
+material copper-ore { color: #509678, grain: 0.3, noise -> veins, vein-in -> [marble slate] }
+material sulfur { color: #e1d246, grain: 0.2, noise -> crystals, vein-in -> [limestone dolomite shale sandstone ferric-sandstone] }
 
 material fern { color: #3c8c46, grain: 0.15, grows-on -> plant-ground }
 material flower { color: #d278c8, grain: 0.15, grows-on -> plant-ground }
@@ -113,6 +134,37 @@ table material [color: grain:] {
     regolith [#b8b2a6 0.06]
     dusty-regolith [#c4ae8a 0.06]
     ferric-regolith [#c0907a 0.06]
+}
+
+extend material [wood-planks carpet damp-carpet dyed-carpet wallpaper stained-wallpaper plaster concrete wet-concrete fired-brick lime-brick glazed-tile ceiling-tile glass] { takes-dye }
+extend material [wood-planks carpet fired-brick] { takes-make }
+
+table make [title: shown: against -> source ->] {
+    of-oak ["oak" #b48c5a wood-planks oak-wood]
+    of-birch ["birch" #d8c494 wood-planks birch-wood]
+    of-spruce ["spruce" #7d5b3a wood-planks spruce-wood]
+    of-jungle ["jungle" #a87a50 wood-planks jungle-wood]
+    of-acacia ["acacia" #b8623a wood-planks acacia-wood]
+    of-cherry ["cherry" #c98d7c wood-planks cherry-wood]
+    of-maple ["maple" #d3a877 wood-planks maple-wood]
+    of-mushroom ["mushroom" #d9cdb6 wood-planks mushroom-stem]
+    of-stem ["flower stem" #8ba05a wood-planks flower-stem]
+    of-fern ["fern" #8a9460 carpet fern]
+    of-moss ["moss" #7f8a58 carpet moss]
+    of-vine ["vine" #6e6a48 carpet hangvine]
+    of-clay ["clay" #9c6a55 fired-brick clay]
+    of-loam ["loam" #8c7a62 fired-brick clay-loam]
+    of-mud ["mud" #6b5a4c fired-brick mud]
+}
+
+table dye [title: reflects:] {
+    berry-dyed ["berry-dyed" #c6457b]
+    petal-dyed ["petal-dyed" #f08cc0]
+    pollen-dyed ["pollen-dyed" #f2c84a]
+    moss-dyed ["moss-dyed" #8fae5c]
+    rust-dyed ["rust-dyed" #c8744a]
+    verdigris-dyed ["verdigris-dyed" #5fb0a0]
+    soot-dyed ["soot-dyed" #5a5a60]
 }
 
 hidden-family mist {

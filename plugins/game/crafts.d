@@ -7,7 +7,7 @@ import base.readiness : Readiness;
 import base.units : Time;
 import common.material : MaterialSet, isEmpty;
 import contract.material : Material;
-import plugins.crafting.crafting : HAND, IdSet, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, planRecipe, takeIngredients;
+import plugins.crafting.crafting : HAND, IdSet, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, madeBy, planRecipe, takeIngredients;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.game.air : isUnlit, paceOf;
 import plugins.game.beacons : Beacon, sightingOf;
@@ -451,12 +451,13 @@ void finish(ref Game game, Crafting crafting) {
     final switch (crafting.kind) {
         case CraftKind.recipe:
             const(Recipe)* recipe = &game.crafting.recipes.ptr[crafting.index];
+            Stack made = game.crafting.madeBy(*recipe, crafting.taken);
             final switch (crafting.step) {
                 case Step.feeding:
-                    game.jobs.ptr[game.jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield), null);
+                    game.jobs.ptr[game.jobIndexOf(crafting.job)].held.gain(made, null);
                     break;
                 case Step.last:
-                    game.grant(recipe.made, recipe.yield);
+                    game.grant(recipe.made, made);
                     game.closeJob(crafting.job);
                     break;
             }
@@ -476,11 +477,11 @@ void noticeCrafted(ref Game game, ref const Recipe recipe) {
     game.happen(CRAFTED, recipe.name);
 }
 
-void grant(ref Game game, Reward reward, uint count) {
+void grant(ref Game game, Reward reward, Stack stack) {
     final switch (reward.product) {
         case Product.item:
-            game.store(Stack(reward.item, count));
-            Note made = {kind: NoteKind.crafted, item: reward.item, amount: count};
+            game.store(stack);
+            Note made = {kind: NoteKind.crafted, item: stack.item, amount: stack.count};
             game.post(made);
             break;
         case Product.upgrade:

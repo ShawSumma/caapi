@@ -95,6 +95,7 @@ enum Spot SCENE_ROUTE_END = Spot(2.5f, 0.5f, 1);
 enum double WELL = 4.5;
 enum double SHELF = 10.5;
 enum double RIM = 12;
+enum double STACK_OUT = 10;
 enum double EVERYWHERE = 100;
 enum int TOP_TREAD = LIBRARY_STORY;
 enum int ROUTE_EDGES = 20;
@@ -262,20 +263,22 @@ enum Wall : ubyte {
 enum Clearing : ubyte {
     built,
     clear,
+    stacks,
 }
 
 struct Quarter {
     Turtle tower;
     Clearing clearing;
 
-    bool isClear() const {
-        return clearing == Clearing.clear;
+    bool isBuilt() const {
+        return clearing == Clearing.built;
     }
 }
 
 Clearing clearingAt(Turtle corner, ref const Risen risen) {
-    bool clear = probeTaken(corner, risen);
-    if (clear) {
+    if (corner.probeRising() == STACKS_TAG) {
+        return Clearing.stacks;
+    } else if (probeTaken(corner, risen)) {
         return Clearing.clear;
     } else {
         return Clearing.built;
@@ -304,8 +307,39 @@ Kind kindIn(ulong face, ulong strongest, ref const Tuning tuning) {
     }
 }
 
-Kind kindAt(Turtle face, ref const Tuning tuning) {
-    return kindIn(face.probeHash(SitePart.face), strongestNear(face), tuning);
+bool isTall(Kind kind) {
+    final switch (kind) {
+        case Kind.hall:
+        case Kind.atrium:
+            return true;
+        case Kind.stair:
+        case Kind.studies:
+        case Kind.lounge:
+        case Kind.staff:
+        case Kind.gallery:
+            return false;
+    }
+}
+
+Kind fitted(Kind kind, Turtle face, ref const Risen risen) {
+    if (!isTall(kind)) {
+        return kind;
+    } else {
+        Turtle[FACE_CORNERS] corners = cornersOf(face);
+        uint index = 0;
+        while (index < FACE_CORNERS && !probeTaken(corners[index], risen)) {
+            index += 1;
+        }
+        if (index < FACE_CORNERS) {
+            return Kind.gallery;
+        } else {
+            return kind;
+        }
+    }
+}
+
+Kind kindAt(Turtle face, ref const Risen risen, ref const Tuning tuning) {
+    return fitted(kindIn(face.probeHash(SitePart.face), strongestNear(face), tuning), face, risen);
 }
 
 struct Judged {
@@ -348,7 +382,7 @@ struct Beside {
 }
 
 void sill(ref const Quarter q, Along direction, Material own, Material other, int story, Material wood) {
-    if (other != own && !q.isClear()) {
+    if (other != own && q.isBuilt()) {
         q.tower.paint(wood, line(direction, Span(0, q.tower.column().high), Span(BOTTOM, ROOF)), Rhythm(story, 0, 1));
     }
 }
@@ -366,17 +400,24 @@ Wall wallOf(ulong edge, ref const Tuning tuning) {
 
 void spread(ref const Quarter q, Material material, Span z, Rhythm rhythm) {
     int far = q.tower.column().high;
-    if (!q.isClear()) {
-        q.tower.paint(material, boxOf(Span(0, far), Span(0, far), z), rhythm);
-    } else {
-        if (z.low <= 0) {
-            q.tower.paint(material, boxOf(Span(0, far), Span(0, far), Span(z.low, lowerOf(z.high, 0))), rhythm);
-        }
-        if (z.high > 0) {
-            Span open = Span(higherOf(z.low, 1), z.high);
-            q.tower.paint(material, boxOf(Span(HALF_WIDTH, far), Span(0, far), open), rhythm);
-            q.tower.paint(material, boxOf(Span(0, HALF_WIDTH - 1), Span(HALF_WIDTH, far), open), rhythm);
-        }
+    final switch (q.clearing) {
+        case Clearing.built:
+            q.tower.paint(material, boxOf(Span(0, far), Span(0, far), z), rhythm);
+            break;
+        case Clearing.stacks:
+            Rows around = ringRows(Span(0, far), STACK_OUT, EVERYWHERE);
+            q.tower.paintRows(material, around, z, rhythm);
+            break;
+        case Clearing.clear:
+            if (z.low <= 0) {
+                q.tower.paint(material, boxOf(Span(0, far), Span(0, far), Span(z.low, lowerOf(z.high, 0))), rhythm);
+            }
+            if (z.high > 0) {
+                Span open = Span(higherOf(z.low, 1), z.high);
+                q.tower.paint(material, boxOf(Span(HALF_WIDTH, far), Span(0, far), open), rhythm);
+                q.tower.paint(material, boxOf(Span(0, HALF_WIDTH - 1), Span(HALF_WIDTH, far), open), rhythm);
+            }
+            break;
     }
 }
 
@@ -625,12 +666,8 @@ void atrium(ref const Quarter q, Material material, size_t index, Center center,
     if (index == 0) {
         q.tower.paint(materials.catalog, boxOf(at(DESK), at(DESK), at(BOTTOM + 1)));
     }
-    if (!q.isClear()) {
-        q.tower.paint(material, boxOf(Span(0, far), Span(0, BALCONY), whole), Rhythm(LIBRARY_STORY, 0, 1));
-        q.tower.paint(material, boxOf(Span(0, BALCONY), Span(0, far), whole), Rhythm(LIBRARY_STORY, 0, 1));
-    } else {
-        spread(q, material, at(0), EVERY_HEIGHT);
-    }
+    q.tower.paint(material, boxOf(Span(0, far), Span(0, BALCONY), whole), Rhythm(LIBRARY_STORY, 0, 1));
+    q.tower.paint(material, boxOf(Span(0, BALCONY), Span(0, far), whole), Rhythm(LIBRARY_STORY, 0, 1));
     hangCenter(q.tower, center, materials);
 }
 
@@ -713,38 +750,49 @@ void stairwell(Turtle tower, Material stair) {
 }
 
 void quarter(Turtle corner, size_t index, Kind kind, Material material, Beside beside, ref const Risen risen, ref const Library library) {
-    KindTag rising = corner.probeRising();
-    if (rising != STACKS_TAG) {
-        Quarter q = Quarter(upright(corner), clearingAt(corner, risen));
-        if (kind == Kind.atrium) {
-            atrium(q, material, index, centerOf(corner.probeHash(SitePart.face), library.tuning), library.materials);
-        } else {
-            floors(q, kind, material, beside, corner, library);
+    Quarter q = Quarter(upright(corner), clearingAt(corner, risen));
+    if (kind == Kind.atrium) {
+        atrium(q, material, index, centerOf(corner.probeHash(SitePart.face), library.tuning), library.materials);
+    } else {
+        floors(q, kind, material, beside, corner, library);
+    }
+    if (q.isBuilt()) {
+        wall(q.tower, Along.x, corner.probeHash(SitePart.edge), library);
+        wall(q.tower, Along.y, corner.right().probeHash(SitePart.edge), library);
+        final switch (kind) {
+            case Kind.stair:
+                if (index == 0) {
+                    stairwell(q.tower, library.materials.stair);
+                }
+                break;
+            case Kind.studies:
+                studies(q.tower, quarterHash(corner), library);
+                break;
+            case Kind.lounge:
+                lounge(q.tower, library.materials);
+                break;
+            case Kind.staff:
+                staff(q.tower, library.materials);
+                break;
+            case Kind.gallery:
+                galleryShelves(q.tower, library.materials);
+                break;
+            case Kind.hall:
+            case Kind.atrium:
+                break;
         }
-        if (!q.isClear()) {
-            wall(q.tower, Along.x, corner.probeHash(SitePart.edge), library);
-            wall(q.tower, Along.y, corner.right().probeHash(SitePart.edge), library);
-        }
-        if (kind == Kind.stair && index == 0 && !q.isClear()) {
-            stairwell(q.tower, library.materials.stair);
-        } else if (kind == Kind.studies && !q.isClear()) {
-            studies(q.tower, quarterHash(corner), library);
-        } else if (kind == Kind.lounge && !q.isClear()) {
-            lounge(q.tower, library.materials);
-        } else if (kind == Kind.staff && !q.isClear()) {
-            staff(q.tower, library.materials);
-        } else if (kind == Kind.gallery) {
-            Span stories = Span(BOTTOM + 1, ROOF - 1);
-            stack(q.tower, Span(3, 7), Span(CLEAR, CLEAR + 1), stories, library.materials);
-            uint second = q.tower.pick(2);
-            if (second == 0) {
-                stack(q.tower, Span(3, 7), Span(CLEAR + 3, CLEAR + 4), stories, library.materials);
-            }
-        }
-        if (hasRooms(kind, index) && !q.isClear()) {
+        if (hasRooms(kind, index)) {
             basement(q.tower, library.materials);
             divide(q.tower, corner, library);
         }
+    }
+}
+
+void galleryShelves(Turtle tower, ref const Materials materials) {
+    Span stories = Span(BOTTOM + 1, ROOF - 1);
+    stack(tower, Span(3, 7), Span(CLEAR, CLEAR + 1), stories, materials);
+    if (tower.pick(2) == 0) {
+        stack(tower, Span(3, 7), Span(CLEAR + 3, CLEAR + 4), stories, materials);
     }
 }
 
@@ -771,6 +819,7 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     const(Library)* library = libraryIn(data);
     Turtle face = Turtle(api, site);
     Judged own = judgedAt(face, *library);
+    own.kind = fitted(own.kind, face, *risen);
     Turtle[FACE_CORNERS] corners = cornersOf(face);
     Material[FACE_CORNERS] over;
     foreach (index, corner; corners) {
@@ -899,7 +948,7 @@ RoomTag hallOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const
     if (at.z < BOTTOM || !(at.z < ROOF + 1) || quarter.probeRising() == STACKS_TAG) {
         return RoomTag.init;
     } else {
-        final switch (kindAt(quarter, library.tuning)) {
+        final switch (kindAt(quarter, *risen, library.tuning)) {
             case Kind.hall:
                 return RoomTag.of(HALL_AREA);
             case Kind.atrium:
@@ -939,7 +988,7 @@ void stacksDown(Turtle tower, int segment, int length, Ends ends, Material floor
         shelving(tower, z, materials);
     }
     if (slab.low <= slab.high) {
-        stories(tower, EVERYWHERE, Span(slab.low - bottom, slab.high - bottom), floor, materials);
+        stories(tower, STACK_OUT, Span(slab.low - bottom, slab.high - bottom), floor, materials);
     }
     int lastTread = TURN_TREADS - 1;
     if (segment == 0) {

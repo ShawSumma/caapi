@@ -45,6 +45,7 @@ extend material {
     bud: optional -> material "what a branching body bears at each tip; planted, it takes root as a new body of its own"
     thrives: "mild" | "cold" | "wet" | "arid" = "mild"
     makes: optional -> chemistry
+    tapped: flag "a tap on it, where it grew, fills with drops of its compound"
     fumes: number 0.. = 0
     drip-rate: number 0.. = 0 "doses a second it feeds the blood of a body beside it while its signal holds"
     drip-low: number 0.. = 0 "the blood level under which it starts feeding"
@@ -116,9 +117,9 @@ kind synthesis {
 }
 
 kind dose-route {
-    title: text
+    filled: one -> ware "the ware with a compound in it that is used up to take it this way"
     route: "ingested" | "inhaled" | "injected"
     needs-device: optional -> ware {
-        uses: integer 0.. = 0
+        uses: integer 0.. = 0 "how many of it are used up, or 0 if it comes back empty"
     }
 }

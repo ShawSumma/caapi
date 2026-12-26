@@ -1,13 +1,21 @@
 names ground [escher:escher]
 
-kind escher-materials {
+kind escher-stonework {
     wall: one -> material
     floor: one -> material
     ceiling: one -> material
+    trim: one -> material
+}
+
+kind escher-materials {
     light: one -> material
-    plaster: one -> material
     walk: one -> material
     tube: one -> material
     tread: one -> material
     beam: one -> material
+    water: one -> material
+    soil: one -> material
+    wood: one -> material "the trunks of the trees that grow from floors and from ceilings"
+    leaves: one -> material
+    stoneworks: some -> escher-stonework "the stones a hall is built of"
 }

@@ -12,7 +12,7 @@ import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, ho
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
 import plugins.turtle.turtle : CORNER_WAYS, Found, Turtle, aroundCorner, higherOf, middle, reversed, upright;
-import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, housedUnder;
+import plugins.worlds.finds : Find, Housed, housedUnder, standIn, towardIn;
 import plugins.worlds.homesteads : Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
 import plugins.worlds.ruins : isRuinVertex, overRock;
 import plugins.worlds.templedesign : altarSpotOf, standOf;
@@ -23,8 +23,8 @@ import plugins.worlds.tuning : Land, Worlds;
 enum int SIGHT_LIFT = 3;
 enum float BESIDE_MOUTH = 11;
 enum float BESIDE_TOWER = 10;
-enum float BESIDE_CROWN = 2;
-enum float CROWN_MIDDLE = 8;
+enum float BESIDE_CROWN = 0.5f;
+enum float CROWN_MIDDLE = 6;
 enum float DOOR_AHEAD = 9;
 enum float DOOR_MIDDLE = 3;
 enum float PIVOT_SEEN = 20;
@@ -220,15 +220,7 @@ bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     if (housed.find != wanted) {
         return false;
     } else {
-        float floorCell = housed.placed.top - ROOM_HEIGHT + 1;
-        Spot stand = Spot(2.5f, 0.5f, floorCell);
-        Spot toward = Spot(0, 0, floorCell);
-        if (wanted == Find.geode) {
-            float center = housed.placed.top + FIND_ABOVE - GEODE_RADIUS;
-            stand = Spot(0.5f, 0.5f, center);
-            toward = Spot(GEODE_RADIUS, 0.5f, center);
-        }
-        *seen = Sighting(upright(vertex).site, stand, toward);
+        *seen = Sighting(upright(vertex).site, standIn(wanted, housed.placed.floor), towardIn(wanted, housed.placed.floor));
         return true;
     }
 }

@@ -136,12 +136,12 @@ rooms-biome archive {
 }
 
 rooms-biome padded-room {
-    wall -> base:wool-carpet
-    floor -> base:wool-carpet
+    wall -> base:dyed-carpet
+    floor -> base:dyed-carpet
     ceiling -> base:plaster
     light -> base:sunlight
     trim -> base:spruce-wood
-    stair -> base:wool-carpet
+    stair -> base:dyed-carpet
     big: 0.5
     open: 0.3
     plans -> [pillar-hall { weight: 0.35 } plain-rooms { weight: 0.65 }]

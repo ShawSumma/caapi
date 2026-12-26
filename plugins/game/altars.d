@@ -9,14 +9,15 @@ import common.position : Position;
 import contract.material : Material;
 import plugins.game.areas : Place;
 import plugins.game.around : BlockSpot;
+import plugins.game.finding : MOST_LIFT_BLOCKS;
 import plugins.game.game : Game;
-import plugins.game.hud : LINE_CAPACITY, goalTitle;
+import plugins.game.hud : LINE_CAPACITY, markTitle;
 import plugins.game.mapgraph : markPlace;
+import plugins.game.marks : START_MARK, isStartMark;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.ui : Screen;
 
 enum string NO_VOTIVE = "The altar needs a votive, an offering that takes you to a mark. Look in temple chests.";
-enum string NO_MARKS = "A votive takes you to a mark. Mark a place on the map first.";
 enum string ALTAR_GONE = "The altar is gone. You keep the votive.";
 
 bool isAltar(ref const Game game, Material material) {
@@ -31,12 +32,10 @@ void tell(ref Game game, string text) {
 void offerAtAltar(ref Game game) {
     if (game.inventory.countOf(game.tables.roles.votiveItem) == 0) {
         tell(game, NO_VOTIVE);
-    } else if (game.marks.length == 0) {
-        tell(game, NO_MARKS);
     } else {
         game.openScreen(Screen.map);
         game.offering = Maybe!BlockSpot.of(BlockSpot(game.machine, game.machineCell));
-        game.areas.chosen = Maybe!Place.of(markPlace(0));
+        game.areas.chosen = Maybe!Place.of(markPlace(START_MARK));
     }
 }
 
@@ -52,7 +51,7 @@ void goToMark(ref Game game, uint index) {
 bool travelToMark(ref Game game, uint index) {
     char[LINE_CAPACITY] named;
     char[NOTE_CAPACITY] buffer;
-    const(char)[] title = goalTitle(game, index + 1, named[]);
+    const(char)[] title = markTitle(game, index, named[]);
     if (!isAltarStanding(game, game.offering.value)) {
         tell(game, ALTAR_GONE);
         return false;
@@ -61,6 +60,12 @@ bool travelToMark(ref Game game, uint index) {
         game.world.joinAhead();
         game.generateWithin(at, game.bodyReach());
         CharacterState there = game.placedState(at, Length(0));
+        uint lifted = 0;
+        while (isStartMark(index) && lifted < MOST_LIFT_BLOCKS && game.isInsideAt(there, game.bodySolid())) {
+            lifted += 1;
+            there = game.placedState(at, game.blockLength() * cast(float) lifted);
+            game.generateWithin(there.position, game.bodyReach());
+        }
         if (game.isInsideAt(there, game.bodySolid())) {
             game.write(0, printed(buffer[], "Blocks are in the way at %.*s. Clear them or choose another mark. You keep the votive.", cast(int) title.length, title.ptr));
             return false;

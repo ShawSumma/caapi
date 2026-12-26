@@ -14,7 +14,7 @@ import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.climatehere : ensureUndersideAt;
-import common.worldgen.gravity : isBelowUnderside;
+import common.worldgen.gravity : isBelowUnderside, nearestGround;
 import common.worldgen.horospheres : ROOT;
 import common.worldgen.structure : edgeLength, edgeSitesOf, rootedCorner;
 import contract.material : Material;
@@ -34,6 +34,10 @@ struct CaveCell {
 struct CaveBand {
     float top;
     float bottom;
+
+    bool isEverywhere() const {
+        return top == -float.infinity && bottom == float.infinity;
+    }
 }
 
 struct CaveCount {
@@ -125,6 +129,12 @@ float cellDepth(ref Graph graph, CaveCell at, Vec3!int cell) {
     return -graph.stateAt(at.chunk.slot).surface.distanceTo(inNode);
 }
 
+float depthUnderNearest(ref Graph graph, CaveCell at, Vec3!int cell) {
+    Vec3!float cube = graph.layout.cellCenter(cell);
+    Point!float inNode = (at.chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+    return -graph.nearestGround(at.chunk.slot, inNode).altitude;
+}
+
 Heading downAt(ref Graph graph, CaveCell at) {
     Heading deepest = HEADINGS_OF_CELL[0];
     float most = -float.infinity;
@@ -132,7 +142,7 @@ Heading downAt(ref Graph graph, CaveCell at) {
     foreach (heading; HEADINGS_OF_CELL) {
         Vec3!int moved = at.cell;
         moved[heading.axis] += heading.sign;
-        float depth = sign * cellDepth(graph, at, moved);
+        float depth = sign * depthUnderNearest(graph, at, moved);
         if (depth > most) {
             most = depth;
             deepest = heading;
@@ -193,7 +203,9 @@ bool isRoofed(ref Graph graph, CaveCell at) {
 
 bool isWithinBand(ref Graph graph, CaveCell at, CaveBand units) {
     float depth = cellDepth(graph, at, at.cell);
-    if (!(depth > units.top && depth < units.bottom)) {
+    if (units.isEverywhere) {
+        return true;
+    } else if (!(depth > units.top && depth < units.bottom)) {
         return false;
     } else {
         Vec3!float cube = graph.layout.cellCenter(at.cell);
@@ -232,7 +244,7 @@ Maybe!CaveCell walkedTo(ref Graph graph, CaveCell from, Heading heading) {
 }
 
 bool isWithinJump(ref Graph graph, CaveCell from, CaveCell to) {
-    return fabsf(cellDepth(graph, from, from.cell) - cellDepth(graph, to, to.cell)) < MOST_JUMP;
+    return fabsf(depthUnderNearest(graph, from, from.cell) - depthUnderNearest(graph, to, to.cell)) < MOST_JUMP;
 }
 
 struct Walked {

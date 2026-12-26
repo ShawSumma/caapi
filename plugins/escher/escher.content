@@ -5,13 +5,22 @@ area hall-area { title: "Escher hall", within -> escher-area }
 area hanging-hall-area { title: "Hanging hall", within -> escher-area }
 
 escher-materials materials {
-    wall -> base:limestone
-    floor -> base:diorite
-    ceiling -> base:diorite
     light -> base:light-panel
-    plaster -> base:marble
     walk -> base:diorite
     tube -> base:glass
     tread -> base:sandstone
     beam -> base:limestone
+    water -> base:water
+    soil -> base:silt
+    wood -> base:birch-wood
+    leaves -> base:willow-leaves
+    stoneworks -> [limestone-hall marble-hall plaster-hall andesite-hall sandstone-hall]
+}
+
+table escher-stonework [wall -> floor -> ceiling -> trim ->] {
+    limestone-hall [base:limestone base:diorite base:diorite base:sandstone]
+    marble-hall [base:marble base:limestone base:andesite base:slate]
+    plaster-hall [base:plaster base:dolomite base:granite base:andesite]
+    andesite-hall [base:andesite base:plaster base:limestone base:marble]
+    sandstone-hall [base:dolomite base:andesite base:diorite base:granite]
 }

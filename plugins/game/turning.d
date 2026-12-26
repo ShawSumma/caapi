@@ -9,13 +9,10 @@ import contract.material : Material;
 
 enum string TURNS = "turns";
 
-enum string SPRINGS = "springs";
-
 enum string UNSIGNALED = "unsignaled";
 
 struct Turning {
     Array!Material turnedInto;
-    Array!Material sprungBack;
     Array!Material restingOf;
     MaterialSet turningTogether;
 }
@@ -36,7 +33,6 @@ void buildTurning(ref ContentGraph graph, ref Turning made) {
                 made.turningTogether = made.turningTogether.including(graph.materialOfNode(node));
             }
             made.turnedInto.append(targetedBy(graph, node, TURNS));
-            made.sprungBack.append(targetedBy(graph, node, SPRINGS));
             made.restingOf.append(targetedBy(graph, node, UNSIGNALED));
         }
     }
@@ -48,10 +44,6 @@ Material restingForm(ref const Turning turning, Material material) {
     } else {
         return material;
     }
-}
-
-bool isSprung(ref const Turning turning, Material material) {
-    return turning.sprungBack.ptr[material.id] != Material.none;
 }
 
 bool isTurnable(ref const Turning turning, Material material) {

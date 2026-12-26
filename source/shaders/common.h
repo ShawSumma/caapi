@@ -9,6 +9,11 @@ const int CELL_FACES = 6;
 const int MAP_VECTORS = 7;
 const int SET_VECTORS = 2;
 const int SPECTRUM_BANDS = 5;
+const uint NOISE_VECTORS = 64u;
+const uint MAKE_BITS = 5u;
+const uint MAKE_SLOTS = 32u;
+const uint DYE_SLOTS = 8u;
+const uint FINISHES_FROM = 256u;
 const uint LIT_PLANES = 64u;
 const uint LIT_PER_CHUNK = 8u;
 const uint LIT_NONE = 255u;
@@ -109,6 +114,9 @@ BOUND(0, 0) uniform Common {
     vec4 lit_airs[LIT_PLANES];
     vec4 lit_deeps[LIT_PLANES];
     vec4 lit_bands[LIT_PLANES];
+    uvec4 noises[NOISE_VECTORS];
+    vec4 make_tints[MAKE_SLOTS];
+    vec4 dye_tints[DYE_SLOTS];
 };
 
 vec3 seen_color(vec3 linear) {

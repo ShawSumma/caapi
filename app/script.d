@@ -38,10 +38,10 @@ import plugins.game.restart : restartGame;
 import plugins.game.senses : perceive;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.pharmacology.bench : crossChosen, spliceChosen;
-import plugins.pharmacology.compounds : doseNext;
 import plugins.pharmacology.eating : EAT_TIME;
+import plugins.pharmacology.organism : Dose;
 import plugins.pharmacology.player : EAT;
-import plugins.pharmacology.state : pharmacy;
+import plugins.pharmacology.state : organism, pharmacy;
 import plugins.pharmacology.synthesis : Synthesis;
 
 enum Time DEFAULT_TIMESTEP = Time(0.016f);
@@ -171,6 +171,7 @@ struct Script {
     Maybe!Position aimed;
     Flags!Key held;
     HookState hookState;
+    uint dosed;
 
     static Script make(Game* played, FILE* report, Ledger* ledger) {
         played.inventory = stockedInventory(*played);
@@ -426,7 +427,9 @@ struct Script {
     }
 
     void dose() {
-        doseNext(game);
+        const(Dose)[] doses = game.pharmacy.starter.doses.slice();
+        organism(game).dose(doses[dosed % doses.length]);
+        dosed += 1;
     }
 
     bool interact() {

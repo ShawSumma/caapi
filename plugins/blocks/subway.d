@@ -3,7 +3,7 @@ module plugins.blocks.subway;
 import contract.material : Material;
 import contract.site : Box, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import plugins.blocks.blocks : Materials, Root, StationPalette, Tuning, inward, isOnRiver;
+import plugins.blocks.blocks : District, Materials, Root, StationPalette, Streets, Tuning, districtAt, inward, isOnRiver;
 import plugins.buildings.building : Shop;
 import plugins.turtle.turtle : Along, CORNER_WAYS, Cell, FACE_CORNERS, Flight, PORT, Tread, Turtle, WELL_TREADS, Winding, at, boxOf, cornersOf, flightAt, floorMod, higherOf, isOnPlane, isWithin, mixed, probeTaken, roll, upright, upwardFrom, wellTreadAt;
 
@@ -26,7 +26,6 @@ enum uint ARCADE_AREA = tagNamed("blocks:arcade-area");
 enum uint PLANT_AREA = tagNamed("blocks:plant-area");
 enum int BED = -13;
 enum int DEEPEST_DOOR = -16;
-enum int REACH_BELOW = 1 - DEEPEST_DOOR;
 enum int PLATFORM = -10;
 enum int LOFT = -5;
 enum int UNDER_STREET = -2;
@@ -143,7 +142,7 @@ Use useWithoutLine(ulong face, ref const Tuning tuning) {
     }
 }
 
-Below belowOf(ref const Turtle[FACE_CORNERS] corners, ref const Tuning tuning) {
+Below belowOf(ref const Turtle[FACE_CORNERS] corners, ref const District district, ref const Tuning tuning) {
     Below below;
     foreach (index; 0 .. FACE_CORNERS) {
         if (isBesideLine(corners[index], tuning)) {
@@ -151,11 +150,11 @@ Below belowOf(ref const Turtle[FACE_CORNERS] corners, ref const Tuning tuning) {
             below.running.set((index + FACE_CORNERS - 1) % FACE_CORNERS);
         }
     }
-    below.stop = stopOf(corners[0], tuning);
+    below.stop = stopOf(corners[0], district, tuning);
     below.upkeep = upkeepOf(corners[0], tuning);
     if (below.running.bits != 0) {
         below.use = Use.line;
-    } else {
+    } else if (district.streets == Streets.paved) {
         below.use = useWithoutLine(corners[0].probeHash(SitePart.face), tuning);
     }
     return below;
@@ -175,8 +174,8 @@ Five entrancesOf(ref const Turtle[FACE_CORNERS] corners, ref const Root root) {
     return found;
 }
 
-Stop stopOf(Turtle face, ref const Tuning tuning) {
-    if (roll(face.probeHash(SitePart.face), STATION_SALT) < tuning.stationOdds) {
+Stop stopOf(Turtle face, ref const District district, ref const Tuning tuning) {
+    if (district.streets == Streets.paved && roll(face.probeHash(SitePart.face), STATION_SALT) < tuning.stationOdds) {
         return Stop.station;
     } else {
         return Stop.passing;
@@ -191,8 +190,8 @@ Upkeep upkeepOf(Turtle face, ref const Tuning tuning) {
     }
 }
 
-bool isKeptStation(Turtle face, ref const Tuning tuning) {
-    return stopOf(face, tuning) == Stop.station && upkeepOf(face, tuning) == Upkeep.kept;
+bool isKeptStation(Turtle face, ref const Root root) {
+    return upkeepOf(face, root.tuning) == Upkeep.kept && stopOf(face, *districtAt(face, root.blocks.zoning), root.tuning) == Stop.station;
 }
 
 StationPalette paletteOf(Turtle face, Upkeep upkeep, ref const Materials materials) {
@@ -515,10 +514,10 @@ void station(Turtle corner, ref const Arm[2] arms, Upkeep upkeep, ref const Root
         case Upkeep.kept:
             loft(arms[0].tower, arms, palette, root.materials);
             descent(arms[0], palette, root.materials);
-            if (arms[0].isRunning() && isKeptStation(corner.left(), root.tuning)) {
+            if (arms[0].isRunning() && isKeptStation(corner.left(), root)) {
                 passage(arms[0], palette, root.materials);
             }
-            if (arms[1].isRunning() && isKeptStation(corner.right(), root.tuning)) {
+            if (arms[1].isRunning() && isKeptStation(corner.right(), root)) {
                 passage(arms[1], palette, root.materials);
             }
             break;
@@ -559,7 +558,7 @@ RoomTag subwayIn(Turtle corner, ref const Root root) {
         return RoomTag.init;
     } else {
         Turtle[FACE_CORNERS] corners = cornersOf(corner);
-        Below below = belowOf(corners, root.tuning);
+        Below below = belowOf(corners, *districtAt(corner, root.blocks.zoning), root.tuning);
         final switch (below.use) {
             case Use.none:
                 return RoomTag.init;

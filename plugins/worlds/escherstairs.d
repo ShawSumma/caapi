@@ -4,6 +4,7 @@ import contract.api : Api, dataOf;
 import contract.material : Material;
 import contract.site : Site, SitePart, Span;
 import escher = plugins.escher.escher;
+import plugins.escher.halls : stoneworkOf;
 import stairs = plugins.staircases.staircases;
 import plugins.turtle.turtle : Turtle, at, boxOf, centered, roll, upright;
 import plugins.worlds.tuning : Worlds;
@@ -35,12 +36,12 @@ void escherStaircase(const(Api)* api, Site site, const(void)* data) {
     Turtle tower = upright(vertex);
     final switch (staircaseOf(vertex.probeHash(SitePart.vertex))) {
         case Staircase.alwaysUp:
-            staircaseRoom(tower, *materials);
+            staircaseRoom(tower, stoneworkOf(vertex.probeHash(SitePart.vertex), *materials), materials.walk);
             stairs.Seen seen = stairs.alwaysUp(vertex,worlds.staircases);
             stairs.entryDown(seen, STAIRCASE_DROP, worlds.staircases);
             break;
         case Staircase.mobius:
-            staircaseRoom(tower, *materials);
+            staircaseRoom(tower, stoneworkOf(vertex.probeHash(SitePart.vertex), *materials), materials.walk);
             stairs.Seen seen = stairs.mobius(vertex,worlds.staircases);
             stairs.entryDown(seen, STAIRCASE_DROP, worlds.staircases);
             break;
@@ -53,21 +54,21 @@ void escherStaircase(const(Api)* api, Site site, const(void)* data) {
     }
 }
 
-void staircaseRoom(Turtle tower, ref const escher.Materials materials) {
+void staircaseRoom(Turtle tower, ref const escher.Stonework stone, Material walk) {
     Span inner = centered(STAIRCASE_ROOM);
     Span column = tower.column();
     Span head = Span(escher.FLOOR + 1, escher.HEAD);
     Span floor = at(escher.FLOOR);
     tower.paint(Material.none, boxOf(inner, inner, Span(escher.FLOOR + 1, escher.CEILING - 1)));
-    tower.paint(materials.floor, boxOf(inner, inner, floor));
-    tower.paint(materials.ceiling, boxOf(inner, inner, at(escher.CEILING)));
+    tower.paint(stone.floor, boxOf(inner, inner, floor));
+    tower.paint(stone.ceiling, boxOf(inner, inner, at(escher.CEILING)));
     Span below = Span(column.low, -STAIRCASE_ROOM - 1);
     tower.paint(Material.none, boxOf(escher.DOORWAY, below, head));
-    tower.paint(materials.walk, boxOf(escher.DOORWAY, below, floor));
+    tower.paint(walk, boxOf(escher.DOORWAY, below, floor));
     Span[2] sides = [Span(column.low, -STAIRCASE_ROOM - 1), Span(STAIRCASE_ROOM, column.high)];
     foreach (side; sides) {
         tower.paint(Material.none, boxOf(side, SIDE_PASSAGE, head));
-        tower.paint(materials.walk, boxOf(side, SIDE_PASSAGE, floor));
+        tower.paint(walk, boxOf(side, SIDE_PASSAGE, floor));
     }
 }
 

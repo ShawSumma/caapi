@@ -1,6 +1,1 @@
 names ground [grounds:wild grounds:city grounds:backrooms grounds:tree]
-
-kind grounds-tree {
-    bark: one -> material
-    leaves: one -> material
-}

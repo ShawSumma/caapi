@@ -1,11 +1,11 @@
 module common.worldgen.grown;
 
-import core.stdc.math : asinh, cos, cosh, fabs, sin, sinh, tanh;
+import core.stdc.math : asin, asinh, cos, cosh, fabs, sin, sinh;
 import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : PRECISE_PI, higherOf;
+import base.numbers : RADIANS_PER_DEGREE, clamped;
 import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
@@ -13,37 +13,24 @@ import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, CubeClimate, ensureCubeClimate, reliefSlack;
 import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, chunkPointOf, ensureGrounds;
-import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, Palette, highestBy, lowestBy;
+import common.worldgen.palette : GroundDress, Palette, highestBy, lowestBy;
 import common.worldgen.plane : Plane, cubePoint, footOn;
 import common.worldgen.store : isCleared;
 import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : edgeCells, edgeLength;
 import contract.material : Material;
+import contract.trees : GreatTree, SUNK_CELLS, grownTree;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, mirror;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum uint MOST_GROWN_STROKES = 96;
 enum uint MOST_NODE_STROKES = 384;
-enum uint MOST_TREE_STROKES = 12;
 enum uint KEPT_NODES = 64;
 enum ulong GROWN_SALT = 0x4752_4F57_4E54_5245;
 enum uint SURFACE_PASSES = 1;
 enum float STEEPEST_ROOTED = 0.5f;
-enum double ROOT_DEPTH = 2;
 enum double SETTLED_CELLS = 0.5;
-enum double TOP_GIRTH_SHARE = 0.5;
-enum double LIMB_GIRTH_SHARE = 0.4;
-enum double LIMB_TILT = 0.96;
-enum double LOWEST_LIMB_SHARE = 0.55;
-enum double LIMB_CROWN_SHARE = 0.75;
-enum double GOLDEN_TURN = 2.399963;
-enum double FULL_TURN = 2 * PRECISE_PI;
-enum uint CAP_RIBS = 6;
-enum double CAP_RIB_GIRTH = 1.3;
-enum double CAP_DROOP = 1.75;
-enum uint FRONDS = 6;
-enum double FROND_TILT = 0.7;
-enum double FROND_GIRTH = 1.6;
+enum double LEAST_TURNED = 1e-9;
 
 struct NodeTrees {
     NodeId node;
@@ -82,8 +69,85 @@ struct Rooted {
     Vec4!double along;
 }
 
-Stroke strokeBetween(Vec4!double start, Vec4!double heading, double length, double startRadius, double endRadius, Material material, StrokeForm form) {
-    return Stroke.between(start, heading, length, cast(float) startRadius, cast(float) endRadius, material, form);
+struct Hand {
+    NodeTrees* trees;
+    SplitMix* draw;
+    Motion!double motion;
+    Vec4!double normal;
+    double cell;
+    Vec4!double at;
+    Vec4!double heading;
+    Vec4!double across;
+    Vec4!double above;
+
+    double unit() const {
+        return (cast(SplitMix*) draw).roll();
+    }
+
+    Hand forward(double cells) const {
+        Hand made = cast(Hand) this;
+        made.at = pointAlong(at, heading, cells * cell);
+        made.heading = headingAlong(at, heading, cells * cell);
+        return made;
+    }
+
+    Hand turned(Vec4!double from, Vec4!double toward, double degrees) const {
+        Hand made = cast(Hand) this;
+        made.heading = rotated(heading, from, toward, degrees * RADIANS_PER_DEGREE);
+        made.across = rotated(across, from, toward, degrees * RADIANS_PER_DEGREE);
+        made.above = rotated(above, from, toward, degrees * RADIANS_PER_DEGREE);
+        return made;
+    }
+
+    Hand rolled(double degrees) const {
+        return turned(across, above, degrees);
+    }
+
+    Hand tilted(double degrees) const {
+        return turned(heading, above, degrees);
+    }
+
+    Hand wandered(double yaw, double pitch) const {
+        return turned(heading, across, yaw).tilted(pitch);
+    }
+
+    Hand steered(double elevation, double rate) const {
+        Vec4!double up = (normal + at * normal.minkowski(at)).toNormal().v;
+        double rise = up.minkowski(heading);
+        Vec4!double level = up - heading * rise;
+        if (!(level.minkowski(level) > LEAST_TURNED)) {
+            return cast(Hand) this;
+        } else {
+            return turned(heading, level.toNormal().v, clamped(elevation - asin(clamped(rise, -1.0, 1.0)) / RADIANS_PER_DEGREE, -rate, rate));
+        }
+    }
+
+    void stroke(Material material, double cells, double from, double to, StrokeForm form) const {
+        (cast(NodeTrees*) trees).add(Stroke.between(motion * at, motion * heading, cells * cell, cast(float)(from * cell), cast(float)(to * cell), material, form));
+    }
+
+    Hand limb(Material material, double cells, double from, double to) const {
+        stroke(material, cells, from, to, StrokeForm.solid);
+        return forward(cells);
+    }
+
+    void leafy(Material material, double cells, double radius) const {
+        stroke(material, cells, radius, radius, StrokeForm.leafy);
+    }
+
+    Hand begun(double length, double radius) const {
+        return cast(Hand) this;
+    }
+
+    Hand deeper() const {
+        return cast(Hand) this;
+    }
+}
+
+Vec4!double rotated(Vec4!double turned, Vec4!double from, Vec4!double toward, double angle) {
+    double along = turned.minkowski(from);
+    double aside = turned.minkowski(toward);
+    return turned + from * (along * (cos(angle) - 1) - aside * sin(angle)) + toward * (along * sin(angle) + aside * (cos(angle) - 1));
 }
 
 Vec4!double pointAlong(Vec4!double from, Vec4!double heading, double distance) {
@@ -118,66 +182,9 @@ Rooted rootedAt(Vec4!double at, Vec4!double normal) {
     return Rooted(at, up, across, levelAxis(at, up, across, 1));
 }
 
-Vec4!double turned(ref const Rooted root, double angle) {
-    return root.across * cos(angle) + root.along * sin(angle);
-}
-
-void growTrunk(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tree, double trunk, double cell, Motion!double motion) {
-    double girth = tree.girth * cell;
-    trees.add(strokeBetween(motion * pointAlong(root.at, root.up, -ROOT_DEPTH * cell), motion * headingAlong(root.at, root.up, -ROOT_DEPTH * cell), trunk + ROOT_DEPTH * cell, girth, girth * TOP_GIRTH_SHARE, tree.wood, StrokeForm.solid));
-}
-
-void growLimbed(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tree, double trunk, double cell, ref SplitMix draw, Motion!double motion) {
-    double crown = tree.crown * cell;
-    growTrunk(trees, root, tree, trunk, cell, motion);
-    double phase = FULL_TURN * draw.roll();
-    foreach (limb; 0 .. tree.limbs) {
-        double height = trunk * (LOWEST_LIMB_SHARE + (1 - LOWEST_LIMB_SHARE) * limb / tree.limbs);
-        Vec4!double from = pointAlong(root.at, root.up, height);
-        Vec4!double rising = headingAlong(root.at, root.up, height);
-        Vec4!double heading = rising * cos(LIMB_TILT) + turned(root, phase + limb * GOLDEN_TURN) * sin(LIMB_TILT);
-        double length = crown * LIMB_SHARE;
-        trees.add(strokeBetween(motion * from, motion * heading, length, tree.girth * cell * LIMB_GIRTH_SHARE, cell * 0.5, tree.wood, StrokeForm.solid));
-        trees.add(strokeBetween(motion * pointAlong(from, heading, length), motion * headingAlong(from, heading, length), 0, crown * LIMB_CROWN_SHARE, crown * LIMB_CROWN_SHARE, tree.leaves, StrokeForm.leafy));
-    }
-    trees.add(strokeBetween(motion * pointAlong(root.at, root.up, trunk), motion * headingAlong(root.at, root.up, trunk), 0, crown, crown, tree.leaves, StrokeForm.leafy));
-}
-
-void growCap(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tree, double trunk, double cell, ref SplitMix draw, Motion!double motion) {
-    growTrunk(trees, root, tree, trunk, cell, motion);
-    Vec4!double top = pointAlong(root.at, root.up, trunk);
-    Vec4!double rising = headingAlong(root.at, root.up, trunk);
-    double phase = FULL_TURN * draw.roll();
-    foreach (rib; 0 .. CAP_RIBS) {
-        Vec4!double heading = turned(root, phase + rib * FULL_TURN / CAP_RIBS) * sin(CAP_DROOP) + rising * cos(CAP_DROOP);
-        trees.add(strokeBetween(motion * top, motion * heading, tree.crown * cell, CAP_RIB_GIRTH * cell, CAP_RIB_GIRTH * cell, tree.leaves, StrokeForm.solid));
-    }
-    trees.add(strokeBetween(motion * top, motion * rising, 0, 2 * CAP_RIB_GIRTH * cell, 2 * CAP_RIB_GIRTH * cell, tree.leaves, StrokeForm.solid));
-}
-
-void growFrond(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tree, double trunk, double cell, ref SplitMix draw, Motion!double motion) {
-    double phase = FULL_TURN * draw.roll();
-    foreach (frond; 0 .. FRONDS) {
-        Vec4!double heading = root.up * cos(FROND_TILT) + turned(root, phase + frond * FULL_TURN / FRONDS) * sin(FROND_TILT);
-        trees.add(strokeBetween(motion * root.at, motion * heading, trunk, tree.girth * cell * LIMB_GIRTH_SHARE, cell * 0.5, tree.wood, StrokeForm.solid));
-        trees.add(strokeBetween(motion * root.at, motion * heading, trunk, FROND_GIRTH * cell, tree.crown * cell * LIMB_GIRTH_SHARE, tree.leaves, StrokeForm.leafy));
-    }
-}
-
-void growTree(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tree, double cell, ref SplitMix draw, Motion!double motion) {
-    if (trees.count + MOST_TREE_STROKES <= MOST_NODE_STROKES) {
-        double trunk = cell * (tree.leastTrunk + (tree.mostTrunk - tree.leastTrunk) * draw.roll());
-        final switch (tree.form) {
-            case GreatForm.limbed:
-                growLimbed(trees, root, tree, trunk, cell, draw, motion);
-                break;
-            case GreatForm.cap:
-                growCap(trees, root, tree, trunk, cell, draw, motion);
-                break;
-            case GreatForm.frond:
-                growFrond(trees, root, tree, trunk, cell, draw, motion);
-                break;
-        }
+void growTree(ref NodeTrees trees, ref const Rooted root, Vec4!double normal, ref const GreatTree tree, double cell, ref SplitMix draw, Motion!double motion) {
+    if (trees.count + tree.strokes() <= MOST_NODE_STROKES) {
+        grownTree(Hand(&trees, &draw, motion, normal, cell, root.at, root.up, root.across, root.along), tree);
     }
 }
 
@@ -211,7 +218,7 @@ void tryRoot(ref NodeTrees trees, ref GraphView view, ref const Visit visit, ref
             MaybeIndex!uint tree = dress.grownAt(here.wetness, here.relief, draw.next());
             if (tree.exists && !view.isCleared(visit.slot, chunkPointOf(Point!float(at.as!float())).corner, ground.horosphere)) {
                 Rooted root = rootedAt(at, normal);
-                growTree(trees, root, palette.greatTrees.ptr[tree.value], cell, draw, visit.motion);
+                growTree(trees, root, normal, palette.greatTrees.ptr[tree.value], cell, draw, visit.motion);
             }
         }
     }
@@ -234,7 +241,7 @@ void rootAround(ref NodeTrees trees, ref GraphView view, uint slot, ref const Gr
     double nodeWithin = cosh(within + NODE_RADIUS);
     double ballWithin = cosh(dress.canopy * cell + 2 * NODE_RADIUS);
     double centerOver = asinh(normal.minkowski(center));
-    double highest = centerOver + 2 * NODE_RADIUS + ROOT_DEPTH * cell;
+    double highest = centerOver + 2 * NODE_RADIUS + SUNK_CELLS * cell;
     double lowest = centerOver - dress.canopy * cell - 2 * NODE_RADIUS;
     Array!Visit visits;
     visits.append(Visit(slot, Motion!double.identity()));
@@ -304,7 +311,7 @@ bool isAmongTrees(ref const Ground ground, Corner chunk, ref const CubeClimate c
         double over = ground.surface.distanceToChunk(chunk, Vec3!float(0.5f, 0.5f, 0.5f));
         float highest = palette.highestBy(ground.dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata);
         float lowest = palette.lowestBy(ground.dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata);
-        return over - CUBE_RADIUS < highest + palette.dresses.ptr[ground.dress.value].canopy * cell && over + CUBE_RADIUS > lowest - ROOT_DEPTH * cell;
+        return over - CUBE_RADIUS < highest + palette.dresses.ptr[ground.dress.value].canopy * cell && over + CUBE_RADIUS > lowest - SUNK_CELLS * cell;
     }
 }
 

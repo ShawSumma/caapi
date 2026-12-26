@@ -312,17 +312,27 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     };
 
-    const makeTextureArray = (unit, format, pixels, size, mips, layers, edges) => {
+    const uploadLayers = (pixels, size, mips, first, count) => {
+        let offset = pixels;
+        for (let mip = 0; mip < mips; mip += 1) {
+            const side = size >> mip;
+            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, mip, 0, 0, first, side, side, count, gl.RGBA, gl.UNSIGNED_BYTE, bytes, offset);
+            offset += side * side * TEXEL_BYTES * count;
+        }
+    };
+
+    const web_gl_sign = (pixels, size, mips, layer) => {
+        refreshViews();
+        gl.activeTexture(gl.TEXTURE0 + UNIT_TEXTURES);
+        uploadLayers(pixels, size, mips, layer, 1);
+    };
+
+    const makeTextureArray = (unit, format, pixels, size, mips, filled, layers, edges) => {
         const texture = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
         gl.texStorage3D(gl.TEXTURE_2D_ARRAY, mips, format, size, size, layers);
-        let offset = pixels;
-        for (let mip = 0; mip < mips; mip += 1) {
-            const side = size >> mip;
-            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, mip, 0, 0, 0, side, side, layers, gl.RGBA, gl.UNSIGNED_BYTE, bytes, offset);
-            offset += side * side * TEXEL_BYTES * layers;
-        }
+        uploadLayers(pixels, size, mips, 0, filled);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, edges);
@@ -330,7 +340,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return texture;
     };
 
-    const web_gl_setup = (pixels, size, mips, layers, grain, grainSize, grainMips, grainLayers, faceCapacity) => {
+    const web_gl_setup = (pixels, size, mips, filled, layers, grain, grainSize, grainMips, grainLayers, faceCapacity) => {
         refreshViews();
         for (const voxels of [programs[PROGRAM_VOXELS], programs[PROGRAM_SHEEN]]) {
             gl.useProgram(voxels.made);
@@ -365,8 +375,8 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         const hud = programs[PROGRAM_HUD];
         gl.useProgram(hud.made);
         gl.uniform1i(hud.uniforms.glyph_atlas, UNIT_ATLAS);
-        makeTextureArray(UNIT_TEXTURES, gl.SRGB8_ALPHA8, pixels, size, mips, layers, gl.REPEAT);
-        makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, grainSize, grainMips, grainLayers, gl.MIRRORED_REPEAT);
+        makeTextureArray(UNIT_TEXTURES, gl.SRGB8_ALPHA8, pixels, size, mips, filled, layers, gl.REPEAT);
+        makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, grainSize, grainMips, grainLayers, grainLayers, gl.MIRRORED_REPEAT);
         faceRows = rowsFor(faceCapacity);
         faceTexture = makeIntegerTexture(UNIT_FACES, gl.RG32UI, faceRows);
         exposedTexture = makeIntegerTexture(UNIT_EXPOSED, gl.RG32UI, faceRows);
@@ -855,7 +865,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return WASI_ERRNO_SUCCESS;
     };
 
-    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_compose, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale, web_gl_far_lamps, web_gl_far_lamp_draw, web_gl_land_map}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
+    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_sign,web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_compose, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale, web_gl_far_lamps, web_gl_far_lamp_draw, web_gl_land_map}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
     const game = {gl, imports, makeTargets, exports: null, session: 0};
     game.start = (width, height, renderRadius, creative) => {
         game.session = game.exports.web_start(width, height, renderRadius, creative);

@@ -1,19 +1,18 @@
 module plugins.library.bookvoid;
 
-import core.stdc.math : sqrt;
 import contract.binding : List;
 import contract.material : Material;
 import contract.site : Cover, Rhythm, SitePart, Span;
-import plugins.lattice.lattice : Lamp, flights, layStar, octagon, starOf;
+import plugins.lattice.boulders : Boulder, layLump, lumpOf;
+import plugins.lattice.lattice : Lamp, flights, layStar, starOf;
+import plugins.lattice.room : Room, roomOf;
 import plugins.lattice.weave : probeOpen;
-import plugins.turtle.turtle : Axis, EVERY_HEIGHT, Found, Lie, Pass, Turtle, at, backOf, boxAcross, boxOf, centered, downOf, layLamp, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, verticalOf;
+import plugins.turtle.turtle : Axis, EVERY_HEIGHT, Found, Lie, Pass, Turtle, at, backOf, between, boxAcross, boxOf, centered, downOf, layLamp, lowerOf, mixed, near, roll, steeperAxisOf, verticalOf;
 
 enum size_t MOST_VOID_CHOICES = 16;
 enum int SHELF_HALF = 2;
 enum int SHELF_DEPTH = 2;
 enum int SHELF_EVERY = 6;
-enum double ASTEROID_ABOVE = 0.7;
-enum double ASTEROID_BELOW = 1.3;
 enum ulong CLIMB_SALT = 0x434C494D;
 enum ulong SHELF_SALT = 0x53484C46;
 enum ulong SHELF_LAYER_SALT = 0x53484C59;
@@ -164,46 +163,23 @@ void shelves(Turtle start, ulong edge, Lie lie, double abyss, ref const BookVoid
     }
 }
 
-int halfAt(int radius, int reach, int level) {
-    double share = cast(double) level / (reach + 1);
-    return cast(int)(radius * sqrt(1 - share * share) + 0.5);
-}
-
-void lump(Turtle end, Material rock, int radius, double squash) {
-    int reach = lowerOf(cast(int)(radius * squash), end.edgeCells() - 1);
-    int from = 0;
-    int half = radius;
-    foreach (level; 1 .. reach + 1) {
-        int next = halfAt(radius, reach, level);
-        if (next != half) {
-            octagon(end, rock, half, Span(from, level - 1));
-            from = level;
-            half = next;
-        }
-    }
-    octagon(end, rock, half, Span(from, reach));
-}
-
-void asteroidAt(Turtle end, double height, Band band, ref const BookVoid books) {
+void asteroidAt(Turtle end, ulong edge, double height, Band band, ref const BookVoid books) {
     const(VoidTuning)* tuning = &books.tuning;
     ulong vertex = end.probeHash(SitePart.vertex);
-    if (roll(vertex, ASTEROID_SALT) < tuning.asteroidOdds && verticalOf(end) == Axis.z) {
+    if (roll(vertex, ASTEROID_SALT) < tuning.asteroidOdds) {
         double depth = -height / end.edgeCells() - end.probeCrust();
         if (depth >= band.top && depth < band.bottom) {
-            ulong sizes = tuning.asteroidMost - tuning.asteroidLeast + 1;
-            int radius = tuning.asteroidLeast + cast(int)(mixed(vertex, ASTEROID_SIZE_SALT) % sizes);
-            double squash = ASTEROID_BELOW;
-            if (riseOf(end, Axis.z) > 0) {
-                squash = ASTEROID_ABOVE;
-            }
-            lump(end, pickOf(books.materials.rocks, vertex, ASTEROID_ROCK_SALT), radius, squash);
+            Room room = roomOf(end);
+            double radius = between(vertex, ASTEROID_SIZE_SALT, tuning.asteroidLeast, tuning.asteroidMost);
+            Boulder boulder = lumpOf(vertex, room, lowerOf(radius * room.cell / room.reach, 1.0));
+            layLump(end, edge, boulder, room, pickOf(books.materials.rocks, vertex, ASTEROID_ROCK_SALT));
         }
     }
 }
 
-void asteroids(Turtle start, Lie lie, Band band, ref const BookVoid books) {
-    asteroidAt(start, lie.near, band, books);
-    asteroidAt(backOf(start), lie.far, band, books);
+void asteroids(Turtle start, ulong edge, Lie lie, Band band, ref const BookVoid books) {
+    asteroidAt(start, edge, lie.near, band, books);
+    asteroidAt(backOf(start), edge, lie.far, band, books);
 }
 
 bool isShelfLayer(Turtle start, Lie lie, double shelfLayer) {
@@ -222,7 +198,7 @@ void bookVoid(Turtle start, Lie lie, double abyss, ref const BookVoid books, Pas
         shelves(start, edge, lie, abyss, books, pass);
     }
     if (pass == Pass.paint) {
-        asteroids(start, lie, Band(books.tuning.shelfLayer, abyss), books);
+        asteroids(start, edge, lie, Band(books.tuning.shelfLayer, abyss), books);
     }
     layStar(start, bookStarOf(start, lie, abyss, books), pass);
 }

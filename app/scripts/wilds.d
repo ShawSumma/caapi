@@ -902,8 +902,32 @@ void keepNearChunks(ref Script world, ref Array!Tracked cells, ref Array!Quicken
     near.release();
 }
 
+void standByWild(ref Script world) {
+    Array!Tracked cells;
+    gatherWild(world, cells);
+    Maybe!Position nearest;
+    float least = float.infinity;
+    foreach (ref tracked; cells.slice()) {
+        if (tracked.origin == Origin.generated) {
+            Position at = blockPosition(world.game, tracked.chunk, tracked.cell);
+            float away = world.game.sightingOfPosition(at).distance.value;
+            if (away < least) {
+                least = away;
+                nearest = Maybe!Position.of(at);
+            }
+        }
+    }
+    cells.release();
+    world.check(nearest.exists, "no wild plant grows where the body lands on the Ochre");
+    if (nearest.exists) {
+        world.game.placeAt(nearest.value, world.game.blockLength());
+        settleWild(world);
+    }
+}
+
 void quickened(ref Script world) {
     standOnOchre(world);
+    standByWild(world);
     Organism* body = &organism(world.game);
     const(Drives)* drives = &world.game.pharmacy.drives;
     size_t receptor = 0;

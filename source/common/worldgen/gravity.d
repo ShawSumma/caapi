@@ -2,6 +2,7 @@ module common.worldgen.gravity;
 
 import core.math : sqrt;
 import core.stdc.math : expf, fabsf;
+import base.clock : Deadline;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.readiness : Readiness;
@@ -13,10 +14,11 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Under;
 import common.worldgen.climate : Climate, smoothRamp;
-import common.worldgen.climatehere : ClimateHere, loadedClimateHere;
+import common.worldgen.climatehere : ClimateHere, ensureClimateHere, loadedClimateHere;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : EdgeLine, Fill, GROUND_REACH, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, bottomOf, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
 import common.worldgen.plane : Plane;
+import common.worldgen.store : NodeMark;
 import common.worldgen.structure : edgeLength;
 import common.worldgen.zones : zonedOr;
 import contract.grounds : Below;
@@ -62,8 +64,15 @@ void ensureGravityKnown(ref Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     graph.ensureState(slot);
     graph.view.ensureHorospheresAt(slot);
+    if (graph.groundsIn(slot).count > 1) {
+        graph.view.ensureClimateHere(slot, position.local * Point!float.origin());
+    }
     if (graph.structures.blueprint.zones.length > 0) {
         graph.ensureStructureAt(slot);
+        if (graph.structures.at(slot).isUnzoned) {
+            graph.structures.at(slot).marks.clear(NodeMark.unzoned);
+            graph.structures.grower.cover(graph.structures.grower.context, graph, (&slot)[0 .. 1], Deadline.init);
+        }
     }
 }
 

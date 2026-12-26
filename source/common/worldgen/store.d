@@ -11,7 +11,7 @@ import base.parallel : Executor;
 import base.slab : Run, RunPool, Slab, runClass;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
-import common.worldgen.blueprint : Blueprint, EdgeRecord, LineEdge, PaintOwner, Painted, TileRecord;
+import common.worldgen.blueprint : Blueprint, CellBox, EdgeRecord, LineEdge, PaintOwner, Painted, TileRecord, ZoneRef, edgeOf;
 import common.worldgen.building : Building;
 import common.worldgen.horospheres : HorosphereId, ROOT;
 import common.worldgen.strokes : Stroke, StrokeReached, Strokes;
@@ -74,6 +74,7 @@ enum NodeMark : ubyte {
     sprouting,
     lapsed,
     restoring,
+    unzoned,
 }
 
 enum Membership : ubyte {
@@ -132,6 +133,10 @@ struct NodeStructure {
 
     bool isRestoring() const {
         return marks.has(NodeMark.restoring);
+    }
+
+    bool isUnzoned() const {
+        return marks.has(NodeMark.unzoned);
     }
 
     bool isBuildingQueued() const {
@@ -434,7 +439,26 @@ void dropTile(ref Graph graph, uint tile) {
     if (horosphere != ROOT) {
         graph.horospheres.horospheres.ptr[horosphere.index].tiles -= 1;
     }
+    foreach (held; structures.blueprint.tiles[tile].zones.slice()) {
+        graph.markUnzoned(held);
+    }
     structures.blueprint.dropTile(tile);
+}
+
+void markUnzoned(ref Graph graph, ZoneRef held) {
+    Blueprint* blueprint = &graph.structures.blueprint;
+    CellBox box = blueprint.zones.ptr[held.zone].box;
+    foreach (level; edgeOf(box.low.z, blueprint.dimension) .. edgeOf(box.high.z, blueprint.dimension) + 1) {
+        const(EdgeRecord)* edge = blueprint.touchedEdges.find(LineEdge(held.line, level));
+        if (edge !is null) {
+            foreach (node; edge.nodes) {
+                MaybeIndex!uint slot = graph.slotOf(node);
+                if (slot.exists && graph.structures.at(slot.value).isFinished) {
+                    graph.structures.at(slot.value).marks.set(NodeMark.unzoned);
+                }
+            }
+        }
+    }
 }
 
 bool isTileGone(ref const Graph graph, uint tile) {

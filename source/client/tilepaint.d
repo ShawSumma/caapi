@@ -397,7 +397,7 @@ struct TilePainter {
         uint reachStart = cast(uint) reaches.length;
         walk.reach(view, drawn.node, drawn.stroke, reaches);
         StrokeForm form = drawn.stroke.form;
-        if ((form == StrokeForm.built || form == StrokeForm.filled || form == StrokeForm.boxed) && ground != ROOT) {
+        if ((form == StrokeForm.built || form == StrokeForm.filled || form == StrokeForm.boxed || form == StrokeForm.overgrown) && ground != ROOT) {
             keepKnowing(view, reachStart);
         }
         strokes.append(StrokeOutput(drawn.stroke, view.idAt(drawn.node), reachStart, cast(uint) reaches.length - reachStart));

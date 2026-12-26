@@ -12,6 +12,7 @@ import plugins.crafting.crafting : CraftingTables, HAND, IdSet, Insight, Product
 import plugins.crafting.inventory : Wears, wearsOf;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemOf, wareItem;
 import plugins.crafting.plugin : CRAFTING_NAME = NAME;
+import plugins.game.finishing : Dyestuff;
 import plugins.game.mining : tierOf;
 import plugins.game.pipes : Conveys;
 import plugins.game.plugin : GAME_NAME = NAME;
@@ -20,13 +21,13 @@ import plugins.game.roles : Roles;
 import plugins.game.signals : isSignalBlock;
 import plugins.game.storage : isContainer;
 import plugins.game.tables : GameTables;
-import plugins.game.turning : restingForm;
+import plugins.game.turning : isTurnable, restingForm;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : SignalDrive;
 import plugins.pharmacology.grounds : CompoundMark, MarkingGround;
 import plugins.pharmacology.machines : Machines;
 import plugins.pharmacology.plugin : PHARMACOLOGY_NAME = NAME;
-import plugins.pharmacology.synthesis : DoseRoute, SynthesisRule, actsOnCompounds;
+import plugins.pharmacology.synthesis : DoseRoute, Reaction, SynthesisRule, actsOnCompounds, takesLiving;
 import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.tilt.plugin : TILT_NAME = NAME;
 import plugins.tilt.tilt : TiltTables;
@@ -178,8 +179,47 @@ struct Reach {
         return opened;
     }
 
+    uint keep(Item item) {
+        if (items.has(item.id)) {
+            return 0;
+        } else {
+            items.set(item.id);
+            return 1;
+        }
+    }
+
+    uint fill() {
+        const(Machines)* machines = &tables.pharmacy.machines;
+        uint opened = 0;
+        foreach (ref rule; tables.pharmacy.syntheses.rules.slice()) {
+            if (takesLiving(rule) && canWork(rule)) {
+                opened += keep(machines.extractItem);
+            } else if (rule.reaction == Reaction.press && canWork(rule) && items.has(machines.extractItem.id)) {
+                opened += keep(machines.doseItem);
+            }
+        }
+        foreach (ref route; tables.pharmacy.syntheses.routes.slice()) {
+            if (items.has(machines.doseItem.id) && (route.device.kind == ItemKind.nothing || items.has(route.device.id))) {
+                opened += keep(route.filled);
+            }
+        }
+        return opened;
+    }
+
+    uint openChests() {
+        uint opened = 0;
+        foreach (ref listed; tables.game.storage.chestFinds.slice()) {
+            if (sources.has(listed.chest)) {
+                foreach (ref find; listed.finds.slice()) {
+                    opened += keep(find.item);
+                }
+            }
+        }
+        return opened;
+    }
+
     uint widen() {
-        uint opened = gather() + notice();
+        uint opened = gather() + notice() + fill() + openChests();
         foreach (index, ref recipe; tables.crafting.recipes.slice()) {
             if (!recipes.has(index) && canMake(cast(uint) index)) {
                 recipes.set(index);
@@ -247,7 +287,7 @@ uint usesOf(ref const Tables tables, Item item) {
         }
     }
     foreach (ref rule; tables.pharmacy.syntheses.rules.slice()) {
-        if (rule.reagent == item) {
+        if (rule.reagent == item || (rule.reaction == Reaction.press && item == tables.pharmacy.machines.extractItem)) {
             uses += 1;
         }
     }
@@ -278,11 +318,11 @@ bool isMachine(ref const Tables tables, Item item) {
     }
     const(Roles)* roles = &tables.game.roles;
     const(Machines)* machines = &tables.pharmacy.machines;
-    return item == itemOf(roles.beaconBlock) || item == itemOf(roles.spoolEditorBlock) || (item.kind == ItemKind.block && tables.game.storage.isContainer(item.block)) || (item.kind == ItemKind.block && tables.loaded.lenses.isLens(item.block)) || (item.kind == ItemKind.block && roles.altarBlocks.has(item.block)) || item == itemOf(machines.collectorBlock) || item == itemOf(machines.benchBlock) || item == itemOf(machines.catalogBlock) || station < stations.length;
+    return item == itemOf(roles.beaconBlock) || item == itemOf(roles.spoolEditorBlock) || (item.kind == ItemKind.block && tables.game.storage.isContainer(item.block)) || (item.kind == ItemKind.block && tables.loaded.lenses.isLens(item.block)) || (item.kind == ItemKind.block && roles.altarBlocks.has(item.block)) || item == itemOf(machines.collectorBlock) || item == itemOf(machines.benchBlock) || item == itemOf(machines.catalogBlock) || item == itemOf(machines.tapBlock) || station < stations.length;
 }
 
 bool isWorkingBlock(ref const Tables tables, Item item) {
-    return item.kind == ItemKind.block && (tables.game.signals.isSignalBlock(item.block) || tables.game.pipes.conveysOf.ptr[item.block.id] != Conveys.none);
+    return item.kind == ItemKind.block && (tables.loaded.materials.writable.has(item.block) || tables.isPassing(item) || tables.game.turning.isTurnable(item.block) || tables.game.weighing.has(item.block) || tables.game.signals.isSignalBlock(item.block) || tables.game.pipes.conveysOf.ptr[item.block.id] != Conveys.none);
 }
 
 bool isPassing(ref const Tables tables, Item item) {
@@ -296,15 +336,24 @@ bool isUnbreakable(ref const Tables tables, Item item) {
 bool isDevice(ref const Tables tables, Item item) {
     const(DoseRoute)[] routes =tables.pharmacy.syntheses.routes.slice();
     uint index = 0;
-    while (index < routes.length && routes[index].device != item) {
+    while (index < routes.length && routes[index].device != item && routes[index].filled != item) {
         index += 1;
     }
     return index < routes.length;
 }
 
+bool isDyestuff(ref const Tables tables, Item item) {
+    const(Dyestuff)[] stuffs = tables.game.dyestuffs.slice();
+    size_t index = 0;
+    while (index < stuffs.length && stuffs[index].item != item) {
+        index += 1;
+    }
+    return index < stuffs.length;
+}
+
 bool isHeldTool(ref const Tables tables, Item item) {
     const(Roles)* roles = &tables.game.roles;
-    return tables.game.worn().wearsOf(item) != Wears.nothing || item == roles.motionStripItem || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
+    return isDyestuff(tables, item) || tables.game.worn().wearsOf(item) != Wears.nothing || item == roles.motionStripItem || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.shearsItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {

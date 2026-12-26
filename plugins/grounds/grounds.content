@@ -7,4 +7,21 @@ area backrooms-area { title: "Backrooms", ground: grounds:backrooms }
 area great-tree-area { title: "Great tree" }
 area tree-crown-area { title: "Treetop", within -> great-tree-area }
 
-grounds-tree tree { bark -> base:oak-wood, leaves -> base:oak-leaves }
+great-tree tree {
+    wood -> base:oak-wood
+    leaves -> base:oak-leaves
+    girth: 4
+    flare: 4
+    flare-height: 4
+    uneven: 0.18
+    endless: 0.5
+    splits: 0.12
+    roots -> { count: 7, around: 51.4, angle: 110, spread: 10, length: 5.5, width: 0.75, tip: 0.33, wander: 10, elevation: -90, steer: 5 }
+    limbs -> [
+        { }
+        { count: 4, angle: 65, spread: 25, length: 0.5, shorter: 0.5, width: 0.6, tip: 0.35, wander: 5, elevation: 8, steer: 3 }
+        { count: 6, from: 0.3, angle: 45, spread: 10, length: 0.55, shorter: 0.5, width: 0.6, tip: 0.4, wander: 8, elevation: 15, steer: 4 }
+        { count: 5, from: 0.2, angle: 50, spread: 10, length: 0.6, shorter: 0.5, width: 0.6, tip: 0.5, wander: 12, elevation: 20, steer: 5, tip-leaves: 4.25 }
+        { count: 4, from: 0.2, angle: 55, spread: 10, length: 0.65, shorter: 0.5, width: 0.6, tip: 0.6, wander: 15, elevation: 25, steer: 5, leaf-from: 0.4, twig-leaves: 3.5, tip-leaves: 4.25 }
+    ]
+}

@@ -13,18 +13,19 @@ import plugins.game.save : Section;
 import plugins.game.screens : LinkedScreen;
 import plugins.pharmacology.assay : buildTests;
 import plugins.pharmacology.breeding : buildHabits;
-import plugins.pharmacology.compounds : clearBody, doseNext, doseNextName;
+import plugins.pharmacology.compounds : resetBody;
 import plugins.pharmacology.drips : buildDrips;
 import plugins.pharmacology.drives : buildCatalystDrives, buildDrives, buildHarmDrives, buildReceptorDrives;
 import plugins.pharmacology.eating : buildDrinks;
+import plugins.pharmacology.grounds : buildGrounds;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_COLUMNS, BODY_NAME, DISPLAY, buildBody;
-import plugins.pharmacology.grounds : buildGrounds;
-import plugins.pharmacology.player : BODY, DOSE, EAT, buildFumes;
+import plugins.pharmacology.player : BODY, EAT, buildFumes;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : buildRoutes, buildSyntheses;
 import plugins.pharmacology.tables : PharmacologyTables;
+import plugins.pharmacology.taps : buildTapped;
 
 enum string NAME = "pharmacology";
 
@@ -46,15 +47,16 @@ void resolve(const(Content)* content, void* state) {
     buildGrounds(*graph, loaded.palette, made.grounds);
     buildTests(*graph, made.tests);
     buildDrips(*graph, made.dripRules);
+    buildTapped(*graph, made.tapped);
 }
 
 immutable Dependency[1] NEEDS = [dependencyOn(game.NAME)];
 immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineMachines, &resolve, null, null, import("plugins/pharmacology/pharmacology.decl"), import("plugins/pharmacology/pharmacology.content"), PharmacologyTables.sizeof);
 
 immutable Section[1] SECTIONS = [SECTION];
-immutable Extra[3] EXTRAS = [EAT, DOSE, BODY];
+immutable Extra[2] EXTRAS = [EAT, BODY];
 immutable Display[1] DISPLAYS = [DISPLAY];
-immutable Cheat[2] CHEATS = [Cheat(&doseNextName, &doseNext, CheatGroup.body), Cheat(&fixedName!"Remove all compounds from your body", &clearBody, CheatGroup.body)];
+immutable Cheat[1] CHEATS = [Cheat(&fixedName!"Reset your body", &resetBody, CheatGroup.body)];
 immutable LinkedScreen[1] LINKED = [LinkedScreen(BODY_NAME, BODY_NAME, &buildBody, BODY.name, BODY_COLUMNS)];
 
 void plugin(const(Registry)* registry) {

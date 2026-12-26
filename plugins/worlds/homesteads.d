@@ -3,30 +3,18 @@ module plugins.worlds.homesteads;
 import core.stdc.math : floor;
 import contract.api : Api, dataOf;
 import contract.grounds : Risen;
-import contract.material : Material;
 import contract.site : Site, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import box = plugins.box.box;
 import caves = plugins.caves.graph;
 import palace = plugins.palace.palace;
-import plugins.turtle.turtle : CORNER_WAYS, Cell, FACE_CORNERS, Found, Lie, STORY, Turtle, aroundCorner, at, backOf, boxOf, centered, cornersOf, higherOf, isWithin, laidFlat, probeBuilt, reversed, roll, settled, upright;
-import plugins.worlds.tuning : Land, Worlds;
+import plugins.turtle.turtle : CORNER_WAYS, FACE_CORNERS, Found, Lie, Turtle, aroundCorner, backOf, cornersOf, higherOf, isWithin, laidFlat, probeBuilt, reversed, roll, settled, upright;
+import plugins.turtle.vectors : Vec;
+import plugins.worlds.towers : hasLevelGates, isInRing, isInWatchtower, layRing, layWatchtower;
+import plugins.worlds.tuning : Land;
 
 enum ulong TOWER_SALT = 0x544F_5752;
 enum ulong CROWN_SALT = 0x4352_4F57;
-enum double CROWN_LEVEL = 5;
-enum Span CROWN_OUTER = Span(5, 11);
-enum Span CROWN_INNER = Span(6, 10);
-enum int CROWN_SIDE = 4;
-enum int CROWN_RING = 4 * CROWN_SIDE;
-enum int CROWN_DECK = 12;
-enum int CROWN_TOP = 16;
-enum int CROWN_FOOTING = 9;
-enum Span CROWN_APPROACH = Span(2, 4);
-enum int CROWN_LEVEL_CELLS = 6;
-enum Span CROWN_DOOR = Span(7, 8);
-enum int CROWN_DOOR_HEIGHT = 3;
-enum Span CROWN_WALK = Span(2, 4);
+enum double CROWN_LEVEL = 4;
 enum ulong PALACE_SALT = 0x5041_4C41;
 enum double PALACE_DEEPEST = -4;
 enum double PALACE_HIGHEST = 4;
@@ -57,17 +45,6 @@ Homestead homesteadAt(Turtle post, ref const Land land) {
     }
 }
 
-void watchtower(Turtle post, ref const Worlds worlds) {
-    box.Palette palette = worlds.palettes.palettes.items[post.probeHash(SitePart.vertex) % worlds.palettes.palettes.count];
-    int top = post.edgeCells() - 2 * STORY;
-    box.tower(post, top, palette, 0);
-    box.buttresses(post, top, palette, 0);
-    box.door(post);
-    post.paint(worlds.fixtures.watchLamp, boxOf(centered(1), centered(1), at(top + 1)));
-    post.paint(palette.trim, boxOf(at(box.LOW - 2), at(2), at(1)));
-    post.paint(worlds.fixtures.watchLamp, boxOf(at(box.LOW - 2), at(2), at(2)));
-}
-
 struct Post {
     Turtle at;
     Window window;
@@ -95,19 +72,18 @@ Span ownHeights(Window window, int edge) {
 void shelterAlong(Turtle start, Lie lie, ref const Land land) {
     Post post = shelterOf(start, lie, land);
     if (post.found == Found.some) {
-        watchtower(Turtle(post.at.api, post.at.site, ownHeights(post.window, post.at.edgeCells())), *land.worlds);
+        Span heights = ownHeights(post.window, post.at.edgeCells());
+        layWatchtower(Turtle(post.at.api, post.at.site, heights), heights.low, land.worlds.towers);
     }
 }
 
-bool isInWatchtower(Turtle post) {
-    Spot at = post.probeSpot();
-    int top = post.edgeCells() - 2 * STORY;
-    return isWithin(at.x, Span(box.LOW, box.HIGH)) && isWithin(at.y, Span(box.LOW, box.HIGH)) && isWithin(at.z, Span(0, top + box.PINNACLE));
+Vec cellSpot(Spot spot) {
+    return Vec(floor(spot.x) + 0.5, floor(spot.y) + 0.5, floor(spot.z) + 0.5);
 }
 
 RoomTag homesteadRoom(Turtle start, Lie lie, ref const Land land) {
     Post post = shelterOf(start, lie, land);
-    if (post.found == Found.some && isInWatchtower(post.at)) {
+    if (post.found == Found.some && isInWatchtower(cellSpot(post.at.probeSpot()))) {
         return RoomTag.of(WATCHTOWER_AREA);
     } else {
         return standingRoom(start, lie, land);
@@ -129,7 +105,7 @@ RoomTag standingRoom(Turtle start, Lie lie, ref const Land land) {
                     found = RoomTag.of(PALACE_AREA);
                 }
             } else if (isCrownFace(quarter, land)) {
-                if (isWithin(spot.x, CROWN_OUTER) && isWithin(spot.y, CROWN_OUTER) && isWithin(spot.z, Span(0, CROWN_TOP))) {
+                if (isInRing(quarter, cellSpot(spot), land.worlds.towers)) {
                     found = RoomTag.of(CROWN_AREA);
                 }
             }
@@ -166,15 +142,9 @@ bool isClearing(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* 
     }
 }
 
-enum Homesteads : ubyte {
-    allowed,
-    refused,
-}
-
 struct Footing {
     double lowest;
     double highest;
-    Homesteads homesteads;
 }
 
 bool isRisingAt(Turtle corner) {
@@ -198,12 +168,7 @@ bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
     } else if (caves.isKeptForMouth(vertex, land.root) || probeBuilt(corner)) {
         return false;
     } else {
-        final switch (footing.homesteads) {
-            case Homesteads.allowed:
-                return true;
-            case Homesteads.refused:
-                return homesteadAt(upright(corner), land) == Homestead.none;
-        }
+        return homesteadAt(upright(corner), land) == Homestead.none;
     }
 }
 
@@ -221,11 +186,11 @@ bool isFreeFace(Turtle face, ref const Land land, Footing footing, ulong salt, d
 }
 
 bool isCrownFace(Turtle face, ref const Land land) {
-    return isFreeFace(face, land, Footing(-CROWN_LEVEL, CROWN_LEVEL, Homesteads.allowed), CROWN_SALT, land.worlds.tuning.crownOdds);
+    return isFreeFace(face, land, Footing(-CROWN_LEVEL, CROWN_LEVEL), CROWN_SALT, land.worlds.tuning.crownOdds) && hasLevelGates(face);
 }
 
 bool isPalaceFace(Turtle face, ref const Land land) {
-    if (!isFreeFace(face, land, Footing(PALACE_DEEPEST, PALACE_HIGHEST, Homesteads.refused), PALACE_SALT, land.worlds.tuning.palaceOdds)) {
+    if (!isFreeFace(face, land, Footing(PALACE_DEEPEST, PALACE_HIGHEST), PALACE_SALT, land.worlds.tuning.palaceOdds)) {
         return false;
     } else {
         double highest = PALACE_DEEPEST;
@@ -234,60 +199,6 @@ bool isPalaceFace(Turtle face, ref const Land land) {
         }
         return highest > PALACE_DOOR_LOWEST;
     }
-}
-
-Cell crownTread(int step) {
-    int place = step % CROWN_RING;
-    int side = place / CROWN_SIDE;
-    int off = place % CROWN_SIDE;
-    if (side == 0) {
-        return Cell(CROWN_INNER.low + off, CROWN_INNER.low);
-    } else if (side == 1) {
-        return Cell(CROWN_INNER.high, CROWN_INNER.low + off);
-    } else if (side == 2) {
-        return Cell(CROWN_INNER.high - off, CROWN_INNER.high);
-    } else {
-        return Cell(CROWN_INNER.low, CROWN_INNER.high - off);
-    }
-}
-
-void crownFooting(Turtle quarter, box.Palette palette) {
-    quarter.fill(palette.wall, boxOf(CROWN_OUTER, CROWN_OUTER, Span(-CROWN_FOOTING, -1)));
-}
-
-void crownQuarter(Turtle quarter, box.Palette palette, Material lamp) {
-    int far = quarter.column().high;
-    Span outer = CROWN_OUTER;
-    Span inner = CROWN_INNER;
-    quarter.paint(palette.wall, boxOf(outer, outer, Span(0, CROWN_TOP)));
-    quarter.paint(Material.none, boxOf(inner, inner, Span(1, CROWN_TOP - 1)));
-    quarter.paint(palette.floor, boxOf(inner, inner, at(0)));
-    quarter.paint(palette.floor, boxOf(inner, inner, at(CROWN_DECK)));
-    foreach (step; 0 .. CROWN_DECK) {
-        Cell tread = crownTread(step);
-        quarter.paint(palette.trim, boxOf(at(tread.x), at(tread.y), at(step + 1)));
-    }
-    foreach (step; CROWN_DECK - CROWN_SIDE .. CROWN_DECK) {
-        Cell tread = crownTread(step);
-        quarter.paint(Material.none, boxOf(at(tread.x), at(tread.y), at(CROWN_DECK)));
-    }
-    quarter.paint(Material.none, boxOf(at(outer.low), CROWN_DOOR, Span(1, CROWN_DOOR_HEIGHT)));
-    quarter.paint(Material.none, boxOf(CROWN_APPROACH, CROWN_DOOR, Span(1, CROWN_LEVEL_CELLS)));
-    Span doorway = Span(CROWN_DECK + 1, CROWN_DECK + CROWN_DOOR_HEIGHT);
-    quarter.paint(Material.none, boxOf(CROWN_DOOR, at(outer.low), doorway));
-    quarter.paint(Material.none, boxOf(at(outer.low), CROWN_DOOR, doorway));
-    quarter.paint(palette.floor, boxOf(Span(outer.low, far), CROWN_WALK, at(CROWN_DECK)));
-    quarter.paint(palette.floor, boxOf(CROWN_WALK, Span(outer.low, far), at(CROWN_DECK)));
-    quarter.paint(palette.trim, boxOf(outer, outer, at(CROWN_TOP)));
-    foreach (x; outer.low .. outer.high + 1) {
-        foreach (y; outer.low .. outer.high + 1) {
-            bool rim = x == outer.low || x == outer.high || y == outer.low || y == outer.high;
-            if (rim && (x + y) % 2 == 0) {
-                quarter.paint(palette.trim, boxOf(at(x), at(y), at(CROWN_TOP + 1)));
-            }
-        }
-    }
-    quarter.paint(lamp, boxOf(at(inner.high), at(inner.high), at(CROWN_TOP - 1)));
 }
 
 enum Window : ubyte {
@@ -363,18 +274,6 @@ void palaceQuarter(Turtle corner, Window window, ref const palace.Materials mate
     }
 }
 
-void crownAt(Turtle corner, Window window, ref const box.Palettes palettes) {
-    box.Palette palette = palettes.palettes.items[corner.probeHash(SitePart.face) % palettes.palettes.count];
-    final switch (window) {
-        case Window.above:
-            crownQuarter(upright(corner), palette, palettes.lamp);
-            break;
-        case Window.below:
-            crownFooting(upright(corner), palette);
-            break;
-    }
-}
-
 void standingAt(Turtle start, Lie lie, ref const Land land) {
     Upright at = uprightAt(start, lie);
     if (at.found == Found.some) {
@@ -382,7 +281,7 @@ void standingAt(Turtle start, Lie lie, ref const Land land) {
             if (isPalaceFace(quarter, land)) {
                 palaceQuarter(quarter, at.window, land.worlds.palace);
             } else if (isCrownFace(quarter, land)) {
-                crownAt(quarter, at.window, land.worlds.palettes);
+                layRing(quarter, ownHeights(at.window, quarter.edgeCells()).low, land.worlds.towers);
             }
         }
     }

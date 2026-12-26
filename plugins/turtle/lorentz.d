@@ -39,7 +39,7 @@ double[4] applied(ref const double[16] motion, double[4] point) {
     return made;
 }
 
-double minkowski(double[4] first, double[4] second) {
+pragma(inline, true) double minkowski(double[4] first, double[4] second) {
     return first[0] * second[0] + first[1] * second[1] + first[2] * second[2] - first[3] * second[3];
 }
 
@@ -67,7 +67,7 @@ double[16] boostAlong(Vec drift) {
     return boostTo(point);
 }
 
-double[4] pointAt(double x, double y, double z) {
+pragma(inline, true) double[4] pointAt(double x, double y, double z) {
     double scale = 1 / sqrt(1 - x * x - y * y - z * z);
     return [x * scale, y * scale, z * scale, scale];
 }

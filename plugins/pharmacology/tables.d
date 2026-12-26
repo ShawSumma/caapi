@@ -1,6 +1,7 @@
 module plugins.pharmacology.tables;
 
 import base.array : Array;
+import common.material : MaterialSet;
 import plugins.pharmacology.assay : ReagentTest;
 import plugins.pharmacology.breeding : Habits;
 import plugins.pharmacology.drips : DripRule;
@@ -21,4 +22,5 @@ struct PharmacologyTables {
     Grounds grounds;
     Array!ReagentTest tests;
     Array!DripRule dripRules;
+    MaterialSet tapped;
 }

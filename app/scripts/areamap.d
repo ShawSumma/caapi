@@ -26,7 +26,7 @@ import plugins.game.keys : Key, KeyStroke;
 import plugins.game.mapgraph : GridCell, MapGraph, cardOf, chipOf, choosePlace, graphOf, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, toggleLead, unmark;
 import plugins.game.maplayout : Picture, cardWidth, chipWidth, pictureOf;
 import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
-import plugins.game.marks : MOST_MARKS, keepMark, route, toggleMark;
+import plugins.game.marks : MOST_MARKS, START_MARK, keepMark, route, toggleMark;
 import plugins.game.ui : Act, Click, Screen, UiKind;
 import plugins.game.visited : Look, Path, Route, pathsOf;
 
@@ -58,16 +58,18 @@ void graphView(ref Script view) {
     }
 }
 
+enum uint FIRST_MADE = START_MARK + 1;
+enum uint SECOND_MADE = START_MARK + 2;
 enum string VIEW_MARK_NAME = "foot of the well";
 
 void markView(ref Script view) {
     graphView(view);
     if (!view.isFailed) {
         foreach (character; VIEW_MARK_NAME) {
-            view.game.marks.ptr[0].name.append(character);
+            view.game.marks.ptr[FIRST_MADE].name.append(character);
         }
-        view.game.areas.chosen = Maybe!Place.of(markPlace(0));
-        toggleLead(view.game, 0);
+        view.game.areas.chosen = Maybe!Place.of(markPlace(FIRST_MADE));
+        toggleLead(view.game, FIRST_MADE);
     }
 }
 
@@ -321,7 +323,7 @@ void view(ref Script world) {
 void showsCrossings(ref Script world, ref Hud hud) {
     MapGraph graph = graphOf(world.game);
     Drawn drawn = drawnOf(world, hud);
-    MaybeIndex!uint chip = chipOf(graph, 0);
+    MaybeIndex!uint chip = chipOf(graph, FIRST_MADE);
     bool marked = chip.exists && rowOfChip(graph, chip.value) == rowOf(graph.rows.slice(), areaOf(world.game, COPY_ROOM_AREA).value);
     world.claim(Topic.screens, "The map draws each crossing walked: between two cards as a line between the rows of its two places, leaving and entering each card at its edge and running through no other card, and between rooms of one card inside that card, from row to row in their indent; the way from the copy room back to the first place found, copy room, stacks, library, wild ground, stands out with nothing pressed; and a mark stands on the row of the place it was made in.", drawn.crossings == world.game.areas.crossings.length && drawn.ended == drawn.crossings && drawn.through == 0 && drawn.inside == 3 && drawn.ways == 3 && graph.way.length == 4 && marked, Measure.of("crossings walked", world.game.areas.crossings.length), Measure.of("lines drawn", drawn.crossings), Measure.of("inside one card", drawn.inside), Measure.of("ending on their rows", drawn.ended), Measure.of("segments through a card", drawn.through), Measure.of("lines of the way", drawn.ways), Measure.of("mark on the copy room's row", marked));
     graph.release();
@@ -336,7 +338,7 @@ void choosesByKeys(ref Script world, ref Controls controls) {
     bool down = chosenPlace(world) == placeNamed(world.game, STACKS_AREA);
     pressKey(world, controls, ACTIONS[Action.back].key);
     pressKey(world, controls, "Right");
-    bool toMark = chosenPlace(world) == markPlace(0);
+    bool toMark = chosenPlace(world) == markPlace(FIRST_MADE);
     pressKey(world, controls, "Left");
     bool back = chosenPlace(world) == placeNamed(world.game, COPY_ROOM_AREA);
     size_t reached = reachedByKeys(world, controls);
@@ -443,29 +445,29 @@ void marksByKeys(ref Script world) {
     bool opened = world.game.screen == Screen.map;
     pressKey(world, controls, MARK_HERE_KEY);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    bool first = world.game.marks.length == 1 && chosenPlace(world) == markPlace(0) && isMarkOnRow(world, 0) && spotOf(hud, markPlace(0)).exists;
+    bool first = world.game.marks.length == 2 && chosenPlace(world) == markPlace(FIRST_MADE) && isMarkOnRow(world, FIRST_MADE) && spotOf(hud, markPlace(FIRST_MADE)).exists;
     pressKey(world, controls, ACTIONS[Action.map].key);
     bool closed = world.game.screen == Screen.none;
     moveApart(world);
     pressKey(world, controls, ACTIONS[Action.map].key);
     pressKey(world, controls, MARK_HERE_KEY);
-    bool second = world.game.marks.length == 2 && chosenPlace(world) == markPlace(1) && isMarkOnRow(world, 1);
+    bool second = world.game.marks.length == 3 && chosenPlace(world) == markPlace(SECOND_MADE) && isMarkOnRow(world, SECOND_MADE);
     world.claim(Topic.screens, "The map is where marks are made: the map key opens it, space marks where the body stands, and the new mark appears at once on the row of the place it was made in and is the one chosen; made again after walking on, a second mark does the same.", opened && first && closed && second, Measure.of("marks", world.game.marks.length));
-    uint pressed = keysTo(world, controls, markPlace(0));
-    bool chose = chosenPlace(world) == markPlace(0);
+    uint pressed = keysTo(world, controls, markPlace(FIRST_MADE));
+    bool chose = chosenPlace(world) == markPlace(FIRST_MADE);
     pressKey(world, controls, ENTER_KEY);
-    bool led = world.game.led == MaybeIndex!uint.of(1) && world.game.route().exists && world.game.areas.target == Maybe!Place.of(markPlace(0));
+    bool led = world.game.leading == MaybeIndex!uint.of(FIRST_MADE) && world.game.route().exists && world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
     world.claim(Topic.navigation, "Enter on a chosen mark leads to it: the compass needle points at the mark and the way to its place is the one the map shows, both from one key.", chose && led, Measure.of("keys pressed to choose it", pressed), Measure.of("chosen", chose), Measure.of("led there", led));
     pressKey(world, controls, RENAME_KEY);
     bool naming = world.game.naming.exists;
     typeMarkName(world, KEYED_MARK_NAME);
     pressKey(world, controls, ENTER_KEY);
-    bool named = !world.game.naming.exists && world.game.marks.ptr[0].name.slice() == KEYED_MARK_NAME && world.game.screen == Screen.map;
-    bool shown = isShownNamed(world, hud, controls, 0);
-    world.claim(Topic.screens, "The rename key names the chosen mark: typed and kept with Enter, the map stays open and the mark's chip on its card shows the name.", naming && named && shown, Measure.of("name", world.game.marks.ptr[0].name.slice()), Measure.of("chip shows the name", shown));
-    keysTo(world, controls, markPlace(1));
+    bool named = !world.game.naming.exists && world.game.marks.ptr[FIRST_MADE].name.slice() == KEYED_MARK_NAME && world.game.screen == Screen.map;
+    bool shown = isShownNamed(world, hud, controls, FIRST_MADE);
+    world.claim(Topic.screens, "The rename key names the chosen mark: typed and kept with Enter, the map stays open and the mark's chip on its card shows the name.", naming && named && shown, Measure.of("name", world.game.marks.ptr[FIRST_MADE].name.slice()), Measure.of("chip shows the name", shown));
+    keysTo(world, controls, markPlace(SECOND_MADE));
     pressKey(world, controls, REMOVE_KEY);
-    bool removed = world.game.marks.length == 1 && world.game.marks.ptr[0].name.slice() == KEYED_MARK_NAME && world.game.led == MaybeIndex!uint.of(1);
+    bool removed = world.game.marks.length == 2 && world.game.marks.ptr[FIRST_MADE].name.slice() == KEYED_MARK_NAME && world.game.leading == MaybeIndex!uint.of(FIRST_MADE);
     world.claim(Topic.screens, "The remove key takes the chosen mark away: after one press the chosen one is gone and the other keeps its name and lead.", removed, Measure.of("marks after the press", world.game.marks.length));
     pressKey(world, controls, ACTIONS[Action.map].key);
     world.check(world.game.screen == Screen.none, "the map key did not close the map");
@@ -501,8 +503,8 @@ void renameTyped(ref Script world) {
     }
     typeKey(world, controls, ENTER_KEY, Maybe!char.init);
     const(char)[] name = "";
-    if (world.game.marks.length > 0) {
-        name = world.game.marks.ptr[0].name.slice();
+    if (world.game.marks.length > FIRST_MADE) {
+        name = world.game.marks.ptr[FIRST_MADE].name.slice();
     }
     world.claim(Topic.screens, "A key reaches the game with the character it types, the character first: on the map the map key, space and the rename key type nothing into a name; the rename key opens the chosen mark's name empty, the letters typed after it are the name, and Enter keeps it.", opened && typedFirst == 0 && name == TYPED_MARK_NAME && world.game.screen == Screen.map, Measure.of("name kept", name), Measure.of("characters in the name as it opened", typedFirst));
 }
@@ -607,24 +609,24 @@ void marksByMouse(ref Script world) {
     Hud hud;
     pressKey(world, controls, ACTIONS[Action.map].key);
     bool clicked = clickActing(world, hud, controls, &markHere, 0);
-    bool first = world.game.marks.length == 1 && chosenPlace(world) == markPlace(0) && isMarkOnRow(world, 0);
+    bool first = world.game.marks.length == 2 && chosenPlace(world) == markPlace(FIRST_MADE) && isMarkOnRow(world, FIRST_MADE);
     bool closed = clickClose(world, hud, controls);
     moveApart(world);
     pressKey(world, controls, ACTIONS[Action.map].key);
     clicked = clicked && clickActing(world, hud, controls, &markHere, 0);
-    bool second = world.game.marks.length == 2 && chosenPlace(world) == markPlace(1) && isMarkOnRow(world, 1);
-    world.claim(Topic.screens, "Marks are made by mouse on the map: a click on Add a mark here puts a mark on the row of the place the body is in and chooses it, and the close button closes the map.", clicked && first && closed && second, Measure.of("marks", world.game.marks.length));
-    bool chose = clickChosen(world, hud, controls, markPlace(0));
-    bool lead = clickActing(world, hud, controls, &toggleLead, 0);
-    bool led = world.game.led == MaybeIndex!uint.of(1) && world.game.areas.target == Maybe!Place.of(markPlace(0));
-    bool renamed = clickActing(world, hud, controls, &renameMark, 0) && world.game.naming.exists;
+    bool second = world.game.marks.length == 3 && chosenPlace(world) == markPlace(SECOND_MADE) && isMarkOnRow(world, SECOND_MADE);
+    world.claim(Topic.screens, "Marks are made by mouse on the map: a click on Mark where you stand puts a mark on the row of the place the body is in and chooses it, and the close button closes the map.", clicked && first && closed && second, Measure.of("marks", world.game.marks.length));
+    bool chose = clickChosen(world, hud, controls, markPlace(FIRST_MADE));
+    bool lead = clickActing(world, hud, controls, &toggleLead, FIRST_MADE);
+    bool led = world.game.leading == MaybeIndex!uint.of(FIRST_MADE) && world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
+    bool renamed = clickActing(world, hud, controls, &renameMark, FIRST_MADE) && world.game.naming.exists;
     typeMarkName(world, CLICKED_MARK_NAME);
     pressKey(world, controls, ENTER_KEY);
-    bool named = world.game.marks.ptr[0].name.slice() == CLICKED_MARK_NAME && isShownNamed(world, hud, controls, 0);
+    bool named = world.game.marks.ptr[FIRST_MADE].name.slice() == CLICKED_MARK_NAME && isShownNamed(world, hud, controls, FIRST_MADE);
     world.claim(Topic.screens, "A mark is chosen, led to and renamed by mouse: a click on its chip chooses it, its Show the way button leads the needle and shows the way, and its Rename button takes a typed name that the chip then shows.", chose && lead && led && renamed && named, Measure.of("chosen", chose), Measure.of("led", led), Measure.of("named", named));
-    bool other = clickChosen(world, hud, controls, markPlace(1));
-    bool removed = clickActing(world, hud, controls, &unmark, 1) && world.game.marks.length == 1 && world.game.marks.ptr[0].name.slice() == CLICKED_MARK_NAME;
-    world.claim(Topic.screens, "A mark is removed by mouse: a click on its remove button takes it away, and the other mark stays.", other && removed, Measure.of("marks", world.game.marks.length));
+    bool other = clickChosen(world, hud, controls, markPlace(SECOND_MADE));
+    bool removed = clickActing(world, hud, controls, &unmark, SECOND_MADE) && world.game.marks.length == 2 && world.game.marks.ptr[FIRST_MADE].name.slice() == CLICKED_MARK_NAME;
+    world.claim(Topic.screens, "A mark is deleted by mouse: a click on its delete button takes it away, and the other marks stay.", other && removed, Measure.of("marks", world.game.marks.length));
     world.check(clickClose(world, hud, controls), "the close button did not close the map");
     hud.release();
 }

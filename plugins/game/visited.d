@@ -9,10 +9,11 @@ import base.units : Time;
 import client.drawing : ScreenPoint;
 import plugins.game.areas : AREA_TOAST, AreaId, Place, PlaceKind, areaOfPlace, areaTitle, discoveryOf;
 import plugins.game.game : Game;
-import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LEAST_MAP_ZOOM, LINE_CAPACITY, Measures, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, ZOOM_STEP, faded, goalTitle;
+import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LEAST_MAP_ZOOM, LINE_CAPACITY, Measures, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, ZOOM_STEP, faded, markTitle;
 import plugins.game.mapabout : buildAbout, keysHint;
 import plugins.game.mapgraph : Card, GridCell, HERE_TAB, MapGraph, Row, RowCrossing, WAY_CAPACITY, areaPlace, choosePlace, graphOf, isOpened, markName, markPlace, placeCode, placeOfCode;
 import plugins.game.maplayout : CardLine, LineKind, MOST_INDENTS, Picture, STRIP_LABEL, Shape, Sizes, chipWidth, isMeeting, isOnWay, labelLeft, layStrip, overlapOf, pictureOf, shiftToShow, stripHeight;
+import plugins.game.marks : isStartMark;
 import plugins.game.ui : UiAction;
 import plugins.game.widgets : actOn, tooltip;
 
@@ -28,6 +29,7 @@ enum float CARD_RIM_SHADE = 0.5f;
 enum float TITLE_SHADE = 0.25f;
 enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
+enum string START_CHIP = "S";
 enum uint MOST_PATH_POINTS = 6;
 enum string NOTHING_YET = "No places yet. Places you reach are added here, with the ways between them.";
 
@@ -452,9 +454,11 @@ void drawChips(ref Hud hud, ref const Game game, ref const MapGraph graph, ref c
             char[LINE_CAPACITY] buffer;
             uint mark = graph.chips.ptr[chip];
             const(char)[] name = markName(game, mark);
-            const(char)[] label = printed(buffer[], "%u", mark + 1);
+            const(char)[] label = START_CHIP;
             if (picture.chips.ptr[chip].value.w > chipWidth(hud)) {
-                label = printed(buffer[], "%u %.*s", mark + 1, cast(int) name.length, name.ptr);
+                label = name;
+            } else if (!isStartMark(mark)) {
+                label = printed(buffer[], "%u", mark);
             }
             drawChip(hud, graph, clip, picture.chips.ptr[chip].value, mark, label);
         }
@@ -509,7 +513,7 @@ void markTooltip(ref Hud hud, ref const Game game) {
     Maybe!UiAction action = hud.actionAt();
     if (hud.pointing == Pointing.known && action.exists && action.value.act is &choosePlace && placeOfCode(action.value.index).kind == PlaceKind.mark) {
         char[LINE_CAPACITY] named;
-        tooltip(hud, goalTitle(game, placeOfCode(action.value.index).index + 1, named[]));
+        tooltip(hud, markTitle(game, placeOfCode(action.value.index).index, named[]));
     }
 }
 
