@@ -2,6 +2,7 @@ module app.scripts.sky;
 
 import core.stdc.math : asinhf, coshf, sinhf;
 import app.script : Script, degrees;
+import app.scripts.canopy : materialAt;
 import climb = app.scripts.climb;
 import app.scripts.grounds : VALLEY_GROUNDS, Valley, ensureRisingFrom, ensureValley, groundsAround, standInValley;
 import app.scripts.structure_climb : STRAIGHT_SCENE;
@@ -19,16 +20,14 @@ import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : RouteStop;
 import common.worldgen.horospheres : HorosphereId, ROOT, Rise, ensureHorosphereOver, ensureRise, ensureVertexClimate;
-import common.worldgen.structure : SiteFrame, forwarded, groundSite, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : SiteFrame, groundSite, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement;
 import contract.grounds : HorosphereForm;
-import contract.site : Turn;
+import contract.material : Material;
 import contract.tags : KindTag, tagNamed;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion, Point;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
-
-enum float LANDMARK_APART = 1.5f;
 
 enum float FLIGHT_VIEW_BACK = 1.6f;
 enum float FLIGHT_VIEW_RISE = 0.5f;
@@ -234,6 +233,15 @@ void aloft(ref Script view) {
     view.step();
 }
 
+void skyAt(float rise, double pitch)(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.mode(MovementMode.noclip);
+    noclip(view, rise, Key.jump);
+    view.look(degrees(0), degrees(pitch));
+    view.step();
+}
+
 enum double VALLEY_PITCH = -8;
 
 void valleyFloor(ref Script view) {
@@ -291,24 +299,6 @@ void backroomsTop(ref Script view) {
     view.step();
 }
 
-enum int BIG_TREE_EDGES = 1;
-enum float BIG_TREE_BACK = 1.0f;
-enum float BIG_TREE_RISE = 0.3f;
-enum double BIG_TREE_PITCH = -20;
-
-void bigtree(ref Script view) {
-    view.defaultWorld();
-    Graph* graph = &view.game.world.graph;
-    SiteFrame tree = forwarded(graph.view.turnSite(rootSite(graph.anchorSlot), Turn.right), BIG_TREE_EDGES);
-    Point!float foot = sitePlacement(tree, graph.layout) * Point!float.origin();
-    view.mode(MovementMode.noclip);
-    view.game.placeAt((*graph).ensureNormalized(Position(graph.idAt(tree.node), Motion!float.shiftTo(foot))), Length(0));
-    noclip(view, BIG_TREE_BACK, Key.back);
-    noclip(view, BIG_TREE_RISE, Key.jump);
-    view.look(degrees(0), degrees(BIG_TREE_PITCH));
-    view.step();
-}
-
 void cityAerial(ref Script view) {
     view.structure("city");
     view.mode(MovementMode.noclip);
@@ -345,12 +335,19 @@ void flight(ref Script view) {
     view.step();
 }
 
+enum float LANDSCAPE_CLEAR = 0.2f;
+enum uint MOST_LANDSCAPE_LIFTS = 20;
+
 void landscape(ref Script view) {
     view.mode(MovementMode.noclip);
     noclip(view, 2.0f, Key.forward);
-    view.look(degrees(0), degrees(-STRAIGHT_DOWN_DEGREES));
-    noclip(view, 0.7f, Key.forward);
-    view.look(degrees(0), degrees(STRAIGHT_DOWN_DEGREES + 25));
+    noclip(view, 0.7f, Key.jump);
+    uint lifts = 0;
+    while (lifts < MOST_LANDSCAPE_LIFTS && materialAt(view, view.game.world.cameraPosition) != Maybe!Material.of(Material.none)) {
+        noclip(view, LANDSCAPE_CLEAR, Key.jump);
+        lifts += 1;
+    }
+    view.look(degrees(0), degrees(25));
     view.step();
 }
 
@@ -458,32 +455,6 @@ void vaultsGallery(ref Script view) {
     view.structure("vaults");
     followRoute(view, Maybe!size_t.init);
     view.look(view.needWaypoint(1).yaw, degrees(VAULTS_GALLERY_PITCH));
-    view.step();
-}
-
-size_t landmarkStop(ref Script view, uint wanted) {
-    size_t stop = 1;
-    uint found = 0;
-    view.enterRoute(stop);
-    Maybe!RouteWaypoint next = view.routeWaypoint(stop + 1);
-    while (found < wanted && next.exists) {
-        if (next.value.horizontal.value > LANDMARK_APART) {
-            found += 1;
-        }
-        stop += 1;
-        view.enterRoute(stop);
-        next = view.routeWaypoint(stop + 1);
-    }
-    return stop;
-}
-
-void landmarkOf(uint wanted, double pitch = 30)(ref Script view) {
-    view.defaultWorld();
-    view.mode(MovementMode.noclip);
-    landmarkStop(view, wanted);
-    noclip(view, 0.9f, Key.jump);
-    noclip(view, 1.2f, Key.back);
-    view.look(degrees(0), degrees(pitch));
     view.step();
 }
 

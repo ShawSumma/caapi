@@ -3,11 +3,11 @@ module plugins.lattice.ways;
 import core.stdc.math : fabs;
 import contract.material : Material;
 import contract.site : Box, Cover, SitePart, Span;
-import plugins.lattice.regions : EdgeMemo, Laid, unitRoll;
+import plugins.lattice.regions : EdgeMemo, Laid;
 import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, keep, recalled, runThrough;
 import plugins.lattice.tendrils : layTendrils;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Region, Rule, WELL, leastWayShareOf, placeAt, shareOfWaysAt = wayShareAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, Tread, Turtle, WELL_TREADS, Winding, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, treadRhythm, waysFrom, wellTreadAt, wound;
+import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, Tread, Turtle, WELL_TREADS, Winding, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, roll, treadRhythm, waysFrom, wellTreadAt, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -271,7 +271,7 @@ bool isBendAt(ulong seed, int z, int top) {
 }
 
 bool isShootAt(ulong seed, int z, int top) {
-    return z >= WANDER_EVERY && z < top - WANDER_EVERY && !isBendAt(seed, z, top) && !isBendAt(seed, z + 1, top) && !isBendAt(seed, z + 2, top) && unitRoll(seed ^ cast(ulong) z, SHOOT_SALT) < SHOOT_ODDS;
+    return z >= WANDER_EVERY && z < top - WANDER_EVERY && !isBendAt(seed, z, top) && !isBendAt(seed, z + 1, top) && !isBendAt(seed, z + 2, top) && roll(seed ^ cast(ulong) z, SHOOT_SALT) < SHOOT_ODDS;
 }
 
 Box vineCellAt(int x, int y, int z, Winding winding) {
@@ -280,7 +280,7 @@ Box vineCellAt(int x, int y, int z, Winding winding) {
 
 int wanderAt(ulong seed, int z, int top) {
     int segment = z / WANDER_EVERY;
-    if (z < WANDER_EVERY || z >= top - WANDER_EVERY || !(unitRoll(seed ^ cast(ulong) segment, WANDER_SALT) < WANDER_ODDS)) {
+    if (z < WANDER_EVERY || z >= top - WANDER_EVERY || !(roll(seed ^ cast(ulong) segment, WANDER_SALT) < WANDER_ODDS)) {
         return 0;
     } else {
         return 1;

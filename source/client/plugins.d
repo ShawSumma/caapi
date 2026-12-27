@@ -19,7 +19,6 @@ enum size_t MESSAGE_CAPACITY = 256;
 enum size_t MOST_STRUCTURES = 64;
 enum size_t MOST_REFUSED = 16;
 enum size_t MOST_KINDS = 32;
-enum size_t MOST_LANDMARKS = 32;
 enum size_t MOST_FORMS = 32;
 enum size_t MOST_VOIDS = 32;
 enum size_t MOST_ROOM_RULES = 16;
@@ -229,7 +228,6 @@ struct Worlds {
     Registered!(Listed, MOST_STRUCTURES) structures;
     Registered!(Listed, MOST_STRUCTURES) scenes;
     Registered!(RisingKind, MOST_KINDS) kinds;
-    Registered!(World, MOST_LANDMARKS) landmarks;
     Registered!(Listed, MOST_REFUSED) refused;
     Registered!(NamedVoid, MOST_VOIDS) voids;
     Registered!(NamedRooms, MOST_ROOM_RULES) rooms;
@@ -305,7 +303,6 @@ struct Worlds {
         structures.dropRefused(order);
         scenes.dropRefused(order);
         kinds.dropRefused(order);
-        landmarks.dropRefused(order);
         voids.dropRefused(order);
         rooms.dropRefused(order);
         refused.dropRefused(order);
@@ -316,7 +313,6 @@ struct Worlds {
             host: &this,
             add: &add,
             addKind: &addKind,
-            addLandmark: &addLandmark,
             declare: &declare,
             addDebug: &addDebug,
             addForm: &addForm,
@@ -362,7 +358,6 @@ struct Worlds {
         scenes.sortByName();
         moveUntitledLast();
         kinds.sortByName();
-        landmarks.sortByName();
     }
 
     void enterLinked(const(Linked)[] linked) {
@@ -517,10 +512,6 @@ struct Worlds {
         }
     }
 
-    FoundWorld landmarkAt(uint index) const {
-        return FoundWorld(landmarks.items[index], states[landmarks.owners[index]]);
-    }
-
     const(void)* kindStateOf(uint index) const {
         return states[kinds.owners[index]];
     }
@@ -618,13 +609,6 @@ void addKind(const(Registry)* registry, string name, const(RisingKind)* kind) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (hasRoomFor(worlds.kinds, "rising kind", name)) {
         worlds.kinds.add(name, *kind, worlds.current());
-    }
-}
-
-void addLandmark(const(Registry)* registry, string name, World landmark) {
-    Worlds* worlds = cast(Worlds*) registry.host;
-    if (hasRoomFor(worlds.landmarks, "landmark", name)) {
-        worlds.landmarks.add(name, landmark, worlds.current());
     }
 }
 

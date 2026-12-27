@@ -5,7 +5,7 @@ import contract.material : Material;
 import contract.site : SitePart, Span;
 import plugins.ship.materials : Materials;
 import plugins.turtle.patch : Patch, patchOf;
-import plugins.turtle.turtle : FACE_CORNERS, Facing, SIDES, Side, Turtle, at, boxOf, cornersOf, facingOf, lowerOf, middleCell, mixed, probeFoot, rimBoxes, roll, upright, width;
+import plugins.turtle.turtle : FACE_CORNERS, Facing, SIDES, Side, Turtle, at, boxOf, cornersOf, facingOf, lowerOf, middleCell, mixed, probeFoot, quarterHash, rimBoxes, roll, upright, width;
 
 enum ulong TOWN_SALT = 0x544F_574E;
 enum ulong LANE_SALT = 0x4C41_4E45;
@@ -14,7 +14,7 @@ enum ulong LOT_SALT = 0x4C4F_5453;
 enum ulong KIND_SALT = 0x4B49_4E44;
 enum ulong SQUARE_SALT = 0x5351_5541;
 enum ulong POST_SALT = 0x504F_5354;
-enum double TOWN_ODDS = 0.75;
+enum double TOWN_ODDS = 0.95;
 enum double SQUARE_ODDS = 0.35;
 enum double POST_ODDS = 0.06;
 enum double LANE_HALF = 1.6;
@@ -24,12 +24,12 @@ enum int LANE_HEAD = 4;
 enum int MOST_QUARTER = 32;
 enum int SQUARE_WIDE = 4;
 enum uint LOT_TRIES = 24;
-enum uint MOST_HOUSES = 2;
+enum uint MOST_HOUSES = 4;
 enum int LEAST_LOT = 5;
 enum uint LOT_CHOICES = 4;
 enum int COURTYARD_LOT = 7;
 enum int TOWN_STORY = 4;
-enum uint MOST_TOWN_STORIES = 3;
+enum uint MOST_TOWN_STORIES = 2;
 enum int TOWN_DOOR = 3;
 enum uint LIT_ONE_IN = 2;
 enum int WALK_REACH = 8;
@@ -325,8 +325,8 @@ void towns(Turtle face, ref const Risen risen, ref const Materials materials) {
                     square(quarter, materials);
                     plan.take(Span(0, SQUARE_WIDE - 1), Span(0, SQUARE_WIDE - 1), Use.lane);
                 }
-                lots(quarter, plan, vertex ^ hash, materials);
-                posts(quarter, plan, vertex ^ hash, materials);
+                lots(quarter, plan, quarterHash(corner), materials);
+                posts(quarter, plan, quarterHash(corner), materials);
             }
         }
     }

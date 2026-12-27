@@ -25,8 +25,12 @@ kind channel {
 kind look {
     glow: color light "the light the air sends down, as a look straight up through its band gathers it; air with none is dark"
     strength: number 0.. = 1 "how many times that light it sends"
-    glows-from: number = -2 "the height over the ground its glowing band starts at"
-    glows-to: number = 8 "the height its glowing band ends at"
+    glows-from: number = -2 "the height over the ground the light it sends down on things starts at"
+    glows-to: number = 8 "the height that light ends at"
+    pressure: number 0.. = 1 "the air's pressure at the ground; its sky thins with height over a scale of this over the ground's gravity"
+    takes: color light "the share of each color its vapor takes out of a look straight up from the ground; along the ground a look passes more of it"
+    vapor-share: number 0.01..1 = 0.15 "how high the vapor reaches, as a share of the air that glows"
+    red-over-blue: number 1.. = 1 "how many times as high the red light of its glow reaches as the blue; above 1 the sky goes from its own color through a sunset to black on the way up"
 }
 `;
 enum string USER_OWNER = "user settings";

@@ -7,6 +7,10 @@
 const float LAND_NONE = 1e30;
 const uint LAND_PLANES = 8u;
 const float SKY_FARTHEST = 40.0;
+const uint SKY_STEPS = 12u;
+const float SKY_SPAN_LEAST = 3.0;
+const float SKY_SPAN_SCALES = 5.0;
+const float DEEPEST_LOOK = 0.9999999;
 const float OPEN_DEPTH = 1.5;
 const float GROUND_SHARE = 0.35;
 const float HIGH_SHARE = 0.3;
@@ -116,6 +120,47 @@ vec3 glow_along(vec3 air, vec4 band, float along, float rising) {
     return air * max(within, 0.0) / (band.y - band.x);
 }
 
+struct Looked {
+    vec3 seen;
+    vec3 crossed;
+};
+
+void look_through(uint plane, float along, float rising, float time, float width, inout Looked looked) {
+    float height = max(asinh(along * cosh(time) + rising * sinh(time)), 0.0);
+    vec3 reach = land_reaches[plane].rgb;
+    float vapor_scale = land_vapors[plane].w;
+    vec3 taken = land_vapors[plane].rgb * (exp(-height / vapor_scale) * width / vapor_scale);
+    looked.seen += land_airs[plane].rgb * exp(-(looked.crossed + 0.5 * taken)) * (exp(-height / reach) * width / reach);
+    looked.crossed += taken;
+}
+
+vec3 air_seen(uint plane, float along, float rising) {
+    Looked looked = Looked(vec3(0.0), vec3(0.0));
+    float lowest = 0.0;
+    bool grounded = along > 0.0 && -rising >= along;
+    if (along > 0.0 && rising < 0.0) {
+        lowest = min(atanh(min(min(-rising, along) / max(-rising, along), DEEPEST_LOOK)), SKY_FARTHEST);
+        for (uint index = SKY_STEPS; index > 0u; index--) {
+            float far_share = float(index) / float(SKY_STEPS);
+            float near_share = float(index - 1u) / float(SKY_STEPS);
+            float begins = lowest * (1.0 - far_share * far_share);
+            float ends = lowest * (1.0 - near_share * near_share);
+            look_through(plane, along, rising, 0.5 * (begins + ends), ends - begins, looked);
+        }
+    }
+    if (!grounded) {
+        float span = min(SKY_SPAN_LEAST + SKY_SPAN_SCALES * land_airs[plane].w, SKY_FARTHEST - lowest);
+        for (uint index = 0u; index < SKY_STEPS; index++) {
+            float near_share = float(index) / float(SKY_STEPS);
+            float far_share = float(index + 1u) / float(SKY_STEPS);
+            float begins = lowest + span * near_share * near_share;
+            float ends = lowest + span * far_share * far_share;
+            look_through(plane, along, rising, 0.5 * (begins + ends), ends - begins, looked);
+        }
+    }
+    return looked.seen;
+}
+
 vec3 overlapping(vec3 glow) {
     return pow(max(glow, vec3(0.0)), vec3(OVERLAP_POWER));
 }
@@ -130,7 +175,7 @@ vec3 sky_along(vec4 from, vec4 toward) {
         float along = minkowski(land_normals[plane], from);
         float rising = minkowski(land_normals[plane], toward);
         if (has_air(plane) && land_bands[plane].w > 0.0) {
-            sum += overlapping(land_bands[plane].w * glow_along(land_airs[plane].rgb, land_bands[plane], along, rising));
+            sum += overlapping(land_bands[plane].w * air_seen(plane, along, rising));
         }
         if (has_deep(plane) && land_deep_bands[plane].w > 0.0) {
             sum += overlapping(land_deep_bands[plane].w * glow_along(land_deeps[plane].rgb, land_deep_bands[plane], along, rising));

@@ -1,14 +1,14 @@
 module plugins.game.restart;
 
+import base.array : Array;
 import base.maybe : MaybeIndex;
 import common.character.controller : Footing;
 import client.growing : WorldStep, growthProblem, placeWorldStructure, worldgenAt;
 import client.plugins : Worlds;
-import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
-import plugins.game.finding : startAtSight;
+import plugins.game.destinations : Destination, listDestinations, startAtDestination;
 import plugins.game.game : Game;
 import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : PickKind, StartTitle, WorldPick;
@@ -17,14 +17,20 @@ StructureProblem placeStructure(ref Game game) {
     StructureProblem problem = placeWorldStructure(game.world.graph, game.plugins);
     if (problem.isPresent) {
         return problem;
-    } else if (game.placeAtSpawn() == Footing.airborne) {
-        return StructureProblem.toPlayer("This world has no ground at the starting place.");
     } else {
-        if (game.worlds.startAt.exists) {
-            startAtSight(game, game.worlds.startAt.value);
-            game.worlds.startAt = MaybeIndex!uint.init;
+        Footing footing = game.placeAtSpawn();
+        StructureProblem growth = growthProblem(game.world.graph);
+        if (growth.isPresent) {
+            return growth;
+        } else if (footing == Footing.airborne) {
+            return StructureProblem.toPlayer("This world has no ground at the starting place.");
+        } else {
+            if (game.worlds.startAt.exists) {
+                startAtDestination(game, game.worlds.startAt.value);
+                game.worlds.startAt = MaybeIndex!uint.init;
+            }
+            return growthProblem(game.world.graph);
         }
-        return growthProblem(game.world.graph);
     }
 }
 
@@ -51,9 +57,12 @@ void listStarts(ref Game game, uint world) {
     scratch.bindView();
     StructureProblem problem = placeWorldStructure(scratch, game.plugins);
     if (!problem.isPresent) {
-        foreach (index; 0 .. sightCount(scratch)) {
-            game.worlds.starts.append(StartTitle.of(sightAt(scratch, index).title, sightAt(scratch, index).kind));
+        Array!Destination list;
+        listDestinations(scratch, game.tables.areaKinds.slice(), list);
+        foreach (ref to; list.slice()) {
+            game.worlds.starts.append(StartTitle.of(to.title, to.groupTitle));
         }
+        list.release();
     }
     scratch.release();
 }

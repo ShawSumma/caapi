@@ -279,7 +279,7 @@ void show_face(Face face, uint material, uint vertex_index) {
         light = day + dark_light();
     } else {
         light = day * face_sky(face, place) + face_glow(face, place) + dark_light();
-        light *= 1.0 - CORNER_SHADE * float(face_closed(face, place));
+        light *= pow(1.0 - CORNER_SHADE * float(face_closed(face, place)), corner_power);
     }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     glowing += turned_glow(draw.lit.x);

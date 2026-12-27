@@ -13,7 +13,7 @@ import plugins.carve.carve : Cell3, Choice, Slab, emit;
 import plugins.carve.geometry : Folded, Point, QUARTER, Space, UPPER_COLUMN_REACH, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
 import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
-import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, probeTaken, signedKleinOf, unitOf, upright;
+import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, probeTaken, roll, signedKleinOf, upright;
 
 enum string LOOK = "vaults:look";
 
@@ -276,7 +276,7 @@ Side sideOn(ref const Place place, uint edge) {
 double drifted(ref const ulong[FACE_CORNERS] corners, ulong salt) {
     double total = 0;
     foreach (hash; corners) {
-        total += unitOf(hash, salt);
+        total += roll(hash, salt);
     }
     return clamped(0.5 + (total / FACE_CORNERS - 0.5) * STRETCH, 0.0, 1.0);
 }
@@ -291,10 +291,10 @@ uint pickOf(double share, size_t count) {
 }
 
 Wall wallOf(ulong edge, ref const Tuning tuning) {
-    double roll = unitOf(edge, DOOR_SALT);
-    if (roll < tuning.doorOdds) {
+    double rolled = roll(edge, DOOR_SALT);
+    if (rolled < tuning.doorOdds) {
         return Wall.door;
-    } else if (roll < tuning.arcadeOdds) {
+    } else if (rolled < tuning.arcadeOdds) {
         return Wall.arcade;
     } else {
         return Wall.closed;
@@ -322,7 +322,7 @@ Room roomOf(ref const Turtle[FACE_CORNERS] corners, ref const Space space, ref c
     if (drifted(hashes, SPIRE_SALT) > tuning.spireOdds) {
         room.spire = Spire.shikhara;
     }
-    double under = unitOf(hashes[0] ^ hashes[1], CRYPT_SALT);
+    double under = roll(hashes[0] ^ hashes[1], CRYPT_SALT);
     if (under < tuning.cryptOdds) {
         room.under = Under.crypt;
     } else if (under < tuning.cryptOdds + tuning.cisternOdds) {
@@ -365,7 +365,7 @@ uint stairEdgeOf(ref const Room room, ref const Turtle[FACE_CORNERS] corners) {
 }
 
 Passage passageOf(ulong edge, ref const Tuning tuning) {
-    if (unitOf(edge, PASSAGE_SALT) < tuning.passageOdds) {
+    if (roll(edge, PASSAGE_SALT) < tuning.passageOdds) {
         return Passage.open;
     } else {
         return Passage.closed;

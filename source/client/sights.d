@@ -41,6 +41,7 @@ struct Arrived {
     Position toward;
     Site column;
     float height = 0;
+    HorosphereId over;
 }
 
 struct Probed {
@@ -189,7 +190,7 @@ Position ensureSpot(ref Graph graph, SiteFrame site, Spot spot) {
 
 Arrived ensureArrived(ref Graph graph, ref const Sighting seen) {
     SiteFrame site = frameOf(seen.site);
-    return Arrived(ensureSpot(graph, site, seen.stand), ensureSpot(graph, site, seen.toward), seen.site);
+    return Arrived(ensureSpot(graph, site, seen.stand), ensureSpot(graph, site, seen.toward), seen.site, seen.stand.z);
 }
 
 Arrived ensureBeside(ref Graph graph, SiteFrame corner, HorosphereId over, Arrival arrival, ref const Sighting seen) {
@@ -200,9 +201,9 @@ Arrived ensureBeside(ref Graph graph, SiteFrame corner, HorosphereId over, Arriv
     final switch (arrival) {
         case Arrival.beside:
         case Arrival.upon:
-            return Arrived(ensureSpot(graph, up, stand), ensureSpot(graph, up, toward), siteOf(up), stand.z);
+            return Arrived(ensureSpot(graph, up, stand), ensureSpot(graph, up, toward), siteOf(up), stand.z, over);
         case Arrival.below:
-            return Arrived(ensureSpot(graph, up, toward), ensureSpot(graph, up, toward), siteOf(up), stand.z);
+            return Arrived(ensureSpot(graph, up, toward), ensureSpot(graph, up, toward), siteOf(up), stand.z, over);
     }
 }
 
@@ -328,6 +329,54 @@ Probed probeSight(ref Graph graph, uint index, Arrival arrival) {
             break;
     }
     return probed;
+}
+
+void searchArrivals(alias isDone)(ref Graph graph, uint index, Arrival arrival, uint most) {
+    StructureHost* host = worldHost(graph);
+    host.builder.graph = &graph;
+    KeptSight* kept = &host.sights.ptr[index];
+    final switch (kept.declared.kind) {
+        case SightKind.place:
+            isDone(ensureArrived(graph, kept.declared.at));
+            break;
+        case SightKind.ground:
+            Probed probed;
+            if (arrival == Arrival.beside && !kept.declared.over.exists) {
+                uint standing = 0;
+                bool isDoneBeside(SiteFrame corner) {
+                    if (graph.view.ensureRisingTag(siteOf(corner), ROOT) != kept.declared.ground) {
+                        return false;
+                    } else {
+                        standing += 1;
+                        return isDone(ensureBeside(graph, corner, ROOT, arrival, kept.declared.at)) || standing == most;
+                    }
+                }
+                firstCorner!isDoneBeside(graph, rootSite(graph.anchorSlot), MOST_SOUGHT_CORNERS);
+            } else {
+                probed = probeSight(graph, index, arrival);
+            }
+            if (probed.found.exists) {
+                bool isDoneAt(SiteFrame corner) {
+                    return isDone(ensureBeside(graph, corner, probed.found.value.over, arrival, kept.declared.at));
+                }
+                firstCorner!isDoneAt(graph, graph.view.turnSite(frameOf(probed.found.value.column), Turn.pitchDown), most);
+            }
+            break;
+        case SightKind.sought:
+            uint matches = 0;
+            bool isDoneSeen(SiteFrame corner) {
+                Sighting seen;
+                if (!probeRule(host, *kept, corner, seen)) {
+                    return false;
+                } else {
+                    matches += 1;
+                    ensureGrownAlong(graph, seen);
+                    return isDone(ensureArrived(graph, seen)) || matches == most;
+                }
+            }
+            firstCorner!isDoneSeen(graph, rootSite(graph.anchorSlot), MOST_SOUGHT_CORNERS);
+            break;
+    }
 }
 
 struct NearestBlock {

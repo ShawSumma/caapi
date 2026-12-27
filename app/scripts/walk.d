@@ -9,7 +9,7 @@ import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
 import client.camera : Camera;
-import client.sights : nearestBlock, sightNamed;
+import client.sights : nearestBlock;
 import common.character.controller : Footing, MovementMode, perpendicularTo;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
@@ -21,7 +21,7 @@ import contract.material : Material;
 import contract.site : Turn;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Point, Shift = Motion;
-import plugins.game.finding : startAtSight;
+import plugins.game.destinations : destinationTitled, startAtDestination;
 import plugins.game.keys : Key;
 
 void snapToCell(ref Script world) {
@@ -231,10 +231,10 @@ TreadSeen treadIn(ref Script world, SiteFrame up, Material stair, int z) {
 }
 
 void goToSight(ref Script world, const(char)[] title) {
-    MaybeIndex!uint index = sightNamed(world.game.world.graph, title);
-    world.check(index.exists, "the world declares no place called %.*s", cast(int) title.length, title.ptr);
+    MaybeIndex!uint index = world.game.destinationTitled(title);
+    world.check(index.exists, "the world lists no place called %.*s", cast(int) title.length, title.ptr);
     if (index.exists) {
-        startAtSight(world.game, index.value);
+        world.check(startAtDestination(world.game, index.value), "%.*s is listed but not found", cast(int) title.length, title.ptr);
     }
 }
 

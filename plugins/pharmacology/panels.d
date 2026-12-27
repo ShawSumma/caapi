@@ -23,7 +23,7 @@ import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
 import plugins.game.itemscreen : CRAFT_COLUMNS, buildQueue, buildRecipes, recipeTooltip;
 import plugins.game.names : NAME_CAPACITY, displayName, itemName, materialName;
 import plugins.game.naming : NameOwner;
-import plugins.game.overlays : EFFECT_COLUMNS, Effect, effectLabel, effectsOf, targetLines;
+import plugins.game.overlays : EFFECT_COLUMNS, Effect, climbText, effectLabel, effectsOf, targetLines;
 import plugins.game.ui : Act, UiAction, UiKind;
 import plugins.game.widgets : Choice, TOLD_CAPACITY, WINDOW_COLUMNS, barRow, buttonRow, centered, choiceGrid, foldRow, foldingOf, frame, heading, markOf, typedName;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
@@ -413,14 +413,17 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
             effect = ASSAY_HINT;
         }
         const(char)[] carry = printed(carryBuffer[], "%.*s Pick up", cast(int) mine.length, mine.ptr);
+        char[LINE_CAPACITY] climbBuffer;
+        const(char)[] climbing = climbText(game, controls, climbBuffer[]);
         float w = hud.panelWidth(hud.columns(TARGET_COLUMNS));
-        uint rows = hud.linesIn(name, w) + hud.linesIn(growth, w) + hud.linesIn(effect, w) + hud.linesIn(carry, w);
+        uint rows = hud.linesIn(name, w) + hud.linesIn(climbing, w) + hud.linesIn(growth, w) + hud.linesIn(effect, w) + hud.linesIn(carry, w);
         Panel panel = hud.openPanel(Anchor.topRight, hud.columns(TARGET_COLUMNS), rows + 1 + plotRows);
         hud.row(panel, name, WHITE);
         if (panel.takes(1)) {
             geneStrip(hud, panel.x, panel.y, hud.atlas.lineHeight / 2, reading.genes);
             panel.advance();
         }
+        hud.row(panel, climbing, WHITE);
         hud.row(panel, growth, CYAN);
         hud.row(panel, effect, DIM);
         hud.row(panel, carry, DIM);
@@ -789,7 +792,7 @@ void heldRows(ref Hud hud, ref const Game game, ref Panel panel) {
     heading(hud, panel, "In your body");
     uint shown = 0;
     foreach (held; 0 .. body.body.count) {
-        if (totalOf(body.body.species[held]) >= TRACE_SHOWN.value) {
+        if (totalOf(body.body.species.ptr[held]) >= TRACE_SHOWN.value) {
             heldRow(hud, panel, body, cast(uint) held);
             shown += 1;
         }
@@ -819,7 +822,7 @@ void heldRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint held) {
         char[LINE_CAPACITY] buffer;
         char[LINE_CAPACITY] briefBuffer;
         RowParts parts = rowPartsOf(hud, panel);
-        const(Species)* species = &body.body.species[held];
+        const(Species)* species = &body.body.species.ptr[held];
         Molecule molecule = species.molecule;
         float total = totalOf(*species);
         float half = LN_TWO / clearanceOf(molecule).value;
@@ -873,7 +876,7 @@ void receptorRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint index
         pocketGlyph(hud, parts.glyph, panel.y, cell, receptor.pocket);
         MaybeIndex!uint main = mainHeld(body, index);
         if (main.exists) {
-            Molecule molecule = body.body.species[main.value].molecule;
+            Molecule molecule = body.body.species.ptr[main.value].molecule;
             Run run = ran(receptor.pocket, molecule.rotated(bindingOf(receptor.pocket, molecule).pose));
             foreach (spot; 0 .. GRID_CELLS) {
                 if (run.isRewritten(cast(uint) spot)) {
@@ -885,8 +888,8 @@ void receptorRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint index
         hud.rect(parts.bar, panel.y, parts.barWide, line, faded(WHITE, BAR_BACK_SHARE));
         float filled = 0;
         foreach (held; 0 .. body.body.count) {
-            float share = body.bound.ptr[index][held].value;
-            hud.rect(parts.bar + filled, panel.y, parts.barWide * share, line - strip, speciesColor(body.body.species[held].molecule));
+            float share = body.boundOf(index, held).value;
+            hud.rect(parts.bar + filled, panel.y, parts.barWide * share, line - strip, speciesColor(body.body.species.ptr[held].molecule));
             filled += parts.barWide * share;
         }
         hud.rect(parts.bar, panel.y + line - strip, parts.barWide * clamped(fabsf(body.activity.ptr[index].value), 0.0f, 1.0f), strip, GOLD);
@@ -1274,8 +1277,8 @@ MaybeIndex!uint mainHeld(const(Organism)* body, uint receptor) {
     MaybeIndex!uint main;
     float most = 0;
     foreach (held; 0 .. body.body.count) {
-        if (body.bound.ptr[receptor][held].value > most) {
-            most = body.bound.ptr[receptor][held].value;
+        if (body.boundOf(receptor, held).value > most) {
+            most = body.boundOf(receptor, held).value;
             main = MaybeIndex!uint.of(held);
         }
     }

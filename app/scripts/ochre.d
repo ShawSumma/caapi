@@ -372,6 +372,7 @@ void moonRings(ref Script world) {
 immutable float[6] KICK_SEARCH_HEIGHTS = [1.2f, 1.5f, 1.8f, 2.1f, 2.4f, 2.7f];
 enum float KICK_REACH = 4;
 enum uint KICK_MOST_SETTLE_SECONDS = 60;
+enum uint KICK_FRAME_RINGS = 2;
 
 void ochreKickFrame(ref Script world) {
     MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
@@ -394,7 +395,7 @@ void ochreKickFrame(ref Script world) {
             tower.at = wall.value;
             foreach (probe; KICK_SEARCH_HEIGHTS) {
                 if (!frame.exists) {
-                    frame = nearestAtHeight(world, tower, probe, "ship:roof-chest", 1);
+                    frame = nearestAtHeight(world, tower, probe, "ship:roof-chest", KICK_FRAME_RINGS);
                 }
             }
         }
@@ -408,6 +409,30 @@ void ochreKickFrame(ref Script world) {
         held = world.game.chests.ptr[chestAt(world.game, spot).value].held.countOf(world.game.named("ship:kick-frame"));
     }
     world.claim(Topic.structures, "Kick-frames lie in chests on the roofs of Ochre's towers: over the nearest tower, one is found more than an edge over the ground plane.", held == 1 && height > 1, Measure.of("searched for a tower this far", KICK_REACH), Measure.of("kick-frames in the chest", held), Measure.of("its height in edges", height));
+}
+
+enum uint GLIDERS_MADE = 2;
+enum string MAKE_KICK_FRAME = "ship:make-kick-frame";
+enum string STRAP_GLIDER = "ship:strap-glider";
+
+void glidersMade(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    anvilBeside(world);
+    world.game.rules = Rules.survival;
+    world.game.inventory = Inventory.init;
+    world.game.store(Stack(world.game.named("base:wood-planks"), 9 * GLIDERS_MADE));
+    world.game.store(Stack(world.game.named("game:iron-bar"), 3 * GLIDERS_MADE));
+    world.game.store(Stack(world.game.named("base:carpet"), 3 * GLIDERS_MADE));
+    uint queued = 0;
+    foreach (_; 0 .. GLIDERS_MADE) {
+        if (world.game.craft(world.game.recipeNamed(STRAP_GLIDER))) {
+            queued += 1;
+        }
+        world.wait(secondsOf(world, MAKE_KICK_FRAME) + secondsOf(world, STRAP_GLIDER) + AURORA_SLACK_SECONDS);
+    }
+    uint gliders = world.game.inventory.countOf(world.game.named("game:glider"));
+    world.claim(Topic.crafting, "A glider can be made as often as its materials allow, with no moon walked on: at an anvil planks and iron bars make a kick-frame, and carpet makes that into a glider.", queued == GLIDERS_MADE && gliders == GLIDERS_MADE, Measure.of("gliders asked for and queued", queued), Measure.of("gliders held", gliders));
 }
 
 enum uint BLOOM_RINGS = 4;

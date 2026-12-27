@@ -2,16 +2,7 @@
 
 Written by `caapi-headless wiki` (caapi 0.0.3) from a run of the behavior tests. Each statement in bold is a law that a test checked in that run, and the table under it holds what the run measured. Lengths are in units of the curvature radius of the space, and times are in seconds.
 
-**NOT VERIFIED.** 3 of 872 checks failed, and 4 of 544 tests failed. A test stops at its first failure, so the laws it would have checked after that are missing from this page.
-
-## Failed in this run
-
-| Test | What failed |
-| --- | --- |
-| `canopy/root-island` | claim failed at /home/shaws/code/caapi/app/scripts/canopy.d:380: The canopy's first island hangs round the great tree's trunk: the body stands on the island, and under it the trunk goes on down toward the ground. (cells of trunk under it 8; lift 0; a .oodddddddddddddddwwhh.; b ddddddddddddddddddddd..; c ddddddddddddddddddddd.o; d ...ddddddddddddddddo.oo; e ....ddddddhhdddddd.....; core at top -5 base:sandstone; core at top -2 base:dirt; core at top base:lush-grass; core over top base:oak-log; vine low base:hangvine; vine high base:hangvine; vine top base:hangvine; open cells between the island and the ground beside the trunk 7) |
-| `canopy/from-start` | the walk from the start did not reach the canopy's vine (0.4358 away after 6000 steps) |
-| `canopy/ways` | claim failed at /home/shaws/code/caapi/app/scripts/canopy.d:264: A rope bridge joins two of the canopy's islands: a body walks over it from one to the other. (blocks from the far island's middle at first 38.1646; at the end 32.2147; steps 2400; stands on at the end base:oak-log) |
-| `canopy/trunk-climb` | claim failed at /home/shaws/code/caapi/app/scripts/canopy.d:468: A vine hangs beside the great tree's trunk from the canopy's first island to the ground: a body that holds it climbs up through the island and steps off onto it. (blocks short of the island's top 25.9843; holds 1; altitude 0.0853081; stands on engine:air) |
+All 771 laws held, in 905 checks.
 
 ## Map
 
@@ -91,28 +82,28 @@ flowchart LR
 | System | Laws | Acts on | Acted on by |
 | --- | --- | --- | --- |
 | [Space](#space) | 6 | [Movement](#movement) |  |
-| [Ground and gravity](#ground-and-gravity) | 30 | [Mining and placing](#mining-and-placing), [Plants](#plants), [The body](#the-body), [Clones](#clones) | [Built worlds](#built-worlds), [Clones](#clones) |
+| [Ground and gravity](#ground-and-gravity) | 31 | [Mining and placing](#mining-and-placing), [Plants](#plants), [The body](#the-body), [Clones](#clones) | [Built worlds](#built-worlds), [Clones](#clones) |
 | [Movement](#movement) | 27 | [The loaded world](#the-loaded-world) | [Space](#space), [Air](#air), [Perception](#perception) |
 | [The loaded world](#the-loaded-world) | 15 | [Signals](#signals) | [Movement](#movement), [Saves](#saves) |
-| [Built worlds](#built-worlds) | 207 | [Ground and gravity](#ground-and-gravity), [Crafting](#crafting), [Plants](#plants), [Compounds](#compounds), [The body](#the-body), [Clones](#clones), [Signals](#signals) |  |
+| [Built worlds](#built-worlds) | 228 | [Ground and gravity](#ground-and-gravity), [Crafting](#crafting), [Plants](#plants), [Compounds](#compounds), [The body](#the-body), [Clones](#clones), [Signals](#signals) |  |
 | [Climate and terrain](#climate-and-terrain) | 8 | [Plants](#plants) |  |
-| [Air](#air) | 14 | [Movement](#movement), [Plants](#plants), [Compounds](#compounds), [The body](#the-body) |  |
-| [Mining and placing](#mining-and-placing) | 22 |  | [Ground and gravity](#ground-and-gravity), [Saves](#saves), [Clones](#clones) |
-| [Crafting](#crafting) | 42 | [Saves](#saves) | [Built worlds](#built-worlds), [Saves](#saves) |
+| [Air](#air) | 16 | [Movement](#movement), [Plants](#plants), [Compounds](#compounds), [The body](#the-body) |  |
+| [Mining and placing](#mining-and-placing) | 15 |  | [Ground and gravity](#ground-and-gravity), [Saves](#saves), [Clones](#clones) |
+| [Crafting](#crafting) | 43 | [Saves](#saves) | [Built worlds](#built-worlds), [Saves](#saves) |
 | [Learning](#learning) | 14 |  | [Finding the way](#finding-the-way), [Saves](#saves) |
 | [Plants](#plants) | 38 | [Compounds](#compounds), [The body](#the-body), [Clones](#clones) | [Ground and gravity](#ground-and-gravity), [Built worlds](#built-worlds), [Climate and terrain](#climate-and-terrain), [Air](#air), [The body](#the-body), [Clones](#clones) |
 | [Breeding](#breeding) | 4 | [The body](#the-body) |  |
 | [Compounds](#compounds) | 15 | [The body](#the-body) | [Built worlds](#built-worlds), [Air](#air), [Plants](#plants) |
 | [The body](#the-body) | 35 | [Plants](#plants), [Perception](#perception), [Clones](#clones) | [Ground and gravity](#ground-and-gravity), [Built worlds](#built-worlds), [Air](#air), [Plants](#plants), [Breeding](#breeding), [Compounds](#compounds), [Signals](#signals) |
-| [Perception](#perception) | 27 | [Movement](#movement) | [The body](#the-body) |
-| [Finding the way](#finding-the-way) | 64 | [Learning](#learning), [Saves](#saves) | [Saves](#saves) |
+| [Perception](#perception) | 23 | [Movement](#movement) | [The body](#the-body) |
+| [Finding the way](#finding-the-way) | 66 | [Learning](#learning), [Saves](#saves) | [Saves](#saves) |
 | [Saves](#saves) | 38 | [The loaded world](#the-loaded-world), [Mining and placing](#mining-and-placing), [Crafting](#crafting), [Learning](#learning), [Finding the way](#finding-the-way), [Screens](#screens), [Clones](#clones), [Signals](#signals), [Pipes](#pipes) | [Crafting](#crafting), [Finding the way](#finding-the-way) |
-| [Screens](#screens) | 70 |  | [Saves](#saves) |
+| [Screens](#screens) | 69 |  | [Saves](#saves) |
 | [Mods](#mods) | 4 |  |  |
 | [Falling and the void](#falling-and-the-void) | 5 |  |  |
 | [Clones](#clones) | 31 | [Ground and gravity](#ground-and-gravity), [Mining and placing](#mining-and-placing), [Plants](#plants) | [Ground and gravity](#ground-and-gravity), [Built worlds](#built-worlds), [Plants](#plants), [The body](#the-body), [Saves](#saves), [Signals](#signals) |
-| [Signals](#signals) | 25 | [The body](#the-body), [Clones](#clones), [Pipes](#pipes) | [The loaded world](#the-loaded-world), [Built worlds](#built-worlds), [Saves](#saves) |
-| [Pipes](#pipes) | 7 |  | [Saves](#saves), [Signals](#signals) |
+| [Signals](#signals) | 32 | [The body](#the-body), [Clones](#clones), [Pipes](#pipes) | [The loaded world](#the-loaded-world), [Built worlds](#built-worlds), [Saves](#saves) |
+| [Pipes](#pipes) | 8 |  | [Saves](#saves), [Signals](#signals) |
 
 ## Places
 
@@ -143,10 +134,10 @@ flowchart LR
     risenWilds -.->|walked in stair| flatGround
     flatGround -.->|walked in stair| risenBackrooms
     risenBackrooms -.->|walked in stair| flatGround
-    sinkholeRim -->|walked| caves
+    sinkholeRim -.->|walked in descent| caves
     wellMouth -->|walked| voidLattice
     voidLattice -->|walked| wellMouth
-    caves -->|fell| underRock
+    caves -.->|fell in descent| underRock
     flatGround -.->|walked in risenvaults| risenVaults
     trunkFoot -.->|walked in ship| trunk
     trunk -.->|walked in ship| shipPivot
@@ -164,10 +155,10 @@ flowchart LR
 | risen wild ground | flat ground under a risen one | walked | stair | `structure/tripwild` |
 | flat ground under a risen one | risen backrooms | walked | stair | `structure/triprooms` |
 | risen backrooms | flat ground under a risen one | walked | stair | `structure/triprooms` |
-| the rim of the sinkhole | the caves | walked | worlds | `structure/sinkhole` |
+| the rim of the sinkhole | the caves | walked | descent | `structure/sinkhole` |
 | a well's mouth near where Worlds starts | the foot of a well's trunk in the void | walked | worlds | `worlds/void-way` |
 | the foot of a well's trunk in the void | a well's mouth near where Worlds starts | walked | worlds | `worlds/void-way` |
-| the caves | where the rock ends | fell | worlds | `structure/forcedroute` |
+| the caves | where the rock ends | fell | descent | `structure/forcedroute` |
 | flat ground under a risen one | risen vaults | walked | risenvaults | `structure/hiddenvaultsclimb` |
 | the ground at the trunk door | up the trunk | walked | ship | `ship/connected` |
 | up the trunk | a hinge of the Ship | walked | ship | `ship/connected` |
@@ -190,8 +181,8 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `demo/growth` | 2 | 115 | 13 | 8.846 |
 | `demo/growth` | 3 | 927 | 115 | 8.061 |
-| `demo/growth` | 4 | 5128 | 927 | 5.532 |
-| `demo/growth` | 5 | 14805 | 5128 | 2.887 |
+| `demo/growth` | 4 | 5146 | 927 | 5.551 |
+| `demo/growth` | 5 | 14842 | 5146 | 2.884 |
 
 **A walk of five equal legs with a right turn after each ends where it began. In flat space it would take four.**
 
@@ -209,7 +200,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | farthest thing ranged | what it read there | largest miss against the prediction |
 | --- | --- | --- | --- |
-| `systems/sky` | 0.4014 | 0.3805 | 0 |
+| `systems/sky` | 0.08532 | 0.08497 | 0 |
 
 **Its reading has an end: things twelve and twenty-four units off read the same, just under one, however far they are.**
 
@@ -244,21 +235,21 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | `structure/triprooms` | 0.0933 | 2.114 |
 | `structure/tripstacked` | 0.09296 | 2.174 |
 | `structure/tripcities` | 0.09296 | 1.939 |
-| `structure/tripwildwild` | 0.09296 | 2.279 |
-| `structure/triphall` | 0.07137 | 2.038 |
-| `structure/triphallwild` | 0.08848 | 2.391 |
-| `structure/triphallcity` | 0.06989 | 2.169 |
-| `structure/trippaired` | 0.07897 | 2.174 |
-| `structure/trippairedwild` | 0.09296 | 2.279 |
-| `structure/triphallcitywild` | 0.1165 | 2.261 |
+| `structure/tripwildwild` | 0.0933 | 2.219 |
+| `structure/tripspiral` | 0.1276 | 2.18 |
+| `structure/triphall` | 0.08845 | 2.039 |
+| `structure/triphallwild` | 0.08859 | 2.273 |
+| `structure/triphallcity` | 0.09424 | 2.104 |
+| `structure/trippaired` | 0.06787 | 2.114 |
+| `structure/trippairedwild` | 0.0933 | 2.219 |
 
-15 more checks of this law held. `caapi-headless claims` lists every check.
+16 more checks of this law held. `caapi-headless claims` lists every check.
 
 **The pull in the hanging maze is straight down onto its paths everywhere, at the feet and over the head.**
 
 | Test | least cosine of the pull with straight down |
 | --- | --- |
-| `structure/maze` | 1 |
+| `structure/maze` | 0.9965 |
 
 **The Ship's weight never cuts: all the way from the ground to a hinge it changes by less than a fiftieth of a gravity from one step to the next.**
 
@@ -310,6 +301,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `zones/wall` | 0.3386 | 1.143 |
 
+**A body gets used to the weight it stands under, and another weight is still new to it.**
+
+| Test | used to 1.4 after ten minutes | used to 1.8 |
+| --- | --- | --- |
+| `zones/conditioning` | 0.7147 | 0 |
+
 **The assembly deck's track builds that sooner than a bare deck does.**
 
 | Test | share of what was left gained on bare floor | on the track |
@@ -358,7 +355,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `tilt/unloaded-stone` | 16.3 | 1 | 0.2913 | 1 |
 
-**Every zone of the Ship spins: its cabins, hinges, cables and trunk declare their down as spinning, so turning fast there turns the stomach.**
+**Every zone of the Ship spins: its cabins, hinges, cables and trunk declare their down as spinning.**
 
 | Test | spinning zones | still zones |
 | --- | --- | --- |
@@ -396,7 +393,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | seconds for granite at first | ten minutes on |
 | --- | --- | --- |
-| `zones/conditioning` | 3.747 | 3.212 |
+| `zones/conditioning` | 3.747 | 3.214 |
 
 [Clones](#clones): **A spool says what weight its recording was made at.**
 
@@ -599,11 +596,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 ### Movement: acts on
 
-[The loaded world](#the-loaded-world): **Flying far and fast over Worlds, the body holds its height and there is always ground loaded below it.**
+[The loaded world](#the-loaded-world): **Flying far and fast over Worlds, there is always ground loaded below the body, and it holds its height wherever nothing it passes bends the pull.**
 
-| Test | legs flown | each this long |
-| --- | --- | --- |
-| `live/far` | 8 | 4 |
+| Test | legs flown | of them with the pull straight down | each this long |
+| --- | --- | --- | --- |
+| `live/far` | 8 | 6 | 4 |
 
 [The loaded world](#the-loaded-world): **Flying, and then noclipping, the world keeps up: every second the body covers nearly its full speed, and the chunks right around it are never missing.**
 
@@ -641,7 +638,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | chunks | cells in open light | in shade | with no daylight | lit by glowing blocks | cells lit otherwise |
 | --- | --- | --- | --- | --- | --- | --- |
-| `light/order` | 551 | 32390 | 9975 | 909763 | 69527 | 0 |
+| `light/order` | 551 | 30711 | 3159 | 918258 | 121875 | 0 |
 
 **A glowing block lights the air around it, a step less a block away, and breaking it takes the light away again; an empty cell walled in on every side has no daylight, and opening it lets the same daylight back.**
 
@@ -653,13 +650,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | chunks | cells in open light | in shade | with no daylight | lit by glowing blocks | chunks with all around them known | found again | cells lit otherwise |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `light/streamed` | 13939 | 2218492 | 92455 | 21775645 | 1622083 | 1810 | 1810 | 0 |
+| `light/streamed` | 13099 | 2126131 | 17280 | 20491661 | 1744010 | 1758 | 1758 | 0 |
 
 **A rock afloat in the open void is lit on every side: few of its faces have less than half the daylight level of open air beside them.**
 
 | Test | faces of rock beside open air | daylight level in open air | mean level beside a face | faces under half of open | faces whose surroundings are not loaded |
 | --- | --- | --- | --- | --- | --- |
-| `light/rocks` | 3132 | 19 | 17.25 | 0 | 14180 |
+| `light/rocks` | 3822 | 19 | 16.75 | 7 | 13453 |
 
 **Daylight falls straight down: the floor of a shaft one block wide has the daylight of open ground, and a block laid over its mouth shuts the light out.**
 
@@ -683,18 +680,18 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | walked |
 | --- | --- |
-| `mesh/shapes` | 0.2239 |
+| `mesh/shapes` | 0.2673 |
 
 **However far the player flies, cells are drawn where they are.**
 
 | Test | flown | largest offset |
 | --- | --- | --- |
-| `live/drift` | 1 | 9.872e-05 |
-| `live/drift` | 2 | 0.0003075 |
-| `live/drift` | 3 | 0.000217 |
-| `live/drift` | 4 | 0.000236 |
-| `live/drift` | 5 | 0.0001827 |
-| `live/drift` | 6 | 0.0001462 |
+| `live/drift` | 1 | 0.0001516 |
+| `live/drift` | 2 | 0.0003667 |
+| `live/drift` | 3 | 0 |
+| `live/drift` | 4 | 5.331e-05 |
+| `live/drift` | 5 | 0.0001466 |
+| `live/drift` | 6 | 0 |
 
 **A block the player placed is still there after its cell was dropped and made again.**
 
@@ -706,7 +703,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | seconds of play waited | nodes in reach | scanned | waiting on a building | being made | light worked out | reach cut by |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `live/hollow` | 31 | 3696 | 3696 | 0 | 0 | 1 | 0 |
+| `live/hollow` | 31.5 | 3696 | 3696 | 0 | 0 | 1 | 0 |
 
 **Ground left far behind is dropped, and made again the same when the body comes back: on a flat world, every cell sampled in a column through the ground twelve units from the start is what it was.**
 
@@ -720,11 +717,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | when its place unloaded | after waiting away from it | half a second after coming back |
 | --- | --- | --- | --- |
-| `signals/asleep` | 251 | 251 | 281 |
+| `signals/asleep` | 252 | 252 | 282 |
 
 ### The loaded world: acted on by
 
-- [Movement](#movement): Flying far and fast over Worlds, the body holds its height and there is always ground loaded below it.
+- [Movement](#movement): Flying far and fast over Worlds, there is always ground loaded below the body, and it holds its height wherever nothing it passes bends the pull.
 - [Movement](#movement): Flying, and then noclipping, the world keeps up: every second the body covers nearly its full speed, and the chunks right around it are never missing.
 - [Saves](#saves): A game saved while the body outruns the loading of the world comes back with the body where it was: in the same node, its frame the same.
 
@@ -734,13 +731,36 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | places sounded on the Ochre | with its own ground on top | places sounded on the Monu | with its own ground on top there | a top of neither |
 | --- | --- | --- | --- | --- | --- |
-| `moon/ground` | 24 | 24 | 24 | 24 | `nothing` |
+| `moon/ground` | 24 | 24 | 23 | 23 | `nothing` |
 
 **A Monu's ground is stepped and holds a body: dropped over places a long walk apart, a body comes to rest at all but the few that lie over an open shaft, at most places on one of its levels, a whole number of five-block terraces over the plane, and at some on mesas more than a unit high.**
 
 | Test | places | where the body came to rest | on a level | on a mesa | lowest ground | highest ground | most fallen in the last half second |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `moon/steps` | 81 | 81 | 65 | 15 | -1.627 | 3.773 | 4.023e-07 |
+| `moon/steps` | 81 | 81 | 51 | 23 | -0.004925 | 2.291 | 9.537e-07 |
+
+**A Monu is settled by height: a peroxide sea lies over its lowest land, short houses stand on its valley floor, a city climbs the cliffs, run-down houses stand over that, a slum over those, and on top lies a barren plateau, each in thinner air than the one under it.**
+
+| Test | looked for | cells over the plane | things it should have | found | pressure of the air |
+| --- | --- | --- | --- | --- | --- |
+| `moon/bands` | `the peroxide sea` | -12.44 | 1 | 1 | 0.29 |
+| `moon/bands` | `the short houses on the valley floor` | 0 | 2 | 2 | 0.29 |
+| `moon/bands` | `the city` | 12.2 | 2 | 2 | 0.2 |
+| `moon/bands` | `the run-down houses` | 49.75 | 2 | 2 | 0.09 |
+| `moon/bands` | `the near-space slum` | 62.19 | 1 | 1 | 0.09 |
+| `moon/bands` | `the barren plateau` | 99.5 | 1 | 1 | 0.004 |
+
+**Nothing of a Monu's land floats: over the ground at every place looked at, up past its highest plateau, there is none of the stuff its land is made of.**
+
+| Test | columns | cells looked at over their ground | of land | the highest, in cells over its ground | made of |
+| --- | --- | --- | --- | --- | --- |
+| `moon/adrift` | 160 | 8999 | 0 | 0 | `nothing` |
+
+**A Monu can be climbed on foot from its sea to its highest plateau: from each of its levels to the next there is a slope that never rises more than a block in a stride.**
+
+| Test | levels | with a slope to the next | places searched from |
+| --- | --- | --- | --- |
+| `moon/climbable` | 8 | 8 | 63 |
 
 **An Ochre grows great trees: searched from three quarters of an edge up, an oak's leaves are found more than nine cells over the ground under them, higher than the crown of any oak of the starting ground.**
 
@@ -752,7 +772,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | hops searched | steel found | cells over its ground | roof by it |
 | --- | --- | --- | --- | --- |
-| `moon/towns` | 8 | 1 | 2.005 | 1 |
+| `moon/towns` | 8 | 1 | 0.6534 | 1 |
 
 **A Monu town has courts and squares open to the sky: near its houses a basin of water lies in the floor, a courtyard's or a square's well, with nothing over it for a story and more.**
 
@@ -770,7 +790,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | hops searched | cloud found this far over the moon | body rested this far over it |
 | --- | --- | --- | --- |
-| `moon/clouds` | 6 | 1.618 | 1.73 |
+| `moon/clouds` | 6 | 1.544 | 1.884 |
 
 **A Monu is a metal world: under its basalt lies meteoric iron, which no ground of the starting world lays.**
 
@@ -794,37 +814,37 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | boulder cells open above | regolith among them | share | boulder cells open below | regolith among them | share |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-growth` | 86 | 39 | 0.4535 | 77 | 0 | 0 |
+| `plant/void-growth` | 19 | 4 | 0.2105 | 26 | 0 | 0 |
 
 **The hanging ways are land that can be walked: from a crossing near spawn a body gets on foot along every way between two crossings, however it winds, to the crossing at its other end.**
 
 | Test | crossings reached | ways looked at from their ends | not joined | cells walked |
 | --- | --- | --- | --- | --- |
-| `ways/trodden` | 33 | 74 | 0 | 10334 |
+| `ways/trodden` | 30 | 68 | 0 | 4815 |
 
 **A body walks along the hanging ways from a crossing to a place more than an edge away without falling off.**
 
 | Test | this far away | waypoints | slips | ended this far from it |
 | --- | --- | --- | --- | --- |
-| `ways/trodden` | 2.199 | 92 | 0 | 0.06308 |
+| `ways/trodden` | 2.199 | 82 | 0 | 0.1067 |
 
 **A body goes from one storey of the void's ways to the next near spawn: it climbs a stair from under a crossing tread by tread onto the land round its well, and climbs a vine from one landing to the landing above, stepping off it there.**
 
 | Test | vertices searched | stair stops | stair stops reached | cells the stair rose | vine stops | vine stops reached | cells the vine rose |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ways/walk` | 160 | 9 | 9 | 0.3834 | 8 | 8 | 1.056 |
+| `ways/walk` | 118 | 9 | 9 | 0.3915 | 8 | 8 | 1.063 |
 
 **A vine holds a body that has taken hold of it and lets one fall that has not: a body that climbs a vine in the void and lets go of every key stays where it is on the vine, and a body put beside the same vine with no key held falls past it.**
 
 | Test | stops reached before letting go | blocks slipped with no key held | still holding | blocks fallen when put beside it |
 | --- | --- | --- | --- | --- |
-| `ways/walk` | 3 | -0.0006578 | 1 | 4.451 |
+| `ways/walk` | 3 | -0.0006686 | 1 | 4.451 |
 
 **The ways of the void's structured section keep to its storeys and branch on within a place while most of the void's height stays empty: among the vertices of the open void between the crust and the abyss nearest spawn, those a walkway, stair or vine touches are fewer than one in two; among those of the structured section above the broken void they are more than one in a hundred; in the core of a place a way reached along a way goes on, on average, by more than one way; and the ways thin out away from the places of the void: a larger share of the vertices in the core of a place is touched by a way than of those beyond every place's reach, and a touched vertex there has more ways on from it.**
 
 | Test | vertices in the core of a place | share of them touched | ways on from each touched | vertices beyond every place's reach | share of them touched | ways on from each touched | vertices of the whole void read | of those touched by a way | share of the whole void touched | vertices read | in the upper storey | in the lower storey | with a level edge | level edges on from a level edge | touched by a way | share | ways on from a way | within the load radius of the first | of those touched | separate pieces among them |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ways/endless` | 338 | 0.6716 | 2.48 | 908 | 0.6311 | 1.949 | 2000 | 24 | 0.012 | 2000 | 91 | 1589 | 1558 | 2.025 | 1303 | 0.6515 | 1.477 | 1539 | 1059 | 505 |
+| `ways/endless` | 356 | 0.7584 | 2.256 | 874 | 0.6201 | 2.094 | 2000 | 26 | 0.013 | 2000 | 91 | 1589 | 1558 | 2.025 | 1305 | 0.6525 | 1.544 | 1539 | 1083 | 502 |
 
 **A climbing vine of the void's ways is kept whole: tied at its top to what no vine grows on, no cell of it dies back through a whole life cycle of the hanging vines, and a cell cut from it is gone at once and grows back one growing time later at the place's pace.**
 
@@ -836,7 +856,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | standing on | vapor breathed in a second | harm on landing | harm a minute later |
 | --- | --- | --- | --- | --- |
-| `moon/toxic` | `ship:sulfur-crust` | 0.003 | 0.1518 | 0.9656 |
+| `moon/toxic` | `ship:sulfur-crust` | 0.003 | 0.1497 | 0.9638 |
 
 **The toxic moon has sulfur caves of its own: under its ground they hold their lamps and floors of sulfur crust, and none of the ice slush of the starting ground's upper caves.**
 
@@ -848,13 +868,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | hops searched | aurora found | its height in edges |
 | --- | --- | --- | --- |
-| `moon/aurora` | 6 | 1 | 2.115 |
+| `moon/aurora` | 6 | 1 | 1.877 |
 
 **Kick-frames lie in chests on the roofs of Ochre's towers: over the nearest tower, one is found more than an edge over the ground plane.**
 
 | Test | searched for a tower this far | kick-frames in the chest | its height in edges |
 | --- | --- | --- | --- |
-| `moon/kick-frame` | 4 | 1 | 1.871 |
+| `moon/kick-frame` | 4 | 1 | 2.38 |
 
 **On the rock at the bottom, more than five edges under some of the ground vertices near spawn, stand temples, each keeping an altar on a plinth of old iron at the back of its room.**
 
@@ -866,13 +886,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | ground vertices under which the upper void holds either | ninefold more lattice than limb | ninefold more limb than lattice | lattice cells | limb cells |
 | --- | --- | --- | --- | --- | --- |
-| `structure/regions` | 22 | 17 | 5 | 252 | 129 |
+| `structure/regions` | 14 | 8 | 6 | 1433 | 275 |
 
 **Buildings stand close together on the bottom rock: around most places on it under spawn, a ruin stands well within what is loaded around a body, and around half of them a temple does.**
 
 | Test | places on the rock | with a ruin | with a temple | reach searched |
 | --- | --- | --- | --- | --- |
 | `structure/ruins` | 6 | 5 | 3 | 3.5 |
+
+**Every bottom has its temples: under each kind of ground that rises over the start and has rock at its bottom, a library among them, a temple with its altar stands on that rock, so no bottom is without a way back.**
+
+| Test | kinds of ground with a bottom | with a temple | most corners of a ground looked under for its first temple |
+| --- | --- | --- | --- |
+| `structure/bottoms` | 7 | 7 | 10 |
 
 **The hollow's Cantor terraces are a devil's staircase a body can climb: walking from the gravel beside one toward its middle, and jumping where a step stalls it, a body climbs onto the top plateau, four or more blocks above where it started.**
 
@@ -890,44 +916,44 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | nodes and tiles the strokes reach | where the node plans that tile | that do not know the ground | of the root's tiles | farthest of the others from the foot line | highest over the ground | edges the ground rose |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/straightreachworlds` | 5259 | 5259 | 0 | 0 | 0 | 0 | 0 |
+| `structure/straightreachworlds` | 1115 | 1115 | 0 | 0 | 0 | 0 | 0 |
 | `structure/straightreach` | 40 | 40 | 0 | 0 | 0 | 0 | 0 |
 
 **Inside a walled cloud high over an Ochre stands a marble temple that cannot be seen from the ground under it: searched for over the moon, its stone is found with a flame of sunlight by it under a roof of marble, and straight under it lies cloud.**
 
 | Test | flame found | roofed over | hops searched | places searched from, two units apart | marble found | this far over the moon's plane | cloud under it |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `moon/temple` | 1 | 1 | 8 | 4 | 1 | 2.001 | 1 |
+| `moon/temple` | 1 | 1 | 8 | 7 | 1 | 1.89 | 1 |
 
 **The toxic moon's vapor is strongest at its live vents: two blocks over a vent's molten throat the air carries several times the vapor of the moon's air away from any vent.**
 
 | Test | given by vents there | hops searched | places searched from, two units apart | throat found | vapor two blocks over it | of the air away from vents | reach of a vent in blocks |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `moon/vapor` | 0.02341 | 2 | 4 | 1 | 0.02641 | 0.003 | 8 |
+| `moon/vapor` | 0.04387 | 2 | 5 | 1 | 0.04687 | 0.003 | 8 |
 
 **Haze lies in banks low over an Ochre's ground, a mist a body walks through and sees through: found near the ground, it is passable and see-through.**
 
 | Test | hops searched | haze found | cells over its ground |
 | --- | --- | --- | --- |
-| `moon/haze` | 6 | 1 | 5.613 |
+| `moon/haze` | 6 | 1 | 5.415 |
 
 **A Monu's ground is cut by ravines: sounded along a walk, at some places the ground lies twelve blocks or more down a cut that runs on four blocks both ways while the ground eight blocks to either side of it is at full height.**
 
 | Test | places sounded | in a long narrow cut |
 | --- | --- | --- |
-| `moon/ravines` | 600 | 2 |
+| `moon/ravines` | 600 | 5 |
 
 **Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.**
 
 | Test | flights | walked up | walked down | doors walked out of | doors under water | short door | short by | stuck flight | stuck before stop | of stops | blocks away | blocks up |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/straightworlds` | 10 | 10 | 10 | 20 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `structure/straightworlds` | 16 | 16 | 16 | 32 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 **No straight flight near the start of Worlds runs through a building: nothing but the flight itself is built where a body walks along it, and where another place opens there the flight's floor is whole.**
 
 | Test | flights | flights cut | stops inside a building | first at stop | of stops | in a placed structure | or in a tile of this ground | with this look | made of | across | aside | along | this high over the ground |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/straightclear` | 10 | 0 | 0 | 0 | 0 | 0 | `none` | `none` | `nothing` | 0 | 0 | 0 | 0 |
+| `structure/straightclear` | 16 | 0 | 0 | 0 | 0 | 0 | `none` | `none` | `nothing` | 0 | 0 | 0 | 0 |
 
 **An Ochre has caves of its own: under its ground its hollows are lit by sunlight, deeper down its grottos are walled in limestone, and none of the ice slush of the starting ground's upper caves lies in them.**
 
@@ -935,29 +961,35 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `moon/ochre-caves` | 8 | 1 | 1 | 0 |
 
+**Groves of great limbs grow on Ochre: a limb comes out of the ground there and arches high over it.**
+
+| Test | wood at the grove's middle | blocks up with wood near |
+| --- | --- | --- |
+| `moon/ochre-arches` | 1 | 23 |
+
 **An Ochre tower's stair joins up: from the ground floor a way leads to the roof by cells a body can stand in, each a step sideways, one cell up or a short drop from the last.**
 
 | Test | places searched from | blocks from ground floor to roof | blocks the way rises | cells a body can reach |
 | --- | --- | --- | --- | --- |
-| `moon/tower-stair` | 4 | 45 | 48.19 | 11473 |
+| `moon/tower-stair` | 2 | 34 | 36.48 | 11388 |
 
 **A body in survival walks that way up an Ochre tower, from the ground floor to the roof.**
 
 | Test | cells on the way | blocks climbed | hops | standing on |
 | --- | --- | --- | --- | --- |
-| `moon/tower-stair` | 74 | 48.08 | 0 | `base:dolomite` |
+| `moon/tower-stair` | 58 | 36.32 | 0 | `base:dolomite` |
 
 **A Monu town is walked on foot: from the basin of a court or square a body in survival walks out along the ground between the houses, more than twelve blocks in at least two directions, without climbing off the town's floor.**
 
 | Test | directions tried | that led out along the floor | farthest walked, in blocks |
 | --- | --- | --- | --- |
-| `moon/town-walk` | 8 | 8 | 25.05 |
+| `moon/town-walk` | 8 | 6 | 25.05 |
 
 **Every world and every scene the menu offers, with every choice a scene takes, starts and generates the chunks around the body.**
 
 | Test | started | offered |
 | --- | --- | --- |
-| `worlds/every-start` | 189 | 189 |
+| `worlds/every-start` | 190 | 190 |
 
 **The stair route through the structure can be walked on foot from its first stop to its last.**
 
@@ -1006,6 +1038,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- |
 | `structure/chain` | 5.701 | 7.059 | `base:concrete` |
 
+**The lower door of a connector near the start of Worlds opens onto the land: nowhere in the nine blocks before it does the ground stand, on both sides of the way out, over a block higher than steps that rise one block in two.**
+
+| Test | doors | open | facing the lowest land there is | blocks the land stands over such steps at the worst | on that one's lowest side |
+| --- | --- | --- | --- | --- | --- |
+| `structure/doors` | 32 | 32 | 27 | 0.2255 | 0.2255 |
+
 **A city world starts the body on its street, and a building's stairs can be walked up two stories.**
 
 | Test | started on | stops walked | climbed |
@@ -1024,26 +1062,26 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `structure/endless` | 0.5 | `base:wood-planks` |
 | `structure/endless` | 1 | `base:basalt` |
-| `structure/endless` | 1.5 | `base:wood-planks` |
+| `structure/endless` | 1.5 | `base:concrete` |
 | `structure/endless` | 2 | `base:concrete` |
-| `structure/endless` | 2.5 | `base:concrete` |
-| `structure/endless` | 3 | `base:concrete` |
-| `structure/endless` | 3.5 | `base:grass` |
-| `structure/endless` | 4 | `base:concrete` |
-| `structure/endless` | 4.5 | `base:concrete` |
-| `structure/endless` | 5 | `base:concrete` |
+| `structure/endless` | 2.5 | `base:fired-brick` |
+| `structure/endless` | 3 | `base:fired-brick` |
+| `structure/endless` | 3.5 | `base:sandy-loam` |
+| `structure/endless` | 4 | `base:sandy-loam` |
+| `structure/endless` | 4.5 | `base:lime-brick` |
+| `structure/endless` | 5 | `base:lime-brick` |
 
 **A great park of the city can lie lower than the streets around it, and is walked into: from the road through a gate between two buildings a body goes down the path to where the paths meet, without a jump.**
 
 | Test | stops reached | stops | blocks down from the street |
 | --- | --- | --- | --- |
-| `structure/park-gate` | 10 | 10 | 1.743 |
+| `structure/park-gate` | 10 | 10 | 3.287 |
 
 **Near a city's start there are great parks, and what stands in them differs: woods, meadows, lakes, rocks, fountains, pavilions and gardens.**
 
 | Test | quarters of park | kinds found |
 | --- | --- | --- |
-| `structure/park-kinds` | 72 | 7 |
+| `structure/park-kinds` | 111 | 7 |
 
 **Some niches beside the subway track are doors: a body walks from the track through one into a room of the people who keep the trains running.**
 
@@ -1057,7 +1095,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | began at | ended at |
 | --- | --- | --- |
-| `structure/service-hollow` | -1.405 | -0.4937 |
+| `structure/service-hollow` | -1.405 | -0.4936 |
 
 **A hamlet has a stair route for each of its huts and nothing else, and its first hut is walked into from the start.**
 
@@ -1089,7 +1127,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | nearest steel to the port's vertex | the pit's width |
 | --- | --- | --- |
-| `structure/cityport` | 0.0497 | 0.36 |
+| `structure/cityport` | 0.04968 | 0.36 |
 
 **A tile that paints farther from its ground than the reach its world gave it is refused: once it runs, the world stops with a message.** Checked by `structure/overreach`.
 
@@ -1129,6 +1167,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `structure/twoedges` | 2 | 2 |
 
+**Most ways down from the wild ground are cave entrances a body walks into, a slot in the ground or a tunnel in a slope, and stair wells are rare.**
+
+| Test | ground vertices looked at | slots | tunnels | stair wells |
+| --- | --- | --- | --- | --- |
+| `structure/ways-in` | 800 | 29 | 9 | 4 |
+
 **Within 2.5 units of the caves world's root, most of the cave air in a band of rock under the ground is one connected space.**
 
 | Test | separate spaces | cells of cave air | in the largest space | its share |
@@ -1145,7 +1189,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | separate walkable floors | roofed cave floor cells | in the largest | its share | edges down it reaches |
 | --- | --- | --- | --- | --- | --- |
-| `structure/cavefloor` | 3 | 8465 | 8216 | 0.9706 | 3.037 |
+| `structure/cavefloor` | 3 | 8598 | 8349 | 0.971 | 3.037 |
 
 **A sinkhole entrance is a slot cut into the ground whose floor slopes down one side and back down the other: a body walks down it from the open into a passage of the network and comes back up.**
 
@@ -1163,19 +1207,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | vertices with footing on the starting level within 1.6 units | reached on foot | a level away | of those reached | vertices reached at any level | vertices with footing at any level |
 | --- | --- | --- | --- | --- | --- | --- |
-| `structure/latticeconnected` | 29 | 29 | 81 | 58 | 91 | 185 |
+| `structure/latticeconnected` | 29 | 29 | 84 | 68 | 103 | 187 |
 
 **A body really walks it: the character gets from spawn to a floor two edges away along the girders and decks, without noclip or flight.**
 
 | Test | waypoints on the first path | slips | ended this far from the goal |
 | --- | --- | --- | --- |
-| `structure/latticeconnected` | 53 | 0 | 0.06397 |
+| `structure/latticeconnected` | 58 | 0 | 0.06481 |
 
 **The lattice world starts the body on its root platform over the plane, and a jump from it lands back on it.**
 
 | Test | standing this far over the plane | standing on |
 | --- | --- | --- |
-| `structure/lattice` | 0.1052 | `base:wood-planks` |
+| `structure/lattice` | 0.1052 | `base:marble` |
 
 **A library's shaft is walked down its stair to the end of its route, more than twenty units down, onto a floor that lies level with gravity.**
 
@@ -1257,11 +1301,23 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- | --- |
 | `structure/footpath` | 12 | 17 | 27 | 8.088 | 10.41 |
 
-**A tree near the start of Worlds holds its trunk all the way up: rising beside it, bark or leaves are in reach at every step to more than three units up.**
+**An open spiral stair winds down until it meets the ground, and nothing is built under it: in its whole square the ground is the land itself.**
 
-| Test | risen to |
-| --- | --- |
-| `structure/treetrunk` | 3.222 |
+| Test | cells of ground looked at | built |
+| --- | --- | --- |
+| `structure/spiral-bare` | 648 | 0 |
+
+**On uneven wild ground too an open spiral stair is walked up and off its head onto the risen ground, and down and off its foot onto the land.**
+
+| Test | stops up | reached going up | stops down | reached going down | standing on |
+| --- | --- | --- | --- | --- | --- |
+| `structure/tripspiralwild` | 41 | 41 | 42 | 42 | `base:grass` |
+
+**A great tree of Worlds holds its trunk all the way up: along its axis there is no gap for seventy blocks over the ground, and most of it is wood.**
+
+| Test | blocks looked at | wood | gaps |
+| --- | --- | --- | --- |
+| `structure/treetrunk` | 72 | 72 | 0 |
 
 **A sinkhole into the caves is walked down its route and back up out of it to where the walk began.**
 
@@ -1273,19 +1329,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | relief of that ground | cave floors with air over them | open under a mouth | open elsewhere |
 | --- | --- | --- | --- | --- |
-| `structure/caveskin` | -1.568 | 183 | 0 | 0 |
+| `structure/caveskin` | -1.568 | 201 | 0 | 0 |
 
-**The default world's way into the caves near spawn is walked: from the open ground a body goes down it on foot, most of an edge below where it began.**
+**In a world laid as the default one is, a way into the caves is walked: from the open ground a body goes down it on foot, most of an edge below where it began.**
 
 | Test | stops | stops reached | began this many edges up | edges gone down | stops on the whole route |
 | --- | --- | --- | --- | --- | --- |
-| `structure/sinkhole` | 10 | 10 | -0.02 | 0.941 | 287 |
+| `structure/sinkhole` | 12 | 12 | -0.01243 | 0.9487 | 46 |
 
 **Under a port in the city's streets a stair well runs down through the rock: a body let go in it most of an edge below the street drops less than one turn of the stair and lands on a steel tread, the city's own.**
 
 | Test | let go this far below the street | dropped | one turn of the stair | landed on |
 | --- | --- | --- | --- | --- |
-| `structure/well` | 0.9984 | 0.3395 | 0.36 | `base:steel` |
+| `structure/well` | 0.9984 | 0.08768 | 0.36 | `base:steel` |
 
 **A well's stair is made of its ground's own stone: under the vaults a body let go in a port's well lands on a marble tread.**
 
@@ -1330,58 +1386,58 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | ground vertex searched | first edge of the stair, counted along the line from the ground | cells read | cells off the flight | first off this many cells from the stair's foot | joint this many cells from the stair's foot |
 | --- | --- | --- | --- | --- | --- | --- |
-| `structure/latticeflight` | 1 | 0 | 32 | 0 | 0 | 24 |
-| `structure/latticeflight` | 3 | 0 | 32 | 0 | 0 | 24 |
-| `structure/latticeflight` | 7 | 0 | 32 | 0 | 0 | 24 |
-| `structure/voidflight` | 161 | -11 | 32 | 0 | 0 | 24 |
+| `structure/latticeflight` | 1 | 1 | 32 | 0 | 0 | 24 |
+| `structure/latticeflight` | 5 | 0 | 32 | 0 | 0 | 24 |
+| `structure/latticeflight` | 8 | 2 | 32 | 0 | 0 | 24 |
+| `structure/voidflight` | 135 | -10 | 32 | 0 | 0 | 24 |
 
-**Most pole stairs in the void under the default world can be climbed: a body set on a stair's lowest tread near a vertex and walked up it tread by tread steps off onto the floor at the vertex.**
+**Most pole stairs in the void under the default world can be climbed: where an upright pole runs through the thick of the girders and hanging gardens nearest spawn, a body set on a stair's lowest tread near a vertex and walked up it tread by tread steps off onto the floor at the vertex.**
 
-| Test | vertices sampled | stairs walked | reached the floor | stairs ending under a floor |
-| --- | --- | --- | --- | --- |
-| `structure/voidstairs` | 160 | 1 | 1 | 0 |
+| Test | upright edges looked at | stairs walked | reached the floor |
+| --- | --- | --- | --- |
+| `structure/voidstairs` | 60 | 2 | 2 |
 
 **A floor laid at a vertex of the void's lattice is whole: fewer than one in ten has open cells between its floor cells.**
 
 | Test | floors | floors with gaps | open cells between floor cells |
 | --- | --- | --- | --- |
-| `structure/voidstairs` | 3 | 0 | 0 |
+| `structure/voidstairs` | 11 | 0 | 0 |
 
-**The void under the default world is made of places, each built of its own things: around the vertices nearest the open void under spawn, what is built one edge apart is more alike than what is built three edges apart.**
+**The void under the default world is made of places, each built of its own things: around the edge of the girders nearest spawn, what is built one edge apart is more alike than what is built three edges apart.**
 
 | Test | share of materials held in common one edge apart | three edges apart | pairs one edge apart | pairs three edges apart |
 | --- | --- | --- | --- | --- |
-| `structure/voidstairs` | 0.4744 | 0.07143 | 13 | 14 |
+| `structure/voidstairs` | 0.5169 | 0.3624 | 61 | 205 |
 
 **A well whose rock ends within five edges goes on down as a stair trunk through the void under the crust: a body set on the trunk's lowest landing, three edges under the well's foot, climbs it tread by tread, up through the well and out at the mouth onto the ground beside it.**
 
 | Test | trunks climbed | came out on the ground | treads on the first | cells it rose | seconds | cells from the well's axis at the end |
 | --- | --- | --- | --- | --- | --- | --- |
-| `structure/voidclimb` | 2 | 2 | 144 | 143.3 | 96.92 | 14 |
+| `structure/voidclimb` | 2 | 2 | 143 | 141.9 | 115.4 | 13.27 |
 
 **A body walks from beside a well's mouth near the start down the well and its trunk to the trunk's foot in the void, and climbs back up and out onto the ground.**
 
 | Test | treads | treads walked down | cells descended | treads climbed | seconds climbing | cells over the ground plane at the end | cells from the well's axis at the end | stuck |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `worlds/void-way` | 145 | 145 | 144.4 | 144 | 96.96 | 2.558 | 14 | `` |
+| `worlds/void-way` | 144 | 144 | 143.2 | 143 | 115.4 | 1.03 | 13.27 | |
 
 **The default world's ground has a bottom: a body let go far enough under it is in the open and falls.**
 
 | Test | let go this far below the ground | fell in a second |
 | --- | --- | --- |
-| `structure/void` | 6.491 | 1.382 |
+| `structure/void` | 6.608 | 1.377 |
 
 **Every path of the hanging maze leads on from its middle: a body can walk to all of them on foot, out to its rim, and chests stand in its dead ends.**
 
 | Test | path cells | cells reached on foot | the farthest this far from the middle | chests |
 | --- | --- | --- | --- | --- |
-| `structure/maze` | 7440 | 7871 | 2.587 | 37 |
+| `structure/maze` | 7444 | 8461 | 2.545 | 42 |
 
 **A body walks from the middle of the hanging maze to the end of its farthest path.**
 
-| Test | waypoints | slips | ended this far from the end |
-| --- | --- | --- | --- |
-| `structure/maze` | 63 | 0 | 0.06422 |
+| Test | waypoints | slips | ended this far from the end | standing there | on |
+| --- | --- | --- | --- | --- | --- |
+| `structure/maze` | 68 | 0 | 0.06426 | 1 | `base:gravel` |
 
 **A ladder runs unbroken from the ground of the wilds down to the middle of the hanging maze, and a body climbs it.**
 
@@ -1405,7 +1461,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | ground vertices searched | deck cells of the wood found | rock ends this many edges down there |
 | --- | --- | --- | --- |
-| `structure/waydown` | 56 | 84 | 2.091 |
+| `structure/waydown` | 98 | 144 | 1.969 |
 
 **Under the default world a line of edges that rolls a gallery is a tunnel through the rock: on every such edge deep inside the rock near spawn, the cell at the middle of the edge is air.**
 
@@ -1417,13 +1473,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | stops to walk | stops reached |
 | --- | --- | --- |
-| `structure/forcedroute` | 27 | 27 |
+| `structure/forcedroute` | 37 | 37 |
 
-**Near spawn the default world lays a route from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.**
+**In a world laid as the default one is, a way leads from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.**
 
 | Test | stops under the ground | standing on | depth in edges | underside there in edges |
 | --- | --- | --- | --- | --- |
-| `structure/forcedroute` | 29 | `base:slate` | 1.852 | 1.973 |
+| `structure/forcedroute` | 39 | `base:spruce-planks` | 1.903 | 1.915 |
 
 **A world's vertex tile runs at the ground's vertices: a rig whose vertex tile stands a four cell column of limestone on each leaves limestone near spawn in whole columns, where the bare ground has none.**
 
@@ -1435,16 +1491,16 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | world | brushes counted | brushes on no line through the tile's vertices |
 | --- | --- | --- | --- |
-| `structure/footprint` | `` | 7749 | 0 |
-| `structure/footprintcity` | `city` | 7345 | 0 |
-| `structure/footprintbackrooms` | `backrooms` | 65917 | 0 |
-| `structure/footprintlibrary` | `library` | 13103 | 0 |
+| `structure/footprint` | | 5659 | 0 |
+| `structure/footprintcity` | `city` | 8470 | 0 |
+| `structure/footprintbackrooms` | `backrooms` | 66020 | 0 |
+| `structure/footprintlibrary` | `library` | 13483 | 0 |
 | `structure/footprintvaults` | `vaults` | 55459 | 0 |
 | `structure/footprintcaves` | `caves` | 9805 | 0 |
-| `structure/footprintlattice` | `lattice` | 1695 | 0 |
-| `structure/footprintterraces` | `terraces` | 40971 | 0 |
-| `structure/footprintgarden` | `garden` | 24521 | 0 |
-| `structure/footprinttrellis` | `trellis` | 1660 | 0 |
+| `structure/footprintlattice` | `lattice` | 1795 | 0 |
+| `structure/footprintterraces` | `terraces` | 41034 | 0 |
+| `structure/footprintgarden` | `garden` | 24549 | 0 |
+| `structure/footprinttrellis` | `trellis` | 1458 | 0 |
 
 **The vaults start a body inside a hall looking across it: from where the world starts, the line of sight ahead at eye height runs through open air for half the hall's width.**
 
@@ -1518,17 +1574,17 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- |
 | `structure/subwayreturn` | 17 | 17 | 0.1085 |
 
-**The subway is lines, not a web: a track that comes in under a crossing always goes on, at four crossings in five straight through to one other street and only at the rest to more.**
+**The subway is lines, not a web: a track that comes in under a crossing always goes on, at more than two crossings in three straight through to one other street and only at the rest to more.**
 
 | Test | crossings | with no track | where a track ends | on a line | where three meet | where four meet | where five meet |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/subwaylines` | 80 | 41 | 0 | 32 | 3 | 3 | 1 |
+| `structure/subwaylines` | 80 | 37 | 0 | 32 | 7 | 3 | 1 |
 
 **At a port a passage leads from the subway's track into the well's shaft, level with a tread of the well's stair: a body walks from the track through the doorway onto the stair without falling.**
 
 | Test | doorway's floor (cells under the road) | stops reached | stops | cells dropped past the doorway | standing on |
 | --- | --- | --- | --- | --- | --- |
-| `structure/subwaywell` | 13 | 5 | 5 | -0.1461 | `base:steel` |
+| `structure/subwaywell` | 15 | 5 | 5 | 0.5587 | `base:steel` |
 
 **An abandoned subway station is dark and shut: no lamp hangs in its hall and no stair comes down to it from the street.**
 
@@ -1540,34 +1596,34 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | city | columns surveyed | paved | paved over open air | first at vertex | x | y | open cells down |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `structure/streets` | 0 | 376 | 376 | 0 | 0 | 0 | 0 | 0 |
-| `structure/streets` | 1 | 376 | 364 | 0 | 0 | 0 | 0 | 0 |
+| `structure/streets` | 0 | 376 | 332 | 0 | 0 | 0 | 0 | 0 |
+| `structure/streets` | 1 | 376 | 349 | 0 | 0 | 0 | 0 | 0 |
 | `structure/streets` | 2 | 376 | 376 | 0 | 0 | 0 | 0 | 0 |
-| `structure/streets` | 3 | 376 | 352 | 0 | 0 | 0 | 0 | 0 |
-| `structure/streets` | 4 | 376 | 376 | 0 | 0 | 0 | 0 | 0 |
+| `structure/streets` | 3 | 376 | 336 | 0 | 0 | 0 | 0 | 0 |
+| `structure/streets` | 4 | 376 | 363 | 0 | 0 | 0 | 0 | 0 |
 
 **A city that rose from another city has whole streets: no building of the city below stands up through its paving.**
 
 | Test | city | edges above the one below | columns surveyed | paved | paved over open air |
 | --- | --- | --- | --- | --- | --- |
-| `structure/stackedstreets` | 0 | 4 | 376 | 332 | 0 |
-| `structure/stackedstreets` | 1 | 4 | 376 | 364 | 0 |
+| `structure/stackedstreets` | 0 | 4 | 376 | 344 | 0 |
+| `structure/stackedstreets` | 1 | 4 | 376 | 344 | 0 |
 | `structure/stackedstreets` | 2 | 2 | 376 | 376 | 0 |
-| `structure/stackedstreets` | 3 | 2 | 376 | 372 | 0 |
-| `structure/stackedstreets` | 4 | 4 | 376 | 332 | 0 |
-| `structure/stackedstreets` | 5 | 2 | 376 | 376 | 0 |
+| `structure/stackedstreets` | 3 | 2 | 376 | 368 | 0 |
+| `structure/stackedstreets` | 4 | 4 | 376 | 366 | 0 |
+| `structure/stackedstreets` | 5 | 4 | 376 | 376 | 0 |
 
 **Watchtowers stand on raised ground in the default world: a watch lamp burns at one within a few hops of spawn, on the surface and not in a cave.**
 
 | Test | hops searched | lamp this far above the ground plane |
 | --- | --- | --- |
-| `structure/watchtower` | 8 | 0.7399 |
+| `structure/watchtower` | 8 | 0.7396 |
 
 **The library's atria hold a book finder: the nearest one opens where it stands.**
 
-| Test | hops searched |
+| Test | faces searched |
 | --- | --- |
-| `structure/librarycatalog` | 12 |
+| `structure/librarycatalog` | 400 |
 
 **With mist sight a body follows the hidden stair up and stands on the vaults.**
 
@@ -1579,15 +1635,15 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | looked at | things it should hold | found there | edges from the start |
 | --- | --- | --- | --- | --- |
-| `structure/finds` | `Geode` | 1 | 1 | 4.913 |
-| `structure/finds` | `Buried bunker` | 4 | 4 | 5.941 |
-| `structure/finds` | `Buried lab` | 4 | 4 | 5.805 |
+| `structure/finds` | `Geode` | 1 | 1 | 5.651 |
+| `structure/finds` | `Buried bunker` | 4 | 4 | 4.281 |
+| `structure/finds` | `Buried lab` | 4 | 4 | 5.968 |
 
 **A buried bunker is a round hall with a wing on each of its four sides, and a body in the hall walks into all four.**
 
 | Test | wings walked into | cells walked |
 | --- | --- | --- |
-| `structure/finds-walk` | 4 | 169 |
+| `structure/finds-walk` | 4 | 165 |
 
 **A buried lab is a ring round a crystal behind glass: a body walks the whole way round the ring, and through a door in the glass to the crystal.**
 
@@ -1621,6 +1677,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `ship/mast` | 0 | 3 | 4 | 4 |
 
+**What hangs in a moon's sky stops at the Ship: a trunk that goes up through clouds or aurora has none of it in its walls or in its shaft, though they touch it outside.**
+
+| Test | kind of cabin over it | trunks looked along | blocks of sky inside the last | within four blocks outside it |
+| --- | --- | --- | --- | --- |
+| `ship/through-clouds` | 0 | 1 | 0 | 1190 |
+| `ship/through-aurora` | 2 | 4 | 0 | 48 |
+
 **From the ground a body can walk up the trunk into the keel of a middle cabin, up through its decks and along its cable to a hinge of the Ship, without ever leaving the world.**
 
 | Test | stops reached | started this high | ended this high | weight where it ended | minutes the test walker took |
@@ -1643,13 +1706,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | hinges holding one of each | brushes laid in six links | brushes laid in twelve |
 | --- | --- | --- | --- |
-| `ship/endless` | 12 | 14101 | 25945 |
+| `ship/endless` | 12 | 25056 | 46051 |
 
 **The Ship comes out the same in whatever order it is explored: two cabins four links out along different branches are the same block for block whichever is visited first.**
 
 | Test | cells compared | cells that are not air | cells differing |
 | --- | --- | --- | --- |
-| `ship/order` | 6912 | 2402 | 0 |
+| `ship/order` | 6912 | 2603 | 0 |
 
 **The trunk under a cabin that is not over the starting ground comes down on a ground of its own: a body walks from the top of a heavy cabin's trunk to its bottom and out of the door, and stands there on a moon that pulls twice as hard as the starting ground.**
 
@@ -1661,7 +1724,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | cells compared | solid | air | cells differing |
 | --- | --- | --- | --- | --- |
-| `ship/other-order` | 18432 | 16419 | 2013 | 0 |
+| `ship/other-order` | 18432 | 16166 | 2266 | 0 |
 
 **Down the middle of every deck of a light, a middle and a heavy cabin a body can walk from one end to the other, through whatever rooms are on it. A keel deck is walked on each side of the hatch into its trunk.**
 
@@ -1679,7 +1742,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | ground vertices searched | trunk feet among them |
 | --- | --- | --- |
-| `ship/found` | 2187 | 8 |
+| `ship/found` | 2187 | 5 |
 
 **A ship's trunk stands only on ground of middle height: neither the ground at its foot nor at any vertex an edge from it is as high as a mountain or as deep as a valley.**
 
@@ -1709,7 +1772,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | corners of ground | libraries | corners until the first | libraries searched | corners on them | shafts | libraries with a shaft |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `creative/library-rarity` | 2187 | 28 | 149 | 9 | 2187 | 126 | 9 |
+| `creative/library-rarity` | 2187 | 27 | 149 | 9 | 2187 | 126 | 9 |
 
 **Round the always-up loop every flight is a climb: a body that walks one lap of the ring of four flights, each in the down its zone declares, climbs on each of them and is back where it began.**
 
@@ -1765,11 +1828,23 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `escher/balcony` | 8 | 8 | 0.6126 | 0.1474 |
 
-**The canopy of Worlds is the great tree's, over the land by the start: arriving there, the body stands on an island in the tree's limbs, pulled down toward the land, and the place is the canopy of the great tree.**
+**A canopy's first deck hangs round the tree's trunk: the body stands on it high over the land, and under it the trunk goes on down.**
 
-| Test | pull along the land's up | stands on | place |
+| Test | cells of trunk under it | blocks over the land's plane |
+| --- | --- | --- |
+| `canopy/root-island` | 12 | 78.06 |
+
+**A canopy hangs high in a great tree and goes up it: its lowest island is over two edges above the land, and islands hang tier over tier along the trunk.**
+
+| Test | tiers | islands at the ends of limbs | with ground at their top | edges the lowest is over the land | edges from the lowest to the highest |
+| --- | --- | --- | --- | --- | --- |
+| `canopy/islands` | 5 | 10 | 10 | 3 | 4.292 |
+
+**Canopies hang in some of the great trees of Worlds, and none by the start: arriving at the nearest, the body stands on an island high over the land, and the place is a great tree's canopy.**
+
+| Test | blocks over the land's plane | stands on | place |
 | --- | --- | --- | --- |
-| `canopy/worlds` | 0.9501 | `base:lush-grass` | `Great tree, Canopy` |
+| `canopy/worlds` | 75.9 | `engine:air` | `Great tree, Canopy` |
 
 **Worlds holds the Escher world as a ground dropped a little under the backrooms: arriving there, the body stands under the Escher ground's plane, pulled along its up.**
 
@@ -1781,19 +1856,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | Escher grounds | dropped from a backrooms foot |
 | --- | --- | --- |
-| `escher/under-backrooms` | 259 | 259 |
+| `escher/under-backrooms` | 127 | 127 |
 
 **The pit at the backrooms' foot opens through the floor of their deepest level and on down through the rock, and a body that steps into it there falls into the Escher world's first room, where it stands under the Escher ground's plane.**
 
 | Test | stands on | cell of the deepest floor beside the pit | filled cells in the pit from there to the first room's ceiling | blocks over the backrooms plane | blocks over the Escher plane | pull along the Escher ground's up |
 | --- | --- | --- | --- | --- | --- | --- |
-| `escher/drop` | `base:dolomite` | -27 | 0 | -76.35 | -2.919 | 1 |
+| `escher/drop` | `base:limestone` | -27 | 0 | -76.35 | -2.919 | 1 |
 
 **Staircases are sown among the Escher world's rooms: around a place under the backrooms, some room vertices hold one, each declaring its own downs.**
 
 | Test | staircases | still zones | edges generated around |
 | --- | --- | --- | --- |
-| `escher/staircases` | 11 | 55286 | 3 |
+| `escher/staircases` | 10 | 54277 | 3 |
 
 **Each kind of staircase sown in the Escher world opens onto the Escher passages at its vertex: a body walks from the room's floor (up the entry steps where the staircase's floor is higher) through the door onto the staircase's own floor.**
 
@@ -1809,23 +1884,71 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `escher/three-downs` | 1 | 7 | 7 | 1.193 |
 
-**A vine hangs beside the great tree's trunk from the canopy's first island to the ground: a body that holds it climbs up through the island and steps off onto it.**
+**Buildings stand on a canopy's larger islands: in each a body stands on its floor under a roof, and it has a door.**
 
-| Test | blocks short of the island's top | holds | altitude | stands on |
+| Test | buildings | stood in | roofed | with a door |
 | --- | --- | --- | --- | --- |
-| `canopy/trunk-climb` **FAILED** | 25.98 | 1 | 0.08531 | `engine:air` |
+| `canopy/buildings` | 5 | 5 | 5 | 5 |
+
+**A rope bridge leads from a deck round a canopy tree's trunk to an island: a body walks over it from one to the other.**
+
+| Test | blocks from the far island's middle at first | at the end | steps | stands on at the end |
+| --- | --- | --- | --- | --- |
+| `canopy/ways` | 16.49 | 8.297 | 96 | `base:wood-planks` |
+
+**Stepping stones lead from a deck round a canopy tree's trunk to an island: a body jumps from one to the next until it is across.**
+
+| Test | blocks from the far island's middle at first | at the end | steps | stands on at the end |
+| --- | --- | --- | --- | --- |
+| `canopy/ways` | 17.73 | 8.209 | 155 | `base:lush-grass` |
+
+**A timber bridge leads from a deck round a canopy tree's trunk to an island: a body walks over it from one to the other.**
+
+| Test | blocks from the far island's middle at first | at the end | steps | stands on at the end |
+| --- | --- | --- | --- | --- |
+| `canopy/ways` | 16.52 | 4.377 | 147 | `base:wood-planks` |
+
+**A vine hangs beside a canopy tree's trunk down to the ground: a body that holds it climbs up to the first deck and steps off onto it.**
+
+| Test | blocks short of the deck | stands on |
+| --- | --- | --- |
+| `canopy/trunk-climb` | 2.623 | `base:wood-planks` |
+
+**The vine goes on from a canopy's first deck to the one over it: a body climbs from the one to the other.**
+
+| Test | blocks short of the second deck | stands on | faces | blocks from the vine's middle | holding |
+| --- | --- | --- | --- | --- | --- |
+| `canopy/trunk-climb` | 0.6953 | `base:lush-grass` | `nothing` | 3.815 | 0 |
+
+**Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.**
+
+| Test | bridges walked | the last one's rise along it against the local up, 17 to 20 out | cells from its island to the ground below it | highest over the start | lowest under the start | first block below at the end | blocks walked | blocks from the trunk's axis at the end |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `arbor/balcony` | 2 | -0.1349 | 468.8 | 6.456 | 0 | `base:grass` | 19.61 | 30.7 |
+
+**Vines hang from the outer rim of a climbed tree's deck.**
+
+| Test | decks | directions round the first deck's rim with a vine under it | directions looked |
+| --- | --- | --- | --- |
+| `arbor/vines` | 6 | 4 | 96 |
 
 **Some balcony islands of the climbed trees hang a vine to the ground: a body on it climbs it and stays on it when it lets go of every key.**
 
 | Test | blocks climbed in half a second | still holding |
 | --- | --- | --- |
-| `arbor/ladder` | 1.904 | 1 |
+| `arbor/ladder` | 2.128 | 1 |
+
+**Some decks of a climbed tree carry a hut across the trunk from the stair: a body walks in at its door and stands under its roof.**
+
+| Test | climbed trees looked at | standing outside the door | stands on outside the door | stops reached | over the body |
+| --- | --- | --- | --- | --- | --- |
+| `arbor/hut` | 1 | 1 | `base:wood-planks` | 2 | `base:ferric-sandstone` |
 
 **Over the ground vertices a tree may stand on, about half the trees end and the rest go on; a segment below a tree's end splits rarely, about one in eight, and about three splits in ten put out two trunks besides the main one, the rest one.**
 
 | Test | trees | ending | segments below an end | splits | splits into three | trees with a split in their first 12 segments |
 | --- | --- | --- | --- | --- | --- | --- |
-| `trees/census` | 600 | 295 | 4991 | 630 | 194 | 369 |
+| `trees/census` | 600 | 324 | 4734 | 573 | 154 | 370 |
 
 **A trunk's lift car carries a body up the outside of the trunk while use is held.**
 
@@ -1837,7 +1960,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | quarters built on | with leaves | the last in a watchtower | its leaves | at x | y | z |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `areas/homesteads` | 399 | 0 | 0 | `none` | 0 | 0 | 0 |
+| `areas/homesteads` | 397 | 0 | 0 | `none` | 0 | 0 | 0 |
 
 **A palace on Worlds' ground has a stair from its door down to its lower hall that is walked both ways: ten steps, each two blocks deep, down and up again to the door.**
 
@@ -1849,13 +1972,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | on the gallery | sides of it walked to outside | cells walked |
 | --- | --- | --- | --- |
-| `structure/towers` | 1 | 4 | 9800 |
+| `structure/towers` | 1 | 4 | 11317 |
 
 **A ring of towers is walked: from its court a body goes out through the gates in the wall, and up inside a tower onto the walk along the wall to both towers beside it.**
 
 | Test | walks along the wall | gates | cells walked |
 | --- | --- | --- | --- |
-| `structure/towers` | 2 | 2 | 9690 |
+| `structure/towers` | 2 | 2 | 21568 |
 
 **A temple on the bottom rock is walked as a Greek temple is, without a jump: from the bottom rock in front of it a body walks onto its court, up its three steps, between the two middle columns of its front, round the cella inside the colonnade, through the porch and the door to the chest before the altar, on two temples.**
 
@@ -1889,11 +2012,17 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 ### Built worlds: acts on
 
+[Signals](#signals): **Now and then a mast stands on a Monu's highest plateau, too narrow to stand in, and its circuit works: its lever sets it counting seconds on its displays, and turning it off clears the count.**
+
+| Test | counted in five and a half seconds | its display changed | count once turned off |
+| --- | --- | --- | --- |
+| `moon/mast-counts` | 5 | 1 | 0 |
+
 [Compounds](#compounds): **The peroxide of a Monu, in its sea and in the pools of its hollows, comes away by hand: a body that has no tools breaks a block of it and holds it.**
 
 | Test | seconds to break it | blocks of it held | found in a hollow | found this far over the moon's plane | ended this far over it |
 | --- | --- | --- | --- | --- | --- |
-| `moon/sea` | 0.7 | 1 | 0 | -0.0332 | 0.004571 |
+| `moon/sea` | 0.7 | 1 | 0 | -0.03533 | 0.004571 |
 
 [Compounds](#compounds): **At a lab, one block of Monu's sea makes three oxidizer, and one of those, in the lab's oxidize reaction, makes a dose of a compound into a dose of a different one.**
 
@@ -1943,11 +2072,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `moon/aurora` | 1 | 0 |
 
-[Crafting](#crafting): **On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats it does not light.**
+[Crafting](#crafting): **On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats, among the peaks and on the barrens over them it does not light.**
 
-| Test | seconds to smelt on the ground | deep under | in a valley | on a mid slope | on a high slope | made on the high flats |
-| --- | --- | --- | --- | --- | --- | --- |
-| `air/monu-bands` | 2 | 0.432 | 0.528 | 2.016 | 8.016 | 0 |
+| Test | seconds to smelt on the ground | deep under | in a valley | on a mid slope | on a high slope | made on the high flats | among the peaks | on the barrens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `air/monu-bands` | 2 | 0.432 | 0.528 | 2.016 | 8.016 | 0 | 0 | 0 |
 
 [Crafting](#crafting): **In a Monu's trunk a furnace works at its usual pace, whatever the air outside.**
 
@@ -1965,19 +2094,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | press found this far from the entrance | compounds known after pressing | drops expected |
 | --- | --- | --- | --- |
-| `structure/librarypress` | 0.8241 | 1 | 9 |
+| `structure/librarypress` | 1.604 | 1 | 9 |
 
 [Plants](#plants): **A bench that stands at a table in one of the library's reading halls opens where it stands.**
 
 | Test | bench found this far from the entrance | looking down at |
 | --- | --- | --- |
-| `structure/librarybench` | 1.019 | `pharmacology:bench` |
+| `structure/librarybench` | 1.597 | `pharmacology:bench` |
 
 [Crafting](#crafting): **A workbench that stands in one of the library's staff rooms opens where it stands, and steel lockers stand within the room's width of it.**
 
 | Test | looking down at | nearest steel to the workbench | a room's width |
 | --- | --- | --- | --- |
-| `structure/librarystaff` | `game:workbench` | 0.277 | 0.55 |
+| `structure/librarystaff` | `game:workbench` | 0.2765 | 0.55 |
 
 [Clones](#clones): **A spool collated at the desk at the end of the library loses nothing: the copy keeps the weight, the placed blocks, the walk and the count of earlier copies of the spool it was read from, for three blank spools.**
 
@@ -2015,25 +2144,25 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | steps across node faces | their mean change of slope | steps within chunks | their mean change of slope | excess in standard errors |
 | --- | --- | --- | --- | --- | --- |
-| `terrain/cover-faces` | 66 | 0.01349 | 3411 | 0.01185 | 1.267 |
+| `terrain/cover-faces` | 78 | 0.01346 | 3412 | 0.01113 | 1.855 |
 
 **The land bends no more where it crosses the wall between two chunks of one node than inside a chunk: along the same lines, the change of slope over one step is on average no larger across chunk walls than within chunks.**
 
 | Test | steps across chunk walls | their mean change of slope | steps within chunks | their mean change of slope | excess in standard errors |
 | --- | --- | --- | --- | --- | --- |
-| `terrain/cover-faces` | 99 | 0.01564 | 3411 | 0.01185 | 2.604 |
+| `terrain/cover-faces` | 86 | 0.01378 | 3412 | 0.01113 | 2.415 |
 
 **Ground cover changes along the land, not along the nodes: over the exposed ground around the start and in the deepest valley near it, two cells side by side across a node face differ in material no more often than two side by side within a chunk.**
 
 | Test | pairs across node faces | share of them differing | pairs within chunks | share of them differing | excess in standard errors |
 | --- | --- | --- | --- | --- | --- |
-| `terrain/cover-faces` | 1520 | 0.02763 | 1224 | 0.02859 | -0.1519 |
+| `terrain/cover-faces` | 1814 | 0.03638 | 1627 | 0.03442 | 0.3111 |
 
 **Ground cover changes along the land, not along the chunks: two exposed ground cells side by side across the wall between two chunks of one node differ in material no more often than two side by side within a chunk.**
 
 | Test | pairs across chunk walls | share of them differing | pairs within chunks | share of them differing | excess in standard errors |
 | --- | --- | --- | --- | --- | --- |
-| `terrain/cover-faces` | 1284 | 0.05452 | 1104 | 0.05616 | -0.1751 |
+| `terrain/cover-faces` | 1660 | 0.03494 | 1448 | 0.04282 | -1.137 |
 
 **The default world's ground has plains, mountains and valleys: away from where it starts much of it lies nearly level, and some stands high above that or drops deep below it.**
 
@@ -2062,6 +2191,18 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | `gene/ripening` | 0.8617 | 3 | 3 |
 
 ## Air
+
+**How high a sky reaches follows from its air's pressure over its ground's gravity: an Ochre is buried in its own, a Monu's is a wisp, and the starting ground's lies between them.**
+
+| Test | over an Ochre | over the starting ground | over a Monu |
+| --- | --- | --- | --- |
+| `air/sky-heights` | 25.96 | 2.5 | 0.3625 |
+
+**Going up through the starting ground's sky its blue ends first, then its green and its red last, so a sunset lies between the blue and the stars.**
+
+| Test | the red falls by e in | the green | the blue |
+| --- | --- | --- | --- |
+| `air/sky-heights` | 4.33 | 2.007 | 1.443 |
 
 **On the starting ground the air is plain: one atmosphere, about a fifth of it oxygen, no helium and no vapor, and a furnace works at its usual pace.**
 
@@ -2161,7 +2302,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | held before | held after |
 | --- | --- | --- |
-| `flat/items` | 999 | 998 |
+| `flat/items` | 81 | 80 |
 
 **Half way through its break time a block is still whole and shows mining progress.**
 
@@ -2237,48 +2378,6 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `trunk/hull` | 6 | 12 |
 
-**The canopy's first island hangs round the great tree's trunk: the body stands on the island, and under it the trunk goes on down toward the ground.**
-
-| Test | cells of trunk under it | lift | a | b | c | d | e | core at top -5 | core at top -2 | core at top | core over top | vine low | vine high | vine top | open cells between the island and the ground beside the trunk |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `canopy/root-island` **FAILED** | 8 | 0 | `.oodddddddddddddddwwhh.` | `ddddddddddddddddddddd..` | `ddddddddddddddddddddd.o` | `...ddddddddddddddddo.oo` | `....ddddddhhdddddd.....` | `base:sandstone` | `base:dirt` | `base:lush-grass` | `base:oak-log` | `base:hangvine` | `base:hangvine` | `base:hangvine` | 7 |
-
-**Over most of the ground vertices within three edges of the great tree hangs an island, and the islands differ in height and size.**
-
-| Test | vertices | islands | with ground at their top | vertex of the last without | lowest top cell | highest top cell | smallest radius | largest radius |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `canopy/islands` | 45 | 33 | 33 | 0 | 22 | 31 | 7.133 | 12.82 |
-
-**Six kinds of building stand on the canopy's larger islands: a cottage, a lodge, a lookout, a nursery, a workshop and a study. In each a body stands on its floor under a roof, and it has a door.**
-
-| Test | kinds found | stood in | roofed | with a door |
-| --- | --- | --- | --- | --- |
-| `canopy/buildings` | 6 | 6 | 6 | 6 |
-
-**A rope bridge joins two of the canopy's islands: a body walks over it from one to the other.**
-
-| Test | blocks from the far island's middle at first | at the end | steps | stands on at the end |
-| --- | --- | --- | --- | --- |
-| `canopy/ways` **FAILED** | 38.16 | 32.21 | 2400 | `base:oak-log` |
-
-**Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.**
-
-| Test | bridge's rise along it against the local up, 17 to 20 out | cells from the island to the ground below it | grass cells 11 to 15 blocks past the plank 20 out | highest over the start | lowest under the start | first block below at the end | standing at the end | blocks walked | blocks from the trunk's axis at the end | standing at the start |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `arbor/balcony` | -0.1846 | 350.3 | 7 | 4.735 | -0.03241 | `base:grass` | 1 | 19.49 | 30.2 | 1 |
-
-**Vines hang from the outer rim of a climbed tree's deck.**
-
-| Test | decks | directions round the first deck's rim with a vine under it | directions looked |
-| --- | --- | --- | --- |
-| `arbor/vines` | 6 | 9 | 96 |
-
-**Some decks of a climbed tree carry a hut across the trunk from the stair: a body walks in at its door and stands under its roof.**
-
-| Test | climbed trees looked at | standing outside the door | stands on outside the door | stops reached | over the body |
-| --- | --- | --- | --- | --- | --- |
-| `arbor/hut` | 1 | 1 | `base:wood-planks` | 2 | `base:ferric-sandstone` |
-
 ### Mining and placing: acted on by
 
 - [Clones](#clones): A clone repeats a use: a recording in which a lever was used once turns it once each time the clone goes through it.
@@ -2293,6 +2392,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | Test | said |
 | --- | --- |
 | `lens/aurora` | `Stand inside an aurora to make 1 falling lens` |
+
+**A glider can be made as often as its materials allow, with no moon walked on: at an anvil planks and iron bars make a kick-frame, and carpet makes that into a glider.**
+
+| Test | gliders asked for and queued | gliders held |
+| --- | --- | --- |
+| `flat/gliders` | 2 | 2 |
 
 **Queuing a recipe also queues, ahead of it, the recipes that make its missing ingredients.**
 
@@ -2394,7 +2499,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | queued | left after a click | after a right click | after a crouch click | wood before | wood after |
 | --- | --- | --- | --- | --- | --- | --- |
-| `flat/cancel` | 9 | 8 | 5 | 0 | 999 | 999 |
+| `flat/cancel` | 9 | 8 | 5 | 0 | 81 | 81 |
 
 **Ore comes from the stone around the player: a sieve turns nine of an ore's host rock into one of that ore, and nine of the deepest rocks into two iron.**
 
@@ -2406,19 +2511,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | sent | in the chest |
 | --- | --- | --- |
-| `flat/chest` | 999 | 999 |
+| `flat/chest` | 81 | 81 |
 
 **What a chest holds is saved with the world and read back whole.**
 
 | Test | before saving | read back |
 | --- | --- | --- |
-| `flat/chest` | 999 | 999 |
+| `flat/chest` | 81 | 81 |
 
 **Breaking a chest gives the breaker the chest and everything that was in it, and the chest is gone from the world.**
 
 | Test | given back | chests | chests left in the world |
 | --- | --- | --- | --- |
-| `flat/chest` | 999 | 1 | 0 |
+| `flat/chest` | 81 | 1 | 0 |
 
 **Holding mine on bare rock with a chisel in hand chips a piece of that rock off now and then and leaves the rock in place: about one try in nine, a try a second, so a stone takes several times as long as a wooden pickaxe.**
 
@@ -2539,7 +2644,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 - [Built worlds](#built-worlds): With an iron bar, one block of Monu's sea makes a cleaver at a lab.
 - [Built worlds](#built-worlds): Three meteoric iron beat into a steel at an anvil, with no charcoal.
 - [Built worlds](#built-worlds): A lens is cut from plain glass at an anvil and only inside aurora: with the body in the light and an anvil beside it, three glass and an iron bar become a lens, and with an anvil beside it on the ground under the light the same work waits and makes none.
-- [Built worlds](#built-worlds): On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats it does not light.
+- [Built worlds](#built-worlds): On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats, among the peaks and on the barrens over them it does not light.
 - [Built worlds](#built-worlds): In a Monu's trunk a furnace works at its usual pace, whatever the air outside.
 - [Saves](#saves): A save keeps the crafting queue: every step in its order, with what it has taken, what its job still holds and the time it has left.
 - [Saves](#saves): Cancelling a step that was loaded from a save gives back what it had taken.
@@ -2591,7 +2696,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | reached at the start | reached by flying there | reached standing on it | places this world has |
 | --- | --- | --- | --- | --- |
-| `worlds/places` | 1 | 0 | 1 | 13 |
+| `worlds/places` | 1 | 0 | 1 | 15 |
 
 **Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.**
 
@@ -2642,19 +2747,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | chunks read around Worlds' start | growth cells generated there | chunks read around the boulder | growth cells generated there | of them standing on gabbro or regolith, taken as wild plants |
 | --- | --- | --- | --- | --- | --- |
-| `plant/void-growth` | 54 | 0 | 66 | 67 | 67 |
+| `plant/void-growth` | 38 | 0 | 39 | 49 | 49 |
 
 **Rock growth lives by the wild plants' rules: over two life cycles in the void, growth that generation laid dies away and new growth comes up on the free rock beside it, every one standing on gabbro or regolith.**
 
 | Test | growth generation laid | free cells beside it | seconds watched | laid growth seen dead | growth seen come up beside it | fewest standing at once | most at once | standing on other ground |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-growth` | 67 | 24 | 1920 | 67 | 14 | 36 | 45 | 0 |
+| `plant/void-growth` | 49 | 19 | 1920 | 49 | 12 | 26 | 35 | 0 |
 
 **Rock growth is a function of place and time like other wild life: a chunk of it dropped and generated again shows the same cells at the same time, whether the body stayed by the boulder or was away and came back.**
 
 | Test | cells life had changed from what generation laid, body beside | cells differing after generating again | blocks away in between | cells life had changed, after coming back | differing after generating again |
 | --- | --- | --- | --- | --- | --- |
-| `plant/void-growth` | 13 | 0 | 45.23 | 7 | 0 |
+| `plant/void-growth` | 15 | 0 | 45.23 | 5 | 0 |
 
 **Rock growth is picked like any wild plant: broken, it goes into the inventory with genes of its own, and eaten it puts the compounds its genes make into the body.**
 
@@ -2666,55 +2771,55 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | strand cells above the fruit | strand cells below it | overhead |
 | --- | --- | --- | --- |
-| `plant/void-fruit` | 1 | 0 | `base:basalt` |
+| `plant/void-fruit` | 1 | 0 | `base:andesite` |
 
 **A hanging fruit is picked by the harvest rules: broken, it goes into the inventory with genes of its own, and eaten it puts the compounds its genes make into the body.**
 
 | Test | compounds its genes make | compounds in the body before eating | after |
 | --- | --- | --- | --- |
-| `plant/void-fruit` | 2 | 0 | 12 |
+| `plant/void-fruit` | 2 | 0 | 44 |
 
-**Strands hang from the crust's underside near spawn in patches: just under the rock, the life layer takes strands of hanging vine rooted on the rock above them along the world's up, some bearing fruit, hanging in some of the chunks the underside crosses and not in others, and no strand cell around hangs from open air.**
+**Strands hang from the crust's underside in patches: just under the rock, the life layer takes strands of hanging vine rooted on the rock above them along the world's up, some bearing fruit, hanging in some of the chunks the underside crosses and not in others, and no strand cell around hangs from open air.**
 
 | Test | strands rooted at the underside | of them standing on rock | of them laid with fruit | chunks within the life layer's reach that the underside crosses | of them with crust strands | strand cells with open air above them | milliseconds of one life pass there |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-crust` | 9 | 9 | 3 | 10 | 3 | 0 | 0.1105 |
+| `plant/void-crust` | 1 | 1 | 1 | 11 | 1 | 0 | 0.06405 |
 
 **A picked fruit grows back: picked from a strand under the crust it goes into the inventory with genes, the cell stays vine with the strand below it whole, and the fruit is there again one growing time later at the place's pace, not before.**
 
 | Test | strand cells | cells standing just after the pick | growing time at the place's pace (seconds) | seconds until the fruit was back | seconds the cell was neither vine nor fruit |
 | --- | --- | --- | --- | --- | --- |
-| `plant/void-picked` | 2 | 2 | 240 | 241 | 0 |
+| `plant/void-picked` | 7 | 7 | 240 | 241 | 0 |
 
 **A strand cut part-way grows back down to its old length: the cells below the cut fall at once, half a growing time later the stump has grown part of the way, and one growing time after the cut it is whole again with its fruit where it was.**
 
 | Test | strand cells | cut at this many cells down | cells standing just after | half a growing time later | seconds until whole | growing time at the place's pace (seconds) | cells as they were before the cut |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-cut` | 5 | 2 | 2 | 3 | 241 | 240 | 5 |
+| `plant/void-cut` | 7 | 3 | 3 | 4 | 241 | 240 | 7 |
 
 **A strand cut at the ceiling is gone: with no strand hanging beside it to spread back, nothing of it grows under the rock again through a whole life cycle.**
 
 | Test | strand cells | cells standing just after the cut | seconds watched | seconds any of it stood |
 | --- | --- | --- | --- | --- |
-| `plant/void-ceiling` | 3 | 0 | 2880 | 0 |
+| `plant/void-ceiling` | 7 | 0 | 2880 | 0 |
 
 **A vine planted under the crust grows down by the wild strands' rules: half a growing time after planting it hangs part of its length with no fruit, and a growing time after it hangs its whole length, ripe fruit at its tip, on down across the border into the next chunk.**
 
 | Test | cells hanging half a growing time after planting | fruit then | cells a growing time after | of them in the next chunk | fewest cells a strand grows | most |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-planted` | 6 | 0 | 14 | 11 | 4 | 14 |
+| `plant/void-planted` | 5 | 0 | 12 | 9 | 4 | 14 |
 
 **A block set in a strand's way is kept and stops it: planks laid two cells under where a strand was cut stay there a growing time later, the strand has grown back down to them, and nothing of it hangs past them.**
 
 | Test | strand cells | cut at this many cells down | planks this many cells down | cells grown back above them | strand cells past them |
 | --- | --- | --- | --- | --- | --- |
-| `plant/void-blocked` | 5 | 1 | 3 | 3 | 0 |
+| `plant/void-blocked` | 7 | 1 | 3 | 3 | 0 |
 
 **Hanging plants are a function of place and time: with a fruit picked, a strand cut and a vine planted across a chunk border, the chunks they hang in, dropped and generated again, show the same cells at the same time as the life the body watched, after it was away and came back, and after the game was saved and loaded.**
 
 | Test | chunks watched | cells life had changed from generation, body beside | differing after generating again | cells life had changed, after coming back | differing after generating again | cells differing after saving and loading |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-kept` | 3 | 15 | 0 | 20 | 0 | 0 |
+| `plant/void-kept` | 3 | 43 | 0 | 35 | 0 | 0 |
 
 **A manyhead's body plan forks to more tips than it is laid with, up to a bound set by its own lengths: its limbs shorten by the plan's share at every fork, and a fork whose two limbs would be under a cell and a half long is not made.**
 
@@ -2732,25 +2837,25 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | forks from the root to the cut bud | growing time at the place's pace (seconds) | buds at the new limbs' ends half a growing time after | seconds until both stood | cut limb's length (cells) | new limbs' lengths | and | milliseconds of one life pass beside it |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-manyhead-cut` | 3 | 240 | 0 | 241 | 2 | 2 | 2 | 0.06067 |
+| `plant/void-manyhead-cut` | 2 | 240 | 0 | 241 | 2 | 2 | 2 | 0.05474 |
 
 **Cutting a manyhead's buds multiplies them only up to a bound its body sets: every limb shortens at each fork, so once the new limbs would be under a cell and a half long a cut bud grows back as one; after every bud is cut once the buds stand at that bound, and cutting them all again leaves them as many.**
 
 | Test | buds laid | of them on limbs that may fork | buds a growing time after cutting every one | the bound its body plan sets (leaves of its plan) | buds that could still fork at the second cut | buds a growing time after cutting every one again | growing time at the place's pace (seconds) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-manyhead-bound` | 8 | 7 | 15 | 15 | 0 | 15 | 240 |
+| `plant/void-manyhead-bound` | 5 | 4 | 9 | 9 | 0 | 9 | 240 |
 
 **Cutting a manyhead at its root kills all of it: every cell of its body falls at once and none grows back through a growing time.**
 
 | Test | cells of its body before | just after the root was cut | a growing time later |
 | --- | --- | --- | --- |
-| `plant/void-manyhead-root` | 46 | 0 | 0 |
+| `plant/void-manyhead-root` | 34 | 0 | 0 |
 
 **A manyhead's bud planted on the rock its kind grows on takes root and grows a new small one by the same rules: half a growing time after planting its stalk stands part of its length with no bud, and a growing time after it stands whole with one bud at its tip, its shape drawn from the bud's own genes.**
 
 | Test | cells half a growing time after planting | buds then | cells a growing time after | buds then | its stalk's length from its genes (cells) | the bound its genes set (buds) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/void-manyhead-planted` | 10 | 0 | 13 | 1 | 4 | 9 |
+| `plant/void-manyhead-planted` | 10 | 0 | 13 | 1 | 4 | 16 |
 
 **A manyhead is a function of place, time and its recorded cuts, and edits in its way are kept: with a bud cut and planks set where one new limb would start, its chunks dropped and generated again show the same cells at the same time as the life the body watched, after the body was away and came back and after the game was saved and loaded, and a growing time on the planks still stand, the barred limb has not grown past them and the other has its bud.**
 
@@ -2776,35 +2881,35 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- |
 | `gene/seedbed` | 5 | 0 |
 
-**Wild plants live and die where they stand: around Worlds' start over six of their life cycles, plants that generation laid die away and new ones come up on the free ground beside them, the count standing, averaged over each cycle, staying near what generation laid, and every one standing on ground its kind grows on.**
+**Wild plants live and die where they stand: in a patch of them in Worlds' wilds, over six of their life cycles, plants that generation laid die away and new ones come up on the free ground beside them, the count standing, averaged over each cycle, staying near what generation laid, and every one standing on ground its kind grows on.**
 
 | Test | plants generation laid | free cells beside them | seconds watched | laid plants seen dead | plants seen come up beside them | mean standing against laid | least cycle's mean | most cycle's mean | fewest standing at once | most at once | standing on other ground |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/wild-patch` | 13 | 46 | 5760 | 13 | 26 | 1.055 | 0.9717 | 1.145 | 9 | 20 | 0 |
+| `plant/wild-patch` | 35 | 131 | 17280 | 35 | 71 | 1.016 | 0.9603 | 1.048 | 24 | 48 | 0 |
 
-**A wild plant lives as long as a planted one, two growing times at its place's pace: every life watched from coming up to dying, times the pace, is that long.**
+**A wild plant that stands on the ground lives as long as a planted one, two growing times at its place's pace: every life watched from coming up to dying, times the pace, is that long.**
 
 | Test | lives watched whole | a life at plain pace (seconds) | pace there | mean life times pace, against that | shortest | longest |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/wild-patch` | 70 | 480 | 1 | 1 | 1 | 1 |
+| `plant/wild-patch` | 527 | 480 | 1 | 1 | 1 | 1 |
 
 **Wild life is a function of place and time: a chunk of wild plants dropped and generated again shows the same cells at the same time, whether the body stood beside it all along or was away and came back.**
 
 | Test | cells life had changed from what generation laid, body beside | cells differing after generating again | blocks away in between | seconds away | cells life had changed, after coming back | differing after generating again |
 | --- | --- | --- | --- | --- | --- | --- |
-| `plant/wild-reload` | 1 | 0 | 45.23 | 500 | 3 | 0 |
+| `plant/wild-reload` | 9 | 0 | 45.23 | 500 | 3 | 0 |
 
 **What the player does to a wild cell stays: a wild plant broken, planks laid where a wild plant had died and a plant set on free ground beside one keep as they were through two life cycles, while the wild cells around them come and go.**
 
 | Test | edited cells watched, times seconds | kept as edited | changes of the wild cells around |
 | --- | --- | --- | --- |
-| `plant/wild-edits` | 5760 | 5760 | 110 |
+| `plant/wild-edits` | 17280 | 17280 | 795 |
 
 **On Monu the pace of growth changes smoothly with height: between neighbouring heights a hundredth of an edge apart it moves by a small share of the step one air layer takes from the next.**
 
 | Test | heights with no real pace | largest change between neighbouring heights | largest step between the layers' own air |
 | --- | --- | --- | --- |
-| `plant/pace-smooth` | 0 | 0.001 | 0.09 |
+| `plant/pace-smooth` | 0 | 0.000875 | 0.09 |
 
 **A living block that is placed and broken again comes back with the genes it had.** Checked by `gene/kept`.
 
@@ -3022,7 +3127,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | vapor in the air | harm after a minute standing on it |
 | --- | --- | --- |
-| `biology/fumes` | 0 | 0.9646 |
+| `biology/fumes` | 0 | 0.9645 |
 
 **With nothing in the body, its signals stay at rest.**
 
@@ -3054,13 +3159,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | receptors answering | pairs whose run rewrote the pocket | largest gap in the answers from the runs | largest gap in the signals' drive from the runs |
 | --- | --- | --- | --- | --- |
-| `biology/tape` | 40 | 400 | 0 | 0 |
+| `biology/tape` | 40 | 445 | 0 | 0 |
 
-**The same run rewrites the compound: the half of the tape that held it comes out as a new compound, and the body turns some of what a receptor holds into it, so compounds are made from compounds by the receptors they sit in, until products fill all but the room the body keeps for doses.**
+**The same run rewrites the compound: the half of the tape that held it comes out as a new compound, and the body turns some of what a receptor holds into it, so compounds are made from compounds by the receptors they sit in.**
 
-| Test | held pairs whose run wrote a new compound | of those products in the blood | compounds in the body | room kept for doses |
-| --- | --- | --- | --- | --- |
-| `biology/tape` | 148 | 8 | 12 | 4 |
+| Test | held pairs whose run wrote a new compound | of those products in the blood | compounds in the body |
+| --- | --- | --- | --- |
+| `biology/tape` | 171 | 171 | 155 |
 
 **The starter doses are keys found by the machine: run against the receptors, each drives some receptor's transducer at least half way, by what its run rewrites in the trigger or brake cells.**
 
@@ -3068,47 +3173,53 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- | --- | --- |
 | `biology/keys` | 0 | 1 | 1 | 1 | 2 | 1 |
 
+**A body holds any number of compounds at once.**
+
+| Test | distinct compounds taken | of them in the blood a second later | compounds in the body with what it made of them |
+| --- | --- | --- | --- |
+| `gene/compounds` | 27 | 27 | 70 |
+
 **Wild compounds differ in how much they touch: some change one thing the body feels, and some change more than three.**
 
 | Test | meals | changing one thing | changing two or three | changing more | changing nothing |
 | --- | --- | --- | --- | --- | --- |
-| `biology/wild-meals` | 380 | 23 | 26 | 87 | 244 |
+| `biology/wild-meals` | 380 | 27 | 24 | 87 | 242 |
 
 **Some compounds do nothing as eaten and act only once the body has changed them.**
 
 | Test | meals that act | only once changed |
 | --- | --- | --- |
-| `biology/wild-meals` | 136 | 8 |
+| `biology/wild-meals` | 138 | 11 |
 
 **Some compounds wear the body out, so that a second meal does less than half as much, and most that act do not.**
 
 | Test | meals that act | much weaker the second time |
 | --- | --- | --- |
-| `biology/wild-meals` | 136 | 16 |
+| `biology/wild-meals` | 138 | 15 |
 
 **Some compounds do harm, and most that act do not.**
 
 | Test | meals that act | harmful |
 | --- | --- | --- |
-| `biology/wild-meals` | 136 | 9 |
+| `biology/wild-meals` | 138 | 9 |
 
 **Drinking water slows tolerance: a minute after the same dose, the most worn receptor of a body that drank first has lost less than half as much as that of one that did not.**
 
 | Test | left dry | left after drinking |
 | --- | --- | --- |
-| `biology/water` | 0.5005 | 0.789 |
+| `biology/water` | 0.5011 | 0.7893 |
 
 **Eating sunlight clears the body of every compound in it.**
 
 | Test | compounds before | after |
 | --- | --- | --- |
-| `biology/sunlight` | 12 | 0 |
+| `biology/sunlight` | 155 | 0 |
 
 **With the level held steady by a drip, the receptor it holds goes on wearing: tolerance is not stopped by a steady dose.**
 
 | Test | least reserve after half a minute | least reserve after three minutes |
 | --- | --- | --- |
-| `systems/drip` | 0.661 | 0.2461 |
+| `systems/drip` | 0.661 | 0.246 |
 
 **On home ground the body clears at its plain rate.**
 
@@ -3120,25 +3231,25 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | lasting offset after twelve minutes of doses | after one dose |
 | --- | --- | --- |
-| `systems/lasting` | 0.4573 | 0 |
+| `systems/lasting` | 0.4575 | 0 |
 
 **The offset fades only with time off: five minutes with nothing in the body lower it, and five more minutes of use do not.**
 
 | Test | after five minutes off | after five more minutes of use |
 | --- | --- | --- |
-| `systems/lasting` | 0.2774 | 0.4859 |
+| `systems/lasting` | 0.2775 | 0.486 |
 
 **The vapor of the toxic moon does less harm as it is breathed than the compound the body makes of it.**
 
 | Test | harm one dose of the vapor settles to | harm one dose of what the body makes of it settles to | harm twenty seconds after a breath |
 | --- | --- | --- | --- |
-| `moons/vapor` | 0.8482 | 0.85 | 0.9349 |
+| `moons/vapor` | 0.8482 | 0.85 | 0.9176 |
 
 **A harmless compound that the same enzyme reworks, taken beside the vapor, buys time: the harm twenty seconds after the breath is less.**
 
 | Test | harm after the breath alone | least with a competing compound in the blood |
 | --- | --- | --- |
-| `moons/vapor` | 0.9349 | 0.9074 |
+| `moons/vapor` | 0.9176 | 0.9059 |
 
 ### The body: acts on
 
@@ -3158,13 +3269,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | doses | seconds apart | highest tide level while dosing | highest after | seconds after the last gap | revealed above |
 | --- | --- | --- | --- | --- | --- | --- |
-| `biology/rebound` | 9 | 20 | -0.2256 | 0.8991 | 68 | 0.6 |
+| `biology/rebound` | 9 | 20 | -0.2191 | 0.8962 | 66 | 0.6 |
 
 [Perception](#perception): **Ember does not show to a body that only has mist: the dose that reveals the mist family leaves the ember family under the line where a family is revealed.**
 
 | Test | mist level | ember level | ember level with sway opened too | revealed above |
 | --- | --- | --- | --- | --- |
-| `biology/ember` | 1.312 | 0.5927 | 0.732 | 0.6 |
+| `biology/ember` | 1.311 | 0.5923 | 0.7327 | 0.6 |
 
 [Perception](#perception): **Ember asks more of a compound than mist does: with the first trigger driven part way the mist family passes the line where a family is revealed and ember does not, and with it driven fully ember passes too.**
 
@@ -3176,13 +3287,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | receptors that widen the view | that narrow it | predicted from the receptors | view changed by |
 | --- | --- | --- | --- | --- |
-| `biology/heteromer` | 1 | 1 | 0.3948 | 0.3948 |
+| `biology/heteromer` | 1 | 1 | 0.3943 | 0.3943 |
 
 [Perception](#perception): **Some wild strains of mushroom cap show tide when one is eaten, and no wild strain of thornbush, moss or fern does.**
 
 | Test | wild strains tried of each | mushroom caps that showed tide | thornbush | its highest tide level | moss | fern |
 | --- | --- | --- | --- | --- | --- | --- |
-| `biology/wild-tide` | 27 | 24 | 0 | 0.1299 | 0 | 0 |
+| `biology/wild-tide` | 27 | 24 | 0 | 0.1267 | 0 | 0 |
 
 [Perception](#perception): **Some wild strains of fern and of flower show mist when one is eaten.**
 
@@ -3206,25 +3317,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | wild plants laid in the chunks within its breath | pace of the place | lives ended near the dosed body | lives off their own plant's prediction by more than the allowance | seconds the drug was felt | nearest wild plant's blocks from the body | its pace while the drug was felt, against the place's | predicted from the catalysis at it | growth they were ahead of the place's pace (pace-seconds, summed) | growth the breathed catalysis gives (summed) | their pace while the drug was felt, against the place's | largest difference for one life (pace-seconds) | most catalysis breathed out |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `plant/wild-quickened` | 9 | 2.7 | 9 | 0 | 23 | 0.4542 | 3.672 | 3.626 | 321.3 | 323.9 | 1.758 | 2.724 | 3.963 |
-
-[Perception](#perception): **A motion strip put on stops turnsick and takes a fifth off the height of a jump, uses the strip up, and wears off after ten minutes.**
-
-| Test | sliding without | sliding with it | jump before | jump with it | jump once worn off |
-| --- | --- | --- | --- | --- | --- |
-| `zones/strip` | 0.1191 | 0 | 0.06066 | 0.04857 | 0.06066 |
+| `plant/wild-quickened` | 9 | 2.7 | 9 | 0 | 23 | 0.4542 | 3.717 | 3.629 | 324 | 324.3 | 1.764 | 5.213 | 3.963 |
 
 [Perception](#perception): **With the body empty again the offset is still felt: what the worn receptor moves stands off from rest.**
 
 | Test | largest offset of a sense with nothing in the body |
 | --- | --- |
-| `systems/lasting` | 0.2774 |
+| `systems/lasting` | 0.2775 |
 
 [Clones](#clones): **A spool records what was in the body when the recording began, beside the weight.**
 
 | Test | compounds on the spool | level of the dose taken |
 | --- | --- | --- |
-| `systems/clone-body` | 1 | 1.769 |
+| `systems/clone-body` | 1 | 1.768 |
 
 [Clones](#clones): **A clone started from a spool stands on hidden blocks only if whoever sets it down hands it a dose of each compound the recording had taken: without one its body is plain, with one the dose goes to the clone.**
 
@@ -3252,13 +3357,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | shared edges | across chunk borders | across node borders | across chunk borders within a node | around a block's corner | edges whose grain differs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `mesh/grain` | 8264 | 333 | 137 | 196 | 4125 | 0 |
+| `mesh/grain` | 15971 | 708 | 439 | 269 | 7175 | 0 |
 
 **A face's grain is fixed by where the face lies and what it is made of: placing a block in an empty cell beside solid ones re-meshes the chunk and every face there before and after keeps its grain, and breaking the block again meshes the chunk back to the same faces with the same grain.**
 
 | Test | faces before | faces kept beside the placed block | of them with another grain | faces after breaking it again | of them with another grain | faces not there before |
 | --- | --- | --- | --- | --- | --- | --- |
-| `mesh/grain` | 526 | 525 | 0 | 526 | 0 | 0 |
+| `mesh/grain` | 294 | 293 | 0 | 294 | 0 | 0 |
 
 **Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.**
 
@@ -3300,19 +3405,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | nodes | corners shared between chunks | corners moved more than a quarter block | farthest apart, in blocks |
 | --- | --- | --- | --- | --- |
-| `perception/shape-seams` | 8 | 2792 | 6305 | 1.122e-05 |
+| `perception/shape-seams` | 8 | 2275 | 7582 | 7.149e-05 |
 
 **A body at rest on altered ground stays where it is.**
 
 | Test | farthest moved in a second at rest, in blocks |
 | --- | --- |
-| `perception/shape-body` | 9.031e-05 |
+| `perception/shape-body` | 0.0003626 |
 
 **With the shape of the ground altered, a body stands on the ground as it is seen, and the block it aims at and mines is the one seen there.**
 
 | Test | spots tried | stood on the altered surface | aimed at a block | mined it | aimed a tenth of a block nearer or farther than on plain blocks |
 | --- | --- | --- | --- | --- | --- |
-| `perception/shape-body` | 12 | 12 | 12 | 12 | 9 |
+| `perception/shape-body` | 12 | 12 | 12 | 12 | 10 |
 
 **What the eye sees of a color is the color's dot product with each of the eye's three directions in five dimensions.**
 
@@ -3336,31 +3441,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | sought without it | sought with it | of them ore |
 | --- | --- | --- | --- |
-| `perception/ore-sight` | 0 | 75 | 75 |
-
-**Turnsick is at its worst in the first minutes at a weight and fades as the body gets used to it; another weight is still new.**
-
-| Test | sliding at first | sliding ten minutes on | used to 1.4 | used to 1.8 |
-| --- | --- | --- | --- | --- |
-| `zones/conditioning` | 0.1195 | 0.034 | 0.7166 | 0 |
-
-**Only a spinning place turns the stomach: in a zone that declares a down but does not spin, as on the Escher stairs, a fast turn leaves no trail.**
-
-| Test | trail in the spinning zone | trail in the still zone |
-| --- | --- | --- |
-| `zones/turnsick` | 0.1195 | 0 |
-
-**Turning the view fast in a place with a declared weight leaves it sliding and warped for a moment, and then it settles.**
-
-| Test | trail after a fast turn | warp | trail seconds later |
-| --- | --- | --- | --- |
-| `zones/turnsick` | 0.1195 | 0.05973 | 0 |
-
-**A slow turn does not, nor does a fast one with the comfort setting at nothing, nor one on open ground.**
-
-| Test | after a slow turn | with no comfort effects | on open ground |
-| --- | --- | --- | --- |
-| `zones/turnsick` | 0 | 0 | 0 |
+| `perception/ore-sight` | 0 | 47 | 47 |
 
 **A hidden stone looked at through a lens that reveals it, with the assay kit carried, becomes a truth in the journal and earns the lens of the next hidden kind; looked at without the lens it does not.**
 
@@ -3374,7 +3455,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | climbed to | stops reached |
 | --- | --- | --- |
-| `biology/dosed-climb` | 2.049 | 49 |
+| `biology/dosed-climb` | 2.048 | 49 |
 
 [Movement](#movement): **A stair of hidden blocks can be climbed while perception reveals them.**
 
@@ -3415,7 +3496,6 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 - [The body](#the-body): Some wild strains of mushroom cap show tide when one is eaten, and no wild strain of thornbush, moss or fern does.
 - [The body](#the-body): Some wild strains of fern and of flower show mist when one is eaten.
 - [The body](#the-body): Some wild strains of fern show ember when one is eaten, and no wild flower eaten alone does.
-- [The body](#the-body): A motion strip put on stops turnsick and takes a fifth off the height of a jump, uses the strip up, and wears off after ten minutes.
 - [The body](#the-body): With the body empty again the offset is still felt: what the worn receptor moves stands off from rest.
 
 ## Finding the way
@@ -3436,7 +3516,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | starts | walks past thirty edges | most edges out | vertices reached by the largest walk |
 | --- | --- | --- | --- | --- |
-| `ways/endless` | 3 | 0 | 25 | 75 |
+| `ways/endless` | 3 | 1 | 30 | 79 |
 
 **Backing straight away from a beacon, its distance grows by the distance travelled.**
 
@@ -3460,7 +3540,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | starts offered | this far from home after settling |
 | --- | --- | --- |
-| `worlds/spawn-point` | 35 | 0.04288 |
+| `worlds/spawn-point` | 71 | 0.04288 |
 
 **At the mouth of a well that ends in a copy room, four posts stand on the library floor, each with a sign on top.**
 
@@ -3484,7 +3564,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | ground vertices searched | well's landing this many edges down |
 | --- | --- | --- |
-| `worlds/void-way` | 52 | 3 |
+| `worlds/void-way` | 730 | 3 |
 
 **A well that leads into the void is marked on the ground: a watch lamp stands on a stone post beside its mouth.**
 
@@ -3496,7 +3576,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | distance at the start | distance left | times it stepped aside | seconds |
 | --- | --- | --- | --- | --- |
-| `ship/hike` | 3.648 | 0.1986 | 0 | 20.06 |
+| `ship/hike` | 4.694 | 0.1989 | 0 | 25.6 |
 
 **There is no route until the player asks for one.** Checked by `lost/route`.
 
@@ -3530,13 +3610,22 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | sights declared | ways to go | arrived |
 | --- | --- | --- | --- |
-| `creative/sights` | 35 | 35 | 35 |
+| `creative/sights` | 37 | 37 | 37 |
+
+**Every kind of place the map can name in Worlds is in the list of places to go to, and going to each leaves the body in the open there: where a sight leads to the place it leads there, and any other is looked for around the place it lies in until the body stands in it.**
+
+| Test | kinds of place | listed | places in the list | gone to in this part | reached |
+| --- | --- | --- | --- | --- | --- |
+| `creative/areas-first` | 71 | 71 | 71 | 18 | 18 |
+| `creative/areas-second` | 71 | 71 | 71 | 18 | 18 |
+| `creative/areas-third` | 71 | 71 | 71 | 18 | 18 |
+| `creative/areas-fourth` | 71 | 71 | 71 | 17 | 17 |
 
 **In creative the cheats list and the map's buttons go from place to place while the world loads, close their screen, and leave the body in the open even where a mark was built over.**
 
 | Test | visits | in the open | the mark was filled |
 | --- | --- | --- | --- |
-| `creative/visits` | 71 | 71 | 1 |
+| `creative/visits` | 143 | 143 | 1 |
 
 **Used in the hand, the rangefinder tells its reading and sets nothing down.**
 
@@ -3598,7 +3687,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- | --- |
 | `areas/copy-room` | 13 | 13 | 2 | 1 | 2 |
 
-**Outside the default world's way into the caves the body is on wild ground; walked down it, the area says it is in the caves under that ground.**
+**Outside a way into the caves, in a world laid as the default one is, the body is on wild ground; walked down it, the area says it is in the caves under that ground.**
 
 | Test | outside | walked in |
 | --- | --- | --- |
@@ -3614,7 +3703,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | area |
 | --- | --- |
-| `areas/underground` | `Wilderness, Upper void, Open void` |
+| `areas/underground` | `Wilderness, Upper void, Floating islands` |
 
 **A place reached only by being put there has no crossing and no way back on the map: set down in the open void from the caves, the void's layer has no crossing to wild ground.**
 
@@ -3638,19 +3727,19 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | kinds found within the vertices searched | named as their kind | first named otherwise |
 | --- | --- | --- | --- |
-| `areas/void-places` | 6 | 6 | `` |
+| `areas/void-places` | 6 | 6 | |
 
 **Going along the border between two places of the void, stepping from one side to the other every 0.4 seconds for six seconds, the area stays the place the body came from with no toast; once the body stays across, the area changes once to the other place with one toast.**
 
 | Test | before | area changes along the border | toasts along the border | after crossing | area changes in all |
 | --- | --- | --- | --- | --- | --- |
-| `areas/void-border` | `Wilderness, Upper void, Girders` | 0 | 0 | `Wilderness, Upper void, Floating islands` | 1 |
+| `areas/void-border` | `Wilderness, Upper void, Floating islands` | 0 | 0 | `Wilderness, Upper void, White trees` | 1 |
 
 **Standing outside the door at the foot of the Ship's trunk is not being in the Ship: the area there names no part of it.**
 
 | Test | area outside the door |
 | --- | --- |
-| `areas/ship-walk` | `` |
+| `areas/ship-walk` | |
 
 **Climbing the Ship's route from near the top of its trunk into the cabin over it, along the cabin, up its cable and into the hinge, the area is Ship then the part the body is in: trunk, cabin, cable, hinge, each toasted once as a place found for the first time.**
 
@@ -3674,25 +3763,25 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | quarters | reading hall | of them with the table | atrium | of them open | library alone | of them floored, no table |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `areas/library` | 300 | 20 | 20 | 25 | 25 | 255 | 255 |
+| `areas/library` | 300 | 40 | 40 | 5 | 5 | 255 | 255 |
 
 **Telling which place the body is in, from the rules that build the places, costs under a fiftieth of a 60 Hz frame a call at each place measured in Worlds: on the ground at the start, in a place of the void, in a temple on the bottom rock, on a library's floor at its well and on the last tread of the well; the least of five rounds of forty calls.**
 
 | Test | at the start, microseconds | in the void | in a temple | on the library's floor | on the well's last tread | places deep in the void | in the temple | on the well's last tread | which is |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `areas/cost` | 22.61 | 25.91 | 101.2 | 39.91 | 2.061 | 3 | 4 | 3 | `Library, Library stacks, Copy room` |
+| `areas/cost` | 41.88 | 19.15 | 71.2 | 52.98 | 1.483 | 3 | 4 | 3 | `Library, Library stacks, Copy room` |
 
 **The finds under Worlds' ground are places of their own: going down the vertical line under each ground vertex near the start, where the area first names a geode its crystal lies on that line within twelve cells, where it names a bunker its steel floor does, and where it names a lab its plaster walls do.**
 
 | Test | geodes named | with crystal | bunkers named | with steel | labs named | with plaster |
 | --- | --- | --- | --- | --- | --- | --- |
-| `areas/finds` | 7 | 7 | 2 | 2 | 3 | 3 |
+| `areas/finds` | 5 | 5 | 10 | 10 | 3 | 3 |
 
 **Watchtowers, rings of towers and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a ring of towers in the open court between its towers, and where it names a palace in a hall under its ceiling.**
 
-| Test | quarters in a watchtower | walled | in a ring of towers | walled | in a palace | under its ceiling |
-| --- | --- | --- | --- | --- | --- | --- |
-| `areas/homesteads` | 384 | 384 | 10 | 10 | 5 | 5 |
+| Test | quarters in a watchtower | walled | the last unwalled has in its room | and in its wall | in a ring of towers | walled | in a palace | under its ceiling |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `areas/homesteads` | 362 | 362 | `none` | `none` | 30 | 30 | 5 | 5 |
 
 **Arriving in Escher under the backrooms, the body stands in its first hall, and the area says so: Escher, Escher hall.**
 
@@ -3714,35 +3803,35 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- |
 | `areas/marks` | 1 | 1 | 1 |
 
-**The great tree by Worlds' start is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, treetop among its crown; on the ground beside its trunk, forty cells off its axis and at the start under it, the area names no great tree.**
+**A great tree of Worlds is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, treetop among its crown; on the ground beside its trunk and forty cells off its axis the area names no great tree.**
 
-| Test | on a limb | beside the trunk | forty cells off its axis | at the start |
+| Test | on a limb | beside the trunk | forty cells off its axis | where the sight leads |
 | --- | --- | --- | --- | --- |
-| `areas/great-tree` | `Great tree, Canopy` | `Wilderness` | `Wilderness` | `Wilderness` |
+| `areas/great-tree` | `Great tree` | `Wilderness` | `Wilderness` | `Wilderness` |
 
-**Telling that the body is in the great tree costs a few microseconds a call once the tree's plan is known: on a limb of the tree at Worlds' start, the least of five rounds of forty calls.**
+**Telling that the body is in the great tree costs a few microseconds a call once the tree's plan is known: on a limb of a great tree of Worlds, the least of five rounds of forty calls.**
 
 | Test | microseconds a call | places deep |
 | --- | --- | --- |
-| `areas/great-tree` | 0.2089 | 2 |
+| `areas/great-tree` | 1.644 | 1 |
 
 **The arbor's climbed tree is a place: at every stop of its route up the stair round its trunk the area is great tree, tree stairs, or great tree, tree deck where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.**
 
 | Test | at the foot | stops on the stair | stops on a deck | stops named otherwise | first named otherwise |
 | --- | --- | --- | --- | --- | --- |
-| `areas/arbor` | `` | 91 | 5 | 0 | `` |
+| `areas/arbor` | | 91 | 5 | 0 | |
 
-**The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone.**
+**The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone, or the city park it stands in.**
 
-| Test | standing in a room | named by a building's use | first room named otherwise | as | standing under open sky | named the city alone |
-| --- | --- | --- | --- | --- | --- | --- |
-| `areas/city-buildings` | 134 | 134 | 0 | `` | 391 | 391 |
+| Test | standing in a room | named by a building's use | first room named otherwise | as | standing under open sky | named the city alone | named a city park |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `areas/city-buildings` | 131 | 131 | 0 | | 401 | 396 | 5 |
 
 **Telling which building the body is in costs a few microseconds a call once the plan of the lots around it is known: in the first building room found by the city's start, the least of five rounds of forty calls.**
 
 | Test | microseconds a call | places deep |
 | --- | --- | --- |
-| `areas/city-buildings` | 1.064 | 2 |
+| `areas/city-buildings` | 1.153 | 2 |
 
 **An altar says what it needs: used with no votive carried it says so and where temples keep them. With a votive it always offers the way back to where the world starts, though no place was marked.**
 
@@ -3750,11 +3839,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | --- | --- | --- | --- | --- |
 | `votive/rules` | 1 | 1 | 1 | 3 |
 
-**Away from an altar a votive does nothing: held and used on a temple's floor, it stays where it is and nothing opens.**
+**Away from an altar a votive in the hand offers the start and nothing else: used on a temple's floor it asks before it is spent, the choice cannot be moved to a mark, a mark is refused, and Esc keeps the votive and leaves the body where it was.**
 
-| Test | used on | votives |
-| --- | --- | --- |
-| `votive/rules` | `base:limestone` | 3 |
+| Test | used on | offered the start | only the start | votives |
+| --- | --- | --- | --- | --- |
+| `votive/rules` | `base:limestone` | 1 | 1 | 3 |
 
 **Used with a votive carried, an altar lists the marks with the first one chosen, and Esc closes it again with nothing spent and the body where it was.**
 
@@ -3785,6 +3874,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | Test | stops reached of eleven | looked at first | chest opened | votives taken | looked at next | last said | at the mark | votives left |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `votive/earned` | 11 | `game:chest` | 1 | 1 | `worlds:altar` | `The votive took you to Where the world starts.` | 1 | 0 |
+
+**A votive takes a body home from anywhere, with no altar near and no place ever marked: held and used while falling through the endless library, it offers the start, and Enter puts the body where the world starts and spends it.**
+
+| Test | marks, the start among them | offered the start | at the start | votives left |
+| --- | --- | --- | --- | --- |
+| `votive/in-hand` | 1 | 1 | 1 | 0 |
 
 ### Finding the way: acts on
 
@@ -3828,7 +3923,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | compounds in the body |
 | --- | --- |
-| `save/round-trip` | 12 |
+| `save/round-trip` | 120 |
 
 **A save keeps where the player stands.**
 
@@ -3848,13 +3943,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | one less the cosine between the views |
 | --- | --- |
-| `save/outrun` | -1.192e-07 |
+| `save/outrun` | 0 |
 
 **Every choice on the settings screen is still chosen when the settings are read back.**
 
 | Test | choices | read back |
 | --- | --- | --- |
-| `save/settings` | 9 | 9 |
+| `save/settings` | 17 | 17 |
 
 **A save written by a build with an older plugin interface, in the same save format, lists as playable and loads: the body comes back where it was saved, away from the start.**
 
@@ -3958,7 +4053,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | seconds flown at full speed first | same node | largest difference in its frame |
 | --- | --- | --- | --- |
-| `save/outrun` | 4 | 1 | 2.384e-07 |
+| `save/outrun` | 4 | 1 | 3.576e-07 |
 
 [Learning](#learning): **Which of the first things to do are done is in the save.** Checked by `ui/guide`.
 
@@ -4020,12 +4115,6 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | Test | candidates | made by living things here | matching the name | shown against the name |
 | --- | --- | --- | --- | --- |
 | `ui/compound-search` | 54 | 51 | 1 | 0 |
-
-**Searching by shape finds a compound whose pieces sit where the shape drawn at a book finder has them, however the drawing is turned.**
-
-| Test | candidates | holding the shape |
-| --- | --- | --- |
-| `ui/compound-search` | 54 | 2 |
 
 **Picking a found compound in creative gives doses of it.**
 
@@ -4095,7 +4184,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | put by the right click | still carried | held after closing | held before |
 | --- | --- | --- | --- | --- |
-| `ui/screen-holds` | 1 | 998 | 999 | 999 |
+| `ui/screen-holds` | 1 | 80 | 81 | 81 |
 
 **Holding the button after a crouch click and drawing the pointer over more slots sends each of their stacks across.**
 
@@ -4121,13 +4210,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | items offered | items there are | states among them | water taken |
 | --- | --- | --- | --- | --- |
-| `ui/catalog` | 241 | 275 | 30 | 81 |
+| `ui/catalog` | 242 | 282 | 36 | 81 |
 
 **Every block and every ware has an icon that tells its kind.**
 
 | Test | items | without one |
 | --- | --- | --- |
-| `ui/catalog` | 275 | 0 |
+| `ui/catalog` | 282 | 0 |
 
 **What is put in the trash can be taken back out while the inventory is open.**
 
@@ -4175,13 +4264,13 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | screens measured | sizes each | that overran | places on the map | links on the map |
 | --- | --- | --- | --- | --- | --- |
-| `ui/fits` | 574 | 5 | 0 | 99 | 143 |
+| `ui/fits` | 567 | 5 | 0 | 99 | 143 |
 
 **The cheats screen's list of everything in Worlds fits: at every size, scrolled through to its end, no text is cut off, nothing is drawn outside the window and no two controls overlap.**
 
 | Test | things listed | pages scrolled at all sizes | that overran |
 | --- | --- | --- | --- |
-| `ui/fits-sights` | 35 | 9 | 0 |
+| `ui/fits-sights` | 37 | 16 | 0 |
 
 **The journal of a long game in Worlds fits with the places reached in it: at every size, scrolled through to its ends, no text is cut off, nothing is drawn outside the window and no two controls overlap.**
 
@@ -4207,7 +4296,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | tools | named with the right article | first named wrong |
 | --- | --- | --- | --- |
-| `ui/tool-names` | 6 | 6 | `` |
+| `ui/tool-names` | 6 | 6 | |
 
 **Every message is kept, not only the few shown at once.**
 
@@ -4252,11 +4341,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | `signals/settings` | 0 |
 | `signals/settings` | 0 |
 
-**The cheats screen opens as a short list of sections, and unfolded they offer every movement mode, every perception preset and every cheat.**
+**The cheats screen opens as a short list of sections, and unfolded they offer every movement mode, every perception preset, every circuit and every cheat.**
 
 | Test | offered | expected |
 | --- | --- | --- |
-| `ui/cheats` | 33 | 33 |
+| `ui/cheats` | 37 | 37 |
 
 **Two ways of seeing chosen on the cheats screen act together, and plain drops them all.**
 
@@ -4388,7 +4477,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | mark stood on, degrees from center to corner | mark two units away, degrees | drawn whole there |
 | --- | --- | --- | --- |
-| `areas/mark-gives-way` | 4.989 | 0.8236 | 1 |
+| `areas/mark-gives-way` | 4.993 | 0.8238 | 1 |
 
 **At an altar the marks are chosen with the movement keys as on the map: opened with the start of the world chosen, the keys move the choice to the temple's mark and back.**
 
@@ -4429,7 +4518,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | let go this far under the ground | came to rest this far under it | seconds falling | standing on |
 | --- | --- | --- | --- | --- |
-| `falls/worlds` | 2.901 | 3.022 | 0.16 | `base:slate` |
+| `falls/worlds` | 3.631 | 5.849 | 1.664 | `base:lime-brick` |
 
 **A world's ground does not hang over nothing: a body let go in the open under the crust falls, lands on rock where the world's bottom is, and keeps everything it held.**
 
@@ -4451,11 +4540,11 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 | `falls/garden` | `garden` | 1 |
 | `falls/trellis` | `trellis` | 1 |
 
-**The canopy hangs over the land: a body that steps off past the first island falls to the ground under it.**
+**A canopy hangs over the land: a body that falls past its first deck and steers against its drift lands on the land.**
 
 | Test | blocks fallen | seconds falling | landed on |
 | --- | --- | --- | --- |
-| `canopy/fall` | 15.9 | 0.928 | `engine:air` |
+| `canopy/fall` | 85.75 | 6.048 | `base:grass` |
 
 ## Clones
 
@@ -4549,7 +4638,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | handed over |
 | --- | --- |
-| `clone/open` | 999 |
+| `clone/open` | 81 |
 
 **A recording can be kept on a spool: recording while holding a blank spool writes it onto the spool and starts no clone, and setting that spool down starts a clone there.**
 
@@ -4693,6 +4782,48 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 **A display gives back a blank display whatever it shows.** Checked by `signals/display`.
 
+**A counter written in the circuit language is built out of logic blocks, wires, displays and a lever, and step for step it holds what the source says.**
+
+| Test | steps | values that differ | counted to |
+| --- | --- | --- | --- |
+| `circuits/counter` | 14 | 0 | 11 |
+
+**A maker of random numbers written in the circuit language draws the numbers its source says.**
+
+| Test | steps | values that differ | the largest |
+| --- | --- | --- | --- |
+| `circuits/random` | 14 | 0 | 78 |
+
+**A clock written in the circuit language carries from its seconds into its minutes as its source says.**
+
+| Test | steps | values compared | that differ |
+| --- | --- | --- | --- |
+| `circuits/clock` | 66 | 198 | 0 |
+
+**A computer written in the circuit language, with a program, a memory and a sum, runs in the game: step for step its registers and its memory hold what the source says.**
+
+| Test | the largest number it showed | steps | values compared | that differ |
+| --- | --- | --- | --- | --- |
+| `circuits/computer` | 987 | 212 | 1696 | 0 |
+
+**Every part of the circuit language means the same built as written: inputs turned while it runs, sums too long for one rule, tables, a memory written in two places, conditions and signs.**
+
+| Test | steps | values compared | that differ |
+| --- | --- | --- | --- |
+| `circuits/every-part` | 120 | 840 | 0 |
+
+**A circuit with a memory of ninety words is built in one chunk and still holds what its source says.**
+
+| Test | logic blocks | steps | values that differ |
+| --- | --- | --- | --- |
+| `circuits/big` | 63 | 12 | 0 |
+
+**A mistake in the source of a circuit is told with the line it is on, and nothing is built.**
+
+| Test | mistakes | told on their line |
+| --- | --- | --- |
+| `circuits/mistakes` | 9 | 9 |
+
 **Wires with different lines on them that touch do not share signals.**
 
 | Test | on the wire given a lever | on the other wire beside it |
@@ -4783,7 +4914,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 | Test | level before the signal | lowest level held | highest level held |
 | --- | --- | --- | --- |
-| `systems/drip` | 0 | 0.4004 | 0.602 |
+| `systems/drip` | 0 | 0.4018 | 0.5973 |
 
 [The body](#the-body): **With the signal off the drip stops, and the level falls out of the band for as long as the break lasts.**
 
@@ -4793,6 +4924,7 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 ### Signals: acted on by
 
+- [Built worlds](#built-worlds): Now and then a mast stands on a Monu's highest plateau, too narrow to stand in, and its circuit works: its lever sets it counting seconds on its displays, and turning it off clears the count.
 - [Saves](#saves): Signal blocks and what is written on them are in the save.
 - [The loaded world](#the-loaded-world): A machine whose place is not loaded stands still and forgets nothing: a counter left far behind has not counted, and goes on from where it was when its place is loaded again.
 - [Saves](#saves): What a block reads out and the kinds of wire it hears and sends on are in the save.
@@ -4834,6 +4966,12 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 **Breaking a pipe gives back the pipe and what was in it.** Checked by `pipes/carry`.
 
+**An inlet beside a chest found in the world, never opened, takes out what was in it.**
+
+| Test | items carried into the other chest |
+| --- | --- |
+| `pipes/found-chest` | 1 |
+
 ### Pipes: acted on by
 
 - [Signals](#signals): A tally on a chest and a condition on its outlet keep the chest at a set number, and everything else waits.
@@ -4841,4 +4979,4 @@ Of those, reached once trips made in test scenes count too: a hinge of the Ship.
 
 ## Gaps
 
-These tests state no law: `api`, `base/containers`, `base/pool`, `structure/far-pen-stroke`, `mesh/restored`, `mesh/relaid`, `far/rock`, `tilt/unloaded-clone`, `canopy/from-start`, `areas/rooms-forgotten`.
+These tests state no law: `api`, `base/containers`, `base/pool`, `structure/far-pen-stroke`, `mesh/restored`, `mesh/relaid`, `far/rock`, `tilt/unloaded-clone`, `areas/rooms-forgotten`.

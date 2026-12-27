@@ -162,6 +162,11 @@ MaterialSet placedBy(ref const Worlds worlds, const(char)[] name, ubyte dimensio
             if (kind.dress.exists) {
                 const(GroundDress)* dress = &worlds.loaded.palette.dresses.ptr[kind.dress.value];
                 placed = placed.including(dress.cover).including(dress.soil).including(dress.sea);
+                foreach (ref rule; dress.covers[0 .. dress.coverCount]) {
+                    if (rule.relief.low < dress.highestEver() && rule.relief.high > dress.lowestEver()) {
+                        placed = placed.including(rule.material);
+                    }
+                }
             }
         }
         scratch.release();

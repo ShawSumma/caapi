@@ -8,6 +8,7 @@ import app.scripts.grounds : groundsAround, reliefAtSite;
 import app.scripts.views : aimAt;
 import walk = app.scripts.walk;
 import base.array : Array;
+import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length;
 import client.hosting : PenFrame, overLand;
@@ -31,7 +32,9 @@ enum int PAST_JAMB = 4;
 enum int LAND_LOOKED = 9;
 enum float MOST_BANK = 1;
 enum string LANDING = "base:concrete";
-immutable int[3] WALLS = [10, 9, 4];
+enum float BESIDE_DOOR = 2.5f;
+
+immutable int[2] WALLS = [4, 10];
 
 struct Door {
     SiteFrame tower;
@@ -99,6 +102,13 @@ bool isLandingAt(ref Script world, SiteFrame tower, int wall, int level) {
     return isLaid(-0.5f, level) && isLaid(0.5f, level) && !isLaid(PAST_JAMB, level) && !isLaid(-PAST_JAMB, level) && !isLaid(0.5f, level + 1);
 }
 
+bool isDoorwayAt(ref Script world, SiteFrame tower, int wall, int level) {
+    bool isOpen(float y) {
+        return materialAt(world, towerSpot(world, tower, -wall + 0.5f, y, level + 1.5f)) == Maybe!Material.of(Material.none);
+    }
+    return isOpen(-0.5f) && isOpen(0.5f) && !isOpen(-BESIDE_DOOR) && !isOpen(BESIDE_DOOR);
+}
+
 void doorsAt(ref Script world, Foot foot, ref Array!Door doors) {
     Graph* graph = &world.game.world.graph;
     int middle = cast(int) floorf(foot.relief / world.game.blockLength().value);
@@ -107,7 +117,7 @@ void doorsAt(ref Script world, Foot foot, ref Array!Door doors) {
     foreach (wall; WALLS) {
         foreach (_; 0 .. TURNS) {
             foreach (level; middle - LEVELS_LOOKED .. middle + LEVELS_LOOKED) {
-                if (found.wall == 0 && isLandingAt(world, tower, wall, level)) {
+                if (found.wall == 0 && isLandingAt(world, tower, wall, level) && isDoorwayAt(world, tower, wall, level)) {
                     found = Door(tower, wall, level);
                 }
             }

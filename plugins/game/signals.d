@@ -144,7 +144,31 @@ struct SignalWork {
 enum uint MINUS_DIGIT = 10;
 enum uint MOST_DIGITS = 9;
 
+struct RuleText {
+    Label sent;
+    Label worth;
+    Label when;
+}
+
+struct Program {
+    uint first;
+    uint count;
+}
+
+enum CircuitBlock : ubyte {
+    wire,
+    logic,
+    lever,
+    display,
+    lamp,
+}
+
+immutable string[CircuitBlock.max + 1] CIRCUIT_BLOCKS = ["game:thin-wire", "game:logic-block", "game:lever", "game:signal-display", "game:signal-lamp"];
+
 struct Signals {
+    Material[CircuitBlock.max + 1] circuitBlocks;
+    Array!RuleText rules;
+    Array!Program programs;
     Array!SignalPart partOfMaterial;
     Array!Material signaledInto;
     Array!Material wires;
@@ -170,8 +194,30 @@ void buildSignals(ref ContentGraph graph, ref Materials materials, ref Signals m
                 made.digitBlocks[cast(uint) shows] = graph.materialOfNode(node);
             }
             made.signaledInto.append(targetedBy(graph, node, "signaled"));
+            made.programs.append(programOf(graph, node, made.rules));
         }
     }
+    foreach (block, name; CIRCUIT_BLOCKS) {
+        MaybeIndex!uint node = graph.nodeNamed(name);
+        if (node.exists) {
+            made.circuitBlocks[block] = graph.materialOfNode(node.value);
+        }
+    }
+}
+
+Program programOf(ref ContentGraph graph, uint node, ref Array!RuleText rules) {
+    Program made = Program(cast(uint) rules.length, 0);
+    foreach (edge; graph.edgesFrom(node)) {
+        if (graph.isEdgeKind(edge, "programmed") && made.count < PROGRAM_LINES) {
+            ContentRef rule = ContentRef(graph.edges.ptr[edge].to, Holder.node);
+            rules.append(RuleText(Label.of(graph.textAt(rule, "send")), Label.of(graph.textAt(rule, "worth")), Label.of(graph.textAt(rule, "when"))));
+            made.count += 1;
+        } else if (graph.isEdgeKind(edge, "programmed")) {
+            char[NAME_CAPACITY] buffer;
+            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "a material is programmed with more than %u lines", PROGRAM_LINES));
+        }
+    }
+    return made;
 }
 
 SignalPart partOf(ref const Signals signals, Material material) {
@@ -248,6 +294,12 @@ void keepSignalBlock(ref Game game, BlockSpot at, Material placed) {
         SignalBlock made;
         made.at = at;
         made.part = part;
+        Program program = game.tables.signals.programs.ptr[placed.id];
+        foreach (line, ref rule; game.tables.signals.rules.slice()[program.first .. program.first + program.count]) {
+            made.sent[line] = rule.sent;
+            made.text[line] = rule.worth;
+            made.when[line] = rule.when;
+        }
         game.signals.blockAt.insert(at, cast(uint) game.signals.blocks.length);
         game.signals.blocks.append(made);
     }

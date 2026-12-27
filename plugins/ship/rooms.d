@@ -3,7 +3,7 @@ module plugins.ship.rooms;
 import contract.material : Material;
 import contract.site : Rhythm, SitePart, Span;
 import contract.tags : MaybeIndex;
-import plugins.ship.lattice : CabinKind, Keel;
+import plugins.ship.lattice : CabinKind, DECKS, Keel;
 import plugins.ship.materials : Materials, Trim, trimOf;
 import plugins.turtle.turtle : Turtle, at, boxOf, negated;
 
@@ -43,6 +43,7 @@ enum Room : ubyte {
     promenade,
     lounge,
     foundry,
+    landing,
 }
 
 enum Layout : ubyte {
@@ -152,6 +153,36 @@ Room roomAt(CabinKind kind, Layout layout, int deck, int within) {
     }
 }
 
+immutable Room[6] MEETING_ROOMS = [Room.lounge, Room.commons, Room.greensRacks, Room.readingRoom, Room.postings, Room.council];
+immutable Room[6] WORKING_ROOMS = [Room.machineShop, Room.medicalBay, Room.allocation, Room.gym, Room.pumpHall, Room.trainer];
+immutable Room[5] STORING_ROOMS = [Room.stores, Room.archiveOffice, Room.waterReclaim, Room.deepStorage, Room.laundry];
+
+enum DeckUse : ubyte {
+    meeting,
+    housing,
+    working,
+    storing,
+}
+
+immutable DeckUse[DECKS + 1] DECK_USES = [1: DeckUse.meeting, 2: DeckUse.housing, 3: DeckUse.housing, 4: DeckUse.working, 5: DeckUse.storing];
+
+Room pickedOf(const(Room)[] rooms, ulong cabin, int within) {
+    return rooms[cast(size_t)((cabin + within) % rooms.length)];
+}
+
+Room roomByUse(int deck, int within, ulong cabin) {
+    final switch (DECK_USES[deck]) {
+        case DeckUse.meeting:
+            return pickedOf(MEETING_ROOMS[], cabin, within);
+        case DeckUse.housing:
+            return Room.none;
+        case DeckUse.working:
+            return pickedOf(WORKING_ROOMS[], cabin, within);
+        case DeckUse.storing:
+            return pickedOf(STORING_ROOMS[], cabin, within);
+    }
+}
+
 enum int CIRCUIT_HEIGHT = 2;
 enum int SPIN_ALONG = 3;
 enum int LEVER_ALONG = 6;
@@ -200,9 +231,26 @@ void endWalls(Floor room, ref const Materials materials) {
     Span column = room.site.column();
     int last = room.site.edgeCells() - 1;
     foreach (z; [0, last]) {
-        room.put(materials.hull, Span(column.low + 1, -AISLE - 1), at(z), FULL);
-        room.put(materials.hull, Span(AISLE, column.high - 1), at(z), FULL);
+        foreach (x; [Span(column.low + 1, -AISLE - 1), Span(AISLE, column.high - 1)]) {
+            room.put(room.trim.paper, x, at(z), FULL);
+            room.put(room.trim.furniture, x, at(z), LOW);
+        }
+        foreach (x; [at(-AISLE - 1), at(AISLE)]) {
+            room.put(room.trim.metal, x, at(z), FULL);
+        }
     }
+    Material crop = cropOf(room, materials);
+    Span along = Span(1, last - 1);
+    foreach (x; [at(column.low + 1), at(column.high - 1)]) {
+        room.site.paint(room.trim.metal, boxOf(x, room.rise(FULL), along), Rhythm(RIB_EVERY, RIB_FROM, 1));
+        room.site.paint(room.trim.seat, boxOf(x, room.rise(LOW), along), Rhythm(RIB_EVERY, BENCH_FROM, BENCH_RUN));
+        room.site.paint(crop, boxOf(x, room.rise(TALL), along), Rhythm(RIB_EVERY, POT_FROM, 1));
+        room.site.paint(materials.soil, boxOf(x, room.rise(LOW), along), Rhythm(RIB_EVERY, POT_FROM, 1));
+    }
+}
+
+Material cropOf(Floor room, ref const Materials materials) {
+    return materials.crops.items[room.site.probeHash(SitePart.edge) % materials.crops.count];
 }
 
 void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material spinControl, ref const Materials materials) {
@@ -220,6 +268,9 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.both(room.trim.furniture, Span(3, wall), at(21), FULL);
             room.put(room.trim.metal, Span(-wall - 1, -wall), Span(2, 4), TALL);
             room.panel(materials.window, at(site.column().low), Span(1, FULL), inner);
+            room.row(room.trim.seat, at(-wall + 1), Span(6, 19), LOW, 5, 3);
+            planters(room, at(-wall - 1), Span(6, 19), materials);
+            room.panel(materials.pamphlet, at(5), at(TALL), at(16));
             break;
         case Room.relay:
             endWalls(room, materials);
@@ -232,12 +283,19 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             endWalls(room, materials);
             room.put(room.trim.furniture, at(4), Span(4, 19), LOW);
             room.panel(room.trim.paper, at(wall), at(2), Span(8, 15));
+            room.row(materials.pamphlet, at(4), Span(5, 18), TALL, 6, 1);
+            room.row(room.trim.furniture, at(4), Span(5, 18), LOW, 6, 1);
+            room.row(materials.locker, at(-wall - 1), Span(3, 20), TALL, 3, 2);
+            room.row(room.trim.seat, at(-7), Span(5, 18), LOW, 4, 3);
             break;
         case Room.commons:
             endWalls(room, materials);
             room.both(room.trim.furniture, Span(5, 6), Span(4, 19), LOW);
             room.bothRows(room.trim.seat, at(8), Span(4, 19), LOW, 2, 1);
             room.panel(room.trim.paper, at(wall), Span(2, 3), Span(6, 17));
+            room.panel(materials.pamphlet, at(5), at(TALL), at(8));
+            room.panel(materials.pamphlet, at(-6), at(TALL), at(14));
+            planters(room, at(-wall - 1), Span(4, 19), materials);
             break;
         case Room.clinic:
             endWalls(room, materials);
@@ -247,6 +305,7 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.put(materials.hull, at(-6), inner, FULL);
             room.put(Material.none, at(-6), Span(6, 7), FULL);
             room.row(room.trim.paper, Span(-wall - 1, -wall), Span(3, 18), LOW, 6, 4);
+            stations(room, materials.lightShop.items[0 .. materials.lightShop.count], wall, 9);
             break;
         case Room.galley:
             endWalls(room, materials);
@@ -254,11 +313,17 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.row(room.trim.metal, at(-wall - 1), Span(5, 18), TALL, 6, 2);
             room.put(room.trim.furniture, Span(4, 6), Span(8, 15), LOW);
             room.row(room.trim.seat, at(3), Span(8, 15), LOW, 2, 1);
+            room.put(materials.middleShop.items[1], at(wall), at(6), LOW);
+            room.put(materials.tank, at(wall), Span(10, 12), LOW);
+            room.row(materials.locker, at(wall), Span(16, 21), LOW, 2, 1);
             break;
         case Room.laundry:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(wall - 1, wall), Span(3, 20), TALL, 3, 2);
             room.put(room.trim.furniture, Span(4, 5), Span(9, 14), LOW);
+            room.put(materials.window, Span(-7, -5), Span(8, 15), LOW);
+            room.put(materials.tank, at(-6), Span(9, 14), LOW);
+            room.put(room.trim.seat, Span(4, 5), Span(9, 10), TALL);
             break;
         case Room.teaching:
             endWalls(room, materials);
@@ -279,21 +344,32 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.put(room.trim.seat, at(5), at(14), LOW);
             room.put(materials.window, at(7), at(8), TALL);
             room.put(materials.window, at(7), at(14), TALL);
+            site.paint(materials.track, boxOf(Span(-wall, -5), at(floor), inner));
+            room.row(room.trim.metal, at(-wall - 1), inner, TALL, 5, 1);
+            room.row(room.trim.seat, at(wall), Span(4, 19), LOW, 5, 3);
             break;
         case Room.allocation:
             endWalls(room, materials);
             room.row(room.trim.furniture, Span(5, 7), Span(5, 17), LOW, 6, 2);
             room.row(room.trim.furniture, at(-wall - 1), inner, FULL, 3, 2);
+            room.row(materials.locker, at(-wall - 1), inner, LOW, 3, 2);
+            room.row(room.trim.seat, at(6), Span(8, 17), LOW, 6, 1);
+            room.row(materials.locker, at(wall), Span(4, 19), TALL, 5, 2);
             break;
         case Room.medicalBay:
             endWalls(room, materials);
             room.bothRows(room.trim.paper, Span(wall - 3, wall), Span(4, 19), LOW, 6, 2);
             room.both(room.trim.metal, at(wall), at(21), TALL);
+            room.bothRows(room.trim.seat, at(wall), Span(4, 19), TALL, 6, 1);
+            room.bothRows(materials.locker, at(wall), Span(7, 19), LOW, 6, 1);
+            stations(room, materials.lightShop.items[0 .. materials.lightShop.count], 4, 3);
             break;
         case Room.stores:
             endWalls(room, materials);
             room.bothRows(room.trim.furniture, Span(4, 5), Span(3, 20), TALL, 4, 2);
             room.bothRows(room.trim.furniture, Span(8, wall), Span(3, 20), FULL, 4, 2);
+            room.bothRows(materials.locker, at(8), Span(3, 20), LOW, 4, 1);
+            room.bothRows(materials.locker, at(5), Span(4, 20), TALL, 4, 1);
             break;
         case Room.ringCommon:
             endWalls(room, materials);
@@ -329,6 +405,9 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.put(room.trim.furniture, Span(5, 7), Span(4, 19), LOW);
             room.row(room.trim.metal, at(4), Span(4, 19), LOW, 2, 1);
             room.row(room.trim.metal, at(8), Span(4, 19), LOW, 2, 1);
+            room.row(materials.pamphlet, at(6), Span(4, 19), TALL, 6, 1);
+            room.row(room.trim.furniture, at(6), Span(4, 19), LOW, 6, 1);
+            room.row(room.trim.furniture, at(-7), Span(4, 19), TALL, 5, 3);
             break;
         case Room.noticeBoard:
             endWalls(room, materials);
@@ -340,8 +419,7 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             endWalls(room, materials);
             foreach (x; [at(wall), at(-wall - 1)]) {
                 room.put(materials.soil, x, inner, LOW);
-                Material crop = materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count];
-                room.panel(crop, x, at(2), inner);
+                room.panel(cropOf(room, materials), x, at(2), inner);
                 room.row(room.trim.metal, x, inner, FULL, 7, 1);
             }
             break;
@@ -350,29 +428,52 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.row(room.trim.metal, Span(4, 7), Span(4, 19), LOW, 5, 2);
             room.row(room.trim.metal, at(4), Span(4, 19), TALL, 5, 1);
             room.panel(room.trim.paper, at(-wall - 1), Span(1, 3), Span(6, 17));
+            stations(room, materials.middleShop.items[0 .. materials.middleShop.count], -8, 5);
+            room.row(materials.locker, at(wall), Span(4, 19), LOW, 4, 2);
             break;
         case Room.pumpHall:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(5, 7), Span(5, 19), TALL, 10, 4);
+            room.bothRows(materials.tank, at(6), Span(6, 18), TALL, 10, 2);
+            room.bothRows(materials.window, at(4), Span(6, 18), TALL, 10, 2);
             room.panel(room.trim.metal, at(6), at(FULL), inner);
             room.panel(room.trim.metal, at(-7), at(FULL), inner);
+            room.both(materials.lever, at(wall), at(12), LOW);
+            room.bothRows(room.trim.metal, at(wall), inner, FULL, 7, 1);
             break;
         case Room.archiveOffice:
             endWalls(room, materials);
             room.row(room.trim.furniture, Span(5, 7), Span(7, 17), LOW, 8, 2);
             room.row(materials.window, at(6), Span(7, 17), TALL, 8, 1);
             room.row(room.trim.furniture, at(-wall - 1), inner, FULL, 2, 1);
+            room.row(materials.pamphlet, at(5), Span(7, 17), TALL, 8, 1);
+            room.row(room.trim.furniture, at(5), Span(7, 17), LOW, 8, 1);
+            room.row(room.trim.seat, at(8), Span(7, 17), LOW, 8, 1);
+            room.row(room.trim.furniture, Span(-8, -7), inner, TALL, 5, 3);
+            room.row(materials.locker, at(wall), Span(4, 19), TALL, 5, 2);
             break;
         case Room.readingRoom:
             endWalls(room, materials);
             room.bothRows(room.trim.furniture, at(wall), Span(3, 20), FULL, 3, 2);
             room.bothRows(materials.window, at(wall - 1), Span(3, 20), FULL, 3, 2);
             room.put(room.trim.furniture, Span(4, 6), Span(9, 14), LOW);
+            room.row(room.trim.seat, at(7), Span(9, 14), LOW, 2, 1);
+            room.panel(materials.pamphlet, at(5), at(TALL), at(10));
+            room.put(materials.lightShop.items[materials.lightShop.count - 1], at(-6), at(11), LOW);
+            room.row(room.trim.seat, at(-5), Span(4, 19), LOW, 5, 2);
             break;
         case Room.deepStorage:
             endWalls(room, materials);
             room.bothRows(room.trim.metal, Span(4, wall), Span(3, 20), LOW, 3, 1);
             room.bothRows(room.trim.furniture, Span(4, wall), Span(4, 20), TALL, 3, 2);
+            room.bothRows(materials.locker, at(4), Span(4, 20), LOW, 3, 1);
+            break;
+        case Room.landing:
+            Span beside = Span(LANDING_FROM, LANDING_TO);
+            planters(room, at(-wall - 1), beside, materials);
+            room.row(room.trim.seat, at(-wall + 1), beside, LOW, 4, 3);
+            room.put(room.trim.furniture, at(-6), Span(LANDING_TABLE, LANDING_TABLE + 1), LOW);
+            room.panel(materials.pamphlet, at(-6), at(TALL), at(LANDING_TABLE));
             break;
         case Room.anchorGallery:
             endWalls(room, materials);
@@ -406,7 +507,7 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             openAbove(room, wall, whole);
             site.paint(materials.soil, boxOf(Span(AISLE + 2, wall), at(floor), whole));
             site.paint(materials.tank, boxOf(at(AISLE + 2), at(floor), whole));
-            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], at(AISLE + 3), whole, LOW, 3, 1);
+            room.row(cropOf(room, materials), at(AISLE + 3), whole, LOW, 3, 1);
             grove(room, wall - 2, Span(wall - 2 - GROVE_CROWN, wall), GROVE_TREES[], site.probeHash(SitePart.edge), materials);
             room.panel(materials.sunlight, Span(AISLE + 3, wall), at(2 * ROOM_HEIGHT + 1), at(GROVE_LAMP));
             break;
@@ -421,7 +522,7 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             }
             room.row(room.trim.seat, at(AISLE + 2), whole, LOW, 6, 2);
             site.paint(materials.soil, boxOf(at(AISLE + 3), at(floor), whole));
-            room.row(materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count], at(AISLE + 3), whole, LOW, 3, 1);
+            room.row(cropOf(room, materials), at(AISLE + 3), whole, LOW, 3, 1);
             grove(room, AISLE + 3, Span(AISLE + 2, AISLE + 4), STREET_TREES[], site.probeHash(SitePart.edge), materials);
             room.panel(materials.sunlight, Span(AISLE + 2, AISLE + 4), at(2 * ROOM_HEIGHT + 1), at(GROVE_LAMP));
             break;
@@ -431,6 +532,8 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.row(room.trim.seat, at(wall - 2), inner, LOW, 3, 2);
             room.row(room.trim.furniture, at(wall - 4), inner, LOW, 6, 1);
             room.row(room.trim.seat, Span(-wall - 1, -wall), inner, LOW, 5, 3);
+            planters(room, at(-6), Span(5, 18), materials);
+            room.panel(materials.pamphlet, at(wall - 4), at(TALL), at(6));
             break;
         case Room.foundry:
             endWalls(room, materials);
@@ -440,6 +543,28 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material sp
             room.row(room.trim.metal, Span(-wall - 1, -wall + 1), inner, LOW, 5, 3);
             room.panel(materials.lamp, at(wall), at(FULL), inner);
             break;
+    }
+}
+
+enum int RIB_EVERY = 8;
+enum int RIB_FROM = 7;
+enum int BENCH_FROM = 1;
+enum int BENCH_RUN = 3;
+enum int POT_FROM = 5;
+enum int LANDING_FROM = 1;
+enum int LANDING_TABLE = 16;
+enum int LANDING_TO = 20;
+enum int PLANTER_EVERY = 5;
+enum int PLANTER_RUN = 2;
+
+void planters(Floor room, Span x, Span z, ref const Materials materials) {
+    room.row(cropOf(room, materials), x, z, TALL, PLANTER_EVERY, PLANTER_RUN);
+    room.row(materials.soil, x, z, LOW, PLANTER_EVERY, PLANTER_RUN);
+}
+
+void stations(Floor room, const(Material)[] pieces, int x, int from) {
+    foreach (index, piece; pieces) {
+        room.put(piece, at(x), at(from + cast(int) index * FRONT_WIDTH), LOW);
     }
 }
 

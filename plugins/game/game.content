@@ -22,12 +22,12 @@ extend material [base:mist-stone base:mist-light] { about: "You can see and stan
 extend material [base:tide-stone base:tide-light] { about: "You can see and stand on it only while your tide sense is on." }
 extend material [base:ember-stone base:ember-light] { about: "You can see and stand on it only while your ember sense is on." }
 extend material base:rockglow { about: "A glowing plant that grows on bare rock." }
-extend material base:hangvine { about: "A vine that hangs from rock. You can climb it." }
-extend material base:hangfruit { about: "The glowing fruit of a hangvine. It can be eaten." }
+extend material base:hangvine { about: "A vine that hangs from rock. Walk into it and you hold on inside it. The jump key climbs up, the crouch key climbs down, and you stay where you are if you let go of both. It weaves into carpet." }
+extend material base:hangfruit { about: "The glowing fruit of a hangvine. It can be eaten, and climbed like the vine." }
 extend material base:manyhead { title: "manyhead stem", about: "The stem of a branching plant that grows on bare rock." }
 extend material base:manyhead-bud { about: "The glowing bud of a manyhead plant. It can be eaten." }
 
-material beacon { color: #78e6ff, glows, fills -> beacon-role, about: "The compass gets a beacon needle that always points to it and shows the distance." }
+material beacon { color: #78e6ff, glows, fills -> beacon-role, about: "The compass gets a beacon needle that always points to it and shows the distance. The compass is turned on in the settings." }
 material workbench { color: #a07846, grain: 0.08, about: "Place it, then use it to make your first tools and stations." }
 material furnace { color: #5f5a58, grain: 0.15, mining-tier: 1, burns, about: "Smelts ore, melts sand, fires clay and turns wood into charcoal. It needs air that can feed a fire." }
 material anvil { color: #464850, grain: 0.05, mining-tier: 1, about: "Makes tools and instruments from metal." }
@@ -204,7 +204,7 @@ ware tag-reader { color: #8c96c8, equips: instrument, fills -> tag-reader-role, 
 ware rangefinder { color: #b4a078, icon: instrument, baseline: 0.1, about: "Hold it and use it to measure the distance to what you look at. It assumes that space is flat, so it is wrong for anything far away." }
 recipe make-rangefinder { seconds: 3, at -> anvil-station, produces -> rangefinder, consumes -> [lens { count: 3 } copper-bar { count: 3 }] }
 ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Shows exact air values on the map screen, next to the place you are in. Put it in an instrument slot." }
-ware votive { color: #8e7a5e, fills -> votive-role, about: "Use it at a temple altar to travel to a place you marked. It is used up. Temples keep some in their chests." }
+ware votive { color: #8e7a5e, fills -> votive-role, about: "Hold it and use it anywhere to go back to where the world starts. At a temple altar it also takes you to any place you marked. It is used up. Temples keep some in their chests." }
 ware clockwork { color: #b8995a, icon: part, fills -> clockwork-role, about: "Works a station for you, as long as the station has the ingredients. Open a station and click Clockwork to install it." }
 
 table ware [color: mining-tier: equips: about:] {
@@ -802,6 +802,15 @@ quest quest-pipe-outlet { topic: "Pipes", title: "Place an outlet", text: "Make 
 quest quest-clones { topic: "Clones", title: "Look over your clones", text: "Press {clones} to list your clones, how far away they are and how often they repeat.", opened: "clones", after -> quest-clone }
 quest quest-spool-editor { topic: "Clones", title: "Make a spool editor", text: "Make it at the workbench from 9 planks and 3 lenses. It changes how long a recorded spool runs, and copies spools.", made -> spool-editor, after -> quest-spool }
 
+place-group ground-places { title: "On the ground" }
+place-group buried-places { title: "Under the ground" }
+place-group void-places { title: "In the void" }
+place-group higher-places { title: "Higher grounds" }
+place-group city-places { title: "City" }
+place-group library-places { title: "Library" }
+place-group rooms-places { title: "Backrooms and Escher" }
+place-group ship-places { title: "The Ship and its moons" }
+
 guide-section section-start { title: "Start here" }
 guide-section section-making { title: "Making things" }
 guide-section section-world { title: "The world" }
@@ -819,7 +828,7 @@ guide-page guide-movement {
     section -> section-start
     title: "Moving around"
     topic: "Movement"
-    text: "Walk into a block to step up onto it. Press {jump} to jump and hold {sink} to crouch.|Put a glider in the frame slot of your inventory to glide. Hold {zoom} to zoom in on a place, then let go to glide there. Each glide uses 1 lens.|A glider or a kick-frame also lets you push off walls. Next to a wall in the air, let go of the movement keys and press {jump}.|Kick-frames lie in chests on roofs on Ochre, a moon of the Ship. You can make a glider from one, or earn it by walking on 2 moons."
+    text: "Walk into a block to step up onto it. Press {jump} to jump and hold {sink} to crouch.|Put a glider in the frame slot of your inventory to glide. Hold {zoom} to zoom in on a place, then let go to glide there. Each glide uses 1 lens.|A glider or a kick-frame also lets you push off walls. Next to a wall in the air, let go of the movement keys and press {jump}.|Make a kick-frame at an anvil from 9 planks and 3 iron bars, then a glider from it and 3 carpet, as many as you like. Some kick-frames lie in chests on roofs on Ochre, a moon of the Ship, and you earn a glider by walking on 2 moons."
 }
 
 guide-page guide-mining {
@@ -881,7 +890,7 @@ guide-page guide-navigation {
     section -> section-world
     title: "Finding the way"
     topic: "Finding the way"
-    text: "The map ({map}) has a card for each place you have been, and lines for the paths between them. Press [Space] there to mark where you stand. Click a mark and press [Enter] to see the way to it, [N] to rename it or [Delete] to remove it.|Press {nextMark} to switch the mark needle of the compass between the start, each of your marks and off. It shows the name, the distance and how far up or down the mark is. The start is always marked.|A beacon is a block with a needle of its own on the compass, which always points to it.|A votive takes you to one of your marks, or to the start. Use it at a temple altar. Temples keep votives in their chests, and a lab makes them from temple iron and steel."
+    text: "The map ({map}) has a card for each place you have been, and lines for the paths between them. Press [Space] there to mark where you stand. Click a mark and press [Enter] to see the way to it, [N] to rename it or [Delete] to remove it.|The compass is off until you turn it on in the settings, under [Esc]. Press {nextMark} to switch the mark needle of the compass between the start, each of your marks and off. It shows the name, the distance and how far up or down the mark is. The start is always marked.|A beacon is a block with a needle of its own on the compass, which always points to it.|A votive takes you back to the start. Hold it and press {use}, wherever you are. At a temple altar it takes you to any of your marks. Temples keep votives in their chests, and a lab makes them from temple iron and steel."
 }
 
 guide-page guide-structures {

@@ -7,7 +7,7 @@ import base.numbers : higherOf, lowerOf;
 import base.sorting : sortStable;
 import base.vector3 : Vec3;
 import common.graph : Graph;
-import common.worldgen.blueprint : Author, Brush, BrushRank, CellBox, Cover, LineSpec, Paint, Painted;
+import common.worldgen.blueprint : Author, Brush, BrushRank, CellBox, Cover, LaidBy, LineSpec, Paint, Painted;
 import common.worldgen.strokes : Stroke, StrokeReach, StrokeRun;
 import common.worldgen.structure : ColumnChunk, LineTouch, isOnTouch, isTouchInRange;
 import contract.material : Material;
@@ -91,6 +91,7 @@ void collectStrokes(ref const Graph graph, uint slot, ref Array!Stroke into) {
         foreach (stroke; painted.strokes.ptr[run.first .. run.first + run.count]) {
             if (stroke.mayBeWithin(center, NODE_RADIUS)) {
                 Stroke moved = stroke.moved(reach.motion);
+                moved.by = reach.owner.laidBy();
                 if (moved.isWithin(Vec4!float.origin(), NODE_RADIUS)) {
                     into.append(moved);
                 }
@@ -283,7 +284,7 @@ struct Building {
         if (!under.material.exists || under.cover != Cover.over || over.cover == Cover.over) {
             return over;
         } else if (isCoveredBy(over.cover, materials.ptr[under.material.value])) {
-            return Paint(over.material, Cover.over);
+            return Paint(over.material, Cover.over, over.by);
         } else {
             return under;
         }
@@ -316,6 +317,11 @@ struct Building {
         palette.release();
         materials.release();
         strokes.release();
+    }
+
+    bool isStructureAt(Corner corner, Vec3!int cell) const {
+        Paint paint = paintAt(corner, cells.cellIndex(cell));
+        return paint.material.exists && paint.by == LaidBy.structure;
     }
 
     Material materialAt(Corner corner, Vec3!int cell, Material existing) const {

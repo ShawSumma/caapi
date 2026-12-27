@@ -18,7 +18,7 @@ import plugins.crafting.items : Item, ItemKind, colorOf;
 import plugins.game.bindings : Action;
 import plugins.game.cheats : isOverWorld;
 import plugins.game.clones : Clone;
-import plugins.game.config : ClientConfig;
+import plugins.game.config : ClientConfig, Showing;
 import plugins.game.crafts : CraftKind, Crafting;
 import plugins.game.disk : DiskPoint, DiskReach, buildPoincareDisk;
 import plugins.game.finishing : finishedName;
@@ -910,17 +910,25 @@ struct Hud {
         float band = 0;
         if (!game.isOutsideWorld()) {
             band = buildHotbar(this, game);
-            buildCompass(this, game, band);
-            buildPoincareDisk(this, game);
+            if (config.compass == Showing.shown) {
+                buildCompass(this, game, band);
+            }
+            if (config.roundMap == Showing.shown) {
+                buildPoincareDisk(this, game);
+            }
         }
         if (game.screen == Screen.none) {
             buildUnseen(this, game, controls);
             buildMiningRing(this, game);
             buildMode(this, game);
-            buildEffects(this, game);
+            if (config.effects == Showing.shown) {
+                buildEffects(this, game);
+            }
             buildTarget(this, game, controls);
             buildRecording(this, game, controls);
-            buildQuestPanel(this, game, controls);
+            if (config.questPanel == Showing.shown) {
+                buildQuestPanel(this, game, controls);
+            }
             buildToast(this, game);
             buildCrafting(this, game);
             buildNotes(this, game, MOST_NOTES);

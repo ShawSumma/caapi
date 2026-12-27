@@ -3,14 +3,14 @@ module plugins.blocks.tiles;
 import contract.api : Api;
 import contract.grounds : Risen;
 import contract.material : Material;
-import contract.site : Site, SitePart, Span;
+import contract.site : Site, Span;
 import plugins.blocks.blocks : District, FRONT, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, bend, districtAt, inward;
 import plugins.blocks.lots : Planning, TilePlan, planTile, plantLot;
 import plugins.blocks.parks : parkTrees, parkland, streetTree;
 import plugins.blocks.river : river;
 import plugins.blocks.service : service;
 import plugins.blocks.subway : Below, Five, belowOf, entrancesOf, hasEntrances, subway;
-import plugins.turtle.turtle : FACE_CORNERS, Turtle, at, boxOf, cornersOf, mixed, probeTaken, roll, upright;
+import plugins.turtle.turtle : FACE_CORNERS, Turtle, at, boxOf, cornersOf, probeTaken, quarterHash, roll, upright;
 
 enum ulong TREES_SALT = 0x297A2D39;
 enum ulong LAMP_SALT = 0x4C414D50;
@@ -38,10 +38,6 @@ void crossing(Turtle tower, ref const Root root) {
 
 Span sidewalkOf(Turtle tower) {
     return inward(tower, ROAD_HALF, FRONT - 1);
-}
-
-ulong quarterHash(Turtle corner) {
-    return mixed(corner.probeHash(SitePart.vertex), corner.probeHash(SitePart.face));
 }
 
 void paved(Turtle corner, Kerbside kerbside, ref const Root root) {

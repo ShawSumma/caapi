@@ -124,8 +124,8 @@ material flower { color: #d278c8, grain: 0.15, grows-on -> plant-ground }
 material thornbush { color: #968246, grain: 0.15, grows-on -> [sand ferric-sand plant-ground] }
 material moss { color: #6e965a, grain: 0.15, grows-on -> [plant-ground snow gravel] }
 material rockglow { color: #30897b, grain: 0.15, glows, grows-on -> rock-ground }
-material hangvine { color: #3b4a2a, grain: 0.18, passable, climbable }
-material hangfruit { color: #c48238, grain: 0.1, glows, passable, climbable }
+material hangvine { color: #4c6434, grain: 0.18, noise -> foliage, leafy, passable, climbable }
+material hangfruit { color: #c48238, grain: 0.1, glows, leafy, passable, climbable }
 material manyhead { color: #dcc8d0, grain: 0.14 }
 material manyhead-bud { color: #ee4f90, grain: 0.08, glows }
 material ring-lamp { color: #a16ce1, glows }
@@ -297,7 +297,7 @@ table tree-rule [relief: warmth: wetness: one-in: draw: picks ->] {
     mild-trees [_ _ _ _ _ [oak { weight: 2 } birch big-oak cherry maple giant-flower]]
 }
 
-look sky { glow: #b2d0f6, strength: 1.44 }
+look sky { glow: #b2d0f6, strength: 1.44, takes: #162e57, red-over-blue: 3 }
 
 perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }
 perception-preset light { sets -> [engine:gravity { level: -0.9 } engine:jump-height { level: 0.9 }] }

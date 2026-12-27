@@ -33,10 +33,6 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     }
 }
 
-void landmark(const(Declare)* declare, Site site, const(void)* data) {
-    halls(Turtle(&declare.api, site), *palaceIn(data));
-}
-
 void world(const(Declare)* declare, Site site, const(void)* data) {
     const(Materials)* materials = palaceIn(data);
     Halls built = halls(Turtle(&declare.api, site), *materials);
@@ -51,5 +47,4 @@ immutable Manifest MANIFEST = Manifest("palace", FIRST_VERSION, ON_BASE[], null,
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.addDebug(registry, "palace", "Palace", &world);
-    registry.addLandmark(registry, "palace", &landmark);
 }

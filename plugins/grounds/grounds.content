@@ -1,10 +1,10 @@
 look city { glow: #c2d2ea, strength: 0.875 }
 look backrooms { glow: #f2e2a8, strength: 1.2, glows-from: -4, glows-to: 3 }
 
-area wild-area { title: "Wilderness", ground: grounds:wild }
-area city-area { title: "City", ground: grounds:city }
-area backrooms-area { title: "Backrooms", ground: grounds:backrooms }
-area great-tree-area { title: "Great tree" }
+area wild-area { title: "Wilderness", listed -> game:higher-places, ground: grounds:wild }
+area city-area { title: "City", listed -> game:city-places, ground: grounds:city }
+area backrooms-area { title: "Backrooms", listed -> game:rooms-places, ground: grounds:backrooms }
+area great-tree-area { title: "Great tree", listed -> game:ground-places }
 area tree-crown-area { title: "Treetop", within -> great-tree-area }
 
 great-tree tree {

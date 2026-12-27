@@ -29,7 +29,7 @@ import client.images : PixelOrder;
 import client.meshpass : MeshStage;
 import client.text : GlyphAtlas;
 import client.world : Ahead, Arrival, LocalWorld, Rider;
-import common.material : MaterialSet, Materials;
+import common.material : MaterialSet, Materials, without;
 import common.node : ChunkLayout;
 import contract.flags : Flags;
 
@@ -548,7 +548,7 @@ struct Renderer {
             voxels.staticSet,
         ];
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, voxels.pipelineLayout, 0, sets.length, sets.ptr, 0, null);
-        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, materials.glowing.words, unseen.words, materials.seeThrough.words, clearPass);
+        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, materials.glowing.words, unseen.words, materials.seeThrough.without(materials.leafy).words, clearPass);
         vkCmdPushConstants(commands, voxels.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, LayoutPush.sizeof, &layoutPush);
         uint drawn = 0;
         while (drawn < meshes.drawableCount) {

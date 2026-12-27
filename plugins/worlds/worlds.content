@@ -42,6 +42,7 @@ worlds-sights sights {
         { title: "Sculpture garden", tag: skies:garden }
         { title: "Trellis", tag: skies:trellis }
         { title: "Great tree", tag: grounds:tree }
+        { title: "Tree stairs", tag: arbor:tree }
         { title: "Hanging maze", tag: lattice:maze }
     ]
 }
@@ -51,18 +52,18 @@ look upper { }
 look drift { }
 look branch { }
 
-area upper-area { title: "Upper void", under: worlds:upper }
-area middle-area { title: "Middle void", under: worlds:drift }
-area deep-area { title: "Deep void", under: worlds:branch }
-area book-void-area { title: "Endless library", ground: library:library, under: library:endless }
-area bottom-rock-area { title: "Bottom rock" }
-area geode-area { title: "Geode" }
-area bunker-area { title: "Buried bunker" }
-area lab-area { title: "Buried lab" }
+area upper-area { title: "Upper void", listed -> game:void-places, under: worlds:upper }
+area middle-area { title: "Middle void", listed -> game:void-places, under: worlds:drift }
+area deep-area { title: "Deep void", listed -> game:void-places, under: worlds:branch }
+area book-void-area { title: "Endless library", listed -> game:library-places, ground: library:library, under: library:endless }
+area bottom-rock-area { title: "Bottom rock", listed -> game:void-places }
+area geode-area { title: "Geode", listed -> game:buried-places }
+area bunker-area { title: "Buried bunker", listed -> game:buried-places }
+area lab-area { title: "Buried lab", listed -> game:buried-places }
 area ruin-area { title: "Ruin", within -> bottom-rock-area }
-area watchtower-area { title: "Watchtower" }
-area tower-ring-area { title: "Ring of towers" }
-area palace-area { title: "Palace" }
+area watchtower-area { title: "Watchtower", listed -> game:ground-places }
+area tower-ring-area { title: "Ring of towers", listed -> game:ground-places }
+area palace-area { title: "Palace", listed -> game:ground-places }
 
 worlds-fixtures worlds:fixtures {
     watch-lamp -> worlds:watch-lamp
@@ -284,7 +285,7 @@ material worlds:altar {
     break-seconds: 8
     mining-tier: 4
     title: "altar"
-    about: "Use a votive on it to travel to one of your marks. Needs an iron pickaxe to mine. It works wherever you place it."
+    about: "Use a votive on it to travel to one of your marks or to the start. Needs an iron pickaxe to mine. It works wherever you place it."
     fills -> game:altar-role
 }
 

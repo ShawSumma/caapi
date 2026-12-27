@@ -9,7 +9,7 @@ import contract.trees : grownTree;
 import plugins.skies.skies : Biome, FLOOR, Materials, Root, Tuning, probeHeld;
 import plugins.tree.tree : Painter;
 import plugins.turtle.patch : Lifter, Patch, patchOf;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, QUARTER_TURN, Turtle, at, between, boxOf, cornersOf, mixed, roll, unitOf, upright;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, QUARTER_TURN, Turtle, at, between, boxOf, cornersOf, mixed, quarterHash, roll, upright;
 
 enum KindTag GARDEN_TAG = kindNamed("skies:garden");
 enum string GARDEN_LOOK = "skies:garden";
@@ -74,7 +74,7 @@ struct Plot {
     static Plot of(ref const Turtle[FACE_CORNERS] corners, uint index, int room) {
         Turtle corner = corners[index];
         Turtle quarter = upright(corner);
-        return Plot(corner, quarter, patchOf(corners, index, BIOME_SALT), patchOf(corners, index, WALK_SALT), patchOf(corners, index, LANE_SALT), patchOf(corners, index, BED_SALT), mixed(corner.probeHash(SitePart.vertex), corner.probeHash(SitePart.face)), quarter.edgeCells() / 2, room);
+        return Plot(corner, quarter, patchOf(corners, index, BIOME_SALT), patchOf(corners, index, WALK_SALT), patchOf(corners, index, LANE_SALT), patchOf(corners, index, BED_SALT), quarterHash(corner), quarter.edgeCells() / 2, room);
     }
 
     bool isInside(int x, int y) const {
@@ -110,7 +110,7 @@ void lay(ref const Plot plot, ref const Tuning tuning, ref const Materials mater
                     plot.quarter.paint(biome.path, boxOf(at(x), at(y), at(FLOOR)));
                     break;
                 case Ground.paving:
-                    if (unitOf(own, CELL_SALT) < INLAY_ODDS) {
+                    if (roll(own, CELL_SALT) < INLAY_ODDS) {
                         plot.quarter.paint(biome.accent, boxOf(at(x), at(y), at(FLOOR)));
                     } else {
                         plot.quarter.paint(biome.paving, boxOf(at(x), at(y), at(FLOOR)));
@@ -118,7 +118,7 @@ void lay(ref const Plot plot, ref const Tuning tuning, ref const Materials mater
                     break;
                 case Ground.bed:
                     plot.quarter.paint(biome.cover, boxOf(at(x), at(y), at(FLOOR)));
-                    if (unitOf(own, PLANT_SALT) < tuning.plantOdds) {
+                    if (roll(own, PLANT_SALT) < tuning.plantOdds) {
                         plot.quarter.fill(biome.plants.items[mixed(own, SPOT_SALT) % biome.plants.count], boxOf(at(x), at(y), at(0)));
                     }
                     break;
@@ -241,7 +241,7 @@ void garden(const(Api)* api, Site site, ref const Risen risen, ref const Root ro
             Place place = placeFor(plot, FORM_SALT);
             if (place.found == Found.some) {
                 ulong own = mixed(plot.hash, SPOT_SALT);
-                sculpture(lifter.lifted(place.x + 0.5, place.y + 0.5, -0.5).roll(FULL_TURN * unitOf(own, SPOT_SALT)), own, plot.biomeAt(place.x, place.y, *materials));
+                sculpture(lifter.lifted(place.x + 0.5, place.y + 0.5, -0.5).roll(FULL_TURN * roll(own, SPOT_SALT)), own, plot.biomeAt(place.x, place.y, *materials));
             }
         } else if (roll(plot.hash, TREE_SALT) < tuning.treeOdds) {
             Place place = placeFor(plot, TREE_SALT);

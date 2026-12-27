@@ -10,7 +10,7 @@ import plugins.lattice.storeys : Climb, Storey, gapOf, hasWalkways, isWalkway, s
 import plugins.lattice.ways : Ends, TileWalker, endsAt, isClimbedAt, isHungVine, upwardAt;
 import plugins.lattice.weave : Materials, Region, WELL;
 import plugins.turtle.lorentz : applied, boostAlong, inverted, minkowski, pointAt;
-import plugins.turtle.turtle : Drawing, Flight, Found, Pass, Turtle, WAY_COUNT, Way, Winding, along, at, between, boxOf, clamped, eachPartRun, flightAt, hashed, higherOf, layLamp, lowerOf, unitOf, waysFrom;
+import plugins.turtle.turtle : Drawing, Flight, Found, Pass, Turtle, WAY_COUNT, Way, Winding, along, at, between, boxOf, clamped, eachPartRun, flightAt, higherOf, layLamp, lowerOf, mixed, quarterHash, roll, waysFrom;
 import plugins.turtle.vectors : Vec, dot, length, minus, normalized, plus, rejected, scaled;
 
 enum ulong ASIDE_SALT = 0x5445_4153;
@@ -53,7 +53,7 @@ enum double BLOOM_ODDS = 0.6;
 enum int LEAST_HANG = 2;
 enum int HANG_CHOICES = 7;
 enum double VINE_AWAY = 2.5;
-enum double VINE_CLEAR = 1.6;
+enum double VINE_THROUGH = 1.6;
 enum double WELL_CLEAR = WELL + 0.4;
 enum double STAIR_HALF = 7.4;
 enum double BLOCK_REACH = 5;
@@ -120,12 +120,14 @@ enum Part : ubyte {
     turf,
     soil,
     rock,
+    vine,
 }
 
 bool isLand(Part part) {
     final switch (part) {
         case Part.open:
         case Part.verge:
+        case Part.vine:
             return false;
         case Part.path:
         case Part.marker:
@@ -160,16 +162,16 @@ struct Kept {
     Vec[2] vines;
     uint count;
 
-    bool isClear(Vec spot, Vec up, double cell) const {
-        if (stair == Found.some && fabs(spot.dot(stairX)) < WELL_CLEAR * cell && fabs(spot.dot(stairY)) < WELL_CLEAR * cell) {
-            return false;
-        } else {
-            uint index = 0;
-            while (index < count && !(spot.minus(vines[index]).rejected(up).length < VINE_CLEAR * cell)) {
-                index += 1;
-            }
-            return index == count;
+    bool isInWell(Vec spot, double cell) const {
+        return stair == Found.some && fabs(spot.dot(stairX)) < WELL_CLEAR * cell && fabs(spot.dot(stairY)) < WELL_CLEAR * cell;
+    }
+
+    bool isInVine(Vec spot, Vec up, double cell) const {
+        uint index = 0;
+        while (index < count && !(spot.minus(vines[index]).rejected(up).length < VINE_THROUGH * cell)) {
+            index += 1;
         }
+        return index < count;
     }
 }
 
@@ -462,47 +464,59 @@ void gatherAround(ref TileWalker walker, Turtle chunk, ref const Region kind, re
 
 Part partAt(ref const Around around, ref const Reaches reaches, double[4] point, ulong hash) {
     double cell = around.room.cell;
-    if (!around.kept.isClear(spaceOf(point), around.foot.up, cell)) {
+    if (around.kept.isInWell(spaceOf(point), cell)) {
         return Part.open;
     } else {
-        double rise = minkowski(around.foot.ground, point);
-        double rough = (unitOf(hash, RIM_SALT) - 0.5) * RIM_ROUGH;
-        double weights = 0;
-        double weighed = 0;
-        double thickness = 0;
-        bool trodden = false;
-        bool verge = false;
-        foreach (reach; reaches.items[0 .. reaches.count]) {
-            Lying lying = lyingOf(around.tendrils[reach.tendril], reach, point, rise, cell);
-            weights += lying.weight;
-            weighed += lying.weight * lying.under;
-            if (lying.aside < lying.half + rough) {
-                thickness = higherOf(thickness, lying.thickness);
-                trodden = trodden || lying.aside < TRODDEN + rough;
-                verge = verge || lying.aside > VERGE * lying.half;
-            }
-        }
-        double under = weighed / weights;
-        if (verge && !(under > 0) && under > -TOP_LAYER) {
-            return Part.verge;
-        } else if (!(under > 0 && under < thickness)) {
-            return Part.open;
-        } else if (under > SOIL_LAYER) {
-            return Part.rock;
-        } else if (under > TOP_LAYER) {
-            return Part.soil;
-        } else if (acosh(higherOf(-minkowski(around.here.at, point), 1.0)) < (MARKER + TOP_LAYER / 2) * cell && trodden && around.here.meeting == Meeting.free) {
-            return Part.marker;
-        } else if (trodden) {
-            return Part.path;
+        Part part = landAt(around, reaches, point, hash);
+        if (!around.kept.isInVine(spaceOf(point), around.foot.up, cell)) {
+            return part;
+        } else if (isLand(part)) {
+            return Part.vine;
         } else {
-            return Part.turf;
+            return Part.open;
         }
     }
 }
 
+Part landAt(ref const Around around, ref const Reaches reaches, double[4] point, ulong hash) {
+    double cell = around.room.cell;
+    double rise = minkowski(around.foot.ground, point);
+    double rough = (roll(hash, RIM_SALT) - 0.5) * RIM_ROUGH;
+    double weights = 0;
+    double weighed = 0;
+    double thickness = 0;
+    bool trodden = false;
+    bool verge = false;
+    foreach (reach; reaches.items[0 .. reaches.count]) {
+        Lying lying = lyingOf(around.tendrils[reach.tendril], reach, point, rise, cell);
+        weights += lying.weight;
+        weighed += lying.weight * lying.under;
+        if (lying.aside < lying.half + rough) {
+            thickness = higherOf(thickness, lying.thickness);
+            trodden = trodden || lying.aside < TRODDEN + rough;
+            verge = verge || lying.aside > VERGE * lying.half;
+        }
+    }
+    double under = weighed / weights;
+    if (verge && !(under > 0) && under > -TOP_LAYER) {
+        return Part.verge;
+    } else if (!(under > 0 && under < thickness)) {
+        return Part.open;
+    } else if (under > SOIL_LAYER) {
+        return Part.rock;
+    } else if (under > TOP_LAYER) {
+        return Part.soil;
+    } else if (acosh(higherOf(-minkowski(around.here.at, point), 1.0)) < (MARKER + TOP_LAYER / 2) * cell && trodden && around.here.meeting == Meeting.free) {
+        return Part.marker;
+    } else if (trodden) {
+        return Part.path;
+    } else {
+        return Part.turf;
+    }
+}
+
 ulong cellHash(ulong seed, int[3] cell) {
-    return hashed(seed, (cast(ulong) cell[2] << 16) | (cast(ulong) cell[1] << 8) | cast(ulong) cell[0]);
+    return mixed(seed, (cast(ulong) cell[2] << 16) | (cast(ulong) cell[1] << 8) | cast(ulong) cell[0]);
 }
 
 void fillBlock(ref const Around around, ref Land land, int[3] first, ulong seed) {
@@ -537,23 +551,25 @@ Material materialOf(Part part, ref const Region kind, ref const Materials materi
             return kind.waySoil;
         case Part.rock:
             return kind.wayRock;
+        case Part.vine:
+            return materials.vine;
     }
 }
 
 void growOver(Turtle chunk, ref const Land land, int[3] cell, int[3] below, ulong hash, ref const Region kind, Pass pass) {
     if (land.isWithin(below) && land.at(below) == Part.turf) {
         Box box = boxOf(at(cell[0]), at(cell[1]), at(cell[2]));
-        if (unitOf(hash, GLOW_SALT) < GLOW_ODDS) {
+        if (roll(hash, GLOW_SALT) < GLOW_ODDS) {
             layLamp(chunk, pass, kind.wayGlow, box, Cover.intoAir);
-        } else if (pass == Pass.paint && kind.wayTufts.count > 0 && unitOf(hash, TUFT_SALT) < TUFT_ODDS) {
+        } else if (pass == Pass.paint && kind.wayTufts.count > 0 && roll(hash, TUFT_SALT) < TUFT_ODDS) {
             chunk.fill(kind.wayTufts.items[hash % kind.wayTufts.count], box);
         }
     }
 }
 
 void hangUnder(Turtle chunk, ref const Land land, int[3] cell, ref const Rising rising, ulong hash, ref const Region kind, Pass pass) {
-    if (unitOf(hash, HANG_SALT) < HANG_ODDS) {
-        int most = LEAST_HANG + cast(int)(hashed(hash, HANG_LENGTH_SALT) % HANG_CHOICES);
+    if (roll(hash, HANG_SALT) < HANG_ODDS) {
+        int most = LEAST_HANG + cast(int)(mixed(hash, HANG_LENGTH_SALT) % HANG_CHOICES);
         int[3] next = cell;
         next[rising.axis] -= rising.sign;
         int hung = 0;
@@ -569,7 +585,7 @@ void hangUnder(Turtle chunk, ref const Land land, int[3] cell, ref const Rising 
             if (pass == Pass.paint) {
                 chunk.fill(kind.wayHang, boxOf(spanOf(first[0], last[0]), spanOf(first[1], last[1]), spanOf(first[2], last[2])));
             }
-            if (hung == most && unitOf(hash, HANG_LENGTH_SALT) < BLOOM_ODDS) {
+            if (hung == most && roll(hash, HANG_LENGTH_SALT) < BLOOM_ODDS) {
                 layLamp(chunk, pass, kind.wayBloom, boxOf(at(last[0]), at(last[1]), at(last[2])), Cover.over);
             }
         }
@@ -607,7 +623,7 @@ void layTendrils(ref TileWalker walker, Turtle chunk, ulong edge, ref const Regi
         Around around;
         gatherAround(walker, chunk, kind, around);
         int across = around.room.across;
-        ulong seed = hashed(chunk.probeHash(SitePart.vertex) ^ chunk.probeHash(SitePart.face), edge);
+        ulong seed = mixed(quarterHash(chunk), edge);
         Land land = Land(cast(Part*) malloc(cast(size_t) across * across * across * Part.sizeof), across);
         int z = 0;
         while (z < across) {
@@ -624,7 +640,7 @@ void layTendrils(ref TileWalker walker, Turtle chunk, ulong edge, ref const Regi
         }
         Part shownAt(int x, int y, int z) {
             Part part = land.at([x, y, z]);
-            if (isLand(part)) {
+            if (isLand(part) || part == Part.vine) {
                 return part;
             } else {
                 return Part.open;

@@ -30,6 +30,7 @@ enum float GATE_ACROSS = 12.3f;
 enum float GATE_OUTSIDE = -4;
 enum float GATE_STRIDE = 1.5f;
 enum float ACROSS_PARK = 11;
+enum float CELL_MIDDLE = 0.5f;
 
 bool isInPark(ref Script world, SiteFrame column) {
     return pathAt(world, walk.columnPosition(world, column, PARK_SPOT, PARK_SPOT, PARK_ABOVE)).leaf() == Maybe!AreaId.of(areaOf(world.game, PARK_AREA).value);
@@ -77,13 +78,13 @@ void walkIn(ref Script world) {
     world.check(found.exists, "no sunk park lies near the city's start");
     if (found.exists) {
         SiteFrame column = found.value.column;
-        standAt(world, walk.columnPosition(world, column, GATE_ACROSS, GATE_OUTSIDE, floorUnder(world, column, PATH_CELL, cast(int) GATE_OUTSIDE)));
+        standAt(world, walk.columnPosition(world, column, GATE_ACROSS, GATE_OUTSIDE, floorUnder(world, column, cast(int) GATE_ACROSS, cast(int) GATE_OUTSIDE)));
         float street = world.altitude().value;
         bool started = world.isOnGround();
         Array!Position stops;
         float y = GATE_OUTSIDE + GATE_STRIDE;
         while (y <= ACROSS_PARK) {
-            stops.append(walk.columnPosition(world, column, GATE_ACROSS, y, floorUnder(world, column, PATH_CELL, cast(int) floorf(y))));
+            stops.append(walk.columnPosition(world, column, GATE_ACROSS, floorf(y) + CELL_MIDDLE, floorUnder(world, column, cast(int) GATE_ACROSS, cast(int) floorf(y))));
             y += GATE_STRIDE;
         }
         size_t reached = climb.followStops(world, stops.slice());

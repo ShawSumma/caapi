@@ -1,15 +1,15 @@
 look look { glow: #8ea2c8, strength: 0.9, glows-from: -12, glows-to: 4 }
 look maze-look { glow: #e6dcb4, strength: 0.9, glows-from: -12, glows-to: 4 }
 
-area maze-area { title: "Hanging maze", ground: lattice:maze }
-area lattice-area { title: "Lattice", under: lattice:look }
-area works-area { title: "Girders" }
-area gardens-area { title: "Hanging gardens" }
-area grove-area { title: "White trees" }
-area islands-area { title: "Floating islands" }
-area rocks-area { title: "Floating rocks" }
-area open-area { title: "Open void" }
-area ways-area { title: "Hanging ways" }
+area maze-area { title: "Hanging maze", listed -> game:buried-places, ground: lattice:maze }
+area lattice-area { title: "Lattice", under: lattice:look, scene }
+area works-area { title: "Girders", listed -> game:void-places, near: "Upper void" }
+area gardens-area { title: "Hanging gardens", listed -> game:void-places, near: "Upper void" }
+area grove-area { title: "White trees", listed -> game:void-places, near: "Upper void" }
+area islands-area { title: "Floating islands", listed -> game:void-places, near: "Upper void" }
+area rocks-area { title: "Floating rocks", listed -> game:void-places, near: "Upper void" }
+area open-area { title: "Open void", listed -> game:void-places, near: "Upper void" }
+area ways-area { title: "Hanging ways", listed -> game:void-places }
 
 lattice-materials lattice:materials {
     pole -> base:steel
@@ -81,7 +81,7 @@ lattice-region lattice:gardens {
     way-soil -> base:dirt
     way-rock -> base:clay-loam
     way-tufts -> [base:fern base:flower base:fern]
-    way-glow -> base:hangfruit
+    way-glow -> base:bead-lamp
     way-hang -> base:hangvine
     way-bloom -> base:hangfruit
 }

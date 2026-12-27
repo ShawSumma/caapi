@@ -21,9 +21,9 @@ import plugins.game.air : airAround;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.pharmacology.breeding : isLiving, productOf;
 import plugins.pharmacology.drives : feltThrough, felt, shownResponse;
-import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
+import plugins.pharmacology.kinetics : Body, Route, Species;
 import plugins.pharmacology.molecule : Fragment, Molecule, rotated, withFragment;
-import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism;
+import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.compounds : PLANT_DOSE;
 import plugins.pharmacology.pocket : Binding, TRANSDUCER_COUNT, efficacyOf;
 import plugins.pharmacology.state : organism, pharmacy;
@@ -114,9 +114,9 @@ float reworkedAfter(ref Script world, Molecule molecule, Route route) {
     world.wait(ROUTE_WATCH);
     const(Body)* body = &organism(world.game).body;
     float reworked = 0;
-    foreach (held; 0 .. body.count) {
-        if (body.species[held].molecule != molecule) {
-            reworked += body.species[held].gut.value + body.species[held].lung.value + body.species[held].blood.value;
+    foreach (ref held; body.species.slice()) {
+        if (held.molecule != molecule) {
+            reworked += held.gut.value + held.lung.value + held.blood.value;
         }
     }
     return reworked;
@@ -139,7 +139,7 @@ float keptAfter(ref Script world, Molecule molecule, Maybe!Molecule shield) {
         organism(world.game).dose(Dose(shield.value, PLANT_DOSE * SHIELD_DOSES, Route.ingested));
     }
     world.wait(ROUTE_WATCH);
-    const(Species)* held = &organism(world.game).body.species[organism(world.game).body.indexOf(molecule)];
+    const(Species)* held = &organism(world.game).body.species.ptr[organism(world.game).body.indexOf(molecule)];
     return held.gut.value + held.blood.value;
 }
 
@@ -205,10 +205,10 @@ void biologyTape(ref Script world) {
     foreach (index, ref receptor; body.receptors.slice()) {
         float predicted = 0;
         foreach (held; 0 .. body.body.count) {
-            Molecule molecule = body.body.species[held].molecule;
+            Molecule molecule = body.body.species.ptr[held].molecule;
             Binding binding = body.cache.bindingOf(receptor.pocket, molecule);
             Run run = ran(receptor.pocket, molecule.rotated(binding.pose));
-            float full = body.bound.ptr[index][held].value;
+            float full = body.boundOf(index, held).value;
             float whole = 0;
             foreach (transducer, efficacy; efficacyOf(receptor.pocket, run)) {
                 whole += efficacy.value;
@@ -233,9 +233,9 @@ void biologyTape(ref Script world) {
     uint found = 0;
     foreach (index, ref receptor; body.receptors.slice()) {
         foreach (held; 0 .. body.body.count) {
-            Molecule molecule = body.body.species[held].molecule;
+            Molecule molecule = body.body.species.ptr[held].molecule;
             Maybe!Molecule product = body.cache.bindingOf(receptor.pocket, molecule).product;
-            if (product.exists && body.bound.ptr[index][held].value > 0) {
+            if (product.exists && body.boundOf(index, held).value > 0) {
                 written += 1;
                 if (body.body.indexOf(product.value) < body.body.count) {
                     found += 1;
@@ -243,7 +243,7 @@ void biologyTape(ref Script world) {
             }
         }
     }
-    world.claim(Topic.body, "The same run rewrites the compound: the half of the tape that held it comes out as a new compound, and the body turns some of what a receptor holds into it, so compounds are made from compounds by the receptors they sit in, until products fill all but the room the body keeps for doses.", written > 0 && found > 0 && (found == written || body.body.count == MOST_SPECIES - DOSE_ROOM) && body.body.count <= MOST_SPECIES - DOSE_ROOM, Measure.of("held pairs whose run wrote a new compound", written), Measure.of("of those products in the blood", found), Measure.of("compounds in the body", body.body.count), Measure.of("room kept for doses", DOSE_ROOM));
+    world.claim(Topic.body, "The same run rewrites the compound: the half of the tape that held it comes out as a new compound, and the body turns some of what a receptor holds into it, so compounds are made from compounds by the receptors they sit in.", written > 0 && found == written, Measure.of("held pairs whose run wrote a new compound", written), Measure.of("of those products in the blood", found), Measure.of("compounds in the body", body.body.count));
 }
 
 enum float LEAST_KEY_DRIVE = 0.5f;

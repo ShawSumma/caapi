@@ -119,6 +119,22 @@ bool isHollowed(Turtle ground, ref const Risen risen, ref const Worlds worlds) {
     }
 }
 
+double heightOf(Turtle at) {
+    return at.openPen().height() + upwardFrom(at).probeSpot().z;
+}
+
+RoomTag bottomRoom(Turtle at, ref const Worlds worlds) {
+    if (isInTemple(at, worlds)) {
+        return RoomTag.of(TEMPLE_AREA);
+    } else if (isInRuin(at, worlds)) {
+        return RoomTag.of(RUIN_AREA);
+    } else if (heightOf(at) < (BOTTOM_ROCK_EDGES - at.probeBottom()) * at.edgeCells()) {
+        return RoomTag.of(BOTTOM_ROCK_AREA);
+    } else {
+        return RoomTag.init;
+    }
+}
+
 RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(void)* data) {
     const(Land)* land = &dataOf!Land(data);
     const(Worlds)* worlds = land.worlds;
@@ -132,12 +148,10 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
     if (risen.tag == escher.ESCHER_TAG) {
         return escher.roomAt(start, *risen, escher.Root(0, &worlds.escher));
     } else if (worlds.library.isIn(*risen)) {
-        return RoomTag.init;
+        return bottomRoom(at, *worlds);
     } else if (subway.exists) {
         return subway;
     } else {
-        double cells = at.edgeCells();
-        double height = at.openPen().height() + upwardFrom(at).probeSpot().z;
         Lie lie = lieOf(start);
         Below below = belowOf(start, lie);
         RoomTag found;
@@ -149,15 +163,12 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
         if (!found.exists && !risen.hasRisen) {
             found = homesteadRoom(start, lie, *land);
         }
+        if (!found.exists) {
+            found = bottomRoom(at, *worlds);
+        }
         if (found.exists) {
             return found;
-        } else if (!risen.hasRisen && isInTemple(at, *worlds)) {
-            return RoomTag.of(TEMPLE_AREA);
-        } else if (isInRuin(at, *worlds)) {
-            return RoomTag.of(RUIN_AREA);
-        } else if (height < BOTTOM_ROCK_EDGES * cells - at.probeBottom() * cells) {
-            return RoomTag.of(BOTTOM_ROCK_AREA);
-        } else if (height < -at.probeCrust() * cells && worlds.voids.world.tag == lattice.REGIONS_TAG) {
+        } else if (heightOf(at) < -at.probeCrust() * at.edgeCells() && worlds.voids.world.tag == lattice.REGIONS_TAG) {
             Memo memo;
             Rule rule = lattice.regionalRule(abyssUnder(*risen, *worlds), 0, &worlds.lattice, &memo);
             return lattice.regionRoomAt(at, rule);
@@ -378,7 +389,6 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
             voidOf(start, lie, abyss, worlds.voids.world, pass);
         }
         trunkMark(start, lie, pass, worlds.fixtures);
-        ruins(start, pass, *worlds);
         final switch (pass) {
             case Pass.paint:
                 tile(api, site, risen, &land.root);
@@ -391,8 +401,9 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
     } else if (!isUnderWell(start, lie.near, stacks) && !isUnderWell(backOf(start), lie.far, stacks)) {
         voidOf(start, lie, abyss, worlds.library.under, pass);
     }
+    ruins(start, pass, *worlds);
+    temples(start, pass, *worlds);
     if (!risen.hasRisen) {
-        temples(start, pass, *worlds);
         final switch (pass) {
             case Pass.paint:
                 mazeShaft(start, lie, *worlds);

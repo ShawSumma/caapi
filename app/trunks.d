@@ -4,7 +4,6 @@ import core.stdc.math : ceil, fabs, sqrt;
 import app.script : FAILURE_CAPACITY, Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Place, Topic, Trip, claim, passage;
 import climb = app.scripts.climb;
-import app.scripts.grounds : reliefAtSite;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
 import app.voidsites : heightOf;
@@ -13,6 +12,7 @@ import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
 import client.growing : probeWorldPort;
+import client.hosting : probeRelief;
 import client.sights : Corners;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
@@ -113,7 +113,7 @@ Maybe!Trunk trunkUp(ref Graph graph, SiteFrame up, size_t searched) {
         return Maybe!Trunk.init;
     } else {
         float crust = graph.view.ensureUndersideAt(ROOT, graph.ensureVertex(up)) / graph.view.edgeOf();
-        float relief = reliefAtSite(graph, up) / cellOf(graph);
+        double relief = graph.view.probeRelief(siteOf(up), ROOT);
         if (crust <= MOST_WELL_EDGES && relief > WELL_LOWEST && relief < WELL_HIGHEST) {
             return Maybe!Trunk.of(Trunk(up, higherOf(WELL_EDGES, cast(int) ceil(crust)), cast(int) ceil(relief), searched));
         } else {

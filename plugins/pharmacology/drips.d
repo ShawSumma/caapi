@@ -86,7 +86,7 @@ void feed(ref Organism body, ref Drip drip, DripRule rule, Time dt) {
     } else if (!(level < rule.high)) {
         drip.feeding = Feeding.waiting;
     }
-    if (drip.feeding == Feeding.feeding && body.body.hasRoomFor(drip.molecule)) {
+    if (drip.feeding == Feeding.feeding) {
         float given = lowerOf(rule.rate * dt.value, drip.doses);
         body.dose(Dose(drip.molecule, Ratio(given), Route.injected));
         drip.doses -= given;

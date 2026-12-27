@@ -53,7 +53,13 @@ kind ship-materials {
     vent-fire: one -> material
     vent-bloom: one -> material
     crops: some -> material
+    locker: one -> material "what the crew keep things in"
+    pamphlet: one -> material
     light-shop: some -> material
     middle-shop: some -> material
     arch: one -> great-tree "the limbs that arch over Ochre and what grows from their sides"
+    shack-walls: some -> material "what the slum near the top of Monu is nailed together from"
+    mast-counter: one -> material "the logic block that counts in a mast on Monu"
+    mast-lamp: one -> material
+    mast-digits: 3..3 -> material "the units, the tens and the hundreds of what a mast has counted"
 }

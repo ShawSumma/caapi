@@ -51,7 +51,6 @@ enum Told : uint {
     extracted,
     synthesized,
     unchanged,
-    bodyFull,
     cannotPay,
     unripeHarvest,
     unfitHarvest,

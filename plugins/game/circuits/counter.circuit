@@ -1,0 +1,7 @@
+# Counts seconds while its lever is on.
+pace 60
+in run
+reg count
+count <- (count + 1) % 1000 when run
+show count wide 3
+lamp count % 2 = 1

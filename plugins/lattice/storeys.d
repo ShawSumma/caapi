@@ -1,8 +1,8 @@
 module plugins.lattice.storeys;
 
 import core.stdc.math : fabs;
-import plugins.lattice.regions : Laid, unitRoll;
-import plugins.turtle.turtle : Found, mixed;
+import plugins.lattice.regions : Laid;
+import plugins.turtle.turtle : Found, mixed, roll;
 
 enum uint STOREYS = 2;
 enum uint EDGES_AT = 6;
@@ -124,7 +124,7 @@ bool isRawWalk(W, S)(ref W walker, S edge) {
     ulong hash = walker.edgeHashOf(edge);
     final switch (walker.rawWalks.known(hash)) {
         case Laid.unknown:
-            return walker.rawWalks.keep(hash, unitRoll(hash, WALK_SALT) < walker.ways.wayOdds && isLevelEdge(walker, edge) && isRolledWay(walker, edge, unitRoll(hash, WALK_SALT)));
+            return walker.rawWalks.keep(hash, roll(hash, WALK_SALT) < walker.ways.wayOdds && isLevelEdge(walker, edge) && isRolledWay(walker, edge, roll(hash, WALK_SALT)));
         case Laid.no:
             return false;
         case Laid.yes:
@@ -228,13 +228,13 @@ Run!S runFrom(W, S)(ref W walker, S foot) {
     Storey high = storeyOf(walker.heightOf(at), walker.cells, walker.ways);
     ulong seed = walker.vertexHashOf(at) ^ walker.edgeHashOf(foot);
     if (upright && high.found == Found.some && walker.isOpenAt(foot, walker.heightOf(foot)) && walker.isOpenAt(at, walker.heightOf(at))) {
-        if (low.found == Found.some && unitRoll(seed, CLIMB_SALT) < walker.ways.climbOdds && (hasWalkways(walker, foot, 1) || hasWalkways(walker, at, 1))) {
-            if (unitRoll(seed, VINE_SALT) < walker.ways.vineShare) {
+        if (low.found == Found.some && roll(seed, CLIMB_SALT) < walker.ways.climbOdds && (hasWalkways(walker, foot, 1) || hasWalkways(walker, at, 1))) {
+            if (roll(seed, VINE_SALT) < walker.ways.vineShare) {
                 run.climb = Climb.vine;
             } else {
                 run.climb = Climb.stair;
             }
-        } else if (isUnderStoreys(walker.heightOf(foot), walker.cells, walker.ways) && unitRoll(seed, DROP_SALT) < walker.ways.dropOdds && hasWalkways(walker, at, 1)) {
+        } else if (isUnderStoreys(walker.heightOf(foot), walker.cells, walker.ways) && roll(seed, DROP_SALT) < walker.ways.dropOdds && hasWalkways(walker, at, 1)) {
             run.climb = Climb.drop;
         }
     }

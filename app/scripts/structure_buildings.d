@@ -3,14 +3,13 @@ module app.scripts.structure_buildings;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Place, Topic, Trip, claim, passage;
 import climb = app.scripts.climb;
-import app.scripts.tests : highestHook, sightTitled;
+import app.scripts.tests : highestHook;
 import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import contract.material : Material;
-import plugins.game.finding : startAtSight;
 import plugins.game.keys : Key;
 
 enum string WATCH_LAMP = "worlds:watch-lamp";
@@ -116,9 +115,8 @@ enum string BACKROOMS_SIGHT = "Backrooms";
 
 void structureBackroomsInWorlds(ref Script world) {
     world.defaultWorld();
-    uint index = sightTitled(world, BACKROOMS_SIGHT);
+    walk.goToSight(world, BACKROOMS_SIGHT);
     if (!world.isFailed) {
-        world.check(startAtSight(world.game, index), "Worlds found no place called %s to start at", BACKROOMS_SIGHT.ptr);
         world.wait(walk.LANDING_SECONDS);
         world.check(world.isOnGround(), "not standing where Worlds started at %s", BACKROOMS_SIGHT.ptr);
         checkBackroomsAround(world);

@@ -183,7 +183,7 @@ void filledDevices(ref Script world, Molecule first, Molecule second) {
     world.material(1);
     world.look(degrees(0), degrees(-AHEAD_DEGREES));
     world.step();
-    world.link(Topic.chemistry, Topic.body, "Using a dose in the hand swallows it: it is spent, and its compound is in the body.", world.interact() && world.game.inventory.slots[0].isEmpty && world.game.organism.body.count == 1 && world.game.organism.body.species[0].gut.value > 0, Measure.of("compounds in the body", world.game.organism.body.count));
+    world.link(Topic.chemistry, Topic.body, "Using a dose in the hand swallows it: it is spent, and its compound is in the body.", world.interact() && world.game.inventory.slots[0].isEmpty && world.game.organism.body.count == 1 && world.game.organism.body.species.ptr[0].gut.value > 0, Measure.of("compounds in the body", world.game.organism.body.count));
     world.game.inventory.slots[0] = Stack(syringe, 2);
     world.game.inventory.slots[1] = Stack(inhaler, 1);
     world.game.carried = doseOf(world.game, second, 3);
@@ -222,6 +222,18 @@ void geneCompounds(ref Script world) {
         }
     }
     world.claim(Topic.chemistry, "Every compound the player comes to hold is kept, however many there are.", held == GRID_CELLS, Measure.of("distinct compounds kept", GRID_CELLS), Measure.of("still held with their extract", held));
+    Organism* body = &organism(world.game);
+    foreach (cell; 0 .. GRID_CELLS) {
+        body.dose(Dose(Molecule.init.withFragment(cell, Fragment.of(0)), DOSE_SIZE, Route.injected));
+    }
+    world.wait(1);
+    uint inBlood = 0;
+    foreach (cell; 0 .. GRID_CELLS) {
+        if (body.body.bloodOf(Molecule.init.withFragment(cell, Fragment.of(0))).value > 0) {
+            inBlood += 1;
+        }
+    }
+    world.claim(Topic.body, "A body holds any number of compounds at once.", inBlood == GRID_CELLS, Measure.of("distinct compounds taken", GRID_CELLS), Measure.of("of them in the blood a second later", inBlood), Measure.of("compounds in the body with what it made of them", body.body.count));
 }
 
 enum uint BENCH_SLOT = 7;

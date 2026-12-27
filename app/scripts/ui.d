@@ -31,6 +31,7 @@ import plugins.game.around : BlockSpot;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.chat : CHAT;
 import plugins.game.cheats : BUILT_IN_CHEATS, CheatSection;
+import plugins.game.circuits : circuitCount;
 import plugins.game.clicks : HudClick, Pressed, clickHud, pointHud;
 import plugins.game.clones : toggleRecording;
 import plugins.game.clonescreen : buildSpoolEditor;
@@ -1049,8 +1050,8 @@ void uiCheats(ref Script world) {
     unfoldCheats(world);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint offered = hotspotsOf(hud, UiKind.act) - folds;
-    uint expected = cast(uint)(MovementMode.max + 1 + world.game.loaded.lenses.presets.length + BUILT_IN_CHEATS.length + world.game.linkage.cheats.length);
-    world.claim(Topic.screens, "The cheats screen opens as a short list of sections, and unfolded they offer every movement mode, every perception preset and every cheat.", folds < CheatSection.max + 1 && offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
+    uint expected = cast(uint)(MovementMode.max + 1 + world.game.loaded.lenses.presets.length + BUILT_IN_CHEATS.length + world.game.linkage.cheats.length + circuitCount(world.game));
+    world.claim(Topic.screens, "The cheats screen opens as a short list of sections, and unfolded they offer every movement mode, every perception preset, every circuit and every cheat.", folds < CheatSection.max + 1 && offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
     uint widens = presetIndexOf(world, "base:wide-view");
     uint lightens = presetIndexOf(world, "base:light");
     world.game.toggleSense(widens);

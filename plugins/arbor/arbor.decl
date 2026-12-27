@@ -1,3 +1,5 @@
+names ground [arbor:tree]
+
 kind arbor-materials {
     step: one -> material
     deck: one -> material

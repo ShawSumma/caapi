@@ -1,22 +1,25 @@
 module common.worldgen.climatehere;
 
+import core.stdc.math : cosh, sinh;
 import base.maybe : Maybe, MaybeIndex;
-import common.graph : Graph;
+import common.graph : Graph, NodeId;
 import common.neighbors : Lacking;
 import common.node : Awaited, GROUND_PART;
 import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, ClimateSpan, CubeClimate, NodeRing, ensureLeaning, nodeSpanOf, nodesAround, verticesReachedFrom;
-import common.worldgen.palette : Palette;
+import common.worldgen.palette : Palette, isFooted;
 import common.worldgen.horospheres : ChunkPoint, HorosphereId, bottomOf, chunkPointOf, ensurePlaneIn, heightAbove, undersideOf;
-import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
-import geometry.lorentz : Point;
+import common.worldgen.plane : Plane, footOn;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face;
+import geometry.lorentz : Motion, Point, Vec4;
 
 float ensureHorosphereHeight(ref GraphView view, HorosphereId horosphere, Position position) {
     uint slot = view.slotOf(position.node).value;
     Point!float point = position.local * Point!float.origin();
-    float relief = view.ensureClimateHere(slot, point).over(view.horospheres.dressOf(horosphere)).relief;
-    return heightAbove(relief, view.ensurePlaneIn(horosphere, slot).distanceTo(point), view.horospheres.fillOf(horosphere));
+    Plane surface = view.ensurePlaneIn(horosphere, slot);
+    float relief = view.ensureClimateOver(slot, point, surface, view.horospheres.dressOf(horosphere)).relief;
+    return heightAbove(relief, surface.distanceTo(point), view.horospheres.fillOf(horosphere));
 }
 
 float ensurePlaneHeight(ref GraphView view, HorosphereId horosphere, Position position) {
@@ -25,7 +28,7 @@ float ensurePlaneHeight(ref GraphView view, HorosphereId horosphere, Position po
 
 Climate ensureDressedAt(ref GraphView view, HorosphereId horosphere, Position position) {
     uint slot = view.slotOf(position.node).value;
-    return view.ensureClimateHere(slot, position.local * Point!float.origin()).over(view.horospheres.dressOf(horosphere));
+    return view.ensureClimateOver(slot, position.local * Point!float.origin(), view.ensurePlaneIn(horosphere, slot), view.horospheres.dressOf(horosphere));
 }
 
 float ensureBottomAt(ref GraphView view, HorosphereId horosphere, Position position) {
@@ -43,6 +46,44 @@ struct ClimateHere {
     Climate over(MaybeIndex!ubyte dress) const {
         return raw.shaped(*palette, dress);
     }
+}
+
+enum double FOOT_LIFT = 0.1 * FACE_DISTANCE;
+
+struct Foot {
+    uint slot;
+    Point!float point;
+}
+
+Position footPositionOf(NodeId node, Point!float point, Plane surface) {
+    Vec4!double normal = surface.unitNormal();
+    Vec4!double foot = footOn(normal, point.v.as!double()) * cosh(FOOT_LIFT) + normal * sinh(FOOT_LIFT);
+    return Position(node, Motion!float.shiftTo(Point!float(foot.as!float())));
+}
+
+Foot ensureFootOf(ref GraphView view, uint slot, Point!float point, Plane surface) {
+    Position at = view.ensureNormalized(footPositionOf(view.idAt(slot), point, surface));
+    return Foot(view.slotOf(at.node).value, at.local * Point!float.origin());
+}
+
+Climate ensureClimateOver(ref GraphView view, uint slot, Point!float point, Plane surface, MaybeIndex!ubyte dress) {
+    if (isFooted(view.palette(), dress)) {
+        Foot foot = view.ensureFootOf(slot, point, surface);
+        return view.ensureClimateHere(foot.slot, foot.point).over(dress);
+    } else {
+        return view.ensureClimateHere(slot, point).over(dress);
+    }
+}
+
+Climate loadedClimateOver(ref const Graph graph, uint slot, Point!float point, Plane surface, MaybeIndex!ubyte dress) {
+    if (isFooted(graph.palette(), dress)) {
+        Position at = graph.normalized(footPositionOf(graph.idAt(slot), point, surface));
+        uint foot = graph.slotOf(at.node).value;
+        if (graph.nodeAt(foot).hasState) {
+            return graph.loadedClimateHere(foot, at.local * Point!float.origin()).over(dress);
+        }
+    }
+    return graph.loadedClimateHere(slot, point).over(dress);
 }
 
 ClimateHere ensureClimateHere(ref GraphView view, uint slot, Point!float point) {

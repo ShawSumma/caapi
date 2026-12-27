@@ -3,7 +3,7 @@ module plugins.game.altarscreen;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
-import plugins.game.altars : goToMark;
+import plugins.game.altars : Offering, goToMark, isOffered;
 import plugins.game.areas : AreaId, Place, areaTitle;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.game : Game;
@@ -17,6 +17,8 @@ import plugins.game.widgets : actOn, buttonRow, titledIn, windowOf;
 enum uint ALTAR_COLUMNS = 64;
 enum string ALTAR_TITLE = "Altar: where do you want to go?";
 enum string ALTAR_HINT = "Click a place to go there. This uses up 1 votive. You can always go back to where the world starts.";
+enum string HAND_TITLE = "Votive: go back to the start?";
+enum string HAND_HINT = "Click the start to go there. This uses up 1 votive. At a temple altar a votive also takes you to your marks.";
 enum string KEEP_HINT = "Close this to keep the votive.";
 
 const(char)[] destinationText(ref const Game game, uint mark, char[] buffer) {
@@ -35,16 +37,25 @@ const(char)[] destinationText(ref const Game game, uint mark, char[] buffer) {
 void buildAltar(ref Hud hud, ref const Game game, Box area) {
     char[WAY_CAPACITY] buffer;
     UiAction closing = {kind: UiKind.close};
-    Box content = titledIn(hud, windowOf(hud, area, ALTAR_COLUMNS), ALTAR_TITLE, CLOSE_LABEL, closing);
+    Offering offering = game.offering.value;
+    string title = HAND_TITLE;
+    string hint = HAND_HINT;
+    if (offering.altar.exists) {
+        title = ALTAR_TITLE;
+        hint = ALTAR_HINT;
+    }
+    Box content = titledIn(hud, windowOf(hud, area, ALTAR_COLUMNS), title, CLOSE_LABEL, closing);
     Panel panel = hud.scrollPanel(content, Column.first);
-    hud.row(panel, ALTAR_HINT, WHITE);
+    hud.row(panel, hint, WHITE);
     foreach (mark; 0 .. cast(uint) game.marks.length) {
-        const(char)[] label = destinationText(game, mark, buffer[]);
-        size_t room = hud.charactersIn(panel.width - 2 * hud.padding());
-        Panel before = panel;
-        buttonRow(hud, panel, label[0 .. lowerOf(label.length, room)], Maybe!UiAction.of(actOn(&goToMark, mark)));
-        if (panel.left < before.left && game.areas.chosen == Maybe!Place.of(markPlace(mark))) {
-            hud.outline(Box(before.x, before.y, before.width, before.row - hud.scale), hud.scale, GOLD);
+        if (isOffered(offering, mark)) {
+            const(char)[] label = destinationText(game, mark, buffer[]);
+            size_t room = hud.charactersIn(panel.width - 2 * hud.padding());
+            Panel before = panel;
+            buttonRow(hud, panel, label[0 .. lowerOf(label.length, room)], Maybe!UiAction.of(actOn(&goToMark, mark)));
+            if (panel.left < before.left && game.areas.chosen == Maybe!Place.of(markPlace(mark))) {
+                hud.outline(Box(before.x, before.y, before.width, before.row - hud.scale), hud.scale, GOLD);
+            }
         }
     }
     hud.row(panel, KEEP_HINT, DIM);

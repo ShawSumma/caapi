@@ -25,7 +25,7 @@ import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount
 import plugins.game.areas : AreaId;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
+import plugins.game.clones : Clone, Tape, TapeOrigin, Taping, bringTogether, keepClone;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
 import plugins.game.game : Game, Label;
 import plugins.game.marks : MOST_MARKS, isStartMark, keepMark, markStart;
@@ -33,7 +33,7 @@ import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 46;
+enum uint SAVE_FORMAT = 47;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 8;
@@ -665,17 +665,19 @@ void putTape(ref Writer writer, ref const Tape tape) {
     uint tools = cast(uint) tape.tools.length;
     writer.put(tools);
     writer.putAll(tape.tools.slice());
-    writer.put(tape.contents);
-    writer.put(tape.contentCount);
+    uint contents = cast(uint) tape.contents.length;
+    writer.put(contents);
+    writer.putAll(tape.contents.slice());
     writer.put(tape.origin);
 }
 
 bool takeTape(ref Reader reader, ref Tape tape) {
     uint frames;
     uint tools;
+    uint contents;
     bool begun = reader.take(tape.start.velocity) && reader.take(tape.startCamera) && reader.take(tape.body) && reader.take(tape.weight) && reader.take(tape.copies) && reader.take(tape.offCenter);
     bool played = begun && reader.take(frames) && reader.takeAll(frames, tape.frames) && reader.take(tools) && reader.takeAll(tools, tape.tools);
-    return played && reader.take(tape.contents) && reader.take(tape.contentCount) && tape.contentCount <= MOST_TAPE_CONTENTS && reader.take(tape.origin) && tape.origin <= TapeOrigin.max;
+    return played && reader.take(contents) && reader.takeAll(contents, tape.contents) && reader.take(tape.origin) && tape.origin <= TapeOrigin.max;
 }
 
 bool readTapes(ref Reader reader, ref SaveData data) {

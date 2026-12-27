@@ -3,7 +3,7 @@ module plugins.ship.arches;
 import contract.site : SitePart;
 import contract.trees : GreatTree, Limbs, bough, forkedFrom;
 import plugins.tree.tree : Painter;
-import plugins.turtle.turtle : CORNER_WAYS, Drawing, FULL_TURN, GOLDEN_ANGLE, QUARTER_TURN, Turtle, aroundCorner, between, unitOf;
+import plugins.turtle.turtle : CORNER_WAYS, Drawing, FULL_TURN, GOLDEN_ANGLE, QUARTER_TURN, Turtle, aroundCorner, between, roll;
 
 enum ulong SEED_SALT = 0x4152_4348_5345;
 enum ulong SECOND_SALT = 0x4152_4348_324E;
@@ -27,7 +27,7 @@ enum double BOUGH_CELLS = 14;
 enum double BOUGH_WIDTH = 0.5;
 
 bool isArchSeed()(ulong vertex) {
-    return unitOf(vertex, SEED_SALT) < SEED_ODDS;
+    return roll(vertex, SEED_SALT) < SEED_ODDS;
 }
 
 bool isNearSeed(Turtle corner, int edges) {
@@ -53,7 +53,7 @@ void arches(Turtle corner, ref const GreatTree tree) {
     ulong vertex = corner.probeHash(SitePart.vertex);
     double heading = between(vertex, HEADING_SALT, 0, FULL_TURN);
     archLimb(corner, vertex, heading, tree);
-    if (unitOf(vertex, SECOND_SALT) < SECOND_ODDS) {
+    if (roll(vertex, SECOND_SALT) < SECOND_ODDS) {
         archLimb(corner, vertex + 1, heading + GOLDEN_ANGLE, tree);
     }
 }

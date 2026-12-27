@@ -1,7 +1,7 @@
 module plugins.turtle.vectors;
 
 import core.stdc.math : floor, sqrt;
-import plugins.turtle.turtle : MIX, UNIT_SHIFT, UNIT_STEPS, hashed, smoothed;
+import plugins.turtle.turtle : MIX, UNIT_SHIFT, UNIT_STEPS, mixedHash = mixed, smoothed;
 
 enum ulong LATTICE_X = MIX;
 enum ulong LATTICE_Y = MIX * MIX;
@@ -58,7 +58,7 @@ pragma(inline, true) Vec combined(Vec a, Vec b, Vec c, Vec weights) {
 }
 
 ulong latticeHash(ulong seed, long x, long y, long z) {
-    return hashed(seed ^ (x * LATTICE_X) ^ (y * LATTICE_Y) ^ (z * LATTICE_Z), seed);
+    return mixedHash(seed ^ (x * LATTICE_X) ^ (y * LATTICE_Y) ^ (z * LATTICE_Z), seed);
 }
 
 double noiseAt(ulong seed, Vec at, double scale) {

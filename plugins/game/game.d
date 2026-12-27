@@ -50,18 +50,21 @@ import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
+import plugins.game.altars : Offering, offerInHand;
 import plugins.game.areas : Areas, Travel, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Extra, Rules;
 import plugins.game.cheats : Cheat, CheatSection;
 import plugins.game.chipping : chipStep, chipTimeWith, isCutBy;
+import plugins.game.circuits : OwnCircuit;
 import plugins.game.clockworks : Clockwork;
 import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.conditioning : Conditioning;
 import plugins.game.crafts : Crafting, advanceCrafting, cancelSeveral, cancelsFor, craftSeveral;
 import plugins.game.dropping : Dropped;
 import plugins.game.equipment : Power, hasPower, slotGiving;
+import plugins.game.finding : liftClear;
 import plugins.game.finishing : dyeStack, dyeTarget, keepFinish, looseFrom;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.gliding : Dolly, DollyStage, glide, zoomWith;
@@ -415,11 +418,12 @@ struct Game {
     ChunkId machine;
     uint machineCell;
     ScreenBuild addedScreen;
-    Maybe!BlockSpot offering;
+    Maybe!Offering offering;
     @(Lasts.world) Array!Chest chests;
     @(Lasts.world) Array!Clockwork clockworks;
     @(Lasts.world) Array!Dropped dropped;
     @(Lasts.world) SignalWork signals;
+    Array!OwnCircuit circuits;
     @(Lasts.world) PipeWork pipes;
     Array!Placing placings;
     HashMap!(BlockSpot, uint) placingOf;
@@ -548,6 +552,7 @@ struct Game {
         Maybe!RouteStop entrance = world.graph.structures.blueprint.entrance;
         if (entrance.exists) {
             placeAt(ensureSitePosition(entrance.value.site, spawnBefore(world.graph.layout, entrance.value.spot)), bodyExtent() + character.skin);
+            liftClear(this);
         } else {
             Position spawn = world.graph.findSpawnPosition(bodyReach().value);
             Vec3!float up = world.graph.ensureGravityAt(spawn).up;
@@ -979,7 +984,7 @@ struct Game {
         }
         trash = Stack.init;
         naming = Maybe!Naming.init;
-        offering = Maybe!BlockSpot.init;
+        offering = Maybe!Offering.init;
         if (screen == Screen.map) {
             closedMap(this);
         } else if (screen == Screen.journal) {
@@ -1230,7 +1235,7 @@ struct Game {
         }
         if (target.exists && isLayingLine(target.value)) {
             return placeBlock();
-        } else if ((target.exists && (offerHeld(target.value) || useTarget(target.value, coords))) || consumeHeld() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
+        } else if ((target.exists && (offerHeld(target.value) || useTarget(target.value, coords))) || consumeHeld() || offerInHand(this) || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
             return true;
         } else {
             return placeBlock();

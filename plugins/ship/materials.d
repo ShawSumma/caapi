@@ -52,6 +52,8 @@ struct Materials {
     Material ventFire;
     Material ventBloom;
     List!(Material, MOST_CROPS) crops;
+    Material locker;
+    Material pamphlet;
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;
     List!(Material, CABIN_TRIMS) decks;
@@ -61,11 +63,18 @@ struct Materials {
     List!(Material, CABIN_TRIMS) papers;
     Material weightBand;
     GreatTree arch;
+    List!(Material, MOST_SHACK_WALLS) shackWalls;
+    Material mastCounter;
+    Material mastLamp;
+    List!(Material, MAST_PLACES) mastDigits;
 }
+
+enum size_t MOST_SHACK_WALLS = 6;
+enum size_t MAST_PLACES = 3;
 
 enum size_t CABIN_TRIMS = 3;
 enum size_t SPINS = 2;
-enum size_t AURORA_COLORS = 5;
+enum size_t AURORA_COLORS = 7;
 
 struct Trim {
     Material deck;

@@ -12,7 +12,7 @@ import common.finish : Finish;
 import common.graph : Graph;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
 import common.material : MOST_CLEAR_MATERIALS, Materials, NOT_CLEAR, clearSlotOf, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
-import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, outsideAxes;
+import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, neighborAxisMap, outsideAxes;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
 import common.signs : SIGN_SLOTS;
 import common.worldgen.gravity : stepUpIn;
@@ -289,6 +289,14 @@ struct FaceGlow {
     }
 }
 
+size_t axisOf(Vec3!int step) {
+    size_t axis = 0;
+    while (axis < AXIS_COUNT && step[axis] == 0) {
+        axis += 1;
+    }
+    return axis;
+}
+
 struct ChunkCells {
     const(CellClass)* classes;
     const(Material)* padded;
@@ -402,11 +410,7 @@ struct ChunkCells {
     }
 
     size_t riseAxis() const {
-        size_t axis = 0;
-        while (axis < AXIS_COUNT && rise[axis] == 0) {
-            axis += 1;
-        }
-        return axis;
+        return axisOf(rise);
     }
 
     bool isOnSurface(Vec3!int vertex, Material water) {
@@ -562,12 +566,12 @@ struct ChunkCells {
         return window / WINDOWS_PER_SIDE * WINDOWS_PER_SIDE + columnOfJoins(joined);
     }
 
-    uint runAlong(Vec3!int solid, size_t axis, Material material) const {
+    uint runAlong(DeepCell solid, size_t axis, Material material) const {
         uint run = 1;
         foreach (step; RUN_STEPS) {
-            Vec3!int at = solid;
+            Vec3!int at = solid.cell;
             at[axis] += step;
-            while (!isOutside(dimension, at[axis]) && padded[paddedIndex(dimension, at)] == material) {
+            while (!isOutside(graph.layout.dimension, at[axis]) && graph.chunks.at(solid.chunk).voxels.at(indexIn(graph.layout.dimension, at)) == material) {
                 run += 1;
                 at[axis] += step;
             }
@@ -579,12 +583,27 @@ struct ChunkCells {
         return 2 * run > 3 * other;
     }
 
-    uint grownAxis(Vec3!int solid, Material material) const {
+    uint grownAxis(Vec3!int solid, size_t beyond, Material material) const {
+        DeepCell held = heldAt(fineOf(solid), beyond);
+        uint grown = grownIn(held, material);
+        if (held.chunk == chunk) {
+            return grown;
+        } else {
+            AxisMap map = neighborAxisMap(chunk.corner, borderCrossed(solid, beyond));
+            uint own = 0;
+            while (own < AXIS_COUNT && map.to[own] != grown) {
+                own += 1;
+            }
+            return own;
+        }
+    }
+
+    uint grownIn(DeepCell held, Material material) const {
         uint[AXIS_COUNT] runs;
         foreach (axis; 0 .. AXIS_COUNT) {
-            runs[axis] = runAlong(solid, axis, material);
+            runs[axis] = runAlong(held, axis, material);
         }
-        uint grown = cast(uint) riseAxis();
+        uint grown = cast(uint) axisOf((*graph).stepUpIn(held.chunk));
         if (grown == GROWN_UNKNOWN) {
             foreach (uint axis; 0 .. AXIS_COUNT) {
                 if (isLongerRun(runs[axis], runs[(axis + 1) % AXIS_COUNT]) && isLongerRun(runs[axis], runs[(axis + 2) % AXIS_COUNT])) {
@@ -619,14 +638,18 @@ struct ChunkCells {
         return graph.signs.shownAt(idOf(at.chunk), cast(uint) indexIn(dimension, at.cell));
     }
 
-    uint finishOn(Vec3!int solid, size_t axis) const {
-        Vec3!int fine = solid;
+    Vec3!int fineOf(Vec3!int cell) const {
+        Vec3!int fine = cell;
         if (level == Level.coarse) {
             foreach (each; 0 .. AXIS_COUNT) {
-                fine[each] = lowerOf(higherOf(solid[each] * COARSE_SCALE, -1), cast(int) graph.layout.dimension);
+                fine[each] = lowerOf(higherOf(cell[each] * COARSE_SCALE, -1), cast(int) graph.layout.dimension);
             }
         }
-        DeepCell at = heldAt(fine, axis);
+        return fine;
+    }
+
+    uint finishOn(Vec3!int solid, size_t axis) const {
+        DeepCell at = heldAt(fineOf(solid), axis);
         const(Finish)* finish = graph.finishes.at(idOf(at.chunk), cast(uint) indexIn(graph.layout.dimension, at.cell));
         if (finish is null) {
             return 0;
@@ -674,7 +697,7 @@ struct ChunkCells {
             if (graph.materials.barked.has(material)) {
                 Vec3!int solid = voxel;
                 solid[axis] -= 1 - solidSideStep(facing);
-                window = window & ~GROWN_MASK | grownAxis(solid, material);
+                window = window & ~GROWN_MASK | grownAxis(solid, axis, material);
             }
             if (graph.materials.lettered.has(material)) {
                 window = letteringWindow(axis, facing);

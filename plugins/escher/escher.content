@@ -1,6 +1,6 @@
 look look { glow: #f4ecdc, strength: 1.2, glows-from: -8, glows-to: 6 }
 
-area escher-area { title: "Escher", ground: escher:escher }
+area escher-area { title: "Escher", listed -> game:rooms-places, ground: escher:escher }
 area hall-area { title: "Escher hall", within -> escher-area }
 area hanging-hall-area { title: "Hanging hall", within -> escher-area }
 

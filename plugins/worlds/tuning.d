@@ -10,7 +10,6 @@ import plugins.lattice.weave : Lattice;
 import plugins.palace.palace : PalaceMaterials = Materials;
 import plugins.ship.materials : ShipMaterials = Materials;
 import plugins.staircases.staircases : StairMaterials = Materials;
-import plugins.turtle.turtle : Hashes;
 import plugins.worlds.finds : FindsMaterials;
 import plugins.worlds.ruins : RuinMaterials;
 import plugins.worlds.sights : GroundSights;
@@ -72,5 +71,4 @@ struct Worlds {
 struct Land {
     caves.Root root;
     const(Worlds)* worlds;
-    Hashes standing;
 }

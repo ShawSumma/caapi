@@ -6,7 +6,7 @@ import contract.sights : Sight;
 import contract.site : Box, Cover, Limb, Pen, Profile, Pull, Rhythm, Section, Site, SitePart, Span, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
 
-enum string ENTRY = "caapi_plugin_93";
+enum string ENTRY = "caapi_plugin_95";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -97,7 +97,6 @@ struct Declare {
     Site function(const(Declare)* declare, Site site) columnSite;
     void function(const(Declare)* declare, Site site) flatten;
     bool function(const(Declare)* declare, const(char)[] world, Site site) build;
-    bool function(const(Declare)* declare, uint index, Site site) landmark;
 
     void function(const(Declare)* declare, Tile tile, const(void)* data, size_t size) tile;
     void function(const(Declare)* declare, Tile tile, const(void)* data, size_t size) tileEdges;

@@ -1,6 +1,6 @@
 look look { }
 
-area vaults-area { title: "Vaults", ground: vaults:vaults }
+area vaults-area { title: "Vaults", listed -> game:higher-places, ground: vaults:vaults }
 
 connector-ground ground {
     tag: vaults:vaults

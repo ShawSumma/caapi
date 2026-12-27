@@ -218,24 +218,24 @@ Drawing turnedLevel(Drawing pen, double degrees) {
 
 enum ulong LADDER_SALT = 0x4C414444;
 enum double LADDER_ODDS = 0.5;
-enum double LADDER_OUT = 2;
+enum double LADDER_OUT = 2.4;
 enum double LADDER_TURN = 60;
 enum double LADDER_PAD = 0.7;
 enum double LADDER_PAD_LENGTH = 1;
-enum double LADDER_VINE = 0.6;
+enum double LADDER_VINE = 1.6;
 
 bool isLadderAt()(Growth growth, int segment) {
     return roll(mixed(growth.tree, segment), LADDER_SALT) < LADDER_ODDS;
 }
 
 void ladder(Drawing islandEnd, double most, ref const Materials materials) {
-    Drawing top = islandEnd.forward(ISLAND_STEP).turn(0, QUARTER_TURN).forward(2 * ISLAND_LUMP - BRIDGE_RADIUS);
+    Drawing top = islandEnd.forward(ISLAND_STEP).level().turn(0, QUARTER_TURN).forward(2 * ISLAND_LUMP - BRIDGE_RADIUS);
     double depth = top.clearance();
     if (depth > LADDER_PAD_LENGTH && depth <= most) {
         top.limbBuilt(materials.ladder, depth, LADDER_VINE, LADDER_VINE);
         foreach (tread; 0 .. cast(int) depth) {
             Drawing level = top.forward(tread).turn(0, -QUARTER_TURN);
-            turnedLevel(level, tread * LADDER_TURN).forward(LADDER_OUT).limbBuilt(materials.vine, LADDER_PAD_LENGTH, LADDER_PAD, LADDER_PAD);
+            turnedLevel(level, tread * LADDER_TURN).forward(LADDER_OUT).limbBuilt(materials.ladder,LADDER_PAD_LENGTH, LADDER_PAD, LADDER_PAD);
         }
     }
 }
@@ -516,18 +516,12 @@ void route(Turtle tower) {
     }
 }
 
-void landmark(const(Declare)* declare, Site at, const(void)* data) {
-    if (!declare.probeKind(declare, ARBOR_TAG)) {
-        const(Arbor)* arbor = enteredArbor(data);
-        GroundKind kind = {tag: ARBOR_TAG, form: HorosphereForm.upright, tile: &tile, data: &arbor, size: arbor.sizeof};
-        declare.horosphere(declare, &kind);
-    }
-    declare.openHorosphere(declare, at, ARBOR_TAG, TREE_EDGES);
-}
-
 void world(const(Declare)* declare, Site at, const(void)* data) {
-    landmark(declare, at, data);
-    declare.tile(declare, &typedTile!(lawn, Material), &enteredArbor(data).materials.lawn, Material.sizeof);
+    const(Arbor)* arbor = enteredArbor(data);
+    GroundKind kind = {tag: ARBOR_TAG, form: HorosphereForm.upright, tile: &tile, data: &arbor, size: arbor.sizeof};
+    declare.horosphere(declare, &kind);
+    declare.openHorosphere(declare, at, ARBOR_TAG, TREE_EDGES);
+    declare.tile(declare, &typedTile!(lawn, Material), &arbor.materials.lawn, Material.sizeof);
     Turtle tower = Turtle(&declare.api, declare.columnSite(declare, at));
     route(tower);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);

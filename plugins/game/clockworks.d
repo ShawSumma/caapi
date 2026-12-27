@@ -22,11 +22,11 @@ import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHI
 import plugins.game.input : CLOSE_LABEL;
 import plugins.game.names : NAME_CAPACITY, displayName, rewardTitle, stationName, withArticle;
 import plugins.game.notes : NOTE_CAPACITY;
-import plugins.game.pipes : ensureChest, hasRoom, isWorking;
+import plugins.game.pipes : hasRoom, isWorking;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.signals : forgetSignalBlock, keepSignalBlock, signalText;
 import plugins.game.signalscreen : settingRows;
-import plugins.game.storage : buildChest, chestAt, emptyChest;
+import plugins.game.storage : blockAt, buildChest, chestAt, emptyChest, ensureChest;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.widgets : RowButton, actOn, buttonRow, choiceRows, heading, labelledButtons, titled, titledAmong, window;
 
@@ -176,7 +176,7 @@ Waiting waitingOf(ref const Game game, ref const Clockwork clockwork) {
 }
 
 void finishWork(ref Game game, ref Clockwork clockwork, ref const Recipe recipe) {
-    uint chest = ensureChest(game, clockwork.at);
+    uint chest = ensureChest(game, clockwork.at, blockAt(game, clockwork.at));
     Taken taken = game.chests.ptr[chest].held.takeIngredients(recipe).value;
     Stack made = game.crafting.madeBy(recipe, taken);
     game.chests.ptr[chest].held.pourWithin(0, SLOT_COUNT, made);
@@ -323,7 +323,7 @@ void toggleGoing(ref Game game, uint index) {
 }
 
 void openStore(ref Game game, uint index) {
-    ensureChest(game, machineSpot(game));
+    ensureChest(game, machineSpot(game), blockAt(game, machineSpot(game)));
     game.openAdded(&buildChest);
 }
 

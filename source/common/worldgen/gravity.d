@@ -14,9 +14,9 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Under;
 import common.worldgen.climate : Climate, smoothRamp;
-import common.worldgen.climatehere : ClimateHere, ensureClimateHere, loadedClimateHere;
+import common.worldgen.climatehere : ensureClimateOver, loadedClimateOver;
 import common.worldgen.generation : anchorMotionOf;
-import common.worldgen.horospheres : EdgeLine, Fill, GROUND_REACH, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, bottomOf, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
+import common.worldgen.horospheres : EdgeLine, Fill, GROUND_CLEARANCE, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, bottomOf, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
 import common.worldgen.plane : Plane;
 import common.worldgen.store : NodeMark;
 import common.worldgen.structure : edgeLength;
@@ -28,7 +28,7 @@ import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : NODE_RADIUS, cubeCenter;
 import geometry.lorentz : Motion, Point, Vec4;
 
-enum float GRAVITY_REACH = GROUND_REACH - NODE_RADIUS;
+enum float ROOT_GRAVITY_REACH = GROUND_CLEARANCE - NODE_RADIUS;
 enum float GRAVITY_FADE = 0.7f;
 enum float LEAST_PULL = 1e-4f;
 enum double SHELL_GRAVITY_CENTRE = 1e-6;
@@ -66,8 +66,11 @@ void ensureGravityKnown(ref Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     graph.ensureState(slot);
     graph.view.ensureHorospheresAt(slot);
-    if (graph.groundsIn(slot).count > 1) {
-        graph.view.ensureClimateHere(slot, position.local * Point!float.origin());
+    Grounds grounds = graph.groundsIn(slot);
+    if (grounds.count > 1) {
+        foreach (ref ground; grounds.items[0 .. grounds.count]) {
+            graph.view.ensureClimateOver(slot, position.local * Point!float.origin(), ground.surface, ground.dress);
+        }
     }
     if (graph.structures.blueprint.zones.length > 0) {
         graph.ensureStructureAt(slot);
@@ -133,7 +136,7 @@ const(Under)* underAt(ref const Graph graph, Position position) {
         NearGround nearest = graph.nearestGround(slot, point);
         KindTag tag = graph.horospheres.tagOf(nearest.horosphere);
         Fill fill = graph.horospheres.fillOf(nearest.horosphere);
-        Climate here = graph.loadedClimateHere(slot, point).over(graph.horospheres.dressOf(nearest.horosphere));
+        Climate here = graph.loadedClimateOver(slot, point, nearest.surface, graph.horospheres.dressOf(nearest.horosphere));
         float depth = -heightAbove(here.relief, nearest.altitude, fill);
         float underside = -heightAbove(here.relief, -undersideOf(graph.horospheres.crustOf(nearest.horosphere), here), fill);
         float bottom = -heightAbove(here.relief, -bottomOf(graph.horospheres.crustOf(nearest.horosphere), here), fill);
@@ -158,7 +161,7 @@ bool isBelowUnderside(ref const Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     Point!float point = position.local * Point!float.origin();
     NearGround nearest = graph.nearestGround(slot, point);
-    return !(nearest.altitude > -undersideOf(graph.horospheres.crustOf(nearest.horosphere), graph.loadedClimateHere(slot, point).over(graph.horospheres.dressOf(nearest.horosphere))));
+    return !(nearest.altitude > -undersideOf(graph.horospheres.crustOf(nearest.horosphere), graph.loadedClimateOver(slot, point, nearest.surface, graph.horospheres.dressOf(nearest.horosphere))));
 }
 
 bool probeBelowBottom(ref GraphView view, uint slot) {
@@ -254,7 +257,6 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
     float[MOST_GROUNDS] weights = [1, 0, 0, 0];
     Gravity field = Gravity(grounds.items[0].surface.upAt(position.local).scaled(sign), 1.0f);
     if (grounds.count > 1) {
-        ClimateHere here = graph.loadedClimateHere(slot, point);
         float[MOST_GROUNDS] heights = void;
         float[MOST_GROUNDS] shares = void;
         float[MOST_GROUNDS] altitudes = void;
@@ -262,14 +264,15 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
         foreach (index, ground; grounds.items[0 .. grounds.count]) {
             float altitude = ground.surface.distanceTo(point);
             altitudes[index] = altitude;
-            heights[index] = sign * heightAbove(here.over(ground.dress).relief, altitude, ground.fill);
-            shares[index] = 1 - smoothRamp(altitude, GRAVITY_REACH - GRAVITY_FADE, GRAVITY_REACH);
+            heights[index] = sign * heightAbove(graph.loadedClimateOver(slot, point, ground.surface, ground.dress).relief, altitude, ground.fill);
+            float reach = graph.horospheres.knownTo(ground.horosphere) - NODE_RADIUS;
+            shares[index] = 1 - smoothRamp(altitude, reach - GRAVITY_FADE, reach);
             if (graph.horospheres.isHanging(ground.horosphere)) {
                 shares[index] = 0;
             }
             ups[index] = ground.surface.upAt(position.local).scaled(sign);
         }
-        heights[0] = lowerOf(heights[0], GRAVITY_REACH);
+        heights[0] = lowerOf(heights[0], ROOT_GRAVITY_REACH);
         shares[0] = 1;
         holdUnderDropped(graph.horospheres, grounds, altitudes[0 .. grounds.count], DROPPED_HOLD_EDGES * edgeLength(graph.layout).value, heights[0 .. grounds.count]);
         weights = groundWeights(heights[0 .. grounds.count], shares[0 .. grounds.count]);

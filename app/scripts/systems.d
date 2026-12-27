@@ -401,13 +401,13 @@ void cloneBody(ref Script world) {
             const(Tape)* tape = &world.game.tapes.ptr[index];
             uint recorded = 0;
             float level = 0;
-            foreach (ref held; tape.contents[0 .. tape.contentCount]) {
+            foreach (ref held; tape.contents.slice()) {
                 if (Molecule(held.compound) == taken) {
                     recorded += 1;
                     level = held.level.value;
                 }
             }
-            world.link(Topic.body, Topic.clones, "A spool records what was in the body when the recording began, beside the weight.", recorded == 1 && level > 0 && tape.weight.exists, Measure.of("compounds on the spool", tape.contentCount), Measure.of("level of the dose taken", level));
+            world.link(Topic.body, Topic.clones, "A spool records what was in the body when the recording began, beside the weight.", recorded == 1 && level > 0 && tape.weight.exists, Measure.of("compounds on the spool", tape.contents.length), Measure.of("level of the dose taken", level));
             world.material(written.value + 1);
             world.look(degrees(0), degrees(SYSTEMS_PITCH));
             world.step();

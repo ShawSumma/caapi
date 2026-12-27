@@ -26,7 +26,7 @@ import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
 import contract.flags : Flags;
 import contract.material : Material;
 import plugins.crafting.crafting : Insight, Station, Upgrade;
-import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
+import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, itemNamed, itemOf;
 import plugins.game.bindings : Bound, boundNamed, extraOf, isExtra;
 import plugins.game.game : ChunkSupply, Game, RouteWaypoint;
@@ -47,7 +47,6 @@ import plugins.pharmacology.synthesis : Synthesis;
 enum Time DEFAULT_TIMESTEP = Time(0.016f);
 enum Time ONE_SECOND = Time(1.0f);
 enum size_t FAILURE_CAPACITY = 1024;
-enum uint STOCKED_COUNT = 999;
 
 immutable string[9] STOCKED_HOTBAR = [
     "base:wood-planks",
@@ -130,7 +129,7 @@ Station stationNamed(ref const Game game, const(char)[] name) {
 Inventory stockedInventory(ref const Game game) {
     Inventory inventory;
     foreach (slot, material; STOCKED_HOTBAR) {
-        inventory.slots[slot] = Stack(game.named(material), STOCKED_COUNT);
+        inventory.slots[slot] = Stack(game.named(material), STACK_LIMIT);
     }
     return inventory;
 }

@@ -21,12 +21,17 @@ import contract.site : Cover, Down, Extent, Pull, Repeat, Span, Spin, Turning, Z
 import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
 
-enum ulong PLACED_RANK = 0;
-enum ulong TILE_RANK_BIT = 1;
+enum ulong PLACED_RANK = ulong.max;
+
+enum LaidBy : ubyte {
+    tile,
+    structure,
+}
 
 struct Paint {
     MaybeIndex!ubyte material;
     Cover cover;
+    LaidBy by;
 }
 
 struct PaintOwner {
@@ -34,6 +39,14 @@ struct PaintOwner {
 
     static PaintOwner ofTile(uint index) {
         return PaintOwner(MaybeIndex!uint.of(index));
+    }
+
+    LaidBy laidBy() const {
+        if (tile.exists) {
+            return LaidBy.tile;
+        } else {
+            return LaidBy.structure;
+        }
     }
 }
 
@@ -822,7 +835,7 @@ struct Blueprint {
     ulong tileRank(PaintOwner owner) const {
         if (owner.tile.exists) {
             const(TileRecord)* tile = &tiles[owner.tile.value];
-            return SplitMix(tile.face.spice() ^ (tile.feature * FIBONACCI_MULTIPLIER)).next() | TILE_RANK_BIT;
+            return SplitMix(tile.face.spice() ^ (tile.feature * FIBONACCI_MULTIPLIER)).next() >> 1;
         } else {
             return PLACED_RANK;
         }
@@ -972,7 +985,7 @@ struct BlueprintBuilder {
         CellBox canonical = canonicalBox(box, found.transform, dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            blueprint.addBrush(PaintOwner.init, author, found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover)));
+            blueprint.addBrush(PaintOwner.init, author, found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover, LaidBy.structure)));
         }
         return result;
     }

@@ -196,6 +196,25 @@ void shipRoomView(ref Script view) {
     view.step();
 }
 
+enum float ACROSS_EYE = 2.6f;
+enum float ACROSS_AT = 0.5f;
+enum float ACROSS_FROM_Z = 2.5f;
+enum float ACROSS_TO_Z = 15;
+enum float ACROSS_X = 8;
+
+void shipAcross(uint kind, int deck, int edge)(ref Script view) {
+    view.structure("ship");
+    SiteFrame along = shipPath(view, shipArm(view, ShipFoot.scene, kind), edge);
+    if (!view.isFailed) {
+        float floor = shipDeckStand(deck);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walk.columnPosition(view, along, -1, floor + ACROSS_EYE - 1, ACROSS_FROM_Z), Length(0));
+        view.step();
+        aimAt(view, walk.columnPosition(view, along, ACROSS_X, floor + ACROSS_AT, ACROSS_TO_Z));
+        view.step();
+    }
+}
+
 void trunkStairView(ref Script view) {
     view.structure("ship");
     facingNext(view, TRUNK_VIEW_STOP);

@@ -4,10 +4,13 @@ import app.script : Script, degrees, materialNamed, named;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : SCREEN_SIZES, measureFit;
 import walk = app.scripts.walk;
+import base.array : Array;
 import base.maybe : Maybe;
 import base.stdio : printed;
-import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
+import base.units : Length;
+import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, nearestBlock, sightAt, sightCount;
 import common.graph : Graph;
+import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import client.hosting : ensureRisingTag;
 import common.worldgen.horospheres : HorosphereId, ROOT, ensureHorosphereOver;
@@ -18,10 +21,12 @@ import contract.tags : KindTag, tagNamed;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : ItemKind, itemOf;
 import geometry.cube : Cell;
+import plugins.game.areas : AreaKind, Occurrence;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
-import plugins.game.cheats : goToArrival, sightAction;
-import plugins.game.finding : firstArrivalOf, goToSight;
+import plugins.game.cheats : visitPlace;
+import plugins.game.destinations : Destination, goToDestination, listDestinations;
+import plugins.game.finding : goToSight;
 import plugins.game.ui : Screen;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
@@ -68,20 +73,27 @@ void creativePick(ref Script world) {
 
 enum uint LEAST_SIGHTS = 27;
 enum size_t SIGHT_REPORT_CAPACITY = 900;
+enum Length EVIDENCE_REACH = Length(1);
 
 struct Evidence {
     string title;
     string block;
 }
 
-immutable Evidence[5] SIGHT_EVIDENCE = [Evidence("Buried bunker", "game:sieve"), Evidence("Buried lab", "pharmacology:lab"), Evidence("Geode", "worlds:crystal"), Evidence("Ruin on the bottom rock", "worlds:crystal"), Evidence("Watchtower", "worlds:watch-lamp")];
+immutable Evidence[5] SIGHT_EVIDENCE = [Evidence("Buried bunker", "game:sieve"), Evidence("Buried lab", "pharmacology:lab"), Evidence("Geode", "worlds:crystal"), Evidence("Ruin","worlds:crystal"), Evidence("Watchtower", "worlds:watch-lamp")];
 
 bool hasEvidence(ref Script world, const(char)[] title) {
     size_t index = 0;
     while (index < SIGHT_EVIDENCE.length && SIGHT_EVIDENCE[index].title != title) {
         index += 1;
     }
-    return index == SIGHT_EVIDENCE.length || walk.nearestAround(world, world.game.characterState.position, world.game.materialNamed(SIGHT_EVIDENCE[index].block)).exists;
+    if (index == SIGHT_EVIDENCE.length) {
+        return true;
+    } else {
+        Position here = world.game.characterState.position;
+        world.game.generateWithin(here, EVIDENCE_REACH);
+        return nearestBlock(world.game.world.graph, here, world.game.materialNamed(SIGHT_EVIDENCE[index].block), EVIDENCE_REACH).exists;
+    }
 }
 
 const(char)* sightShortfall(ref Script world, uint index, Arrival arrival) {
@@ -144,6 +156,51 @@ void creativeSights(ref Script world) {
     }
 }
 
+enum size_t AREA_REPORT_CAPACITY = 2400;
+
+enum size_t PLACE_PARTS = 4;
+
+void creativeAreas(size_t part)(ref Script world) {
+    world.defaultWorld();
+    world.game.rules = Rules.creative;
+    const(AreaKind)[] kinds = world.game.tables.areaKinds.slice();
+    Array!Destination list;
+    listDestinations(world.game.world.graph, kinds, list);
+    char[AREA_REPORT_CAPACITY] report = 0;
+    size_t written = 0;
+    uint wanted = 0;
+    uint listed = 0;
+    foreach (ref kind; kinds) {
+        if (kind.occurs == Occurrence.anywhere) {
+            wanted += 1;
+            size_t index = 0;
+            while (index < list.length && list.ptr[index].title != kind.title) {
+                index += 1;
+            }
+            if (index < list.length) {
+                listed += 1;
+            } else {
+                written += printed(report[written .. $], "; %.*s is not listed", cast(int) kind.name.length, kind.name.ptr).length;
+            }
+        }
+    }
+    uint tried = 0;
+    uint reached = 0;
+    foreach (index, ref to; list.slice()) {
+        if (index % PLACE_PARTS == part) {
+            tried += 1;
+            if (goToDestination(world.game, cast(uint) index) && isInOpen(world)) {
+                reached += 1;
+            } else {
+                written += printed(report[written .. $], "; %.*s is not reached", cast(int) to.title.length, to.title.ptr).length;
+            }
+        }
+    }
+    world.check(written == 0, "%.*s", cast(int) written, report.ptr);
+    world.claim(Topic.navigation, "Every kind of place the map can name in Worlds is in the list of places to go to, and going to each leaves the body in the open there: where a sight leads to the place it leads there, and any other is looked for around the place it lies in until the body stands in it.", listed == wanted && tried > 0 && reached == tried, Measure.of("kinds of place", wanted), Measure.of("listed", listed), Measure.of("places in the list", list.length), Measure.of("gone to in this part", tried), Measure.of("reached", reached));
+    list.release();
+}
+
 enum double BETWEEN_VISITS_SECONDS = 0.08;
 
 void fillBody(ref Script world, Material filling) {
@@ -167,10 +224,14 @@ void creativeVisits(ref Script world) {
     bool filled = world.game.isBodyInside(world.game.character.solid);
     uint visits = 0;
     uint open = 0;
-    foreach (index; 0 .. sightCount(world.game.world.graph)) {
-        if (arrivalsOf(world.game.world.graph, index) != Flags!Arrival.init && !world.isFailed) {
+    Array!Destination list;
+    listDestinations(world.game.world.graph, world.game.tables.areaKinds.slice(), list);
+    size_t places = list.length;
+    list.release();
+    foreach (index; 0 .. cast(uint) places) {
+        if (!world.isFailed) {
             world.game.openScreen(Screen.cheats);
-            goToArrival(world.game, sightAction(index, firstArrivalOf(world.game, index)));
+            visitPlace(world.game, index);
             visits += 1;
             if (isInOpen(world)) {
                 open += 1;

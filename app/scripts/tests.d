@@ -17,6 +17,7 @@ import app.scripts.caves;
 import parks = app.scripts.cityparks;
 import cityservice = app.scripts.cityservice;
 import app.scripts.claims : Measure, Place, Topic, claim, link;
+import circuits = app.scripts.circuits;
 import climb = app.scripts.climb;
 import climbedtrees = app.scripts.climbedtrees;
 import clockworks = app.scripts.clockworks;
@@ -48,6 +49,7 @@ import app.scripts.machines : cloneSpoolModes, cloneTools;
 import manyhead = app.scripts.manyhead;
 import mazes = app.scripts.mazes;
 import app.scripts.mesh;
+import monu = app.scripts.monu;
 import app.scripts.moon;
 import moons = app.scripts.moons;
 import app.scripts.motion;
@@ -83,6 +85,7 @@ import truths = app.scripts.truths;
 import app.scripts.ui;
 import walk = app.scripts.walk;
 import ways = app.scripts.ways;
+import waysin = app.scripts.waysin;
 import app.scripts.wells;
 import wilds = app.scripts.wilds;
 import app.trunks : voidClimb, voidWay;
@@ -136,13 +139,13 @@ import plugins.game.markers : wayTo;
 import plugins.game.marks : leadToNextMark, route, toggleMark;
 import plugins.game.naming : Label;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.pipes : PIPES, Parcel, ensureChest, parcelAt, shareMoved;
+import plugins.game.pipes : PIPES, Parcel, parcelAt, shareMoved;
 import plugins.game.restart : restartGame, worldgenOf;
 import plugins.game.save : Remap, Writer;
 import plugins.game.signallang : Signal, signalOfItem;
 import plugins.game.signals : Reads, RulePart, SETTINGS, SIGNALS, TAKES_LINE, fieldOf, isSignalBlock, keepField, keepLine, signalAt;
 import plugins.game.signalscreen : addRule, chooseReads, eraseWord, openSignals, setField, turnHeard, turnSent, writeLetter;
-import plugins.game.storage : chestAt;
+import plugins.game.storage : blockAt, chestAt, ensureChest;
 import plugins.game.tags : Placer;
 import plugins.game.thrown : SolidProbe;
 import plugins.game.ui : Act, Click, Screen, UiAction, UiKind;
@@ -170,6 +173,11 @@ immutable NamedScript[] TESTS = [
     NamedScript("demo/holonomy", &demoHolonomy),
     NamedScript("moon/ground", &moonGround),
     NamedScript("moon/steps", &moonSteps),
+    NamedScript("moon/bands", &monu.bands),
+    NamedScript("moon/adrift", &monu.noneAdrift),
+    NamedScript("moon/mast-counts", &monu.mastCounts),
+    NamedScript("moon/climbable", &monu.climbable),
+    NamedScript("air/sky-heights", &monu.skyHeights),
     NamedScript("moon/trees", &moonTrees),
     NamedScript("moon/towns", &moonTowns),
     NamedScript("ship/gardens", &shipGardens),
@@ -211,6 +219,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/toxic-caves", &toxicCaves),
     NamedScript("moon/aurora", &moonRings),
     NamedScript("moon/kick-frame", &ochreKickFrame),
+    NamedScript("flat/gliders", &glidersMade),
     NamedScript("biology/fumes", &groundFumes),
     NamedScript("structure/temples", &temples.keptAltars),
     NamedScript("air/monu-bands", &airBands),
@@ -256,6 +265,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/shield", &biologyShield),
     NamedScript("structure/regions", &structureRegions),
     NamedScript("structure/ruins", &ruins.bottomBuildings),
+    NamedScript("structure/bottoms", &ruins.bottomsOfGrounds),
     NamedScript("biology/every-effect", &biologyEveryEffect),
     NamedScript("biology/tape", &biologyTape),
     NamedScript("biology/keys", &biologyKeys),
@@ -337,6 +347,13 @@ immutable NamedScript[] TESTS = [
     NamedScript("signals/logic", &signalsLogic),
     NamedScript("signals/counter", &signalsCounter),
     NamedScript("signals/display", &signalsDisplay),
+    NamedScript("circuits/counter", &circuits.counterBuilt),
+    NamedScript("circuits/random", &circuits.randomBuilt),
+    NamedScript("circuits/clock",&circuits.clockBuilt),
+    NamedScript("circuits/computer", &circuits.computerBuilt),
+    NamedScript("circuits/every-part", &circuits.everyPart),
+    NamedScript("circuits/big", &circuits.bigCircuit),
+    NamedScript("circuits/mistakes", &circuits.mistakesTold),
     NamedScript("moon/temple", &moonTemple),
     NamedScript("moon/vapor", &toxicVapor),
     NamedScript("moon/haze", &moonHaze),
@@ -355,6 +372,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/straightworlds", &straightWorlds),
     NamedScript("structure/straightclear", &straightClear),
     NamedScript("pipes/carry", &pipesCarry),
+    NamedScript("pipes/found-chest", &pipesFoundChest),
     NamedScript("biology/wild-meals", &biologyWildMeals),
     NamedScript("lost/far", &lostFar),
     NamedScript("biology/water", &biologyWater),
@@ -416,6 +434,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("trunk/weight-bands", &trunkWeightBands),
     NamedScript("ship/pivot-rooms", &shipPivotRooms),
     NamedScript("structure/twoedges", &structureTwoEdges),
+    NamedScript("structure/ways-in",&waysin.mostlyWalked),
     NamedScript("structure/cavenetwork", &structureCaveNetwork),
     NamedScript("structure/cavewalk", &structureCaveWalk),
     NamedScript("structure/cavefloor", &structureCaveFloor),
@@ -453,6 +472,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/tripstraight", &straightFlight!("stair straight plain wild round-trip")),
     NamedScript("structure/straightreach", &straightReach),
     NamedScript("structure/tripstraightcity", &straightFlight!("stair straight city city round-trip")),
+    NamedScript("structure/spiral-bare", &spiralBare),
+    NamedScript("structure/tripspiral", &roundTrip!("stair spiral plain wild round-trip", Place.flatGround, "base:dirt")),
+    NamedScript("structure/tripspiralwild", &spiralWild),
     NamedScript("structure/triphall", &roundTrip!("stair hall city city round-trip")),
     NamedScript("structure/triphallwild", &roundTrip!("stair hall wild wild round-trip")),
     NamedScript("structure/triphallcity", &roundTrip!("stair hall wild city round-trip")),
@@ -539,6 +561,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("ship/lattice", &shipLattice),
     NamedScript("ship/slow-bands", &shipSlowBands),
     NamedScript("ship/mast", &shipMast),
+    NamedScript("ship/through-clouds", &shipThroughSky!SHIP_LIGHT),
+    NamedScript("ship/through-aurora", &shipThroughSky!SHIP_HEAVY),
     NamedScript("ship/connected", &shipConnected),
     NamedScript("ship/default-world", &shipDefaultWorld),
     NamedScript("ship/foot", &shipFoot),
@@ -583,6 +607,10 @@ immutable NamedScript[] TESTS = [
     NamedScript("falls/garden", &fallsSky!("garden")),
     NamedScript("falls/trellis", &fallsSky!("trellis")),
     NamedScript("creative/sights", &creativeSights),
+    NamedScript("creative/areas-first", &creativeAreas!0),
+    NamedScript("creative/areas-second", &creativeAreas!1),
+    NamedScript("creative/areas-third", &creativeAreas!2),
+    NamedScript("creative/areas-fourth", &creativeAreas!3),
     NamedScript("creative/visits", &creativeVisits),
     NamedScript("creative/library-rarity", &libraryRarity),
     NamedScript("move/glide-ending", &glideEnding),
@@ -688,6 +716,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("votive/mined", &temples.minedVotive),
     NamedScript("votive/rules", &temples.votiveRules),
     NamedScript("votive/earned", &temples.votiveEarned),
+    NamedScript("votive/in-hand", &temples.votiveInHand),
     NamedScript("votive/cast", &temples.castVotive),
     NamedScript("clockwork/votive", &clockworks.madeAway),
     NamedScript("clockwork/waits", &clockworks.saysWaiting),
@@ -1087,14 +1116,18 @@ immutable NamedScript[10] LOAD_PLACES = [
 ];
 
 SiteFrame shipArm(ref Script world, ShipFoot foot, uint wanted) {
+    return cabinArm(world, shipHome(world, foot), wanted);
+}
+
+SiteFrame cabinArm(ref Script world, SiteFrame pivot, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame heading = shipHome(world, foot);
+    SiteFrame heading = pivot;
     uint turned = 0;
-    while (turned < 4 && !isCabinArm(world, heading, wanted)) {
+    while (turned < SHIP_PIVOT_TURNS && !isCabinArm(world, heading, wanted)) {
         heading = graph.view.turnSite(heading, Turn.right);
         turned += 1;
     }
-    world.check(turned < 4, "the home pivot has no cabin of kind %u", wanted);
+    world.check(turned < SHIP_PIVOT_TURNS, "a pivot of the Ship has no cabin of kind %u", wanted);
     return heading;
 }
 
@@ -1107,9 +1140,9 @@ enum int SHIP_HUB_FLOOR = 4;
 enum int SHIP_FIRST_CABIN_EDGE = 8;
 enum int SHIP_CABIN_EDGES = 12;
 
-enum uint AIR_PLACES = 5;
-immutable float[AIR_PLACES] AIR_HEIGHTS_IN_EDGES = [-3, -1, 0.5f, 1.5f, 2.5f];
-immutable float[AIR_PLACES] AIR_PACES = [5, 4, 1, 0.25f, 0];
+enum uint AIR_PLACES = 7;
+immutable float[AIR_PLACES] AIR_HEIGHTS_IN_EDGES = [-3, -1, 0.5f, 1.5f, 2.5f, 3.5f, 4.5f];
+immutable float[AIR_PLACES] AIR_PACES = [5, 4, 1, 0.25f, 0, 0, 0];
 enum float AIR_ASIDE_OF_TRUNK = 1;
 enum uint AIR_STRIDES = 32;
 enum double AIR_SETTLING_SECONDS = 1;
@@ -1173,7 +1206,7 @@ void airBands(ref Script world) {
                 right += 1;
             }
         }
-        world.link(Topic.structures, Topic.crafting, "On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats it does not light.", right == AIR_PLACES, Measure.of("seconds to smelt on the ground", usual), Measure.of("deep under", seconds[0]), Measure.of("in a valley", seconds[1]), Measure.of("on a mid slope", seconds[2]), Measure.of("on a high slope", seconds[3]), Measure.of("made on the high flats", seconds[4] > 0));
+        world.link(Topic.structures, Topic.crafting, "On a Monu the height sets how fast a furnace works: five times the usual pace deep under the ground, four times in the valleys, the usual pace on the mid slopes, a quarter on the high slopes, and on the high flats, among the peaks and on the barrens over them it does not light.", right == AIR_PLACES, Measure.of("seconds to smelt on the ground", usual), Measure.of("deep under", seconds[0]), Measure.of("in a valley", seconds[1]), Measure.of("on a mid slope", seconds[2]), Measure.of("on a high slope", seconds[3]), Measure.of("made on the high flats", seconds[4] > 0), Measure.of("among the peaks", seconds[5] > 0), Measure.of("on the barrens", seconds[6] > 0));
     }
 }
 
@@ -1805,7 +1838,7 @@ uint countIn(ref Script world, BlockSpot chest, Item item) {
 }
 
 void fillChest(ref Script world, BlockSpot chest, Item item, uint count) {
-    uint index = ensureChest(world.game, chest);
+    uint index = ensureChest(world.game, chest, blockAt(world.game, chest));
     world.game.storeInto(world.game.chests.ptr[index].held, Stack(item, count));
 }
 
@@ -1923,6 +1956,31 @@ void pipesCarry(ref Script world) {
             world.game.collectBroken(world.game.inventory, at.chunk, at.cell, broken);
         }
         world.claim(Topic.pipes, "Breaking a pipe gives back the pipe and what was in it.", any && world.game.inventory.countOf(dirt) == before + 1 && world.game.inventory.countOf(pipe) == pipes + 1);
+    }
+}
+
+enum double FOUND_CHEST_SECONDS = 4;
+
+void pipesFoundChest(ref Script world) {
+    Bench bench = benchUnder(world);
+    if (!world.isFailed) {
+        Placement at = Placement(bench.chunk, Cell(1, 5, 6));
+        world.check(world.game.world.setVoxel(at.chunk, at.coords, world.game.materialNamed("game:chest")), "could not lay a chest nobody placed");
+        BlockSpot found = spotOf(world.game, at);
+        bench.set(world, Cell(2, 5, 6), "game:pipe-inlet");
+        bench.set(world, Cell(3, 5, 6), "game:pipe");
+        bench.set(world, Cell(4, 5, 6), "game:pipe-outlet");
+        BlockSpot into = bench.set(world, Cell(5, 5, 6), "game:chest");
+        bool untouched = !chestAt(world.game, found).exists;
+        world.wait(FOUND_CHEST_SECONDS);
+        uint moved = 0;
+        MaybeIndex!uint filled = chestAt(world.game, into);
+        if (filled.exists) {
+            foreach (ref stack; world.game.chests.ptr[filled.value].held.slots) {
+                moved += stack.count;
+            }
+        }
+        world.claim(Topic.pipes, "An inlet beside a chest found in the world, never opened, takes out what was in it.", untouched && moved > 0, Measure.of("items carried into the other chest", moved));
     }
 }
 

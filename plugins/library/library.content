@@ -12,7 +12,7 @@ look look { glow: #f0dcb4, strength: 1.2, glows-from: -3, glows-to: 3 }
 
 look endless { glow: #c9b48c, strength: 0.35, glows-from: -14, glows-to: 2 }
 
-area library-area { title: "Library", ground: library:library }
+area library-area { title: "Library", listed -> game:library-places, ground: library:library }
 area stacks-area { title: "Library stacks", within -> library-area }
 area copy-room-area { title: "Copy room", within -> stacks-area }
 area hall-area { title: "Reading hall", within -> library-area }

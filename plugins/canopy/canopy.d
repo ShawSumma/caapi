@@ -15,7 +15,7 @@ import plugins.canopy.limbs : limb;
 import plugins.canopy.plan : Canopy, Islet, Materials, Tuning, cellOf, deckIslet, faceIslet, faceSeat, firstTier, heightOf, isBearing, isTier, isletJoint, lastTier, trunkJoint, vertexIslet;
 import plugins.canopy.ways : End, way;
 import plugins.tree.tree : Growth, TREE_HEIGHTS, Trunk, growthOf, segment, segmentAbove, treeOf;
-import plugins.turtle.turtle : CORNER_WAYS, DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, FULL_TURN, QUARTER_TURN, Turtle, aroundCorner, cornersOf, higherOf, laidFlat, unitOf, upright;
+import plugins.turtle.turtle : CORNER_WAYS, DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, FULL_TURN, QUARTER_TURN, Turtle, aroundCorner, cornersOf, higherOf, laidFlat, roll, upright;
 
 enum string CANOPY_KIND = "canopy:tree";
 enum KindTag CANOPY_TAG = kindNamed(CANOPY_KIND);
@@ -25,14 +25,11 @@ enum int ROOM_UNDER = 16;
 enum int ROOM_OVER = 8;
 enum double VINE_AWAY = 7;
 enum double VINE_ASIDE = 3;
-enum double VINE_GIRTH = 1.2;
+enum double VINE_GIRTH = 1.6;
 enum double VINE_PIECE = 2;
 enum double VINE_OVERLAP = 0.3;
-enum double VINE_SHAFT = 2.4;
-enum double VINE_LIP = 5;
 enum double VINE_BURIED = 1;
-enum double VINE_HEADWAY = 5;
-enum double VINE_CLEARED = 4;
+enum double OPEN_HEADWAY = 5;
 enum uint OPEN_COLUMNS = 14;
 enum double OPEN_AWAY = 6.8;
 enum double OPEN_RADIUS = 2.2;
@@ -142,7 +139,7 @@ void faceWays(Turtle corner, ref const Islet deck, bool isAhead, ref const Canop
         }
         Islet beside = vertexIslet(bearing.probeHash(SitePart.vertex), deck);
         ulong pair = beside.hash ^ islet.hash;
-        if (unitOf(pair, WAY_ODDS_SALT) < canopy.tuning.wayOdds) {
+        if (roll(pair, WAY_ODDS_SALT) < canopy.tuning.wayOdds) {
             way(middle, End.of(groundOf(bearing, bearing.openPen(), beside), beside), pair, cell, canopy.materials);
         }
     }
@@ -174,7 +171,7 @@ struct BesideTrunk {
 void openedOver(Turtle trunk, Turtle flat, ref const Islet deck) {
     double top = heightOf(flat, deck.top + 1);
     foreach (index; 0 .. OPEN_COLUMNS) {
-        BesideTrunk(trunk.openPen().roll(index * FULL_TURN / OPEN_COLUMNS), OPEN_AWAY).column(Material.none, top, top + VINE_HEADWAY, OPEN_RADIUS, 0);
+        BesideTrunk(trunk.openPen().roll(index * FULL_TURN / OPEN_COLUMNS), OPEN_AWAY).column(Material.none, top, top + OPEN_HEADWAY, OPEN_RADIUS, 0);
     }
 }
 
@@ -182,21 +179,8 @@ void climbingVine(Turtle trunk, Turtle flat, ref const Islet deck, double from, 
     BesideTrunk beside = BesideTrunk.of(trunk);
     double edge = trunk.edgeCells();
     double end = edge;
-    if (!deck.isThere()) {
-        if (from + VINE_BURIED < edge) {
-            beside.column(Material.none, from + VINE_BURIED, edge, VINE_SHAFT, 0);
-        }
-    } else {
-        double top = heightOf(flat, deck.top + 1);
-        beside.column(Material.none, top, top + VINE_HEADWAY, VINE_CLEARED, 0);
-        if (isTopmost) {
-            end = top + 1;
-        } else {
-            beside.column(Material.none, top + VINE_HEADWAY, edge, VINE_SHAFT, 0);
-        }
-        if (top - VINE_LIP > 0) {
-            beside.column(Material.none, 0, top - VINE_LIP, VINE_SHAFT, 0);
-        }
+    if (deck.isThere() && isTopmost) {
+        end = heightOf(flat, deck.top + 1) + 1;
     }
     double start = 0;
     if (from > 0) {

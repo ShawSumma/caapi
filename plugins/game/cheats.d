@@ -5,15 +5,14 @@ import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
-import client.sights : Arrival, arrivalsOf, sightAt, sightCount;
 import common.character.controller : MovementMode;
 import common.color : SpectralFilter;
 import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialText;
-import contract.flags : Flags;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory;
+import plugins.game.circuits : circuitAt, circuitCount, layChosen;
 import plugins.game.crafts : advanceCrafting;
-import plugins.game.finding : goToSight;
+import plugins.game.destinations : Destination, goToDestination, listDestinations;
 import plugins.game.game : Game;
 import plugins.game.guide : isBefore;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
@@ -21,7 +20,7 @@ import plugins.game.input : CLOSE_LABEL;
 import plugins.game.names : displayName;
 import plugins.game.senses : dial, isSeeing, toggleSense, undial, undialAll;
 import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
-import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, foldRow, foldingOf, heading, labelledButtons, markOf, titled, titledIn, windowOf;
+import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, foldRow, foldingOf, groupedGrid, heading, labelledButtons, markOf, titled, titledIn, windowOf;
 
 enum uint SENSE_COLUMNS = 44;
 enum string SET_MARK = " *";
@@ -39,6 +38,7 @@ enum CheatSection : ubyte {
     movement,
     body,
     senses,
+    circuits,
     places,
 }
 
@@ -129,59 +129,82 @@ void choosePreset(ref Game game, uint index) {
     game.toggleSense(index);
 }
 
-const(char)[] sightTitle(ref const Game game, uint action) {
-    return sightAt(game.world.graph, action / (Arrival.max + 1)).title;
+void buildPlaces(ref Hud hud, ref const Game game, ref Panel panel) {
+    Array!Destination list;
+    listDestinations(game.world.graph, game.tables.areaKinds.slice(), list);
+    const(char)[] groupAt(uint index) {
+        return list.ptr[index].groupTitle;
+    }
+    Choice choiceAt(uint index, char[] buffer) {
+        return Choice(list.ptr[index].title, actOn(&visitPlace, index), markOf(false));
+    }
+    if (list.length > 0 && isShown(hud, game, panel, "Go to a place", CheatSection.places)) {
+        groupedGrid(hud, panel, cast(uint) list.length, &groupAt, &choiceAt);
+    }
+    list.release();
 }
 
-void offerSight(ref const Game game, ref Array!uint offered, uint action) {
-    size_t at = offered.length;
-    offered.append(action);
-    while (at > 0 && isBefore(sightTitle(game, action), sightTitle(game, offered.ptr[at - 1]))) {
-        offered.ptr[at] = offered.ptr[at - 1];
+void keepSorted(ref const Game game, ref Array!uint listed, uint item, NameAt nameAt) {
+    char[LINE_CAPACITY] itemBuffer;
+    char[LINE_CAPACITY] otherBuffer;
+    const(char)[] name = nameAt(game, item, itemBuffer[]);
+    size_t at = listed.length;
+    listed.append(item);
+    while (at > 0 && isBefore(name, nameAt(game, listed.ptr[at - 1], otherBuffer[]))) {
+        listed.ptr[at] = listed.ptr[at - 1];
         at -= 1;
     }
-    offered.ptr[at] = action;
+    listed.ptr[at] = item;
 }
 
-void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
-    Array!uint offered;
+const(char)[] cheatName(ref const Game game, uint index, char[] buffer) {
+    if (index < CHEAT_SCREENS.length) {
+        return CHEAT_SCREENS[index].label;
+    } else {
+        uint cheat = index - cast(uint) CHEAT_SCREENS.length;
+        return cheatAt(game, cheat).label(game, cheat, buffer);
+    }
+}
+
+void buildSenseRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    Array!uint listed;
+    foreach (index; 0 .. cast(uint) game.loaded.lenses.presets.length) {
+        keepSorted(game, listed, index, &presetName);
+    }
     Choice choiceAt(uint index, char[] buffer) {
-        uint action = offered.ptr[index];
-        return Choice(sightTitle(game, action), actOn(&goToArrival, action), markOf(false));
+        uint preset = listed.ptr[index];
+        return Choice(presetName(game, preset, buffer), actOn(&choosePreset, preset), markOf(isSenseChosen(game, preset)));
     }
-    foreach (index; 0 .. sightCount(game.world.graph)) {
-        Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
-        foreach (arrival; 0 .. Arrival.max + 1) {
-            if (arrivals.has(cast(Arrival) arrival)) {
-                offerSight(game, offered, sightAction(index, cast(Arrival) arrival));
-            }
-        }
-    }
-    if (offered.length > 0 && isShown(hud, game, panel, "Go to a place", CheatSection.places)) {
-        choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
-    }
-    offered.release();
+    choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &choiceAt);
+    listed.release();
 }
 
 void buildCheatGroup(ref Hud hud, ref const Game game, ref Panel panel, CheatGroup group) {
     Array!uint listed;
     foreach (index; 0 .. cast(uint)(CHEAT_SCREENS.length + BUILT_IN_CHEATS.length + game.linkage.cheats.length)) {
         if (groupAt(game, index) == group) {
-            listed.append(index);
+            keepSorted(game, listed, index, &cheatName);
         }
     }
     Choice choiceAt(uint index, char[] buffer) {
         uint shown = listed.ptr[index];
+        UiAction action = {kind: UiKind.open};
         if (shown < CHEAT_SCREENS.length) {
-            UiAction opening = {kind: UiKind.open, index: CHEAT_SCREENS[shown].screen};
-            return Choice(CHEAT_SCREENS[shown].label, opening, markOf(false));
+            action.index = CHEAT_SCREENS[shown].screen;
         } else {
-            uint cheat = shown - cast(uint) CHEAT_SCREENS.length;
-            return Choice(cheatAt(game, cheat).label(game, cheat, buffer), actOn(&runCheat, cheat), markOf(false));
+            action = actOn(&runCheat, shown - cast(uint) CHEAT_SCREENS.length);
         }
+        return Choice(cheatName(game, shown, buffer), action, markOf(false));
     }
     choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &choiceAt);
     listed.release();
+}
+
+void buildCircuits(ref Hud hud, ref const Game game, ref Panel panel) {
+    Choice choiceAt(uint index, char[] buffer) {
+        return Choice(circuitAt(game, index).title, actOn(&layChosen, index), markOf(false));
+    }
+    choiceGrid(hud, panel, 0, "", circuitCount(game), &choiceAt);
 }
 
 CheatGroup groupAt(ref const Game game, uint index) {
@@ -192,12 +215,8 @@ CheatGroup groupAt(ref const Game game, uint index) {
     }
 }
 
-uint sightAction(uint sight, Arrival arrival) {
-    return sight * (Arrival.max + 1) + arrival;
-}
-
-void goToArrival(ref Game game, uint index) {
-    if (goToSight(game, index / (Arrival.max + 1), cast(Arrival)(index % (Arrival.max + 1)))) {
+void visitPlace(ref Game game, uint index) {
+    if (goToDestination(game, index)) {
         game.closeScreen();
     }
 }
@@ -224,9 +243,12 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
         buildCheatGroup(hud, game, panel, CheatGroup.body);
     }
     if (isShown(hud, game, panel, "Ways of seeing", CheatSection.senses)) {
-        choiceRows(hud, game, panel, "", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
+        buildSenseRows(hud, game, panel);
     }
-    buildSights(hud, game, panel);
+    if (isShown(hud, game, panel, "Build a circuit", CheatSection.circuits)) {
+        buildCircuits(hud, game, panel);
+    }
+    buildPlaces(hud, game, panel);
     hud.closeScroll(panel, content, Column.first);
 }
 

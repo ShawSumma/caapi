@@ -332,61 +332,77 @@ void lightShaft(ref Script world) {
     }
 }
 
+Maybe!DeepCell sunlitRoom(ref const Graph graph) {
+    Array!ChunkSlot chunks;
+    litChunks(graph, chunks);
+    Maybe!DeepCell found;
+    size_t index = 0;
+    while (index < chunks.length && !found.exists) {
+        ChunkSlot chunk = chunks.ptr[index];
+        Maybe!Cell empty = emptyBesideSolid(graph, chunk);
+        if (empty.exists && graph.chunks.lightAt(chunk).isLightable()) {
+            DeepCell at = DeepCell(chunk, Vec3!int(empty.value.x, empty.value.y, empty.value.z));
+            if (daylightIn(graph, at) > 0 && mostGlow(graph.chunks.lightAt(chunk).glowAt(indexIn(graph.layout.dimension, at.cell))) == 0) {
+                found = Maybe!DeepCell.of(at);
+            }
+        }
+        index += 1;
+    }
+    chunks.release();
+    return found;
+}
+
 void lightEdits(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     world.game.generateWithin(world.game.characterState.position, Length(LIT_REACH));
     settleLight(world);
     Graph* graph = &world.game.world.graph;
-    Maybe!BlockSpot spot = spotAt(world.game, world.game.characterState.position);
-    world.check(spot.exists, "the body stands in no loaded chunk");
+    Maybe!DeepCell room = sunlitRoom(*graph);
+    world.check(room.exists, "no chunk around the start has an empty cell beside a solid one with daylight and no glow");
     if (!world.isFailed) {
-        ChunkSlot home = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
-        Maybe!Cell empty = emptyBesideSolid(*graph, home);
-        world.check(empty.exists, "the chunk the body stands in has no empty cell beside a solid one");
-        if (empty.exists) {
-            ubyte dimension = graph.layout.dimension;
-            Array!ChunkSlot chunks;
-            litChunks(*graph, chunks);
-            LightCopy before;
-            before.take(*graph, chunks.slice());
-            Vec3!int middle = Vec3!int(empty.value.x, empty.value.y, empty.value.z);
-            size_t index = indexIn(dimension, middle);
-            uint daylight = skyIn(graph.chunks.lightAt(home).airAt(index));
-            uint glowBefore = mostGlow(graph.chunks.lightAt(home).glowAt(index));
-            world.game.world.setVoxel(spot.value.chunk, empty.value, world.game.materialNamed(LAMP));
-            settleLight(world);
-            uint atLamp = mostGlow(graph.chunks.lightAt(home).glowAt(index));
-            uint besideLamp = 0;
-            foreach (step; CELL_STEPS) {
-                Vec3!int beside = Vec3!int(middle.x + step.x, middle.y + step.y, middle.z + step.z);
-                besideLamp = higherOf(besideLamp, mostGlow(graph.chunks.lightAt(home).glowAt(indexIn(dimension, beside))));
-            }
-            world.game.world.setVoxel(spot.value.chunk, empty.value, Material.none);
-            settleLight(world);
-            LightCopy unlit;
-            unlit.take(*graph, chunks.slice());
-            uint afterLamp = before.differing(unlit);
-            Material[CELL_STEPS.length] held;
-            foreach (side, step; CELL_STEPS) {
-                Vec3!int beside = Vec3!int(middle.x + step.x, middle.y + step.y, middle.z + step.z);
-                held[side] = graph.chunks.at(home).voxels.at(indexIn(dimension, beside));
-                world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte) beside.x, cast(ubyte) beside.y, cast(ubyte) beside.z), world.game.materialNamed(WALL));
-            }
-            settleLight(world);
-            uint shutIn = skyIn(graph.chunks.lightAt(home).airAt(index));
-            foreach (side, step; CELL_STEPS) {
-                world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(middle.x + step.x), cast(ubyte)(middle.y + step.y), cast(ubyte)(middle.z + step.z)), held[side]);
-            }
-            settleLight(world);
-            LightCopy opened;
-            opened.take(*graph, chunks.slice());
-            uint afterWalls = before.differing(opened);
-            world.claim(Topic.world, "A glowing block lights the air around it, a step less a block away, and breaking it takes the light away again; an empty cell walled in on every side has no daylight, and opening it lets the same daylight back.", atLamp > glowBefore && besideLamp + 1 == atLamp && afterLamp == 0 && daylight > 0 && shutIn == 0 && afterWalls == 0, Measure.of("brightest light level", cast(uint) MOST_LEVEL), Measure.of("glow in the cell before", glowBefore), Measure.of("with a lamp there", atLamp), Measure.of("beside it", besideLamp), Measure.of("cells lit otherwise once it is broken", afterLamp), Measure.of("daylight in the open", daylight), Measure.of("walled in", shutIn), Measure.of("cells lit otherwise once opened", afterWalls));
-            before.release();
-            unlit.release();
-            opened.release();
-            chunks.release();
+        ChunkSlot home = room.value.chunk;
+        Vec3!int middle = room.value.cell;
+        ubyte dimension = graph.layout.dimension;
+        Array!ChunkSlot chunks;
+        litChunks(*graph, chunks);
+        LightCopy before;
+        before.take(*graph, chunks.slice());
+        size_t index = indexIn(dimension, middle);
+        uint daylight = daylightIn(*graph, room.value);
+        uint glowBefore = mostGlow(graph.chunks.lightAt(home).glowAt(index));
+        setCell(world, room.value, world.game.materialNamed(LAMP));
+        settleLight(world);
+        uint atLamp = mostGlow(graph.chunks.lightAt(home).glowAt(index));
+        uint besideLamp = 0;
+        foreach (step; CELL_STEPS) {
+            Vec3!int beside = Vec3!int(middle.x + step.x, middle.y + step.y, middle.z + step.z);
+            besideLamp = higherOf(besideLamp, mostGlow(graph.chunks.lightAt(home).glowAt(indexIn(dimension, beside))));
         }
+        setCell(world, room.value, Material.none);
+        settleLight(world);
+        LightCopy unlit;
+        unlit.take(*graph, chunks.slice());
+        uint afterLamp = before.differing(unlit);
+        Material[CELL_STEPS.length] held;
+        foreach (side, step; CELL_STEPS) {
+            DeepCell beside = DeepCell(home, Vec3!int(middle.x + step.x, middle.y + step.y, middle.z + step.z));
+            held[side] = graph.chunks.at(home).voxels.at(indexIn(dimension, beside.cell));
+            setCell(world, beside, world.game.materialNamed(WALL));
+        }
+        settleLight(world);
+        uint shutIn = daylightIn(*graph, room.value);
+        foreach (side, step; CELL_STEPS) {
+            setCell(world, DeepCell(home, Vec3!int(middle.x + step.x, middle.y + step.y, middle.z + step.z)), held[side]);
+        }
+        settleLight(world);
+        LightCopy opened;
+        opened.take(*graph, chunks.slice());
+        uint afterWalls = before.differing(opened);
+        world.claim(Topic.world, "A glowing block lights the air around it, a step less a block away, and breaking it takes the light away again; an empty cell walled in on every side has no daylight, and opening it lets the same daylight back.", atLamp > glowBefore && besideLamp + 1 == atLamp && afterLamp == 0 && daylight > 0 && shutIn == 0 && afterWalls == 0, Measure.of("brightest light level", cast(uint) MOST_LEVEL), Measure.of("glow in the cell before", glowBefore), Measure.of("with a lamp there", atLamp), Measure.of("beside it", besideLamp), Measure.of("cells lit otherwise once it is broken", afterLamp), Measure.of("daylight in the open", daylight), Measure.of("walled in", shutIn), Measure.of("cells lit otherwise once opened", afterWalls));
+        before.release();
+        unlit.release();
+        opened.release();
+        chunks.release();
     }
 }

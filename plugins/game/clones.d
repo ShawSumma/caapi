@@ -44,7 +44,6 @@ import plugins.game.tags : Placer;
 enum uint COPIES_THAT_PLACE_NOTHING = 2;
 enum uint COPIES_THAT_STAY = 3;
 enum uint COLLATING_DRAFTS = 3;
-enum uint MOST_TAPE_CONTENTS = 16;
 enum int MOST_TENTHS_OFF = 1;
 enum Time LOOP_UNIT = Time(1);
 enum float LOOP_SLACK = 1e-3f;
@@ -91,16 +90,14 @@ struct Tape {
     Vec3!float offCenter = Vec3!float(0, 0, 0);
     Array!CloneFrame frames;
     Array!Item tools;
-    Dosage[MOST_TAPE_CONTENTS] contents;
-    uint contentCount;
+    Array!Dosage contents;
     TapeOrigin origin;
 
     Tape copy() const {
         Tape made = Tape(start, startCamera, body, weight, copies, offCenter);
         made.frames.appendAll(frames.slice());
         made.tools.appendAll(tools.slice());
-        made.contents = contents;
-        made.contentCount = contentCount;
+        made.contents.appendAll(contents.slice());
         made.origin = origin;
         return made;
     }
@@ -122,13 +119,14 @@ struct Tape {
     void release() {
         frames.release();
         tools.release();
+        contents.release();
     }
 
     Tape worn(CharacterConfig plain) const {
         Tape made = copy();
         made.copies += 1;
         made.weight = Maybe!Ratio.init;
-        made.contentCount = 0;
+        made.contents.clear();
         made.body = plain;
         foreach (ref frame; made.frames.slice()) {
             if (made.copies >= COPIES_THAT_PLACE_NOTHING) {

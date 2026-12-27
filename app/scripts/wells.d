@@ -5,8 +5,9 @@ import app.script : Script, degrees, materialNamed, named;
 import app.scripts.caves : CAVES_RIM_BACK, CAVES_RIM_RISE;
 import app.scripts.citysides : Sided, ensureSided;
 import climb = app.scripts.climb;
-import app.scripts.grounds : PoleStair, RisenGround, ensureBelowVertex, ensureLastFlat, ensurePoleStair, ensurePort, ensureRisen, ensureRisingFrom, groundsAround, reliefAtSite;
-import app.scripts.structure_library : BOOK_FINDER, CopyWell, LIBRARY_GROUND, LIBRARY_WELL, copyRoomUnder, ensureCopyWell;
+import app.scripts.grounds : PoleStair, RisenGround, ensureBelowVertex, ensurePoleStair, ensurePort, ensureRisen, ensureRisingFrom, groundsAround, reliefAtSite;
+import app.scripts.structure_caves : DESCENT;
+import app.scripts.structure_library : CopyWell, LIBRARY_GROUND, LIBRARY_WELL, copyRoomUnder, ensureBookFinder, ensureCopyWell;
 import app.scripts.views : SPAWN_GROUNDS, noclip, viewColumn;
 import walk = app.scripts.walk : SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES, ensureVertex;
 import base.array : Array;
@@ -42,16 +43,12 @@ void libraryWell(ref Script view) {
 }
 
 void sinkhole(ref Script view) {
-    view.defaultWorld();
-    Maybe!Position rim = ensureLastFlat(view);
-    view.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
-    if (rim.exists) {
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(rim.value, Length(0));
-        noclip(view, CAVES_RIM_RISE, Key.jump);
-        noclip(view, CAVES_RIM_BACK, Key.back);
-        view.look(degrees(0), degrees(40));
-    }
+    view.structure("mouth sinkhole");
+    view.enterRoute();
+    view.mode(MovementMode.noclip);
+    noclip(view, CAVES_RIM_RISE, Key.jump);
+    noclip(view, CAVES_RIM_BACK, Key.back);
+    view.look(degrees(0), degrees(40));
     view.step();
 }
 
@@ -231,15 +228,10 @@ void signAtPort(string name, string material, double yaw, float back, double pit
     view.step();
 }
 
-enum float CATALOG_DROP = 0.45f;
-enum uint CATALOG_HOPS = 12;
-
 void catalogDesk(ref Script view) {
     view.structure("library");
     view.mode(MovementMode.noclip);
-    noclip(view, CATALOG_DROP, Key.sink);
-    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, view.game.materialNamed(BOOK_FINDER), CATALOG_HOPS);
-    view.check(found.exists, "no book finder stands within %u hops of the library's start", CATALOG_HOPS);
+    Maybe!Position found = ensureBookFinder(view);
     if (found.exists) {
         view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
         view.game.placeAt(found.value, Length(0.06f));
@@ -256,7 +248,7 @@ enum float SHAFT_TOP_BACK = 0.1f;
 enum double SHAFT_TOP_PITCH = -60;
 
 void routeShaftTop(ref Script view) {
-    view.defaultWorld();
+    view.structure(DESCENT);
     Graph* graph = &view.game.world.graph;
     float edge = graph.view.edgeOf();
     size_t under = 0;
@@ -273,7 +265,7 @@ void routeShaftTop(ref Script view) {
             under += 1;
         }
     }
-    view.check(next.exists, "the default world laid %zu route stops under the ground, too few to reach the shaft on its route down", under);
+    view.check(next.exists, "the scene with a way down laid %zu route stops under the ground, too few to reach the shaft on its route down", under);
     if (!view.isFailed) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(at.value, Length(SHAFT_TOP_LIFT));

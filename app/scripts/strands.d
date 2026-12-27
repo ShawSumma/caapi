@@ -231,17 +231,38 @@ void levelUnderCrust(ref Script world) {
     }
 }
 
-Maybe!Strand lengthyStrand(ref Script world) {
-    Maybe!Strand chosen = crustStrand(world, Wanted.lengthy);
+void seekAlongCrust(alias isHere)(ref Script world) {
+    bool found = isHere();
     uint places = 1;
-    while (!chosen.exists && places < CRUST_PLACES && !world.isFailed) {
+    while (!found && places < CRUST_PLACES && !world.isFailed) {
         noclip(world, CRUST_PLACE_APART, Key.forward);
         levelUnderCrust(world);
         settleWild(world);
-        chosen = crustStrand(world, Wanted.lengthy);
+        found = isHere();
         places += 1;
     }
+}
+
+Maybe!Strand soughtStrand(ref Script world, Wanted wanted) {
+    Maybe!Strand chosen;
+    bool isStrandHere() {
+        chosen = crustStrand(world, wanted);
+        return chosen.exists;
+    }
+    seekAlongCrust!isStrandHere(world);
     return chosen;
+}
+
+void underStrands(ref Script world) {
+    underCrust(world);
+    bool areStrandsHere() {
+        Array!Strand found;
+        gatherCrustStrands(world, found);
+        bool any = found.length > 0;
+        found.release();
+        return any;
+    }
+    seekAlongCrust!areStrandsHere(world);
 }
 
 void breakCell(ref Script world, Placement at) {
@@ -267,7 +288,7 @@ Placement fruitCellOf(ref Script world, ref const Array!Placement cells) {
 }
 
 void crustHangs(ref Script world) {
-    underCrust(world);
+    underStrands(world);
     Array!Strand found;
     gatherCrustStrands(world, found);
     uint fruiting = 0;
@@ -307,7 +328,7 @@ void crustHangs(ref Script world) {
         tendWild(world.game, Time(0));
     }
     double pass = (nowMilliseconds() - began) / TIMED_PASSES;
-    world.claim(Topic.plants, "Strands hang from the crust's underside near spawn in patches: just under the rock, the life layer takes strands of hanging vine rooted on the rock above them along the world's up, some bearing fruit, hanging in some of the chunks the underside crosses and not in others, and no strand cell around hangs from open air.", found.length > 0 && standing == found.length && fruiting > 0 && withStrands > 0 && withStrands < chunks && floating == 0, Measure.of("strands rooted at the underside", found.length), Measure.of("of them standing on rock", standing), Measure.of("of them laid with fruit", fruiting), Measure.of("chunks within the life layer's reach that the underside crosses", chunks), Measure.of("of them with crust strands", withStrands), Measure.of("strand cells with open air above them", floating), Measure.of("milliseconds of one life pass there", pass));
+    world.claim(Topic.plants, "Strands hang from the crust's underside in patches: just under the rock, the life layer takes strands of hanging vine rooted on the rock above them along the world's up, some bearing fruit, hanging in some of the chunks the underside crosses and not in others, and no strand cell around hangs from open air.", found.length > 0 && standing == found.length && fruiting > 0 && withStrands > 0 && withStrands < chunks && floating == 0, Measure.of("strands rooted at the underside", found.length), Measure.of("of them standing on rock", standing), Measure.of("of them laid with fruit", fruiting), Measure.of("chunks within the life layer's reach that the underside crosses", chunks), Measure.of("of them with crust strands", withStrands), Measure.of("strand cells with open air above them", floating), Measure.of("milliseconds of one life pass there", pass));
     found.release();
 }
 
@@ -340,7 +361,7 @@ bool isUndersideChunk(ref Script world, ChunkSlot slot) {
 
 void fruitRegrows(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = crustStrand(world, Wanted.fruiting);
+    Maybe!Strand strand = soughtStrand(world, Wanted.fruiting);
     world.check(strand.exists, "no whole crust strand bearing fruit with two growing times of life left hung near the body through a life cycle");
     if (!world.isFailed) {
         Array!Placement cells;
@@ -373,7 +394,7 @@ void fruitRegrows(ref Script world) {
 
 void cutRegrows(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = lengthyStrand(world);
+    Maybe!Strand strand = soughtStrand(world, Wanted.lengthy);
     world.check(strand.exists, "no whole crust strand of %u cells or more with two growing times of life left hangs near the body", LEAST_CUT_STRAND);
     if (!world.isFailed) {
         Array!Placement cells;
@@ -410,7 +431,7 @@ void cutRegrows(ref Script world) {
 
 void ceilingCut(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = crustStrand(world, Wanted.alone);
+    Maybe!Strand strand = soughtStrand(world, Wanted.alone);
     world.check(strand.exists, "no whole crust strand without a strand beside it hangs near the body");
     if (!world.isFailed) {
         Array!Placement cells;
@@ -487,7 +508,12 @@ enum Heft PLANTED_BRED = Heft(10);
 
 void plantedGrows(ref Script world) {
     underCrust(world);
-    Maybe!Placement spot = plantingSpot(world, PLANTED_ROOM);
+    Maybe!Placement spot;
+    bool isRoomHere() {
+        spot = plantingSpot(world, PLANTED_ROOM);
+        return spot.exists;
+    }
+    seekAlongCrust!isRoomHere(world);
     world.check(spot.exists, "no free cell beside a crust strand's root has %u open cells under it crossing into another chunk", PLANTED_ROOM);
     if (!world.isFailed) {
         Material vine = world.game.materialNamed(VINE);
@@ -529,7 +555,7 @@ enum string EDIT_BLOCK = "base:wood-planks";
 
 void strandEdits(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = lengthyStrand(world);
+    Maybe!Strand strand = soughtStrand(world, Wanted.lengthy);
     world.check(strand.exists, "no whole crust strand of %u cells or more with two growing times of life left hangs near the body", LEAST_CUT_STRAND);
     if (!world.isFailed) {
         Array!Placement cells;
@@ -686,8 +712,14 @@ uint savedAndLoaded(ref Script world, ref Snapshot watched) {
 
 void strandsKept(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = crustStrand(world, Wanted.fruiting);
-    Maybe!Placement spot = plantingSpot(world, PLANTED_ROOM);
+    Maybe!Strand strand;
+    Maybe!Placement spot;
+    bool areBothHere() {
+        strand = crustStrand(world, Wanted.fruiting);
+        spot = plantingSpot(world, PLANTED_ROOM);
+        return strand.exists && spot.exists;
+    }
+    seekAlongCrust!areBothHere(world);
     world.check(strand.exists && spot.exists, "no whole crust strand bearing fruit with life left, or no free cell under the crust to plant in, near the body");
     if (!world.isFailed) {
         Snapshot watched;
@@ -726,7 +758,7 @@ enum float CRUST_VIEW_BELOW = 1;
 enum double CRUST_VIEW_PITCH = -89;
 
 void crustView(ref Script view) {
-    underCrust(view);
+    underStrands(view);
     Array!Strand found;
     gatherCrustStrands(view, found);
     view.check(found.length > 0, "no crust strand hangs near the body under the crust");
@@ -742,7 +774,7 @@ void crustView(ref Script view) {
 
 void strandView(bool regrown)(ref Script view) {
     underCrust(view);
-    Maybe!Strand strand = lengthyStrand(view);
+    Maybe!Strand strand = soughtStrand(view, Wanted.lengthy);
     view.check(strand.exists, "no whole crust strand of %u cells or more hangs near the body", LEAST_CUT_STRAND);
     if (!view.isFailed) {
         Array!Placement cells;
@@ -753,11 +785,7 @@ void strandView(bool regrown)(ref Script view) {
             view.wait(GROWN_SECONDS.value / strand.value.pace + REGROW_SLACK, Time(1));
         }
         Position above = blockPosition(view.game, cells.ptr[cut - 1].chunk, cellOf(view, cells.ptr[cut - 1]));
-        uint turn = 0;
-        while (turn < STRAND_VIEW_TURNS && !isSeenFrom(view, above, turn, STRAND_VIEW_BACK)) {
-            turn += 1;
-        }
-        view.check(turn < STRAND_VIEW_TURNS, "no side of the crust strand has open air from which it is seen");
+        view.check(isSeenAround(view, above, STRAND_VIEW_BACK), "no side of the crust strand has open air from which it is seen");
         view.look(degrees(0), degrees(STRAND_VIEW_TILT));
         cells.release();
     }
@@ -766,21 +794,27 @@ void strandView(bool regrown)(ref Script view) {
 
 void fruitView(float back)(ref Script view) {
     underCrust(view);
-    Maybe!Strand strand = crustStrand(view, Wanted.fruiting);
+    Maybe!Strand strand = soughtStrand(view, Wanted.fruiting);
     view.check(strand.exists, "no whole crust strand bearing fruit hangs near the body");
     if (!view.isFailed) {
         Array!Placement cells;
         columnOf(view, placementAt(view, strand.value.chunk, strand.value.cell), strand.value.plant.shape.cells, cells);
         Placement fruit = fruitCellOf(view, cells);
         Position focus = blockPosition(view.game, fruit.chunk, cellOf(view, fruit));
-        uint turn = 0;
-        while (turn < STRAND_VIEW_TURNS && !isSeenFrom(view, focus, turn, back)) {
-            turn += 1;
-        }
-        view.check(turn < STRAND_VIEW_TURNS, "no side of the fruiting strand has open air from which its fruit is seen");
+        view.check(isSeenAround(view, focus, back), "no side of the fruiting strand has open air from which its fruit is seen");
         cells.release();
     }
     view.step();
+}
+
+enum uint STRAND_VIEW_NEARER = 4;
+
+bool isSeenAround(ref Script view, Position focus, float back) {
+    uint tried = 0;
+    while (tried < STRAND_VIEW_TURNS * STRAND_VIEW_NEARER && !isSeenFrom(view, focus, tried % STRAND_VIEW_TURNS, back * (STRAND_VIEW_NEARER - tried / STRAND_VIEW_TURNS) / STRAND_VIEW_NEARER)) {
+        tried += 1;
+    }
+    return tried < STRAND_VIEW_TURNS * STRAND_VIEW_NEARER;
 }
 
 bool isSeenFrom(ref Script view, Position focus, uint turn, float back) {

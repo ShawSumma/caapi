@@ -10,7 +10,7 @@ import base.units : Rate, Ratio, Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import contract.content : ContentRef, Holder;
 import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
-import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
+import plugins.pharmacology.kinetics : Body, Route, Species;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, ProductCache, SITE_CELL, metabolize, productOf;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, propertyBit, withFragment;
 import plugins.pharmacology.occupancy : occupanciesOf;
@@ -26,7 +26,6 @@ enum Rate LASTING_FADE = Rate(1.0f / 600);
 enum Ratio MOST_LASTING = Ratio(0.5f);
 enum Ratio HEAVY_USE_BELOW = Ratio(0.5f);
 enum uint KEY_PASSES = 3;
-enum uint DOSE_ROOM = 4;
 enum uint KEY_CHOICES = 9;
 enum ubyte BULKY = 1 << Property.bulky;
 enum ubyte CHARGED = 1 << Property.charged;
@@ -410,9 +409,10 @@ struct Organism {
     Array!Ratio activity;
     Array!Ratio reserve;
     Array!Ratio lasting;
-    Array!(Ratio[MOST_SPECIES]) bound;
-    Array!(Maybe!Molecule[MOST_SPECIES]) seen;
-    Array!(Binding[MOST_SPECIES]) known;
+    Array!Ratio bound;
+    uint boundSpecies;
+    Array!Molecule seen;
+    Array!Binding known;
     Body body;
     Signaling signaling;
     BindingCache cache;
@@ -439,9 +439,6 @@ struct Organism {
         foreach (ref kept; organism.lasting.slice()) {
             kept = Ratio(0);
         }
-        organism.bound.resize(organism.receptors.length);
-        organism.seen.resize(organism.receptors.length);
-        organism.known.resize(organism.receptors.length);
         organism.signaling = Signaling.atRest();
         return organism;
     }
@@ -452,9 +449,7 @@ struct Organism {
     }
 
     void dose(Dose given) {
-        if (body.hasRoomFor(given.molecule)) {
-            body.dose(given.molecule, given.amount, given.route);
-        }
+        body.dose(given.molecule, given.amount, given.route);
     }
 
     Ratio dangerOf(Molecule molecule, Ratio dose) {
@@ -474,7 +469,7 @@ struct Organism {
     }
 
     void purge() {
-        body.count = 0;
+        body.species.clear();
     }
 
     float tolerancePace() const {
@@ -496,44 +491,45 @@ struct Organism {
     void tick(Time step) {
         metabolize(body, enzymes.slice(), products, step);
         body.advance(step, clearing);
-        Ratio[MOST_SPECIES] concentrations;
-        Ratio[MOST_SPECIES] affinities;
-        Ratio[MOST_SPECIES] occupied;
-        Binding[MOST_SPECIES] bindings;
+        recognize();
+        Array!Ratio concentrations;
+        Array!Ratio affinities;
+        foreach (ref held; body.species.slice()) {
+            concentrations.append(held.blood);
+        }
+        affinities.resize(body.count);
+        boundSpecies = body.count;
+        bound.resize(receptors.length * boundSpecies);
         activation = Ratio(0);
         foreach (index, ref receptor; receptors.slice()) {
-            foreach (held; 0 .. body.count) {
-                bindings[held] = bindingAt(index, held);
-                concentrations[held] = body.species[held].blood;
-                affinities[held] = bindings[held].affinity;
+            foreach (held, ref affinity; affinities.slice()) {
+                affinity = bindingAt(index, held).affinity;
             }
-            occupanciesOf(concentrations[0 .. body.count], affinities[0 .. body.count], occupied[0 .. body.count]);
+            Ratio[] occupied = bound.slice()[index * boundSpecies .. (index + 1) * boundSpecies];
+            occupanciesOf(concentrations.slice(), affinities.slice(), occupied);
             float total = 0;
             float response = 0;
             float wear = 0;
             float left = reserve.ptr[index].value;
-            foreach (held; 0 .. body.count) {
-                total += occupied[held].value;
-                wear += occupied[held].value * bindings[held].turn.value;
+            foreach (held, full; occupied) {
+                const(Binding)* binding = &bindingAt(index, held);
+                total += full.value;
+                wear += full.value * binding.turn.value;
                 float efficacy = 0;
                 foreach (transducer; 0 .. TRANSDUCER_COUNT) {
-                    efficacy += bindings[held].efficacy[transducer].value;
-                    float driven = receptor.amount.value * occupied[held].value * bindings[held].efficacy[transducer].value;
+                    efficacy += binding.efficacy[transducer].value;
+                    float driven = receptor.amount.value * full.value * binding.efficacy[transducer].value;
                     activation[transducer] = activation[transducer] + Ratio(driven);
                 }
-                response += occupied[held].value * clamped(efficacy, -EFFICACY_LIMIT.value, EFFICACY_LIMIT.value);
+                response += full.value * clamped(efficacy, -EFFICACY_LIMIT.value, EFFICACY_LIMIT.value);
             }
             occupancy.ptr[index] = Ratio(total);
             reserve.ptr[index] = Ratio(reserveAfter(left, wear * tolerancePace(), step));
             lasting.ptr[index] = Ratio(lastingAfter(lasting.ptr[index].value, wear * tolerancePace(), reserve.ptr[index].value, total, step));
             activity.ptr[index] = Ratio(reserve.ptr[index].value * response);
-            foreach (held; 0 .. MOST_SPECIES) {
-                bound.ptr[index][held] = Ratio(0);
-                if (held < body.count) {
-                    bound.ptr[index][held] = occupied[held];
-                }
-            }
         }
+        affinities.release();
+        concentrations.release();
         signaling.advance(activation, step, tolerancePace());
         injure(step);
         rewrite(step);
@@ -542,51 +538,72 @@ struct Organism {
         }
     }
 
-    Binding bindingAt(size_t receptor, size_t held) {
-        Molecule molecule = body.species[held].molecule;
-        if (seen.ptr[receptor][held] != Maybe!Molecule.of(molecule)) {
-            known.ptr[receptor][held] = cache.bindingOf(receptors.ptr[receptor].pocket, molecule);
-            seen.ptr[receptor][held] = Maybe!Molecule.of(molecule);
+    void recognize() {
+        if (known.length < body.count * receptors.length) {
+            known.resize(body.count * receptors.length);
         }
-        return known.ptr[receptor][held];
+        foreach (held, ref species; body.species.slice()) {
+            if (held == seen.length) {
+                seen.append(species.molecule);
+                bindAll(held);
+            } else if (seen.ptr[held] != species.molecule) {
+                seen.ptr[held] = species.molecule;
+                bindAll(held);
+            }
+        }
+    }
+
+    void bindAll(size_t held) {
+        foreach (index, ref receptor; receptors.slice()) {
+            known.ptr[held * receptors.length + index] = cache.bindingOf(receptor.pocket, seen.ptr[held]);
+        }
+    }
+
+    ref const(Binding) bindingAt(size_t receptor, size_t held) const return {
+        return known.ptr[held * receptors.length + receptor];
+    }
+
+    Ratio boundOf(size_t receptor, size_t held) const {
+        if (held < boundSpecies) {
+            return bound.ptr[receptor * boundSpecies + held];
+        } else {
+            return Ratio(0);
+        }
     }
 
     void injure(Time step) {
-        Ratio[MOST_SPECIES] concentrations;
-        Ratio[MOST_SPECIES] affinities;
-        Ratio[MOST_SPECIES] occupied;
         float load = 0;
         if (vital.exists) {
-            Binding[MOST_SPECIES] bindings;
-            foreach (held; 0 .. body.count) {
-                bindings[held] = cache.bindingOf(vital.value, body.species[held].molecule);
-                concentrations[held] = body.species[held].blood;
-                affinities[held] = bindings[held].affinity;
+            Array!Ratio concentrations;
+            Array!Ratio affinities;
+            Array!Ratio occupied;
+            foreach (ref held; body.species.slice()) {
+                concentrations.append(held.blood);
+                affinities.append(cache.bindingOf(vital.value, held.molecule).affinity);
             }
-            occupanciesOf(concentrations[0 .. body.count], affinities[0 .. body.count], occupied[0 .. body.count]);
-            foreach (held; 0 .. body.count) {
-                load += harmfulLoad(occupied[held]);
+            occupied.resize(body.count);
+            occupanciesOf(concentrations.slice(), affinities.slice(), occupied.slice());
+            foreach (full; occupied.slice()) {
+                load += harmfulLoad(full);
             }
+            occupied.release();
+            affinities.release();
+            concentrations.release();
         }
         float rate = HEAL_RATE.value + HARM_RATE.value * load;
         float settled = HARM_RATE.value * load / rate;
         harm = Ratio(settled + (harm.value - settled) * expf(-rate * step.value));
     }
 
-    bool hasRoomForProduct(Molecule product) const {
-        return body.indexOf(product) < body.count || body.count < MOST_SPECIES - DOSE_ROOM;
-    }
-
     void rewrite(Time step) {
-        uint existing = body.count;
         foreach (index, ref receptor; receptors.slice()) {
-            foreach (held; 0 .. existing) {
-                Binding binding = bindingAt(index, held);
-                float fullness = bound.ptr[index][held].value;
-                if (binding.product.exists && fullness > 0 && hasRoomForProduct(binding.product.value)) {
+            foreach (held; 0 .. boundSpecies) {
+                const(Binding)* binding = &bindingAt(index, held);
+                float fullness = boundOf(index, held).value;
+                if (binding.product.exists && fullness > 0) {
                     float share = 1 - expf(-(REWRITE_RATE * step).value * receptor.amount.value * fullness);
-                    Ratio moved = body.species[held].blood * share;
-                    body.species[held].blood = body.species[held].blood - moved;
+                    Ratio moved = body.species.ptr[held].blood * share;
+                    body.species.ptr[held].blood = body.species.ptr[held].blood - moved;
                     Species* made = body.speciesFor(binding.product.value);
                     made.blood = made.blood + moved;
                 }
@@ -604,6 +621,7 @@ struct Organism {
         bound.release();
         seen.release();
         known.release();
+        body.release();
         cache.release();
         products.release();
     }

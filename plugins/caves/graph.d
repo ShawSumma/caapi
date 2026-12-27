@@ -6,14 +6,12 @@ import contract.site : SitePart;
 import contract.tags : KindTag;
 import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
 import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
-import plugins.turtle.turtle : Depth, Drawing, Found, Hashes, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, probeBuilt, unitOf, wholeDepthOf;
+import plugins.turtle.turtle : Depth, Drawing, Found, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, probeBuilt, roll, wholeDepthOf;
 import plugins.turtle.vectors : Vec, dot;
 
 struct Root {
     const(Caves)* caves;
     ulong spawn;
-    Hashes blocked;
-    Hashes forced;
 }
 
 enum Openness : ubyte {
@@ -191,7 +189,7 @@ Ways waysUpOf(ref const Vertex at) {
 }
 
 bool isRolledMouth(ulong hash, ref const Root root) {
-    return hash == root.spawn || root.forced.contains(hash) || unitOf(hash, ROOT_SALT) < root.caves.tuning.rootOdds;
+    return hash == root.spawn || roll(hash, ROOT_SALT) < root.caves.tuning.rootOdds;
 }
 
 bool isOverVoid(ref const Vertex at) {
@@ -205,10 +203,9 @@ bool isOverVoid(ref const Vertex at) {
 }
 
 bool probeSunk(ref const Vertex at, ulong hash, ref Bed bed) {
-    const(Root)* root = bed.root;
-    if (hash == root.spawn || root.forced.contains(hash)) {
+    if (hash == bed.root.spawn) {
         return true;
-    } else if (root.blocked.contains(hash) || !(unitOf(hash, ROOT_SALT) < bed.tuning.rootOdds || unitOf(hash, ADIT_SALT) < bed.tuning.aditOdds)) {
+    } else if (!(roll(hash, ROOT_SALT) < bed.tuning.rootOdds || roll(hash, ADIT_SALT) < bed.tuning.aditOdds)) {
         return false;
     } else {
         if (!isMouthGround(at, hash, bed.tuning) || !isClearAround(at)) {
@@ -218,10 +215,6 @@ bool probeSunk(ref const Vertex at, ulong hash, ref Bed bed) {
             return keeps(bottom, bottom.frame.probeHash(SitePart.vertex), bed);
         }
     }
-}
-
-bool isKeptForMouth(ulong hash, ref const Root root) {
-    return root.blocked.contains(hash) || isRolledMouth(hash, root);
 }
 
 bool isLevelWay(Way way, Way down) {
@@ -244,9 +237,9 @@ bool isClearAround(ref const Vertex at) {
 bool isMouthGround(ref const Vertex at, ulong hash, ref const Tuning tuning) {
     double relief = at.frame.probeRelief();
     if (relief > MOUTH_LOW && relief < MOUTH_HIGH) {
-        return unitOf(hash, ROOT_SALT) < tuning.rootOdds;
+        return roll(hash, ROOT_SALT) < tuning.rootOdds;
     } else {
-        return relief >= ADIT_RELIEF && unitOf(hash, ADIT_SALT) < tuning.aditOdds && hasDaylightBeside(at);
+        return relief >= ADIT_RELIEF && roll(hash, ADIT_SALT) < tuning.aditOdds && hasDaylightBeside(at);
     }
 }
 
@@ -290,7 +283,7 @@ Entrance entranceOf(ref const Vertex at, ref Bed bed) {
 
 bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
-    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && unitOf(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
+    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && roll(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
 }
 
 bool isRoofed(double relief, double height) {
@@ -327,7 +320,7 @@ bool keeps(ref const Vertex at, ulong hash, ref Bed bed) {
         double crust = at.frame.probeCrust();
         if (depth <= crust - ROCK_MARGIN) {
             return true;
-        } else if (bed.mouth == Mouth.open && depth <= crust + BREACH_BAND && unitOf(hash, BREACH_SALT) < bed.tuning.breachOdds) {
+        } else if (bed.mouth == Mouth.open && depth <= crust + BREACH_BAND && roll(hash, BREACH_SALT) < bed.tuning.breachOdds) {
             return isUnderKept(at, bed);
         } else {
             return false;
@@ -450,7 +443,7 @@ bool isJoined(ref const Vertex at, ulong hash, ref Bed bed) {
 
 Parent parentOf(ref const Vertex at, ref Bed bed) {
     Ways ups = waysUpOf(at);
-    if (ups.count > 0 && at.climbs[ups.items[0]] > MOST_GRADE * at.frame.edgeCells() && !(unitOf(at.frame.probeHash(SitePart.vertex), SHAFT_SALT) < bed.tuning.shaftOdds)) {
+    if (ups.count > 0 && at.climbs[ups.items[0]] > MOST_GRADE * at.frame.edgeCells() && !(roll(at.frame.probeHash(SitePart.vertex), SHAFT_SALT) < bed.tuning.shaftOdds)) {
         ups.count = 0;
     }
     ulong[WAY_COUNT] hashes;
@@ -533,9 +526,9 @@ Joint jointOf(ref const Vertex at, ref const Vertex to, Way way, ref Bed bed) {
         return passageJoint(at, to);
     } else {
         ulong hash = edgeHash(at.frame, way);
-        if (isWalkableGrade(at, to) && unitOf(hash, LINK_SALT) < bed.tuning.linkOdds) {
+        if (isWalkableGrade(at, to) && roll(hash, LINK_SALT) < bed.tuning.linkOdds) {
             return Joint.level;
-        } else if (isUpright(at, to, way) && unitOf(hash, CLIMB_SALT) < bed.tuning.climbOdds) {
+        } else if (isUpright(at, to, way) && roll(hash, CLIMB_SALT) < bed.tuning.climbOdds) {
             return Joint.climb;
         } else {
             return Joint.none;

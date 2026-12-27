@@ -13,7 +13,7 @@ import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, HALF_WIDTH, Routing, Style, connectorOf;
 import plugins.library.bookvoid : BookVoid, VoidMaterials, VoidTuning;
 import plugins.library.flights : FlightStop, LIBRARY_STORY, eachFlightStop, stairDown;
-import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, at, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, ringRows, roll, strongestNear, upright;
+import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, at, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, quarterHash, ringRows, roll, strongestNear, upright;
 
 enum string LOOK = "library:look";
 
@@ -581,10 +581,6 @@ void basement(Turtle tower, ref const Materials materials) {
 
 bool hasRooms(Kind kind, size_t index) {
     return kind == Kind.gallery || (kind == Kind.stair && index != 0);
-}
-
-ulong quarterHash(Turtle corner) {
-    return corner.probeHash(SitePart.vertex) ^ corner.probeHash(SitePart.face);
 }
 
 void floors(ref const Quarter q, Kind kind, Material material, Beside beside, Turtle corner, ref const Library library) {

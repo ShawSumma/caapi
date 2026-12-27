@@ -1,0 +1,14 @@
+# Minutes and seconds since its lever was turned on.
+pace 60
+in run
+reg seconds
+reg minutes
+let turns = seconds = 59
+seconds <- 0
+seconds <- (seconds + 1) % 60 when run
+minutes <- 0
+minutes <- minutes when run
+minutes <- (minutes + 1) % 60 when run and turns
+show minutes wide 2
+show seconds / 10
+show seconds % 10

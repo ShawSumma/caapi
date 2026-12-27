@@ -128,13 +128,17 @@ MaybeIndex!uint chestAt(ref const Game game, BlockSpot spot) {
     }
 }
 
-void ensureChest(ref Game game, BlockSpot spot, Material material) {
-    if (!chestAt(game, spot).exists) {
+uint ensureChest(ref Game game, BlockSpot spot, Material material) {
+    MaybeIndex!uint found = chestAt(game, spot);
+    if (found.exists) {
+        return found.value;
+    } else {
         Chest made = Chest(spot);
         if (game.placingOf.find(spot) is null) {
             game.tables.storage.stockFound(made.held, spot, material);
         }
         game.chests.append(made);
+        return cast(uint) game.chests.length - 1;
     }
 }
 

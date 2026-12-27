@@ -11,6 +11,17 @@ const uint LAND_MAP_STEPS = 64u;
 const uint LAND_MAP_HALVINGS = 8u;
 const float LAND_MAP_SPAN = 1.5;
 const float LAND_LEAST_FACING = 1e-6;
+const float STAR_CELLS = 28.0;
+const float STAR_MARGIN = 0.15;
+const float STAR_ODDS = 0.55;
+const float STAR_FADE = 0.06;
+const float STAR_LEAST = 0.12;
+const float STAR_MOST = 1.6;
+const float STAR_RARITY = 5.0;
+const float STAR_PIXELS = 0.8;
+const vec3 STAR_WARM = vec3(1.0, 0.86, 0.72);
+const vec3 STAR_COLD = vec3(0.8, 0.9, 1.0);
+const float STARS_DROWN = 0.12;
 
 #if defined(GL_ES)
     uniform highp sampler2D land_map;
@@ -176,13 +187,66 @@ vec4 land_toward(vec2 slope) {
     }
 }
 
+float open_sky() {
+    float open = 0.0;
+    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
+        if (has_air(plane)) {
+            open = max(open, land_bands[plane].w);
+        }
+    }
+    return open;
+}
+
+float star_roll(ivec3 cell, uint salt) {
+    return float(lattice_hash(cell, salt) >> (32u - VALUE_BITS)) * VALUE_STEP;
+}
+
+vec3 stars_in(uint index, vec4 toward, float pixel) {
+    vec4 ideal = star_frames[index] * (eye + toward);
+    vec3 direction = ideal.xyz / ideal.w;
+    uint axis = face_axis(direction);
+    vec3 turned = face_turned(direction, axis);
+    int side = int(axis) * 2;
+    if (turned.x < 0.0) {
+        side += 1;
+    }
+    vec2 at = (atan(turned.yz / abs(turned.x)) * 4.0 / PI + 1.0) * 0.5 * STAR_CELLS;
+    ivec3 cell = ivec3(ivec2(clamp(floor(at), vec2(0.0), vec2(STAR_CELLS - 1.0))), side);
+    uint seed = star_seeds[index / 4u][index % 4u];
+    float share = star_shares[index / 4u][index % 4u];
+    vec2 spot = vec2(cell.xy) + STAR_MARGIN + (1.0 - 2.0 * STAR_MARGIN) * vec2(star_roll(cell, seed), star_roll(cell, seed + 1u));
+    vec2 leaned = tan((spot / STAR_CELLS * 2.0 - 1.0) * PI / 4.0);
+    vec3 star = normalize(vec3(sign(turned.x), leaned));
+    float apart = length(star - turned) * ideal.w / pixel;
+    float rolled = star_roll(cell, seed + 2u);
+    float bright = mix(STAR_LEAST, STAR_MOST, pow(star_roll(cell, seed + 3u), STAR_RARITY));
+    vec3 tint = mix(STAR_WARM, STAR_COLD, star_roll(cell, seed + 4u));
+    return tint * bright * exp(-apart * apart) * smoothstep(0.0, STAR_FADE, STAR_ODDS * share - rolled);
+}
+
+vec3 stars_toward(vec4 toward, float pixel) {
+    vec3 sum = vec3(0.0);
+    for (uint index = 0u; index < STAR_FRAMES; index++) {
+        if (star_shares[index / 4u][index % 4u] > 0.0) {
+            sum += stars_in(index, toward, pixel);
+        }
+    }
+    return sum;
+}
+
 vec4 land_behind(vec2 slope, float farthest) {
+    float pixel = STAR_PIXELS * far_render_scale * max(length(dFdx(slope)), length(dFdy(slope))) / (1.0 + dot(slope, slope));
     vec4 land = vec4(0.0);
     if (!(farthest < 1.0) && land_mapped != 0u) {
         land = land_toward(slope);
     }
     if (!(farthest < 1.0) && !(land.a > 0.0)) {
-        vec3 sky = sky_along(eye, view_ray(slope));
+        vec4 toward = view_ray(slope);
+        vec3 sky = sky_along(eye, toward);
+        float night = open_sky() * (1.0 - smoothstep(0.0, STARS_DROWN, dot(sky, LUMA)));
+        if (night > 0.0) {
+            sky += night * stars_toward(toward, pixel);
+        }
         if (sky != vec3(0.0)) {
             land = vec4(seen_color(sky), 1.0);
         }

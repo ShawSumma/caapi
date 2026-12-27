@@ -280,7 +280,8 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
                 }
                 break;
             case AimKind.block:
-                blockLines(hud, game, name, mine);
+                char[LINE_CAPACITY] climbing;
+                blockLines(hud, game, name, mine, climbText(game, controls, climbing[]));
                 break;
             case AimKind.usable:
                 const(char)[] verb = game.useVerb(game.aim.material);
@@ -299,7 +300,19 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
     }
 }
 
-void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char)[] mine) {
+const(char)[] climbText(ref const Game game, ref const Controls controls, char[] buffer) {
+    if (!game.loaded.materials.climbable.has(game.aim.material)) {
+        return null;
+    } else {
+        char[CAP_CAPACITY] upCap;
+        char[CAP_CAPACITY] downCap;
+        const(char)[] up = keyCap(controls.bindings.keys[Action.jump].slice(), upCap[]);
+        const(char)[] down = keyCap(controls.bindings.keys[Action.sink].slice(), downCap[]);
+        return printed(buffer, "%.*s Up  %.*s Down. Walk into it to hold on.", cast(int) up.length, up.ptr, cast(int) down.length, down.ptr);
+    }
+}
+
+void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char)[] mine, const(char)[] climbing) {
     char[LINE_CAPACITY] buffer;
     if (game.tables.cutters.isCutBy(game.inventory.held(), game.aim.material)) {
         targetLines(hud, name, printed(buffer[], "%.*s Cut off a piece", cast(int) mine.length, mine.ptr));
@@ -308,7 +321,7 @@ void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char
     } else {
         final switch (game.mineableOf(game.aim.material)) {
             case Mineable.yes:
-                targetLines(hud, name, null);
+                targetLines(hud, name, climbing);
                 break;
             case Mineable.tooHard:
                 char[NAME_CAPACITY] named;

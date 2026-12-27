@@ -5,14 +5,16 @@ import app.bouldercensus : DustTally, shareOf, tallyDustIn;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.gene : quickeningMolecule;
+import app.scripts.grounds : surfaceAlong;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA_LIFT, MoonWalker, OCHRE_LANDING_SECONDS, ontoMoonUnder, walkMoon;
 import app.scripts.tests : SHIP_LIGHT, ShipFoot, otherTrunkUp;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
+import app.voidregions : Sought, placeOfKind;
 import app.voidsites : BoulderMaterials, Section, seedUnderSpawn;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : PI, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3;
 import client.arrivals : generateNow;
@@ -38,7 +40,7 @@ import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.game : Held;
 import plugins.pharmacology.bodies : octantsOf;
-import plugins.pharmacology.breeding : mixtureOf;
+import plugins.pharmacology.breeding : isHanging, mixtureOf;
 import plugins.pharmacology.compounds : DOSE_SIZE;
 import plugins.pharmacology.cycles : WildChunk, cycleTimeOf, lifeTimeOf;
 import plugins.pharmacology.drives : Drives, exhaledReach;
@@ -174,7 +176,7 @@ void watchWild(ref Script world, ref Array!Tracked cells, ref Watch watch, Check
                     watch.generatedChanges += 1;
                     if (now == tracked.species) {
                         tracked.born = Maybe!Time.of(world.time());
-                    } else if (tracked.born.exists) {
+                    } else if (tracked.born.exists && !isHanging(world.game.pharmacy.habits, tracked.species)) {
                         double share = (world.time() - tracked.born.value).value * tracked.pace / life;
                         watch.spans += 1;
                         watch.spanShares += share;
@@ -240,14 +242,55 @@ void watchFor(ref Script world, ref Array!Tracked cells, ref Watch watch, double
     }
 }
 
-void patch(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
+enum uint WILD_RINGS = 6;
+enum uint WILD_WAYS = 6;
+enum float WILD_RING = 1.2f;
+enum float WILD_LIFT_BLOCKS = 1;
+
+void gatherWildNear(ref Script world, ref Array!Tracked cells) {
+    Array!Quickening near;
+    gatherQuickenings(world, near);
+    Array!Tracked every;
+    gatherWild(world, every);
+    foreach (ref tracked; every.slice()) {
+        if (quickeningIndexOf(near, tracked.chunk) < near.length) {
+            cells.append(tracked);
+        }
+    }
+    every.release();
+    near.release();
+}
+
+uint wildAround(ref Script world) {
     settleWild(world);
     Array!Tracked cells;
-    gatherWild(world, cells);
+    gatherWildNear(world, cells);
+    uint count = countOf(cells, Origin.generated);
+    cells.release();
+    return count;
+}
+
+void amongWild(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Position start = walk.ensureStartVertex(world);
+    uint count = wildAround(world);
+    uint looked = 0;
+    while (count < LEAST_WILD_PLANTS && looked < WILD_RINGS * WILD_WAYS && !world.isFailed) {
+        Position spot = walk.hopped(world, start, looked % WILD_WAYS * 2 * PI / WILD_WAYS, (1 + looked / WILD_WAYS) * WILD_RING);
+        float ground = surfaceAlong(world, spot, 0);
+        world.game.placeAt(spot, Length(ground + WILD_LIFT_BLOCKS * world.game.blockLength().value));
+        count = wildAround(world);
+        looked += 1;
+    }
+    world.check(count >= LEAST_WILD_PLANTS, "no place with %u wild plants was found within %.1f of Worlds' start", LEAST_WILD_PLANTS, cast(double) WILD_RINGS * WILD_RING);
+}
+
+void patch(ref Script world) {
+    amongWild(world);
+    Array!Tracked cells;
+    gatherWildNear(world, cells);
     uint generated = countOf(cells, Origin.generated);
-    world.check(generated >= LEAST_WILD_PLANTS, "only %u wild plants were found around Worlds' start", generated);
     if (!world.isFailed) {
         Watch watch;
         double seconds = WILD_CYCLES * longestCycleOf(world, cells).value / lowestPaceOf(cells);
@@ -258,24 +301,12 @@ void patch(ref Script world) {
         float highest = cast(float)(watch.highestCycle / generated);
         uint gone = seenDeadOf(cells, Origin.generated);
         uint sown = seenAliveOf(cells, Origin.sown);
-        world.claim(Topic.plants, "Wild plants live and die where they stand: around Worlds' start over six of their life cycles, plants that generation laid die away and new ones come up on the free ground beside them, the count standing, averaged over each cycle, staying near what generation laid, and every one standing on ground its kind grows on.", watch.missing == 0 && gone > 0 && sown > 0 && watch.offGround == 0 && mean > 1 - WILD_MEAN_BAND && mean < 1 + WILD_MEAN_BAND && lowest > 1 - WILD_CYCLE_BAND && highest < 1 + WILD_CYCLE_BAND, Measure.of("plants generation laid", generated), Measure.of("free cells beside them", countOf(cells, Origin.sown)), Measure.of("seconds watched", seconds), Measure.of("laid plants seen dead", gone), Measure.of("plants seen come up beside them", sown), Measure.of("mean standing against laid", mean), Measure.of("least cycle's mean", lowest), Measure.of("most cycle's mean", highest), Measure.of("fewest standing at once", watch.lowest), Measure.of("most at once", watch.highest), Measure.of("standing on other ground", watch.offGround));
+        world.claim(Topic.plants, "Wild plants live and die where they stand: in a patch of them in Worlds' wilds, over six of their life cycles, plants that generation laid die away and new ones come up on the free ground beside them, the count standing, averaged over each cycle, staying near what generation laid, and every one standing on ground its kind grows on.", watch.missing == 0 && gone > 0 && sown > 0 && watch.offGround == 0 && mean > 1 - WILD_MEAN_BAND && mean < 1 + WILD_MEAN_BAND && lowest > 1 - WILD_CYCLE_BAND && highest < 1 + WILD_CYCLE_BAND, Measure.of("plants generation laid", generated), Measure.of("free cells beside them", countOf(cells, Origin.sown)), Measure.of("seconds watched", seconds), Measure.of("laid plants seen dead", gone), Measure.of("plants seen come up beside them", sown), Measure.of("mean standing against laid", mean), Measure.of("least cycle's mean", lowest), Measure.of("most cycle's mean", highest), Measure.of("fewest standing at once", watch.lowest), Measure.of("most at once", watch.highest), Measure.of("standing on other ground", watch.offGround));
         float life = world.game.pharmacy.habits.lifeTimeOf(cells.ptr[0].species).value;
         float meanShare = cast(float)(watch.spanShares / watch.spans);
-        world.claim(Topic.plants, "A wild plant lives as long as a planted one, two growing times at its place's pace: every life watched from coming up to dying, times the pace, is that long.", watch.spans > 0 && watch.lowestShare > 1 - WILD_SPAN_AGREES && watch.highestShare < 1 + WILD_SPAN_AGREES, Measure.of("lives watched whole", watch.spans), Measure.of("a life at plain pace (seconds)", life), Measure.of("pace there", lowestPaceOf(cells)), Measure.of("mean life times pace, against that", meanShare), Measure.of("shortest", cast(float) watch.lowestShare), Measure.of("longest", cast(float) watch.highestShare));
+        world.claim(Topic.plants, "A wild plant that stands on the ground lives as long as a planted one, two growing times at its place's pace: every life watched from coming up to dying, times the pace, is that long.", watch.spans > 0 && watch.lowestShare > 1 - WILD_SPAN_AGREES && watch.highestShare < 1 + WILD_SPAN_AGREES, Measure.of("lives watched whole", watch.spans), Measure.of("a life at plain pace (seconds)", life), Measure.of("pace there", lowestPaceOf(cells)), Measure.of("mean life times pace, against that", meanShare), Measure.of("shortest", cast(float) watch.lowestShare), Measure.of("longest", cast(float) watch.highestShare));
     }
     cells.release();
-}
-
-ChunkId busiestOf(ref Script world) {
-    ChunkId busiest;
-    size_t most = 0;
-    foreach (ref const chunk, ref wild; pharma(world.game).wilds) {
-        if (wild.plants.length + wild.beds.length > most) {
-            most = wild.plants.length + wild.beds.length;
-            busiest = chunk;
-        }
-    }
-    return busiest;
 }
 
 struct Copied {
@@ -341,13 +372,10 @@ enum double RELOAD_AWAY_SECONDS = 500;
 enum float RELOAD_AWAY_HEIGHT = 2;
 
 void reload(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    settleWild(world);
+    amongWild(world);
     Position home = world.game.characterState.position;
     world.wait(RELOAD_LIVED_SECONDS, WILD_STEP);
-    ChunkId chunk = busiestOf(world);
-    world.check(pharma(world.game).wilds.find(chunk) !is null, "no wild plants live around Worlds' start");
+    ChunkId chunk = busiestNear(world);
     if (!world.isFailed) {
         Reloaded stayed = reloaded(world, chunk);
         world.game.placeAt(home, Length(RELOAD_AWAY_HEIGHT));
@@ -368,13 +396,10 @@ enum double HALF_LIFE = 0.5;
 enum double PATCH_PITCH = 65;
 
 void patchView(double lives)(ref Script view) {
-    view.defaultWorld();
-    walk.spawn(view);
-    settleWild(view);
-    ChunkId chunk = busiestOf(view);
-    WildChunk* wild = pharma(view.game).wilds.find(chunk);
-    view.check(wild !is null, "no wild plants live around Worlds' start");
+    amongWild(view);
     if (!view.isFailed) {
+        ChunkId chunk = busiestNear(view);
+        WildChunk* wild = pharma(view.game).wilds.find(chunk);
         view.game.placeAt(blockPosition(view.game, chunk, wild.plants.ptr[0].cell), Length(PATCH_LIFT_BLOCKS * view.game.blockLength().value));
         view.look(degrees(0), degrees(PATCH_PITCH));
         view.wait(lives * view.game.pharmacy.habits.lifeTimeOf(wild.plants.ptr[0].species).value, WILD_STEP);
@@ -434,15 +459,13 @@ Maybe!Edited editOne(ref Script world, ref const Array!Tracked cells, Edit edit)
 }
 
 void edits(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    settleWild(world);
+    amongWild(world);
     Array!Tracked cells;
-    gatherWild(world, cells);
+    gatherWildNear(world, cells);
     Maybe!Edited broken = editOne(world, cells, Edit.breaking);
     Maybe!Edited covered = editOne(world, cells, Edit.covering);
     Maybe!Edited planted = editOne(world, cells, Edit.planting);
-    world.check(broken.exists && covered.exists && planted.exists, "around Worlds' start there is no standing wild plant, no dead one, or no free cell beside one to edit");
+    world.check(broken.exists && covered.exists && planted.exists, "in the patch of wild plants there is no standing one, no dead one, or no free cell beside one to edit");
     if (!world.isFailed) {
         Watch watch;
         uint kept = 0;
@@ -465,6 +488,7 @@ void edits(ref Script world) {
 }
 
 enum string ROCK_GROWTH = "base:rockglow";
+enum string ROCKS_REGION = "lattice:rocks";
 enum uint GROWTH_RINGS = 4;
 enum float GROWTH_LIFT = 0.1f;
 enum uint GROWTH_CYCLES = 2;
@@ -477,12 +501,12 @@ struct GrowthCount {
 
 Maybe!Position nearestGrowth(ref Script world) {
     Graph* graph = &world.game.world.graph;
-    Maybe!SiteFrame seed = seedUnderSpawn(*graph);
-    world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
+    Maybe!SiteFrame rocks = placeOfKind(*graph, world.game.loaded, ROCKS_REGION, Sought.seed);
+    world.check(rocks.exists, "no floating rocks lie in the void under spawn");
     Maybe!Position found;
-    if (seed.exists) {
-        found = walk.ensureNearest(world, (*graph).ensureVertex(seed.value), world.game.materialNamed(ROCK_GROWTH), GROWTH_RINGS);
-        world.check(found.exists, "no %s grows within %u hops of the open void under spawn", ROCK_GROWTH.ptr, GROWTH_RINGS);
+    if (rocks.exists) {
+        found = walk.ensureNearest(world, (*graph).ensureVertex(rocks.value), world.game.materialNamed(ROCK_GROWTH), GROWTH_RINGS);
+        world.check(found.exists, "no %s grows within %u hops of the middle of the nearest floating rocks", ROCK_GROWTH.ptr, GROWTH_RINGS);
     }
     return found;
 }

@@ -12,7 +12,7 @@ import plugins.crafting.crafting : IdSet, Station, Step, Taken;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.air : Air, airAround;
-import plugins.game.clones : Dosage, MOST_TAPE_CONTENTS, Tape;
+import plugins.game.clones : Dosage, Tape;
 import plugins.game.conditioning : Conditioning;
 import plugins.game.crafts : CraftKind, Crafting, Work, queue;
 import plugins.game.game : Game;
@@ -24,7 +24,7 @@ import plugins.pharmacology.air : GAS_COUNT, GAS_MOLECULES, GAS_NAMES;
 import plugins.pharmacology.breeding : mixtureOf, productOf;
 import plugins.pharmacology.doses : doseOf, dosesHeld, dropsFor, dropsHeld, dropsOf;
 import plugins.pharmacology.grounds : CompoundMark, isWhole, marksGivenAt;
-import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
+import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.living : isLivingItem;
 import plugins.pharmacology.molecule : Molecule, fragmentCount;
 import plugins.pharmacology.organism : Dose, Organism;
@@ -43,15 +43,11 @@ enum ulong MOLECULE_NAME_SALT = 0x4E_A3E5;
 enum string DOSED = "dosed";
 enum Ratio TAPED_LEVEL = Ratio(0.5f);
 
-static assert(MOST_SPECIES <= MOST_TAPE_CONTENTS);
-
 immutable string[Route.max + 1] ROUTE_WORDS = [
     Route.injected: "injected",
     Route.inhaled: "inhaled",
     Route.ingested: "swallowed",
 ];
-
-enum string BODY_FULL = "Your body holds too many compounds. Wait for some to clear.";
 
 uint slotFor(ref Array!Compound compounds, Molecule molecule) {
     uint index = 0;
@@ -146,12 +142,10 @@ Dose doseBy(ref const Game game, Molecule molecule, Route route) {
 }
 
 void taped(ref const Game game, ref Tape tape) {
-    const(Body)* body = &pharma(game).organism.body;
-    foreach (ref held; body.species[0 .. body.count]) {
+    foreach (ref held; pharma(game).organism.body.species.slice()) {
         Ratio level = held.gut + held.lung + held.blood;
         if (level >= TAPED_LEVEL) {
-            tape.contents[tape.contentCount] = Dosage(held.molecule.packed, level);
-            tape.contentCount += 1;
+            tape.contents.append(Dosage(held.molecule.packed, level));
         }
     }
 }
@@ -164,15 +158,15 @@ bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
     uint lacking = 0;
-    while (lacking < tape.contentCount && by.clone == PLACED_BY_YOU && hasDoseOf(game, tape.contents[lacking])) {
+    while (lacking < tape.contents.length && by.clone == PLACED_BY_YOU && hasDoseOf(game, tape.contents.ptr[lacking])) {
         lacking += 1;
     }
-    if (lacking < tape.contentCount) {
-        const(char)[] name = moleculeName(Molecule(tape.contents[lacking].compound), storage[]);
+    if (lacking < tape.contents.length) {
+        const(char)[] name = moleculeName(Molecule(tape.contents.ptr[lacking].compound), storage[]);
         game.write(Told.cloneUndosed, printed(buffer[], "Clone %u needs 1 dose of %.*s, as in the recording. It goes on without it.", clone, cast(int) name.length, name.ptr));
         return false;
     } else {
-        foreach (ref needed; tape.contents[0 .. tape.contentCount]) {
+        foreach (ref needed; tape.contents.slice()) {
             game.inventory.spendKind(doseOf(game, Molecule(needed.compound), 1));
         }
         return true;

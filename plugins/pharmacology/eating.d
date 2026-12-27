@@ -13,8 +13,8 @@ import plugins.crafting.items : Item, ItemKind;
 import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
-import plugins.pharmacology.breeding : Habits, isDrink, isPurge, mixtureOf, productOf;
-import plugins.pharmacology.compounds : BODY_FULL, PLANT_DOSE, isKnownProduct, knownCompound, moleculeName, tellNoGenes;
+import plugins.pharmacology.breeding : Habits, isDrink, isPurge, mixtureOf;
+import plugins.pharmacology.compounds : PLANT_DOSE, isKnownProduct, knownCompound, moleculeName, tellNoGenes;
 import plugins.pharmacology.doses : consume;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.living : isLivingItem;
@@ -56,9 +56,6 @@ Maybe!Eating startEating(ref Game game, Stack food) {
         return Maybe!Eating.init;
     } else if (!food.genes.exists) {
         tellNoGenes(game, food.item);
-        return Maybe!Eating.init;
-    } else if (!game.organism.body.hasRoomFor((*habits).productOf(food.item.block, food.genes.value))) {
-        game.write(Told.bodyFull, BODY_FULL);
         return Maybe!Eating.init;
     } else {
         return Maybe!Eating.of(Eating(food, Time(0), game.inventory.selected));

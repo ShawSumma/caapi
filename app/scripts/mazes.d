@@ -1,11 +1,11 @@
 module app.scripts.mazes;
 
-import app.caves : CaveCell, Ledges, WalkSpread, cellFloor, isSolidCell, isStandable, overOf, standingUnder, walkFrom;
+import app.caves : CaveCell, Ledges, WalkSpread, cellFloor, isBroad, isStandable, overOf, standingUnder, walkFrom;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
-import app.scripts.grounds : MAZE_DECK, MAZE_EDGES_AWAY, ensureMaze, liftedAlong;
-import app.scripts.structure_lattice : OPEN_BAND, WalkProof, walkAlong;
+import app.scripts.grounds : MAZE_DECK, ensureMaze, ensureMazeSite, liftedAlong;
+import app.scripts.structure_lattice : GOAL_REACHED, OPEN_BAND, WalkProof, walkAlong;
 import app.scripts.structure_subway : standAt;
 import app.scripts.tests : apartOn;
 import walk = app.scripts.walk;
@@ -19,7 +19,7 @@ import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : HorosphereId, ensurePlaneIn;
-import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
+import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, turnSite;
 import contract.material : Material;
 import contract.site : Turn;
 import geometry.honeycomb : CORNER_COUNT;
@@ -96,10 +96,9 @@ Position lowestRung(ref Script world, SiteFrame foot) {
     return found;
 }
 
-size_t rungsBelow(ref Script world) {
+size_t rungsBelow(ref Script world, SiteFrame site) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame turned = graph.view.turnSite(graph.view.turnSite(rootSite(graph.anchorSlot), Turn.left), Turn.left);
-    SiteFrame up = graph.view.turnSite(forwarded(turned, MAZE_EDGES_AWAY), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
     Material ladder = world.game.materialNamed(LADDER);
     int cells = edgeCells(graph.layout.dimension);
     size_t rungs = 0;
@@ -158,7 +157,7 @@ void walkMaze(ref Script world) {
             float far = 0;
             foreach (index, ref walked; spread.cells.slice()) {
                 float away = apartOn(world, middle, (*graph).cellFloor(walked.cell));
-                if (away > far) {
+                if (away > far && isBroad(*graph, walked.cell)) {
                     far = away;
                     farthest = index;
                 }
@@ -168,7 +167,8 @@ void walkMaze(ref Script world) {
             float least = leastAgreeing(world, maze.value, spread);
             world.claim(Topic.gravity, "The pull in the hanging maze is straight down onto its paths everywhere, at the feet and over the head.", least > LEAST_AGREEING, Measure.of("least cosine of the pull with straight down", least));
             WalkProof proof = walkAlong(world, spread, farthest, OPEN_BAND);
-            world.claim(Topic.structures, "A body walks from the middle of the hanging maze to the end of its farthest path.", !world.isFailed && world.isOnGround() && apartOn(world, middle, world.game.characterState.position) > LEAST_FAR, Measure.of("waypoints", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from the end", proof.left));
+            world.wait(walk.SETTLE_SECONDS);
+            world.claim(Topic.structures, "A body walks from the middle of the hanging maze to the end of its farthest path.", !world.isFailed && world.isOnGround() && proof.left < GOAL_REACHED, Measure.of("waypoints", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from the end", proof.left), Measure.of("standing there", world.isOnGround()), Measure.of("on", walk.nameOf(world, walk.lookBelow(world))));
             spread.release();
         }
     }
@@ -180,7 +180,7 @@ void climbMazeLadder(ref Script world) {
     if (!world.isFailed) {
         Graph* graph = &world.game.world.graph;
         int edges = graph.horospheres.horosphere(maze.value).edges;
-        size_t rungs = rungsBelow(world);
+        size_t rungs = rungsBelow(world, ensureMazeSite(world).value);
         SiteFrame foot = graph.horospheres.horosphere(maze.value).foot;
         Position bottom = lowestRung(world, foot);
         world.mode(MovementMode.noclip);

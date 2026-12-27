@@ -32,7 +32,7 @@ import geometry.cube : Cell;
 import geometry.lorentz : Motion, Point;
 import plugins.crafting.crafting : Product;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
-import plugins.game.altars : NO_VOTIVE, goToMark;
+import plugins.game.altars : NO_VOTIVE, goToMark, travelToMark;
 import plugins.game.areas : MapPlace = Place, PlaceKind, Travel;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
@@ -41,6 +41,7 @@ import plugins.game.game : Game, RouteWaypoint;
 import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls, ENTER_KEY, ESCAPE_KEY;
 import plugins.game.keys : Key;
+import plugins.game.mapgraph : ChoiceStep, stepChoice;
 import plugins.game.marks : START_MARK, toggleMark;
 import plugins.game.mining : requiredTierOf, tierOf;
 import plugins.game.save : Writer, writeGame;
@@ -50,7 +51,7 @@ import plugins.turtle.vectors : Vec;
 import plugins.worlds.templedesign : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
 
 enum string IRON_PICKAXE = "game:iron-pickaxe";
-enum string TEMPLE_SIGHT = "Temple on the bottom rock";
+enum string TEMPLE_SIGHT = "Temple";
 enum uint MOST_TEMPLE_CORNERS = 6561;
 
 struct Seen {
@@ -795,8 +796,11 @@ void votiveRules(ref Script world) {
         world.step();
         const(char)[] floor = walk.nameOf(world, world.targetMaterial());
         world.interact();
-        bool idle = floor != ALTAR && world.targetMaterial().exists && world.game.screen == Screen.none && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar);
-        world.claim(Topic.navigation, "Away from an altar a votive does nothing: held and used on a temple's floor, it stays where it is and nothing opens.", idle, Measure.of("used on", floor), Measure.of("votives", votives(world)));
+        bool offersStart = floor != ALTAR && isOffering(world) && world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(START_MARK, PlaceKind.mark));
+        stepChoice(world.game, ChoiceStep.down);
+        bool onlyStart = world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(START_MARK, PlaceKind.mark)) && !travelToMark(world.game, HOME_MARK) && isOffering(world);
+        pressKey(world, controls, ESCAPE_KEY);
+        world.claim(Topic.navigation, "Away from an altar a votive in the hand offers the start and nothing else: used on a temple's floor it asks before it is spent, the choice cannot be moved to a mark, a mark is refused, and Esc keeps the votive and leaves the body where it was.", offersStart && onlyStart && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar), Measure.of("used on", floor), Measure.of("offered the start", offersStart), Measure.of("only the start", onlyStart), Measure.of("votives", votives(world)));
         aimAt(world, blockNear(world, altarOf(world.game.world.graph, seen), ALTAR));
         world.interact();
         bool offered = isOffering(world) && world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(0, PlaceKind.mark));
@@ -913,6 +917,30 @@ void votiveEarned(ref Script world) {
         bool home = isSamePlace(world.game.characterState.position, world.game.marks.ptr[START_MARK].at);
         world.claim(Topic.navigation, "In survival a votive is earned on the bottom rock and takes the body back to the start, though it marked nothing: a body walks from the bottom rock onto a temple's court, up its steps and through its door to the chest before the altar, opens it, takes the votive, lays it on the altar and stands where the world starts, the votive spent.", walked.reached == ROUTE_STOPS && opened && taken == 1 && home && votives(world) == 0, Measure.of("stops reached of eleven", walked.reached), Measure.of("looked at first", seenFirst), Measure.of("chest opened", opened), Measure.of("votives taken", taken), Measure.of("looked at next", seenNext), Measure.of("last said", lastNote(world.game)), Measure.of("at the mark", home), Measure.of("votives left", votives(world)));
         world.passage(claims.Place.bottomTemple, claims.Place.worldStart, Trip.votive, home);
+    }
+}
+
+enum string FAR_FROM_HOME = "Endless library";
+
+void votiveInHand(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    world.wait(MARK_SETTLE_SECONDS);
+    walk.goToSight(world, FAR_FROM_HOME);
+    if (!world.isFailed) {
+        Controls controls = Controls.make(world.game.linkage.extras);
+        world.game.rules = Rules.survival;
+        world.game.mode = MovementMode.walk;
+        world.game.inventory = Inventory.init;
+        world.game.inventory.slots[0] = Stack(world.game.tables.roles.votiveItem, 1);
+        world.material(1);
+        world.step();
+        size_t marks = world.game.marks.length;
+        world.interact();
+        bool offered = isOffering(world);
+        pressKey(world, controls, ENTER_KEY);
+        bool home = isSamePlace(world.game.characterState.position, world.game.marks.ptr[START_MARK].at);
+        world.claim(Topic.navigation, "A votive takes a body home from anywhere, with no altar near and no place ever marked: held and used while falling through the endless library, it offers the start, and Enter puts the body where the world starts and spends it.", marks == START_MARK + 1 && offered && home && votives(world) == 0, Measure.of("marks, the start among them", marks), Measure.of("offered the start", offered), Measure.of("at the start", home), Measure.of("votives left", votives(world)));
     }
 }
 

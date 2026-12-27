@@ -10,7 +10,7 @@ import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, qu
 import plugins.connector.dress : End, Half, band, boughs, lamp, lampsInside, roomsOf, trunk;
 import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
-import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, Offset, QUARTERS, STORY, Turtle, apart, aroundCorner, at, boxOf, cellFrom, centered, clamped, floorMod, higherOf, laidFlat, layDoorstep, mixed, probeBuilt, reversed, rimBoxes, riseBeside, risenSpan, surfaceCell, upright;
+import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, Offset, QUARTERS, QUARTER_TURN, STORY, Turtle, apart, aroundCorner, at, besideDoor, boxOf, cellFrom, centered, clamped, floorMod, higherOf, laidFlat, layDoorstep, lowerOf, mixed, probeBuilt, reversed, rimBoxes, riseBeside, riseUnder, risenSpan, surfaceCell, upright;
 
 enum int BROAD_HALF = 10;
 enum int SPIRAL_HALF = 9;
@@ -18,8 +18,9 @@ enum int COLUMN_HALF = 2;
 enum int COLUMN_LAMP_EVERY = 14;
 enum ulong CENTER_SALT = 0x4F50454E;
 immutable int[2] TREAD_CORNERS = [-7, 6];
-enum int PAD_DEPTH = 8;
-enum Span PAD_WIDTH = Span(-8, 7);
+enum int LANE_AWAY = -4;
+enum int LANE_ASIDE = 5;
+enum int INTO_LAND = 2;
 enum int INNER = HALF_WIDTH - 1;
 enum int FLIP_SLACK = 2;
 enum int TUNNEL_GAP = 5;
@@ -43,7 +44,8 @@ enum int PILLAR_LAMP_EVERY = 11;
 immutable int[3] FRONTS = [3, 6, 9];
 immutable End[2] ENDS = [End.lower, End.upper];
 enum int BURIED_COST = 2;
-enum int MOST_RAISED = 6;
+enum int MOST_RAISED = 12;
+enum int RAISED_FURTHER = 12;
 
 struct Ends {
     Dress lower;
@@ -231,11 +233,11 @@ Center centerOf(Turtle site) {
     }
 }
 
-void spiral(Turtle tower, Palette palette, Layout layout, Center center, Material light) {
-    deck(tower, palette, SPIRAL_HALF, layout);
+void spiral(Turtle tower, Palette palette, Layout layout, Reach reach, Center center, Material light) {
+    tower.paint(Material.none, square(SPIRAL_HALF, roomOf(layout)));
     final switch (center) {
         case Center.column:
-            tower.paint(palette.wall, square(COLUMN_HALF, riseOf(layout)));
+            tower.fill(palette.wall, square(COLUMN_HALF, Span(reach.below.low, reach.above.high)));
             ring(tower, light, COLUMN_HALF, roomOf(layout), Rhythm(COLUMN_LAMP_EVERY, floorMod(layout.base + COLUMN_LAMP_EVERY / 2, COLUMN_LAMP_EVERY), 1));
             break;
         case Center.open:
@@ -249,10 +251,6 @@ void treadLamps(Turtle tower, Layout layout, Material light) {
             tower.replace(light, boxOf(at(x), at(y), roomOf(layout)));
         }
     }
-}
-
-void pad(Turtle door, int half, int floor, Material material) {
-    door.paint(material, boxOf(Span(-half, -half + PAD_DEPTH - 1), PAD_WIDTH, at(floor)));
 }
 
 void post(Turtle tower, Palette palette, int x, int y, Layout layout, ref const Materials materials) {
@@ -286,8 +284,14 @@ void fitDoor(Turtle door, Doorstep step, Material landing) {
     layDoorstep(door, step, landing);
 }
 
-void footing(Turtle tower, Material material, int half, int level, End end) {
-    tower.fill(material, square(half, upward(level, end, -(half + APRON), -1)));
+void cutPath(Turtle door, Doorstep step) {
+    if (riseBeside(door, step, APRON) > 0) {
+        layDoorstep(door, step, besideDoor(door, step, APRON).surface().soil);
+    }
+}
+
+void footing(Turtle tower, Material material, int half, int level, End end, int raised) {
+    tower.fill(material, square(half, upward(level, end, -(half + APRON + raised), -1)));
 }
 
 Layout layoutOf(Turtle site, ref const Risen risen, int upper, int lower) {
@@ -404,6 +408,20 @@ void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout lay
     }
 }
 
+void windOn(Turtle tower, Stair stair, Material lower, Material upper, Layout layout, Reach reach) {
+    int base = layout.base;
+    int period = stair.course.period;
+    foreach (position; 0 .. period) {
+        const(Step)* step = &stair.course.steps[position];
+        int below = position - stair.phase;
+        int above = below + stair.gap;
+        foreach (part; step.parts[0 .. step.partCount]) {
+            tower.fill(lower, boxOf(part.x, part.y, reach.below), Rhythm(period, floorMod(base + below - 1, period), 2));
+            tower.fill(upper, boxOf(part.x, part.y, reach.above), Rhythm(period, floorMod(base + above, period), 2));
+        }
+    }
+}
+
 struct Landfall {
     int position;
     int gate;
@@ -478,16 +496,17 @@ int resumedBelow(Stair stair, Layout layout) {
     }
 }
 
-void route(Turtle tower, Stair stair, Layout layout) {
+void route(Turtle tower, Stair stair, Layout layout, Lands outside) {
     const(Course)* course = stair.course;
     int base = layout.base;
     int top = layout.top;
     Landfall start = lowerLandfall(tower, stair);
-    start.door.stop(-stair.half - DOOR_STAND, 0, base + 1);
-    start.door.stop(DOOR_STAND - stair.half, 0, base + 1);
-    stopAt(tower, course.stepAt(start.gate).departure(), base + 1);
+    start.door.stop(-stair.half - DOOR_STAND, 0, base + 1 + outside.rises[End.lower]);
+    int entry = base + 1 - outside.sunkPast(End.lower, start.position - start.gate);
+    start.door.stop(DOOR_STAND - stair.half, 0, base + 1 + outside.rises[End.lower]);
+    stopAt(tower, course.stepAt(start.gate).departure(), entry);
     foreach (position; start.gate + 1 .. start.position + 1) {
-        walkOn(tower, course.stepAt(position), base + 1);
+        walkOn(tower, course.stepAt(position), base + 1 - outside.sunkPast(End.lower, start.position - position));
     }
     foreach (layer; 1 .. highestBelow(layout) + 1) {
         walkOn(tower, course.stepAt(stair.positionBelow(layer)), base + layer + 1);
@@ -497,26 +516,28 @@ void route(Turtle tower, Stair stair, Layout layout) {
     }
     Landfall end = upperLandfall(tower, stair, layout);
     foreach (position; end.position + 1 .. end.gate) {
-        walkOn(tower, course.stepAt(position), base + top);
+        walkOn(tower, course.stepAt(position), base + top + outside.sunkPast(End.upper, position - end.position));
     }
+    int exit = base + top + outside.sunkPast(End.upper, end.gate - end.position);
     if (end.gate != end.position) {
-        stopAt(tower, course.stepAt(end.gate).arrival(), base + top);
+        stopAt(tower, course.stepAt(end.gate).arrival(), exit);
     }
-    end.door.stop(DOOR_STAND - stair.half, 0, base + top);
-    end.door.stop(-stair.half - OUTSIDE_STAND, 0, base + top);
+    end.door.stop(DOOR_STAND - stair.half, 0, base + top - outside.rises[End.upper]);
+    end.door.stop(-stair.half - OUTSIDE_STAND, 0, base + top - outside.rises[End.upper]);
 }
 
-void routeBack(Turtle tower, Stair stair, Layout layout) {
+void routeBack(Turtle tower, Stair stair, Layout layout, Lands outside) {
     const(Course)* course = stair.course;
     int base = layout.base;
     int top = layout.top;
     Landfall end = upperLandfall(tower, stair, layout);
-    end.door.stop(DOOR_STAND - stair.half, 0, base + top);
+    int exit = base + top + outside.sunkPast(End.upper, end.gate - end.position);
+    end.door.stop(DOOR_STAND - stair.half, 0, base + top - outside.rises[End.upper]);
     if (end.gate != end.position) {
-        stopAt(tower, course.stepAt(end.gate).arrival(), base + top);
+        stopAt(tower, course.stepAt(end.gate).arrival(), exit);
     }
     foreach_reverse (position; end.position + 1 .. end.gate) {
-        walkBack(tower, course.stepAt(position), base + top);
+        walkBack(tower, course.stepAt(position), base + top + outside.sunkPast(End.upper, position - end.position));
     }
     int lowest = lowestReturn(stair, layout);
     foreach_reverse (layer; lowest .. top + 1) {
@@ -527,11 +548,12 @@ void routeBack(Turtle tower, Stair stair, Layout layout) {
     }
     Landfall start = lowerLandfall(tower, stair);
     foreach_reverse (position; start.gate + 1 .. start.position + 1) {
-        walkBack(tower, course.stepAt(position), base + 1);
+        walkBack(tower, course.stepAt(position), base + 1 - outside.sunkPast(End.lower, start.position - position));
     }
-    stopAt(tower, course.stepAt(start.gate).departure(), base + 1);
-    start.door.stop(DOOR_STAND - stair.half, 0, base + 1);
-    start.door.stop(-stair.half - DOOR_STAND, 0, base + 1);
+    int entry = base + 1 - outside.sunkPast(End.lower, start.position - start.gate);
+    stopAt(tower, course.stepAt(start.gate).departure(), entry);
+    start.door.stop(DOOR_STAND - stair.half, 0, base + 1 + outside.rises[End.lower]);
+    start.door.stop(-stair.half - DOOR_STAND, 0, base + 1 + outside.rises[End.lower]);
 }
 
 Ground groundOf(KindTag tag, ref const Materials materials) {
@@ -686,10 +708,34 @@ Doorstep doorstepAt(ref const Stair stair, ref const Layout layout, End end, int
     }
 }
 
+struct Reach {
+    Span below;
+    Span above;
+}
+
 struct Seated {
     Turtle tower;
     Layout layout;
     Stair stair;
+
+    int lowestLand(End end, int plane) const {
+        Doorstep step = doorstepAt(stair, layout, end, plane, Cover.over);
+        Turtle side = tower;
+        int lowest = 0;
+        foreach (_; 0 .. QUARTERS) {
+            Drawing lane = besideDoor(side, step, LANE_AWAY);
+            lowest = lowerOf(lowest, riseUnder(step, lane));
+            lowest = lowerOf(lowest, riseUnder(step, lane.turn(QUARTER_TURN, 0).forward(LANE_ASIDE)));
+            side = side.rollRight();
+        }
+        return higherOf(lowest - INTO_LAND, -tower.edgeCells());
+    }
+
+    Reach reachOf(int plane) const {
+        int foot = layout.base;
+        int head = layout.base + layout.top;
+        return Reach(Span(foot + lowestLand(End.lower, plane), foot), Span(head, head - lowestLand(End.upper, plane)));
+    }
 
     Turtle doorAt(End end) const {
         final switch (end) {
@@ -704,16 +750,51 @@ struct Seated {
         Turtle door = doorAt(end);
         Doorstep step = doorstepAt(stair, layout, end, plane, Cover.over);
         int highest = int.min;
-        foreach (away; FRONTS) {
-            highest = higherOf(highest, riseBeside(door, step, away));
+        foreach (_; 0 .. openSides()) {
+            foreach (away; FRONTS) {
+                highest = higherOf(highest, riseBeside(door, step, away));
+            }
+            door = door.rollRight();
         }
         return highest;
     }
 
-    int cost(int plane) const {
-        int total = 0;
+    int outsideRise(End end, int plane) const {
+        if (stair.course is &GRAND) {
+            Doorstep step = doorstepAt(stair, layout, end, plane, Cover.over);
+            return riseBeside(doorAt(end), step, 1);
+        } else {
+            return 0;
+        }
+    }
+
+    uint openSides() const {
+        if (stair.course is &GRAND) {
+            return QUARTERS;
+        } else {
+            return 1;
+        }
+    }
+
+    Lands landsBefore(int plane) const {
+        Lands lands;
         foreach (end; ENDS) {
-            int rise = landBefore(end, plane);
+            lands.rises[end] = landBefore(end, plane);
+        }
+        return lands;
+    }
+}
+
+struct Lands {
+    int[End.max + 1] rises;
+
+    int sunkPast(End end, int steps) const {
+        return clamped(-rises[end], 0, steps);
+    }
+
+    int cost() const {
+        int total = 0;
+        foreach (rise; rises) {
             total += apart(rise, 0);
             if (rise > 0) {
                 total += BURIED_COST * rise;
@@ -723,18 +804,40 @@ struct Seated {
     }
 }
 
-Layout raisedOver(ref const Seated seated, int plane) {
-    Layout made = seated.layout;
-    int below = clamped(seated.landBefore(End.lower, plane), 0, MOST_RAISED);
-    int above = clamped(seated.landBefore(End.upper, plane), 0, MOST_RAISED);
+Layout raisedBy(Layout layout, int below, int above) {
+    Layout made = layout;
     made.base += below;
     made.top -= below + above;
     made.flip -= below;
-    if (hasRoomToClimb(made)) {
-        return made;
-    } else {
-        return seated.layout;
+    return made;
+}
+
+bool isOnSameWalls(ref const Seated one, ref const Seated other) {
+    Turtle tower = cast(Turtle) one.tower;
+    return one.stair.course.stepAt(lowerLandfall(tower, one.stair).gate).gate == other.stair.course.stepAt(lowerLandfall(tower, other.stair).gate).gate && one.stair.course.stepAt(upperLandfall(tower, one.stair, one.layout).gate).gate == other.stair.course.stepAt(upperLandfall(tower, other.stair, other.layout).gate).gate;
+}
+
+Seated raisedOver(ref const Seated seated, Shell kind, Lands lands) {
+    int below = clamped(lands.rises[End.lower], 0, MOST_RAISED);
+    int above = clamped(lands.rises[End.upper], 0, MOST_RAISED);
+    Seated plain = cast(Seated) seated;
+    Seated best = plain;
+    int least = int.max;
+    if (below > 0 || above > 0) {
+        foreach (more; 0 .. RAISED_FURTHER * RAISED_FURTHER) {
+            int moreBelow = more % RAISED_FURTHER;
+            int moreAbove = more / RAISED_FURTHER;
+            Layout raised = raisedBy(plain.layout, below + moreBelow, above + moreAbove);
+            if (moreBelow + moreAbove < least && hasRoomToClimb(raised)) {
+                Seated tried = Seated(plain.tower, raised, stairOf(kind, raised));
+                if (kind == Shell.spiral || isOnSameWalls(plain, tried)) {
+                    least = moreBelow + moreAbove;
+                    best = tried;
+                }
+            }
+        }
     }
+    return best;
 }
 
 Seated seatedOn(Turtle upright_, Shell kind, Layout layout, int plane) {
@@ -742,15 +845,19 @@ Seated seatedOn(Turtle upright_, Shell kind, Layout layout, int plane) {
     int least = int.max;
     Turtle tower = upright_;
     foreach (_; 0 .. QUARTERS) {
-        Seated plain = Seated(tower, layout, stairOf(kind, layout));
-        Layout raised = raisedOver(plain, plane);
-        Seated[2] tried = [plain, Seated(tower, raised, stairOf(kind, raised))];
-        foreach (ref seated; tried) {
-            int cost = seated.cost(plane);
+        void consider(Seated seated, Lands lands) {
+            int cost = lands.cost() + apart(seated.outsideRise(End.lower, plane), 0) + apart(seated.outsideRise(End.upper, plane), 0);
             if (cost < least) {
                 least = cost;
                 best = seated;
             }
+        }
+        Seated plain = Seated(tower, layout, stairOf(kind, layout));
+        Lands lands = plain.landsBefore(plane);
+        consider(plain, lands);
+        Seated lifted = raisedOver(plain, kind, lands);
+        if (lifted.layout != layout) {
+            consider(lifted, lifted.landsBefore(plane));
         }
         tower = tower.rollRight();
     }
@@ -779,7 +886,9 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
             shell(tower, palette, layout, *materials);
             break;
         case Shell.spiral:
-            spiral(tower, palette, layout, center, materials.light);
+            Reach reach = seated.reachOf(plane);
+            spiral(tower, palette, layout, reach, center, materials.light);
+            windOn(tower, stair, palette.floor, above.floor, layout, reach);
             break;
         case Shell.hall:
             hall(tower, palette, layout, *materials);
@@ -796,8 +905,10 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
     }
     Span treads = riseOf(layout);
     Cover landingCover = Cover.over;
-    if (kind == Shell.hidden) {
+    if (kind == Shell.hidden || kind == Shell.spiral) {
         treads = roomOf(layout);
+    }
+    if (kind == Shell.hidden) {
         landingCover = Cover.intoAir;
     }
     climb(tower, stair, palette.floor, above.floor, layout, treads);
@@ -814,18 +925,25 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
     }
     Turtle lowerDoor = seated.doorAt(End.lower);
     Turtle upperDoor = seated.doorAt(End.upper);
+    Doorstep lowerStep = doorstepAt(stair, layout, End.lower, plane, landingCover);
+    Doorstep upperStep = doorstepAt(stair, layout, End.upper, plane, landingCover);
     if (kind == Shell.spiral) {
-        pad(lowerDoor, stair.half, layout.base, palette.floor);
-        pad(upperDoor, stair.half, layout.base + layout.top, above.floor);
+        cutPath(lowerDoor, lowerStep);
+        cutPath(upperDoor, upperStep);
+    } else {
+        footing(tower, palette.wall, stair.half, layout.base, End.lower, layout.base - measured.base);
+        footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper, measured.base + measured.top - layout.base - layout.top);
+        fitDoor(lowerDoor, lowerStep, landing);
+        fitDoor(upperDoor, upperStep, landing);
     }
-    footing(tower, palette.wall, stair.half, layout.base, End.lower);
-    footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper);
-    fitDoor(lowerDoor, doorstepAt(stair, layout, End.lower, plane, landingCover), landing);
-    fitDoor(upperDoor, doorstepAt(stair, layout, End.upper, plane, landingCover), landing);
     if (how.routing != Routing.unrouted) {
-        route(tower, stair, layout);
-    }
-    if (how.routing == Routing.roundTrip) {
-        routeBack(tower, stair, layout);
+        Lands outside;
+        foreach (end; ENDS) {
+            outside.rises[end] = seated.outsideRise(end, plane);
+        }
+        route(tower, stair, layout, outside);
+        if (how.routing == Routing.roundTrip) {
+            routeBack(tower, stair, layout, outside);
+        }
     }
 }

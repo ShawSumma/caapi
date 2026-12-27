@@ -836,9 +836,13 @@ void writeTableRow(FILE* output, ref const Ledger ledger, ref const Claim claim)
                 fprintf(output, " %.*s |", cast(int) digits.length, digits.ptr);
                 break;
             case MeasureKind.text:
-                fprintf(output, " `");
-                writeText(output, ledger.wordsOf(kept));
-                fprintf(output, "` |");
+                if (kept.textLength > 0) {
+                    fprintf(output, " `");
+                    writeText(output, ledger.wordsOf(kept));
+                    fprintf(output, "` |");
+                } else {
+                    fprintf(output, " |");
+                }
                 break;
         }
     }

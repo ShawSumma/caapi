@@ -9,7 +9,7 @@ import contract.tags : KindTag;
 import plugins.lattice.weave : Lattice, Materials, Tuning;
 import plugins.turtle.lorentz : minkowski;
 import plugins.turtle.patch : AHEAD_COLUMN, Aimed, Lifter, aimedAt;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, Found, Pass, QUARTER_TURN, TIME_COLUMN, Turtle, at, between, boxOf, cornersOf, hashed, higherOf, layLamp, lowerOf, unitOf, upright;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, Found, Pass, QUARTER_TURN, TIME_COLUMN, Turtle, at, between, boxOf, cornersOf, higherOf, layLamp, lowerOf, mixed, quarterHash, roll, upright;
 
 enum ulong GATE_SALT = 0x4D47_4154;
 enum ulong LEAD_SALT = 0x4D4C_4541;
@@ -85,7 +85,7 @@ struct Quarter {
     ulong aside;
 
     static Quarter of(Turtle corner) {
-        return Quarter(corner, Lifter.over(corner), corner.probeHash(SitePart.vertex) ^ corner.probeHash(SitePart.face), corner.probeHash(SitePart.edge), corner.right().probeHash(SitePart.edge));
+        return Quarter(corner, Lifter.over(corner), quarterHash(corner), corner.probeHash(SitePart.edge), corner.right().probeHash(SitePart.edge));
     }
 
     double fromFoot(double x, double y) const {
@@ -109,7 +109,7 @@ struct Room {
     double away = 0;
 
     static Room of(Quarter quarter, int i, int j) {
-        ulong id = hashed(quarter.spot, hashed(quarter.along, i) ^ hashed(quarter.aside, j));
+        ulong id = mixed(quarter.spot, mixed(quarter.along, i) ^ mixed(quarter.aside, j));
         return Room(quarter, i, j, id, quarter.fromFoot((i + 0.5) * PITCH, (j + 0.5) * PITCH));
     }
 
@@ -158,7 +158,7 @@ struct Room {
         ulong best = 0;
         ulong chosen = 0;
         foreach (ref next; beside) {
-            ulong rank = hashed(id ^ next.id, LEAD_SALT);
+            ulong rank = mixed(id ^ next.id, LEAD_SALT);
             if (next.away < away - NEARER && rank >= best) {
                 best = rank;
                 chosen = next.id;
@@ -184,7 +184,7 @@ struct Walk {
     static Walk of(Room room, double loopOdds) {
         Walk made;
         made.room = room;
-        made.middle = Spot(PITCH / 2.0 + between(room.id, hashed(room.quarter.along, BEND_SALT), -BEND, BEND), PITCH / 2.0 + between(room.id, hashed(room.quarter.aside, BEND_SALT), -BEND, BEND));
+        made.middle = Spot(PITCH / 2.0 + between(room.id, mixed(room.quarter.along, BEND_SALT), -BEND, BEND), PITCH / 2.0 + between(room.id, mixed(room.quarter.aside, BEND_SALT), -BEND, BEND));
         Room[GATES] beside = room.around();
         ulong lead = room.lead(beside);
         foreach (gate, ref next; beside) {
@@ -193,7 +193,7 @@ struct Walk {
             made.gates[gate] = gateSpot(cast(Gate) gate, along);
             if (next.isInside) {
                 made.landed[gate] = Found.some;
-                if (lead == next.id || (room.isHub && next.isHub) || unitOf(pair, LOOP_SALT) < loopOdds || isLedBy(next, room.id)) {
+                if (lead == next.id || (room.isHub && next.isHub) || roll(pair, LOOP_SALT) < loopOdds || isLedBy(next, room.id)) {
                     made.open[gate] = Found.some;
                     made.count += 1;
                 }
@@ -294,7 +294,7 @@ struct Column {
 
 int bottomAt(double away, ulong hash) {
     double share = higherOf(1 - away / RADIUS * (away / RADIUS), 0.0);
-    return -cast(int) floor(LEAST_DEEP + (MOST_DEEP - LEAST_DEEP) * share + ROUGH * unitOf(hash, ROUGH_SALT));
+    return -cast(int) floor(LEAST_DEEP + (MOST_DEEP - LEAST_DEEP) * share + ROUGH * roll(hash, ROUGH_SALT));
 }
 
 void ground(Turtle tower, ref const Column column, bool walked, ref const Materials materials) {
@@ -309,7 +309,7 @@ void ground(Turtle tower, ref const Column column, bool walked, ref const Materi
     }
     if (!walked) {
         int tall = HEDGE;
-        if (unitOf(column.hash, LAMP_SALT) < TALLER_ODDS) {
+        if (roll(column.hash, LAMP_SALT) < TALLER_ODDS) {
             tall += 1;
         }
         tower.paint(materials.hedge, boxOf(at(column.x), at(column.y), Span(0, tall - 1)));
@@ -317,8 +317,8 @@ void ground(Turtle tower, ref const Column column, bool walked, ref const Materi
 }
 
 void strand(Turtle tower, ref const Column column, ref const Materials materials, Pass pass) {
-    if (unitOf(column.hash, STRAND_SALT) < STRAND_ODDS) {
-        int end = column.bottom - LEAST_STRAND - cast(int)(hashed(column.hash, STRAND_SALT) % STRAND_CHOICES);
+    if (roll(column.hash, STRAND_SALT) < STRAND_ODDS) {
+        int end = column.bottom - LEAST_STRAND - cast(int)(mixed(column.hash, STRAND_SALT) % STRAND_CHOICES);
         if (pass == Pass.paint) {
             tower.paint(materials.vine, boxOf(at(column.x), at(column.y), Span(end + 1, column.bottom - 1)));
         }
@@ -329,7 +329,7 @@ void strand(Turtle tower, ref const Column column, ref const Materials materials
 void prize(Turtle tower, ref const Walk walk, ref const Maze maze, Pass pass) {
     Span x = at(walk.room.i * PITCH + cast(int) walk.middle.x);
     Span y = at(walk.room.j * PITCH + cast(int) walk.middle.y);
-    if (walk.room.away > CHEST_FROM * RADIUS && unitOf(walk.room.id, CHEST_SALT) < CHEST_ODDS) {
+    if (walk.room.away > CHEST_FROM * RADIUS && roll(walk.room.id, CHEST_SALT) < CHEST_ODDS) {
         if (pass == Pass.paint) {
             tower.paint(maze.chest, boxOf(x, y, at(0)));
         }
@@ -355,7 +355,7 @@ void quarterOf(Turtle corner, ref const Maze maze, Pass pass) {
                         if (walk.isLand(x, y)) {
                             int acrossAll = i * PITCH + x;
                             int alongAll = j * PITCH + y;
-                            ulong hash = hashed(room.id, hashed(quarter.along, x) ^ hashed(quarter.aside, y));
+                            ulong hash = mixed(room.id, mixed(quarter.along, x) ^ mixed(quarter.aside, y));
                             Column column = Column(acrossAll, alongAll, hash, bottomAt(slope.at(acrossAll + 0.5, alongAll + 0.5), hash));
                             if (pass == Pass.paint) {
                                 bool walked = walk.isPath(x, y) || (room.isHub && awayFrom(Spot.init, acrossAll + 0.5, alongAll + 0.5) < PLAZA);
@@ -371,7 +371,7 @@ void quarterOf(Turtle corner, ref const Maze maze, Pass pass) {
             }
         }
     }
-    if (inside == ROOMS * ROOMS && unitOf(quarter.spot, LAMP_SALT) < LAMP_ODDS) {
+    if (inside == ROOMS * ROOMS && roll(quarter.spot, LAMP_SALT) < LAMP_ODDS) {
         Span between = Span(PITCH - 1, PITCH);
         layLamp(tower, pass, maze.lattice.materials.wayLamp, boxOf(between, between, at(HEDGE)), Cover.over);
     }

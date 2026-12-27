@@ -5,7 +5,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, higherOf, lowerOf;
 import client.drawing : ScreenPoint;
-import plugins.game.altars : travelToMark;
+import plugins.game.altars : isOffered, travelToMark;
 import plugins.game.areas : AreaId, AreaPath, Place, PlaceKind, foundPathOf, targetArea, wayBetween;
 import plugins.game.bindings : ACTION_COUNT, Action, Bound, Rules, isExtra;
 import plugins.game.finding : arriveAt;
@@ -476,7 +476,9 @@ void stepMark(ref Game game, ChoiceStep step) {
             mark = lowerOf(mark + 1, cast(uint) game.marks.length - 1);
             break;
     }
-    game.areas.chosen = Maybe!Place.of(markPlace(mark));
+    if (isOffered(game.offering.value, mark)) {
+        game.areas.chosen = Maybe!Place.of(markPlace(mark));
+    }
 }
 
 void stepChoice(ref Game game, ChoiceStep step) {

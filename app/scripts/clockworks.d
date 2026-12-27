@@ -24,9 +24,8 @@ import plugins.game.crafts : craft, isNearStation;
 import plugins.game.game : Game, Held, STATION_REACH;
 import plugins.game.hud : LINE_CAPACITY;
 import plugins.game.mining : requiredTierOf, tierOf;
-import plugins.game.pipes : ensureChest;
 import plugins.game.save : Writer, writeGame;
-import plugins.game.storage : chestAt;
+import plugins.game.storage : blockAt, chestAt, ensureChest;
 import plugins.game.tags : Placer;
 
 enum string LAB = "pharmacology:lab";
@@ -198,7 +197,7 @@ bool setInto(ref Script world, BlockSpot station, string recipe) {
 }
 
 void fill(ref Script world, BlockSpot at, string name, uint count) {
-    uint chest = ensureChest(world.game, at);
+    uint chest = ensureChest(world.game, at, blockAt(world.game, at));
     world.game.storeInto(world.game.chests.ptr[chest].held, Stack(world.game.named(name), count));
 }
 

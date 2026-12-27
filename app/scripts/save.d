@@ -330,7 +330,7 @@ void saveRoundTrip(ref Script world) {
         world.claim(Topic.saves, "A save keeps every block the player changed.", copy.world.graph.edits.cellCount == world.game.world.graph.edits.cellCount, Measure.of("blocks changed", world.game.world.graph.edits.cellCount), Measure.of("loaded back", copy.world.graph.edits.cellCount));
         world.claim(Topic.saves, "A save keeps the inventory.", copy.inventory == world.game.inventory);
         world.claim(Topic.saves, "A save keeps the shape set on the catalog desk.", copy.pharma.catalog.molecule == desk);
-        world.claim(Topic.saves, "A save keeps what is in the body.", copy.organism.body.count == world.game.organism.body.count && copy.organism.body.species[0].blood == world.game.organism.body.species[0].blood, Measure.of("compounds in the body", world.game.organism.body.count));
+        world.claim(Topic.saves, "A save keeps what is in the body.", copy.organism.body.count == world.game.organism.body.count && copy.organism.body.species.ptr[0].blood == world.game.organism.body.species.ptr[0].blood, Measure.of("compounds in the body", world.game.organism.body.count));
         Position here = world.game.characterState.position;
         Position there = copy.characterState.position;
         float apart = (here.local * Point!float.origin()).distance(there.local * Point!float.origin());

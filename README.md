@@ -35,7 +35,7 @@ Build and play:
 dub run -b release --compiler=ldc2
 ```
 
-Everything the build makes goes into `build/`. The world plugins are built into `build/lib/` first, and the game loads them from there when it starts. The gameplay plugins (`crafting`, `game` and `pharmacology`) are linked into the program itself.
+Everything the build makes goes into `build/`. The world plugins are built into `build/lib/` first, and the game loads them from there when it starts. The gameplay plugins (`crafting`, `game`, `pharmacology` and `tilt`) are linked into the program itself.
 
 `dub run -b release --compiler=ldc2 -- --help` lists the options. Among them:
 
@@ -61,7 +61,7 @@ Default keys:
 - Hold the left mouse button to mine. The right button places the block you hold, or uses the block you aim at.
 - 1 to 9, 0, - and = pick one of the twelve hotbar slots, and the mouse wheel steps through them.
 - E opens the inventory: the hotbar plus 36 more slots, 81 to a stack, what you have equipped, the trash, the crafting queue and the recipes made by hand.
-- X opens your body: how you feel, each compound in you with its shape, the receptors at work with what holds them, and beside them the compounds you hold, to dose and test; then the signals of the last minute and your genome. A button on each of the two opens the other, and E and X turn one into the other.
+- X opens your body: how you feel and each compound in you, how much of it, where, and how soon half is gone. Details unfolds the receptors at work with what they do to you, the signals of the last minute and your enzymes. In creative mode it also finds a compound by name. A button on each of the two opens the other, and E and X turn one into the other.
 - H opens the guide: a page for every system, and one for each thing you carry or look at.
 - J opens the journal, one view: on the left the quests, the current one first with what to do and each finished system folded to one line; on the right what you have noticed, what it earned you and the places you reached, newest first, then every message the game has shown you, kept in the save. What came since you last opened it is marked.
 - M opens and closes the map: the places you have been as cards, their rooms as rows, your marks on the rows they were made in and the passages you walked as lines. Beside the place you stand in it says the climate, the air and what grows best there. Space marks or unmarks where you stand. The movement or look keys choose a place or a mark; Enter leads the compass to a chosen mark and shows the way there, or shows the way to a chosen place. N renames the chosen mark and Delete removes it. Everything can also be clicked, and the map is dragged or wheeled. G moves the route on: off, home, each mark and off again.
@@ -81,7 +81,7 @@ What there is to do:
 - **Crafting** is a queue with no size. Queue a recipe and the recipes that make its missing ingredients are queued ahead of it; what the whole job needs leaves your inventory at once, and cancelling any step gives the whole job back, with a note if some of it no longer fits. A click on a recipe queues one, a right click three, and a click with crouch held as many as you can pay for. Work that needs a station only moves while you are near one you have used. The queue is part of the save. No recipe is locked: breaking the right block or working at a station makes you notice something, and the journal keeps what you noticed.
 - **Living blocks** carry genes, and their genes make a compound. A press extracts it and a lab changes it with reagents. A dose can be swallowed, inhaled or injected. What a living block makes is unidentified until you hold that compound or have an assay kit equipped. Unidentified blocks of one species share a stack, each keeping its own genes, and the ones you identify move to a stack of their own. A stack that holds several kinds is a bundle: its slot shows a mark for each kind, and pointing at it lists them by their genes, so you can tell them apart without knowing what any of them makes.
 - **Your body** has receptors, and what a compound does depends on which of them it binds. It can change how fast you walk, how hard gravity pulls, how high you jump and how the world looks, and it can reveal blocks that were not there before.
-- **Plants** grow from what you plant, ripen in a minute, and yield more where the climate suits them. A plant found growing wild gives just one. At a bench you can cross two plants, or splice a plant's enzyme into yourself. A collector fills with the local air, which you can then breathe. Hanging vines grow down from rock and timber overhead, under the crust and the void's platforms: a picked fruit grows back in a growing time, a strand cut part-way grows back to its length, and a vine planted under a ceiling grows down the same way.
+- **Plants** grow from what you plant, ripen in a few minutes, sooner or later by the air, and yield more where the climate suits them. A plant found growing wild gives just one. At a bench you can cross two plants, or splice a plant's enzyme into yourself. A collector fills with the local air, which you can then breathe. Hanging vines grow down from rock and timber overhead, under the crust and the void's platforms: a picked fruit grows back in a growing time, a strand cut part-way grows back to its length, and a vine planted under a ceiling grows down the same way.
 - **Beacons** and marks keep places so that you can find them again.
 - **Clones** repeat what you did: they walk your path, mine and place, over and over. A recording is as long as you like, stood out to a whole number of seconds so that clones on different loops meet again (a spool editor lengthens or shortens a spool's loop and copies it), and there can be any number of clones. Each has its own inventory, which starts empty: it keeps what it mines and places only what it holds. On its screen you can rename it, delete it, or trade with it while you stand near. A recording can be kept on a spool and set down again.
 
@@ -99,6 +99,10 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 - `comfort`: from 0 to 1; lower values tone down the strongest view effects.
 - `reach`: how far you can reach to mine and place, in units of the space's curvature radius.
 - `menu_opacity`, `backdrop_shade` and `render_scale`: the sliders of the settings screen.
+- `texture_pixels`: texture pixels along a block: `off`, `2`, `4`, `8` or `16`.
+- `texture_pixel_shape`: `same` for the same count both ways, `square` for pixels as square as they fit.
+- `block_shape`: the shape of blocks in new worlds: `volume` for even volume, `edges` for even edges.
+- `compass`, `round_map`, `quest_panel` and `compound_effects`: `on` or `off`, what the view shows while you play.
 - `bind_<action> = <key>` for each key, such as `bind_inventory = i`.
 
 ## Where the code lives
@@ -110,10 +114,11 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 - `contract/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
 - `plugins/base/` is the base content: materials, the terrain, and the tree shapes its trees name (`forms.d`).
 - The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `build/lib/`.
-- The gameplay is three plugins linked into the program, each above the one before:
+- The gameplay is four plugins linked into the program. `game` stands on `crafting`, and the other two on both:
   - `plugins/crafting/`: items, the inventory, stations, recipes, upgrades, insights and the roles an item can fill.
   - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It names the events it fires (`play.d`) and offers extension points (hooks on the player, queued work, written notes, screens of their own, one of them linked beside the inventory, save sections, key bindings) and names no plugin above it.
   - `plugins/pharmacology/`: molecules, receptors, the body, genes and breeding, syntheses and doses, with its own screens (the body beside the inventory, and its machines), save section and keys (the body, eating and the test dose), all registered through the game's extension points.
+  - `plugins/tilt/`: blocks and an item that turn a body's own down.
 - `app/` is the programs: the windowed game, the headless tool, the list of linked plugins, and the behavior tests, views and films, which exercise everything together.
 - `web/` is the browser program.
 

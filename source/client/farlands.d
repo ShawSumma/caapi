@@ -28,6 +28,7 @@ import geometry.lorentz : Motion, Point, Vec4;
 
 enum uint MOST_LAND_PLANES = 8;
 enum uint MOST_LIT_PLANES = 64;
+enum uint MOST_STAR_FRAMES = 8;
 enum uint LIT_PER_CHUNK = 8;
 enum uint LIT_NONE = 255;
 static assert(MOST_LIT_PLANES <= LIT_NONE);
@@ -51,6 +52,11 @@ struct LandUniforms {
     float[4][MOST_LAND_PLANES] bands = 0;
     float[4][MOST_LAND_PLANES] deeps = 0;
     float[4][MOST_LAND_PLANES] deepBands = 0;
+    float[4][MOST_LAND_PLANES] vapors = 0;
+    float[4][MOST_LAND_PLANES] reaches = 0;
+    float[16][MOST_STAR_FRAMES] starFrames = 0;
+    float[MOST_STAR_FRAMES] starShares = 0;
+    uint[MOST_STAR_FRAMES] starSeeds;
     uint[MOST_LAND_PLANES] waters;
     uint mapped;
     uint mapRings;
@@ -356,7 +362,10 @@ void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUnifor
             }
         }
         if (air.isGlowing()) {
-            made.airs[index] = [air.glow[0], air.glow[1], air.glow[2], 0];
+            float scale = air.scaleUnder(world.graph.horospheres.weightOf(plane.ground));
+            made.airs[index] = [air.glow[0], air.glow[1], air.glow[2], scale];
+            made.vapors[index] = [air.depths[0], air.depths[1], air.depths[2], scale * air.vaporShare];
+            made.reaches[index][0 .. 3] = air.reachesOver(scale)[];
             made.bands[index] = [air.low, air.high, 0, 0];
             if (!under) {
                 apart[index] = fabsf(height);

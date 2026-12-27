@@ -21,7 +21,7 @@ import plugins.game.game : Game, Held, System;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.signallang : Line, LineState, signalOfItem;
 import plugins.game.signals : GIVES_LINE, ONLY_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
-import plugins.game.storage : Chest, chestAt, isContainer;
+import plugins.game.storage : blockAt, ensureChest, isContainer;
 import plugins.game.turning : restingForm;
 
 enum string PIPES_SECTION = "game:pipes";
@@ -178,16 +178,6 @@ bool letsThrough(ref const Game game, BlockSpot at, Item item) {
     }
 }
 
-uint ensureChest(ref Game game, BlockSpot at) {
-    MaybeIndex!uint found = chestAt(game, at);
-    if (found.exists) {
-        return found.value;
-    } else {
-        game.chests.append(Chest(at));
-        return cast(uint) game.chests.length - 1;
-    }
-}
-
 bool isContainerAt(ref const Game game, BlockSpot at) {
     Maybe!Material shown = game.materialAt(at.chunk, at.cell);
     return shown.exists && game.tables.storage.isContainer(shown.value);
@@ -213,7 +203,7 @@ MaybeIndex!uint chestTaking(ref Game game, BlockSpot outlet, ref const Stack sta
     foreach (side; 0 .. DIRECTIONS.length) {
         Maybe!BlockSpot beside = spotBeside(game, outlet, side);
         if (!taking.exists && beside.exists && isTakingAt(game, beside.value, stack.item)) {
-            uint chest = ensureChest(game, beside.value);
+            uint chest = ensureChest(game, beside.value, blockAt(game, beside.value));
             if (hasRoom(game.chests.ptr[chest].held, stack)) {
                 taking = MaybeIndex!uint.of(chest);
             }
@@ -331,7 +321,7 @@ void takeInto(ref Game game, BlockSpot inlet, BlockSpot pipe) {
     foreach (side; 0 .. DIRECTIONS.length) {
         Maybe!BlockSpot beside = spotBeside(game, inlet, side);
         if (!taken && beside.exists && isGivingAt(game, beside.value)) {
-            uint chest = ensureChest(game, beside.value);
+            uint chest = ensureChest(game, beside.value, blockAt(game, beside.value));
             foreach (slot; 0 .. SLOT_COUNT) {
                 Stack one = game.chests.ptr[chest].held.slots[slot].front();
                 if (!taken && !game.chests.ptr[chest].held.slots[slot].isEmpty && !isWantedAt(game, beside.value, one.item) && letsThrough(game, inlet, one.item) && isPassable(game, pipe, one.item) && wayToOutlet(game, pipe, one).exists) {

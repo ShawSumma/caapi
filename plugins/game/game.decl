@@ -27,6 +27,16 @@ extend material {
     shields: flag "radiation does not pass it"
 }
 
+kind signal-rule {
+    send: text = "" "the signal a rule of a logic block sends"
+    worth: text = "" "the number it sends, or the condition or digit another part reads on that line"
+    when: text = "" "the condition it sends under"
+}
+
+extend material {
+    programmed: many -> signal-rule "the lines a block of it starts with, for a circuit a place was made with"
+}
+
 kind found-stack {
     item: one -> item
     count: integer 1.. = 1 "how many of it a find holds"
@@ -86,8 +96,15 @@ extend ware {
     icon: "none" | "part" | "tool" | "frame" | "instrument" | "vial" = "none" "the mark over it in a slot, worked out from what it is if none is given"
 }
 
+kind place-group {
+    title: text "the heading its places are listed under, in the order the groups are written"
+}
+
 kind area {
-    title: text "what the place is called where it is shown"
+    title: text "what the place is called where it is shown, and what a sight that leads to it is called"
+    listed: optional -> place-group "the group it and the places within it are listed in; a place in no group is not listed"
+    near: text? "the title of the sight it is looked for around, if no sight has its own title; around the place it lies in if left out"
+    scene: flag "it lies only in a scene, so it is not listed"
     ground: name ground? "the kind of ground it is, or for a layer the kind of ground it lies under, any if left out"
     under: name look? "a layer of a ground: where the air under the ground has this look"
     within: optional -> area "the place it lies in, for a room a rule names"

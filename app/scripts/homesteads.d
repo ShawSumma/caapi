@@ -36,6 +36,8 @@ enum int PALACE_CEILING_Z = 10;
 struct Homesteads {
     uint towers;
     uint walledTowers;
+    const(char)[] room = "none";
+    const(char)[] wall = "none";
     uint rings;
     uint walledRings;
     uint palaces;
@@ -141,6 +143,9 @@ void homesteads(ref Script world) {
                 seen.towers += 1;
                 if (isOpenCell(world, column, 0, 0, ROOM_CELL_Z) && isSolidCell(world, column, 4, 2, 1)) {
                     seen.walledTowers += 1;
+                } else {
+                    seen.room = walk.nameOf(world, generatedCell(world, column, 0, 0, ROOM_CELL_Z));
+                    seen.wall = walk.nameOf(world, generatedCell(world, column, 4, 2, 1));
                 }
             }
             if (ring) {
@@ -159,17 +164,17 @@ void homesteads(ref Script world) {
         }
     }
     grounds.release();
-    world.claim(Topic.navigation, "Watchtowers, rings of towers and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a ring of towers in the open court between its towers, and where it names a palace in a hall under its ceiling.", seen.towers > 0 && seen.walledTowers == seen.towers && seen.walledRings == seen.rings && seen.roofedPalaces == seen.palaces, Measure.of("quarters in a watchtower", seen.towers), Measure.of("walled", seen.walledTowers), Measure.of("in a ring of towers", seen.rings), Measure.of("walled", seen.walledRings), Measure.of("in a palace", seen.palaces), Measure.of("under its ceiling", seen.roofedPalaces));
+    world.claim(Topic.navigation, "Watchtowers, rings of towers and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a ring of towers in the open court between its towers, and where it names a palace in a hall under its ceiling.", seen.towers > 0 && seen.walledTowers == seen.towers && seen.walledRings == seen.rings && seen.roofedPalaces == seen.palaces, Measure.of("quarters in a watchtower", seen.towers), Measure.of("walled", seen.walledTowers), Measure.of("the last unwalled has in its room", seen.room), Measure.of("and in its wall", seen.wall), Measure.of("in a ring of towers", seen.rings), Measure.of("walled", seen.walledRings), Measure.of("in a palace", seen.palaces), Measure.of("under its ceiling", seen.roofedPalaces));
     world.claim(Topic.structures, "No tree grows through a house on Worlds' ground: over the quarters of the faces near the start that a watchtower, a ring of towers or a palace stands on, no cell the building covers, from the ground to sixteen cells up, holds leaves.", seen.leafy == 0, Measure.of("quarters built on", seen.towers + seen.rings + seen.palaces), Measure.of("with leaves", seen.leafy), Measure.of("the last in a watchtower", seen.leafyTower), Measure.of("its leaves", seen.leaf.name), Measure.of("at x", seen.leaf.cell.x), Measure.of("y", seen.leaf.cell.y), Measure.of("z", seen.leaf.cell.z));
 }
 
 enum float TOWERS_REACH = 1.6f;
 enum float CLIMBED_CELLS = 2.5f;
 enum float GROUND_CELLS = 5;
-immutable float[3] WATCH_FLOOR = [2.5f, 0.5f, 1.5f];
+immutable float[3] WATCH_FLOOR = [0.5f, 0.5f, STANDING_IN];
 immutable float[3] WATCH_GALLERY = [5.5f, 0.5f, 16.5f];
 immutable float[3][4] WATCH_OUTSIDE = [[9.5f, 0.5f, 1.5f], [-9.5f, 0.5f, 1.5f], [0.5f, 9.5f, 1.5f], [0.5f, -9.5f, 1.5f]];
-immutable float[3] RING_COURT = [8.5f, 8.5f, 1.5f];
+immutable float[3] RING_COURT = [8.5f, 8.5f, STANDING_IN];
 immutable float[3][2] RING_WALKS = [[11.5f, 6, 12.5f], [6, 11.5f, 12.5f]];
 immutable float[3][2] RING_OUTSIDE = [[11.5f, 0.5f, 1.5f], [0.5f, 11.5f, 1.5f]];
 

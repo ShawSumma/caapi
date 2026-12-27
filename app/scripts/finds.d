@@ -19,7 +19,7 @@ import contract.site : Spot;
 
 enum string BUNKER_SIGHT = "Buried bunker";
 enum string LAB_SIGHT = "Buried lab";
-enum float FIND_REACH = 0.8f;
+enum float FIND_REACH = 1.3f;
 enum uint AROUND = 12;
 enum float WING_OUT = 7.5f;
 enum float RING_OUT = 5.5f;

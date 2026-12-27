@@ -28,26 +28,6 @@ enum int HALF_WIDTH = 2;
 enum uint HUT_EVERY = 3;
 enum float ROUTE_LANE = 0.5f;
 enum uint TURNS = 3;
-enum int LANDMARK_SEGMENTS = 12;
-
-enum Extent : ubyte {
-    endless,
-    counted,
-}
-
-struct Length {
-    int left;
-    Extent extent;
-    const(Trail)* trail;
-
-    bool isDone() const {
-        return extent == Extent.counted && left == 0;
-    }
-
-    Length next() const {
-        return Length(left - 1, extent, trail);
-    }
-}
 
 void pave(Turtle segment, Material path) {
     int length = segment.edgeCells();
@@ -80,12 +60,12 @@ Turtle turnedTo(Turtle tip, uint turn) {
     }
 }
 
-bool extend(Turtle segment, Length length) {
+bool extend(Turtle segment, const(Trail)* trail) {
     Turtle ahead = segment.forward(1);
     bool placed = false;
     bool claimed = ahead.probeClaimed(SitePart.vertex);
     if (!claimed) {
-        placed = segment.place(&stretch, &length, Length.sizeof);
+        placed = segment.place(&stretch, &trail, trail.sizeof);
     }
     if (placed) {
         ahead.claim(SitePart.vertex);
@@ -94,38 +74,27 @@ bool extend(Turtle segment, Length length) {
 }
 
 void stretch(const(Api)* api, Site site, const(void)* data) {
-    Length length = dataOf!Length(data);
+    const(Trail)* trail = dataOf!(const(Trail)*)(data);
     Turtle segment = Turtle(api, site);
     segment.claim(SitePart.vertex);
     segment.forward(1).claim(SitePart.vertex);
-    pave(segment, length.trail.materials.path);
+    pave(segment, trail.materials.path);
     Turtle tip = segment.forward(1);
     ulong edge = segment.probeHash(SitePart.edge);
     if (edge % HUT_EVERY == 0) {
-        addHut(tip, length.trail);
+        addHut(tip, trail);
     }
-    if (!length.isDone) {
-        uint first = segment.pick(TURNS);
-        uint tried = 0;
-        bool extended = false;
-        while (tried < TURNS && !extended) {
-            extended = extend(turnedTo(tip, (first + tried) % TURNS), length.next);
-            tried += 1;
-        }
+    uint first = segment.pick(TURNS);
+    uint tried = 0;
+    bool extended = false;
+    while (tried < TURNS && !extended) {
+        extended = extend(turnedTo(tip, (first + tried) % TURNS), trail);
+        tried += 1;
     }
-}
-
-const(Trail)* trailIn(const(void)* data) {
-    return cast(const(Trail)*) dataOf!Entered(data).state;
-}
-
-void landmark(const(Api)* api, Site site, const(void)* data) {
-    Length length = Length(LANDMARK_SEGMENTS, Extent.counted, trailIn(data));
-    stretch(api, site, &length);
 }
 
 void world(const(Declare)* declare, Site site, const(void)* data) {
-    Length length = Length(0, Extent.endless, trailIn(data));
+    const(Trail)* trail = cast(const(Trail)*) dataOf!Entered(data).state;
     declare.worldLook(declare, SKY_LOOK);
-    stretch(&declare.api, site, &length);
+    stretch(&declare.api, site, &trail);
 }

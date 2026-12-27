@@ -36,6 +36,15 @@ struct AreaKind {
     const(char)[] under;
     Maybe!AreaId within;
     RoomTag room;
+    const(char)[] near;
+    MaybeIndex!uint group;
+    const(char)[] groupTitle;
+    Occurrence occurs;
+}
+
+enum Occurrence : ubyte {
+    anywhere,
+    scene,
 }
 
 struct AreaPath {
@@ -180,7 +189,14 @@ void buildAreas(ref ContentGraph graph, ref Array!AreaKind areaKinds) {
             if (graph.textAt(at, "ground").length > 0) {
                 ground = KindTag.of(tagNamed(graph.textAt(at, "ground")));
             }
-            areaKinds.append(AreaKind(graph.nameOf(node), graph.textAt(at, "title"), ground, graph.textAt(at, "under"), Maybe!AreaId.init, RoomTag.of(tagNamed(graph.nameOf(node)))));
+            AreaKind kind = AreaKind(graph.nameOf(node), graph.textAt(at, "title"), ground, graph.textAt(at, "under"), Maybe!AreaId.init, RoomTag.of(tagNamed(graph.nameOf(node))), graph.textAt(at, "near"), targetOf(graph, node, "listed"));
+            if (kind.group.exists) {
+                kind.groupTitle = graph.textAt(ContentRef(kind.group.value, Holder.node), "title");
+            }
+            if (graph.number(at, "scene") != 0) {
+                kind.occurs = Occurrence.scene;
+            }
+            areaKinds.append(kind);
             nodes.append(node);
         }
     }

@@ -1,4 +1,4 @@
-area subway-area { title: "Subway" }
+area subway-area { title: "Subway", listed -> game:city-places, near: "City" }
 area station-area { title: "Subway station", within -> subway-area }
 area service-area { title: "Maintenance way", within -> subway-area }
 area break-room-area { title: "Break room", within -> subway-area }

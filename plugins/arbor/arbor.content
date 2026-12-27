@@ -1,4 +1,4 @@
-area deck-area { title: "Tree deck", within -> grounds:great-tree-area }
+area deck-area { title: "Tree deck", within -> grounds:great-tree-area, near: "Tree stairs" }
 area stair-area { title: "Tree stairs", within -> grounds:great-tree-area }
 
 arbor-materials materials {

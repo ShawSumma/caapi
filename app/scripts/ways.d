@@ -39,7 +39,7 @@ import plugins.lattice.weave : HANG_CLEAR;
 import plugins.pharmacology.cycles : cycleTimeOf;
 import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
 import plugins.pharmacology.state : pharmacy;
-import plugins.turtle.turtle : Found;
+import plugins.turtle.turtle : Found, NEWEL, width;
 
 enum string REGIONS_NODE = "lattice:regions";
 enum string VINE = "base:hangvine";
@@ -58,6 +58,7 @@ enum int WELL_HALF = 4;
 enum int BIG_HALF = 8;
 enum int STAIR_LOWEST = -8;
 enum uint STAIR_LANDING_CELLS = 16;
+enum uint NEWEL_CELLS = width(NEWEL) * width(NEWEL);
 enum int HEADROOM = 3;
 enum int VINE_FOOT = 2;
 enum int VINE_TOP_BELOW = 2;
@@ -67,7 +68,6 @@ enum int VINE_LOOK_BACK = 3;
 enum int VINE_LOOK_UP = 8;
 immutable int[2] VINE_OUT = [2, -3];
 immutable int[2] VINE_ASIDE = [2, -3];
-enum uint LEAST_TREAD_ROWS = 5;
 enum float STAND = 1.1f;
 enum double SETTLE_SECONDS = 0.5;
 enum uint WALK_EDGES = 30;
@@ -771,14 +771,24 @@ Row treadRowOf(ref Script world, ref const WayFloors floors, SiteFrame up, int z
     return row;
 }
 
-bool isStairBelow(ref Script world, ref const WayFloors floors, SiteFrame up) {
-    uint rows = 0;
-    foreach (z; STAIR_LOWEST .. 0) {
-        if (treadRowOf(world, floors, up, z).cells > 0) {
-            rows += 1;
+bool isNewelAt(ref Script world, ref const WayFloors floors, SiteFrame up, int z) {
+    uint cells = 0;
+    foreach (x; NEWEL.low .. NEWEL.high + 1) {
+        foreach (y; NEWEL.low .. NEWEL.high + 1) {
+            if (isFloorAt(world, floors, up, x, y, z)) {
+                cells += 1;
+            }
         }
     }
-    return rows >= LEAST_TREAD_ROWS;
+    return cells == NEWEL_CELLS;
+}
+
+bool isStairBelow(ref Script world, ref const WayFloors floors, SiteFrame up) {
+    int z = STAIR_LOWEST;
+    while (z < 0 && isNewelAt(world, floors, up, z) && treadRowOf(world, floors, up, z).cells > NEWEL_CELLS) {
+        z += 1;
+    }
+    return z == 0;
 }
 
 Searched findWays(ref Script world, ref const WayFloors floors) {
@@ -841,7 +851,6 @@ Hang hangOn(ref Script world, const(Position)[] stops) {
     if (stops.length > HANG_STOP + 2) {
         standOn(world, stops[0]);
         hang.reached = 1 + climb.followStops(world, stops[1 .. HANG_STOP + 1]);
-        world.takeFailure();
         world.releaseAll();
         world.wait(SETTLE_SECONDS);
         float from = world.altitude().value;

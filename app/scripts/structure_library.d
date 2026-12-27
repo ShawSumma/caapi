@@ -4,6 +4,7 @@ import core.stdc.math : floor;
 import app.script : Script, degrees, extractOf, insightNamed, materialNamed, named, stationNamed, synthesisNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
 import climb = app.scripts.climb;
+import app.scripts.closeups : CLOSEUP_FACES, Quarter, ensureQuarter;
 import grounds = app.scripts.grounds;
 import app.scripts.tests : GROUND_BRED, MINING_SLACK_SECONDS, PRESS_EXTRACT, WORKBENCH_STATION, apartOn;
 import walk = app.scripts.walk;
@@ -38,24 +39,39 @@ import plugins.pharmacology.state : compounds, pharmacy;
 import plugins.turtle.turtle : floorDiv;
 
 enum string BOOK_FINDER = "pharmacology:book-finder";
-enum uint CATALOG_RINGS = 12;
-enum float CATALOG_FLOOR = 0.45f;
 enum float CATALOG_LIFT = 0.06f;
+enum int FINDER_CELL = 8;
+enum int FINDER_Z = -11;
+
+Maybe!int finderFloor(ref Script world, SiteFrame column) {
+    if (isHeldAt(world, column, FINDER_CELL, FINDER_CELL, FINDER_Z, BOOK_FINDER)) {
+        return Maybe!int.of(FINDER_Z);
+    } else {
+        return Maybe!int.init;
+    }
+}
+
+Maybe!Position ensureBookFinder(ref Script world) {
+    Maybe!Quarter atrium = ensureQuarter!finderFloor(world);
+    world.check(atrium.exists, "no book finder stands in the %zu faces nearest the library's start", CLOSEUP_FACES);
+    if (atrium.exists) {
+        return Maybe!Position.of(walk.cellPosition(world, atrium.value.column, FINDER_CELL, FINDER_CELL, FINDER_Z));
+    } else {
+        return Maybe!Position.init;
+    }
+}
 
 void structureLibraryCatalog(ref Script world) {
     world.structure("library");
     walk.spawn(world);
-    world.mode(MovementMode.noclip);
-    world.press(CATALOG_FLOOR / walk.NOCLIP_SPEED, Key.sink);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(BOOK_FINDER), CATALOG_RINGS);
-    world.check(found.exists, "no book finder stands within %u hops of the library's start", CATALOG_RINGS);
+    Maybe!Position found = ensureBookFinder(world);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(CATALOG_LIFT));
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.interact();
         world.step();
-        world.claim(Topic.structures, "The library's atria hold a book finder: the nearest one opens where it stands.", isAddedShown(world.game, &buildCatalog), Measure.of("hops searched", CATALOG_RINGS));
+        world.claim(Topic.structures, "The library's atria hold a book finder: the nearest one opens where it stands.", isAddedShown(world.game, &buildCatalog), Measure.of("faces searched", CLOSEUP_FACES));
     }
 }
 
@@ -211,6 +227,12 @@ bool isHeldAt(ref Script world, SiteFrame segment, int x, int y, int z, string m
     return held.exists && held.value == world.game.materialNamed(material);
 }
 
+bool isClearAt(ref Script world, SiteFrame segment, int x, int y, int z) {
+    Position at = walk.cellPosition(world, segment, x, y, z);
+    world.game.generateWithin(at, Length(world.game.blockLength().value));
+    return walk.generatedAt(world, at) == Maybe!Material.of(Material.none);
+}
+
 Maybe!int copyRoomUnder(ref Script world, SiteFrame up) {
     Graph* graph = &world.game.world.graph;
     int edges = 1;
@@ -267,7 +289,7 @@ bool isLaidBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
             Offset2 at = onColumn(symmetry, stop.x, stop.y);
             int x = cast(int) floor(at.x);
             int y = cast(int) floor(at.y);
-            laid = isHeldAt(world, under, x, y, cells + stop.height - 1, "base:marble") && walk.generatedAt(world, walk.cellPosition(world, under, x, y, cells + stop.height - LIBRARY_STORY + 1)) != Maybe!Material.of(world.game.materialNamed("base:marble"));
+            laid = isHeldAt(world, under, x, y, cells + stop.height - 1, "base:marble") && isClearAt(world, under, x, y, cells + stop.height);
         }
     }
     eachFlightStop!readTread(0, -1);

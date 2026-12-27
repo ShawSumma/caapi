@@ -10,7 +10,7 @@ import plugins.carve.carve : Cell3, Choice, Slab, Triad, emit, isOwnedBy, slabAt
 import plugins.caves.caves : Cut, Relief, Scene, SpaceGrid, choiceAt, cutOf, cutSpaceOf, floorDressed, levelAcross, nearestStep, reliefAround, sceneAt, surfaceAt, underDressed;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
 import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, LOOK, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, wellUnder;
-import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, lieOf, mouthAbove, negated, reversed, rimBoxes, settled, treadAround, treadRhythm, unitOf, wellSegmentOf, wellTreadAt, wound;
+import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, isWellVertex, lieOf, mouthAbove, negated, reversed, rimBoxes, roll, settled, treadAround, treadRhythm, wellSegmentOf, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, noiseAt, plus;
 
 void paintEnd(Turtle frame, Way own, ref Bed bed) {
@@ -74,7 +74,7 @@ void adits(Turtle start, Lie lie, ref Bed bed) {
 
 bool isAditToward(Turtle from, Turtle outward, ref Bed bed) {
     ulong hash = from.probeHash(SitePart.vertex);
-    if (!((hash == bed.root.spawn || unitOf(hash, ADIT_SALT) < bed.tuning.aditOdds) && isDaylightAt(outward.probeRelief()))) {
+    if (!((hash == bed.root.spawn || roll(hash, ADIT_SALT) < bed.tuning.aditOdds) && isDaylightAt(outward.probeRelief()))) {
         return false;
     } else {
         Vertex at = vertexAt(from, from.openPen());
@@ -126,7 +126,7 @@ bool isGalleryEnd(Turtle vertex, double height) {
 
 void gallery(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
-    if (unitOf(start.probeHash(SitePart.line), GALLERY_SALT) < bed.tuning.galleryOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && isGalleryEnd(start, lie.near) && isGalleryEnd(start.forward(1), lie.far)) {
+    if (roll(start.probeHash(SitePart.line), GALLERY_SALT) < bed.tuning.galleryOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && isGalleryEnd(start, lie.near) && isGalleryEnd(start.forward(1), lie.far)) {
         tunnel(start, bed);
     }
 }
@@ -134,14 +134,14 @@ void gallery(Turtle start, Lie lie, ref Bed bed) {
 void mouth(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
     Turtle end = start.forward(1);
-    if (unitOf(start.probeHash(SitePart.edge), MOUTH_SALT) < bed.tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
+    if (roll(start.probeHash(SitePart.edge), MOUTH_SALT) < bed.tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
         tunnel(start, bed);
     }
 }
 
 bool isWellAt(Turtle vertex, ref Bed bed) {
     Vertex at = vertexAt(vertex, vertex.openPen());
-    return probeWell(at, bed).found == Found.some;
+    return probeWell(at, bed).found == Found.some || isWellVertex(vertex);
 }
 
 bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref Bed bed) {
@@ -171,7 +171,7 @@ bool isInOpen(Turtle vertex, double height) {
 }
 
 bool isStairDrain(ulong edge, ref const Bed bed) {
-    return unitOf(edge, DRAIN_SALT + 1) < bed.tuning.drainStairOdds;
+    return roll(edge, DRAIN_SALT + 1) < bed.tuning.drainStairOdds;
 }
 
 void drain(Turtle start, Lie lie, ref Bed bed, Material stair) {
@@ -190,7 +190,7 @@ void drain(Turtle start, Lie lie, ref Bed bed, Material stair) {
             bottomHeight = near;
         }
         ulong hash = start.probeHash(SitePart.edge);
-        if (unitOf(hash, DRAIN_SALT) < bed.tuning.drainOdds && isInOpen(bottom, bottomHeight)) {
+        if (roll(hash, DRAIN_SALT) < bed.tuning.drainOdds && isInOpen(bottom, bottomHeight)) {
             Vertex upper = vertexAt(top, top.openPen());
             if (isOpenVertex(upper, bed)) {
                 if (isStairDrain(hash, bed)) {
@@ -308,7 +308,7 @@ enum WellShape : ubyte {
 }
 
 WellShape shapeOf(Turtle mouth, ref Bed bed) {
-    if (bed.mouth == Mouth.open && unitOf(mouth.probeHash(SitePart.vertex), WELL_SALT) < bed.tuning.squareWellOdds) {
+    if (bed.mouth == Mouth.open && roll(mouth.probeHash(SitePart.vertex), WELL_SALT) < bed.tuning.squareWellOdds) {
         return WellShape.square;
     } else {
         return WellShape.spiral;

@@ -1,12 +1,10 @@
 module plugins.game.menuscreen;
 
 import core.stdc.math : floorf;
-import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
 import client.drawing : ScreenPoint;
-import contract.sights : SightKind;
 import plugins.game.bindings : Bound, Extra, RULES_TITLES, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, choicesOf, shareOf, valueAtShare;
 import plugins.game.game : Game;
@@ -14,10 +12,9 @@ import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, PANEL, Pan
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.names : NAME_CAPACITY, shownName, spanText;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, RowButton, actOn, choiceGrid, foldRow, foldingOf, heading, labelledButtons, markOf, titled, titledAmong, window;
+import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, RowButton, actOn, choiceGrid, foldRow, foldingOf, groupedGrid, labelledButtons, markOf, titled, titledAmong, window;
 import plugins.game.worldmenu : Deleting, MOST_CHOICES, MenuStage, PickKind, SaveEntry, SaveState, Saving, Unfolded, WorldPick;
 
-immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "Landmarks", SightKind.ground: "Landscapes", SightKind.sought: "Finds"];
 immutable Setting[3] SETTINGS_SHOWN = [Setting.menuOpacity, Setting.backdropShade, Setting.renderScale];
 enum uint SLIDER_NOTCHES = 40;
 enum uint SLIDER_ROWS = 2;
@@ -218,6 +215,10 @@ const(char)[] settingText(Setting setting, float value, char[] buffer) {
         case Setting.subpixels:
         case Setting.subpixelFit:
         case Setting.blockShape:
+        case Setting.compass:
+        case Setting.roundMap:
+        case Setting.questPanel:
+        case Setting.effects:
             return choicesOf(setting)[cast(size_t) value].label;
     }
 }
@@ -282,6 +283,11 @@ void buildSettings(ref Hud hud, Box area) {
         sliderRow(hud, panel, hud.config.valueOf(setting), setting);
     }
     hud.row(panel, "A higher render scale looks sharper but lowers the frame rate.", DIM);
+    settingChoices(hud, panel, Setting.compass);
+    settingChoices(hud, panel, Setting.roundMap);
+    settingChoices(hud, panel, Setting.questPanel);
+    settingChoices(hud, panel, Setting.effects);
+    hud.row(panel, "The Body screen lists it too, with the compounds in you.", DIM);
     settingChoices(hud, panel, Setting.subpixels);
     settingChoices(hud, panel, Setting.subpixelFit);
     hud.row(panel, "Blocks are not perfect cubes. The square shape gives their shorter sides fewer pixels.", DIM);
@@ -416,23 +422,13 @@ void startGrid(ref Hud hud, ref const Game game, ref Panel panel) {
     if (game.worlds.starts.length > 0) {
         menuFold(hud, game, panel, "More starting places", Unfolded.places);
         if (isUnfolded(game, Unfolded.places)) {
-            Array!uint listed;
-            foreach (kind; 0 .. SightKind.max + 1) {
-                listed.clear();
-                foreach (index, ref start; game.worlds.starts.slice()) {
-                    if (start.kind == kind) {
-                        listed.append(cast(uint) index);
-                    }
-                }
-                if (listed.length > 0) {
-                    heading(hud, panel, START_KIND_TITLES[kind]);
-                    Choice placeAt(uint index, char[] buffer) {
-                        return startAt(listed.ptr[index] + 1, buffer);
-                    }
-                    choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &placeAt);
-                }
+            const(char)[] groupAt(uint index) {
+                return game.worlds.starts.ptr[index].group;
             }
-            listed.release();
+            Choice placeAt(uint index, char[] buffer) {
+                return startAt(index + 1, buffer);
+            }
+            groupedGrid(hud, panel, cast(uint) game.worlds.starts.length, &groupAt, &placeAt);
         }
     }
 }

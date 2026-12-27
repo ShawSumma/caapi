@@ -8,8 +8,11 @@ import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
+import base.units : Length;
 import base.vector3 : Vec3, ZERO_VECTOR, magnitude, minus;
 import common.position : Position;
+import common.worldgen.structure : SiteFrame;
+import contract.material : Material;
 import plugins.game.game : RouteWaypoint;
 
 enum SpawnCheck : ubyte {
@@ -88,11 +91,11 @@ void pullWatchHook(ref Script world, void* context) {
     watch.steps += 1;
 }
 
-void roundTrip(string name, Place far = Place.flatGround)(ref Script world) {
+void roundTrip(string name, Place far = Place.flatGround, string landing = "base:concrete")(ref Script world) {
     world.structure(name);
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
-    world.check(world.isOnGround(), "standing at the start of the round trip");
+    world.check(world.isOnGround(), "standing at the start of the round trip, %.3f over the ground plane, the next stop %.3f away and %.3f up", world.altitude().value, world.needWaypoint(1).horizontal.value, world.needWaypoint(1).rise.value);
     float start = world.altitude().value;
     PullWatch watch;
     world.onStep(StepHook(&pullWatchHook, &watch));
@@ -111,7 +114,77 @@ void roundTrip(string name, Place far = Place.flatGround)(ref Script world) {
     }
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
     const(char)[] below = walk.nameOf(world, world.targetMaterial());
-    world.check(walk.isMaterial(world, world.targetMaterial(), "base:concrete"), "ended on %.*s instead of the lower landing", cast(int) below.length, below.ptr);
+    world.check(walk.isMaterial(world, world.targetMaterial(), landing), "ended on %.*s instead of %s", cast(int) below.length, below.ptr, landing.ptr);
+}
+
+enum int SPIRAL_SQUARE = 9;
+enum int SPIRAL_BESIDE = 14;
+enum int LAND_LAYERS = 3;
+enum size_t MOST_LAND_KINDS = 8;
+
+void spiralBare(ref Script world) {
+    world.structure("stair spiral plain wild one-way");
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    SiteFrame foot = world.game.world.graph.structures.blueprint.route.ptr[0].site;
+    int top = cast(int) world.game.world.graph.structures.blueprint.route.ptr[0].spot.z - 1;
+    Maybe!Material heldAt(int x, int y, int z) {
+        Position at = walk.cellPosition(world, foot, x, y, z);
+        world.game.generateWithin(at, Length(0));
+        return walk.generatedAt(world, at);
+    }
+    Maybe!Material[MOST_LAND_KINDS] land;
+    size_t kinds = 0;
+    foreach (z; top - LAND_LAYERS .. top + 1) {
+        Maybe!Material held = heldAt(-SPIRAL_BESIDE, 0, z);
+        if (held.exists && held.value != Material.none) {
+            land[kinds] = held;
+            kinds += 1;
+        }
+    }
+    uint looked = 0;
+    uint built = 0;
+    foreach (z; top - 1 .. top + 1) {
+        foreach (y; -SPIRAL_SQUARE .. SPIRAL_SQUARE) {
+            foreach (x; -SPIRAL_SQUARE .. SPIRAL_SQUARE) {
+                Maybe!Material held = heldAt(x, y, z);
+                size_t kind = 0;
+                while (kind < kinds && held != land[kind]) {
+                    kind += 1;
+                }
+                looked += 1;
+                if (kind == kinds && held != Maybe!Material.of(Material.none)) {
+                    built += 1;
+                }
+            }
+        }
+    }
+    world.claim(Topic.structures, "An open spiral stair winds down until it meets the ground, and nothing is built under it: in its whole square the ground is the land itself.", kinds > 0 && built == 0, Measure.of("cells of ground looked at", looked), Measure.of("built", built));
+}
+
+enum size_t SPIRAL_ENDS = 6;
+
+void spiralWild(ref Script world) {
+    world.structure("stair spiral wild wild round-trip");
+    Array!Position stops;
+    foreach (ref stop; world.game.world.graph.structures.blueprint.route.slice()) {
+        stops.append(walk.columnPosition(world, stop.site, stop.spot.x, stop.spot.y, stop.spot.z));
+    }
+    size_t top = stops.length / 2;
+    size_t up = offSpiral(world, stops.slice()[SPIRAL_ENDS .. top]);
+    size_t down = offSpiral(world, stops.slice()[top + SPIRAL_ENDS .. $]);
+    const(char)[] below = walk.nameOf(world, walk.lookBelow(world));
+    world.claim(Topic.structures, "On uneven wild ground too an open spiral stair is walked up and off its head onto the risen ground, and down and off its foot onto the land.", up == top - SPIRAL_ENDS && down == stops.length - top - SPIRAL_ENDS && world.isOnGround(), Measure.of("stops up", top - SPIRAL_ENDS), Measure.of("reached going up", up), Measure.of("stops down", stops.length - top - SPIRAL_ENDS), Measure.of("reached going down", down), Measure.of("standing on", below));
+    stops.release();
+}
+
+size_t offSpiral(ref Script world, const(Position)[] stops) {
+    world.game.placeAt(stops[0], world.game.bodyExtent() + world.game.blockLength());
+    world.wait(walk.SETTLE_SECONDS);
+    size_t walked = climb.followStops(world, stops[0 .. $ - SPIRAL_ENDS]);
+    walked += climb.followPath(world, stops[$ - SPIRAL_ENDS .. $]);
+    world.wait(walk.SETTLE_SECONDS);
+    return walked;
 }
 
 enum string STRAIGHT_SCENE = "stair straight wild wild round-trip";

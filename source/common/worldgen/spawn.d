@@ -62,6 +62,7 @@ bool probeEveryChunkClear(ref Graph graph, const(ChunkSlot)[] chunks) {
         if (!params.isProvenClear()) {
             unproven += 1;
         }
+        params.release();
     }
     return unproven == 0;
 }

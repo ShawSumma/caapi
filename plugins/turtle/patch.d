@@ -2,7 +2,7 @@ module plugins.turtle.patch;
 
 import core.stdc.math : acosh, asinh, atan2, atanh, fabs, sqrt;
 import contract.site : SitePart;
-import plugins.turtle.turtle : DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, QUARTER_TURN, TIME_COLUMN, Turtle, clamped, higherOf, lorentzOf, smoothed, unitOf;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, QUARTER_TURN, TIME_COLUMN, Turtle, clamped, higherOf, lorentzOf, roll, smoothed;
 
 enum double LEAST_SLOPE = 1e-6;
 enum size_t RIGHT_COLUMN = 0;
@@ -41,7 +41,7 @@ struct Patch {
 }
 
 double signedUnit(ulong hash, ulong salt) {
-    return 2 * unitOf(hash, salt) - 1;
+    return 2 * roll(hash, salt) - 1;
 }
 
 Patch patchOf(ref const Turtle[FACE_CORNERS] corners, uint index, ulong salt) {

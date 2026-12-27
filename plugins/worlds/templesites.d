@@ -2,7 +2,7 @@ module plugins.worlds.templesites;
 
 import core.stdc.math : asinh, atan, cosh, fabs, floor, sin, sinh, sqrt, tan;
 import contract.site : SitePart;
-import plugins.turtle.turtle : DEGREES_PER_RADIAN, Depth, Found, Turtle, UPRIGHT_ELEVATION, WAYS, WAY_COUNT, Way, along, laidFlat, lowerOf, signedKleinOf, unitOf, wholeDepthOf;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Depth, Found, Turtle, UPRIGHT_ELEVATION, WAYS, WAY_COUNT, Way, along, laidFlat, lowerOf, roll, signedKleinOf, wholeDepthOf;
 import plugins.worlds.relay : Relay, rolledRelay, wayRelay;
 import plugins.worlds.templedesign : APPROACH_HEADROOM, Approach, Layout, MOST_APPROACH, STEPS, TREAD, Temple, TempleMaterials, TempleStone, layoutOf;
 import plugins.worlds.tuning : Worlds;
@@ -77,7 +77,7 @@ bool isColumnTaken(Turtle at, Turtle up) {
 }
 
 bool isTempleVertex(Turtle at, ref const Worlds worlds) {
-    if (!(unitOf(at.probeHash(SitePart.vertex), TEMPLE_SALT) < worlds.temples.odds) || !isOverRock(at)) {
+    if (!(roll(at.probeHash(SitePart.vertex), TEMPLE_SALT) < worlds.temples.odds) || !isOverRock(at)) {
         return false;
     } else {
         Turtle up = along(at, upWayOf(at));
@@ -127,7 +127,7 @@ Relay anchorRelayOf(Relay at, Anchor anchor) {
 }
 
 int frontOf(ulong vertex) {
-    if (unitOf(vertex, FACING_SALT) < 0.5) {
+    if (roll(vertex, FACING_SALT) < 0.5) {
         return -1;
     } else {
         return 1;
@@ -144,7 +144,7 @@ int handOf(Turtle anchor) {
 
 TempleStone stoneOf(ulong vertex, ref const TempleMaterials materials) {
     uint count = materials.stones.count;
-    uint index = lowerOf(cast(uint)(unitOf(vertex, STONE_SALT) * count), count - 1);
+    uint index = lowerOf(cast(uint)(roll(vertex, STONE_SALT) * count), count - 1);
     return materials.stones.items[index];
 }
 

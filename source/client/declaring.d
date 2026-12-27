@@ -3,6 +3,7 @@ module client.declaring;
 import core.stdc.math : ceil, sqrt;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
 import client.calls : ClearingCall, FootCall, PortCall, RoomCall, SowCall, TileCall;
 import client.hosting : cellLengthOf, isComplete;
 import client.plugins : FoundWorld;
@@ -12,7 +13,7 @@ import common.graph : Graph, NodeId;
 import common.look : Look, lookNamed;
 import common.worldgen.blueprint : Under;
 import common.worldgen.gravity : COLUMN_GRAVITY_REACH;
-import common.worldgen.horospheres : COLUMN_REACH_EDGES, Fill, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
+import common.worldgen.horospheres : COLUMN_REACH_EDGES, Fill, GROUND_CLEARANCE, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
 import common.worldgen.measure : ensureColumnSite;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
@@ -87,18 +88,6 @@ bool declareBuild(const(Declare)* declare, const(char)[] world, Site site) {
     } else {
         Entered entered = Entered(found.state, Choices.init);
         found.world(declare, site, &entered);
-        return true;
-    }
-}
-
-bool declareLandmark(const(Declare)* declare, uint index, Site site) {
-    StructureHost* host = &hostOf(declare);
-    if (index >= host.worlds.landmarks.count) {
-        return false;
-    } else {
-        FoundWorld landmark = host.worlds.landmarkAt(index);
-        Entered entered = Entered(landmark.state, Choices.init);
-        landmark.world(declare, site, &entered);
         return true;
     }
 }
@@ -327,6 +316,7 @@ void declareDress(const(Declare)* declare, KindTag tag, const(char)[] name) {
         hostOf(declare).refuse("names a ground dress that no plugin defines");
     } else if (kind !is null) {
         kind.dress = found;
+        kind.knownTo = GROUND_CLEARANCE + higherOf(0.0f, hostOf(declare).builder.graph.palette.dresses.ptr[found.value].highestEver());
     }
 }
 
@@ -556,7 +546,6 @@ Declare declareApi(StructureHost* host) {
         columnSite: &declareColumnSite,
         flatten: &declareFlatten,
         build: &declareBuild,
-        landmark: &declareLandmark,
         tile: &declareTile,
         tileEdges: &declareTileEdges,
         tileVertices: &declareTileVertices,

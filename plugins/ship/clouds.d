@@ -4,7 +4,7 @@ import core.stdc.math : floor;
 import contract.material : Material;
 import contract.site : Limb, SitePart;
 import plugins.turtle.patch : Aimed, Crossing, Lifter, Patch, aimedAt, eachContour, patchOf;
-import plugins.turtle.turtle : FACE_CORNERS, Turtle, between, cornersOf, mixed, strongestNear, unitOf;
+import plugins.turtle.turtle : FACE_CORNERS, Turtle, between, cornersOf, mixed, quarterHash, roll, strongestNear;
 
 enum ulong WEATHER_SALT = 0x5745_4154;
 enum ulong COVER_SALT = 0x434F_5652;
@@ -117,13 +117,13 @@ void clouds(Turtle face, Material cloud) {
     Weather weather = cast(Weather)(mixed(strongestNear(face), WEATHER_SALT) % (Weather.max + 1));
     foreach (index; 0 .. FACE_CORNERS) {
         Lifter lifter = Lifter.over(corners[index]);
-        ulong spot = own ^ corners[index].probeHash(SitePart.vertex);
+        ulong spot = quarterHash(corners[index]);
         Patch cover = patchOf(corners, index, COVER_SALT);
         Patch swell = patchOf(corners, index, PUFF_SALT);
         lowClouds(lifter, weather, cover, swell, spot, cells, cloud);
         streaks(lifter, patchOf(corners, index, STREAK_SALT), patchOf(corners, index, STREAK_REACH_SALT), cells, cloud);
     }
-    if (weather == Weather.storm && unitOf(own, STORM_SALT) < STORM_ODDS) {
+    if (weather == Weather.storm && roll(own, STORM_SALT) < STORM_ODDS) {
         stormHead(Lifter.over(corners[0]), cells, own, cloud);
     }
 }
@@ -135,7 +135,7 @@ void lowClouds(ref const Lifter lifter, Weather weather, ref const Patch cover, 
             double x = (column + 0.5) * step;
             double y = (row + 0.5) * step;
             ulong here = mixed(spot, PUFF_SALT + column * ALONG_QUARTER + row);
-            double rolled = unitOf(here, COVER_SALT);
+            double rolled = roll(here, COVER_SALT);
             Puff puff = puffOf(weather, cover.atCell(x, y, cells), rolled, swell.atCell(x, y, cells));
             if (puff.radius > 0) {
                 final switch (puff.bottom) {
@@ -147,7 +147,7 @@ void lowClouds(ref const Lifter lifter, Weather weather, ref const Patch cover, 
                         break;
                 }
             }
-            if (unitOf(here, FLECK_SALT) < FLECKS) {
+            if (roll(here, FLECK_SALT) < FLECKS) {
                 double radius = between(here, FLECK_SALT + 1, 3, 6);
                 lifter.lifted(x, y, FLECK_LAYER + puff.lift).dome(cloud, radius, radius / 2, Limb.filled);
             }
@@ -169,8 +169,8 @@ void streaks(ref const Lifter lifter, Patch line, Patch reach, int cells, Materi
 
 void stormHead(Lifter lifter, int cells, ulong own, Material cloud) {
     foreach (step; 0 .. STORM_STEPS) {
-        double radius = STORM_WIDE - STORM_NARROWS * step + 3 * unitOf(own, STORM_SALT + 2 + step);
-        double aside = 2 * unitOf(own, STORM_SALT + 9 + step);
+        double radius = STORM_WIDE - STORM_NARROWS * step + 3 * roll(own, STORM_SALT + 2 + step);
+        double aside = 2 * roll(own, STORM_SALT + 9 + step);
         lifter.lifted(cells - aside, cells, STORM_FOOT + STORM_STEP * step).limbFilled(cloud, 0, radius, radius);
     }
     lifter.lifted(cells, cells, STORM_FOOT + STORM_STEP * STORM_STEPS).dome(cloud, ANVIL_WIDE, ANVIL_TALL, Limb.filled);

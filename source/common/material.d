@@ -40,6 +40,7 @@ kind material {
     noise: optional -> noise "the way it varies, soft clouds of every size if left out"
     see-through: flag "light passes it, and what is behind it is drawn"
     hazy: flag "it is see-through as a mist: part of what is behind it shows through it and the rest takes its color"
+    leafy: flag "it is see-through as a mass of leaves: there are holes between them, and what is behind shows through the holes"
     clear: flag "it is see-through as water: light crosses it and is absorbed along the way, and its surface reflects"
     transmits: color light "for a clear material, the share of each colour of light left after crossing one block of it"
     refraction: number 1.. = 1 "for a clear material, its refractive index, which sets how much its surface reflects"
@@ -148,6 +149,7 @@ struct Materials {
     Array!Family families;
     MaterialSet seeThrough;
     MaterialSet hazy;
+    MaterialSet leafy;
     MaterialSet clear;
     Array!Material clearList;
     Array!(float[3]) blockTransmits;
@@ -307,8 +309,9 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     }
     made.nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
     made.familyOfMaterial.append(MaybeIndex!uint.init);
-    made.seeThrough = made.seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");
+    made.seeThrough = made.seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "leafy").withTrait(graph, at, material, "clear");
     made.hazy = made.hazy.withTrait(graph, at, material, "hazy");
+    made.leafy = made.leafy.withTrait(graph, at, material, "leafy");
     made.clear = made.clear.withTrait(graph, at, material, "clear");
     made.blockTransmits.append(transmitsOf(graph, at));
     made.refractions.append(cast(float) graph.number(at, "refraction"));

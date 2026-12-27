@@ -1,0 +1,41 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch what the build of this commit made
+        run: |
+          run=$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          if [ -z "$run" ]; then
+            echo "::error::No finished, passing run of build.yml for $GITHUB_SHA. Wait for it, then run this again."
+            exit 1
+          fi
+          gh run download "$run" --dir download --name wiki --name caapi-web --name caapi-linux-x86_64 --name caapi-windows-x86_64 --name caapi-macos-arm64
+      - name: Put the wiki in each download and draft the release
+        run: |
+          version=$(sed -n 's/^Written by .*(caapi \([0-9.]*\)).*/\1/p' download/wiki/wiki.md)
+          if [ -z "$version" ]; then
+            echo "::error::wiki.md does not say which version it was written by."
+            exit 1
+          fi
+          mkdir release
+          for system in linux-x86_64 macos-arm64; do
+            gunzip "download/caapi-$system/caapi-$system.tar.gz"
+            tar -rf "download/caapi-$system/caapi-$system.tar" -C download/wiki wiki.md
+            gzip -c "download/caapi-$system/caapi-$system.tar" > "release/caapi-$version-$system.tar.gz"
+          done
+          cp download/wiki/wiki.md download/caapi-windows-x86_64/
+          (cd download/caapi-windows-x86_64 && zip -qr "$GITHUB_WORKSPACE/release/caapi-$version-windows-x86_64.zip" .)
+          cp download/caapi-web/caapi.html "release/caapi-$version.html"
+          gh release create "v$version" release/* --draft --target "$GITHUB_SHA" --title "caapi $version" --generate-notes

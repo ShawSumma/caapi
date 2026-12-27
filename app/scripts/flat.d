@@ -419,6 +419,7 @@ void flatSpare(ref Script world) {
     world.claim(Topic.crafting, "Cancelling a craft whose spare parts later ones were waiting for queues those parts again, and the later crafts are made.", left == SPOOLS_QUEUED - 1 + 2 && world.game.crafts.length == 0 && after == (SPOOLS_QUEUED - 1) * yield && world.game.inventory.countOf(wood) == SPOOLS_QUEUED - 1, Measure.of("steps after cancelling", left), Measure.of("spools made", after), Measure.of("wood left", world.game.inventory.countOf(wood)));
     world.game.inventory = Inventory.init;
     world.game.inventory.slots[0] = Stack(world.game.named("ship:kick-frame"), 1);
+    world.game.inventory.slots[1] = Stack(world.game.named("base:carpet"), 3);
     world.check(world.game.craft(world.game.recipeNamed("ship:strap-glider")), "could not queue a glider from a kick-frame");
     world.wait(secondsOf(world, "ship:strap-glider") + MINING_SLACK_SECONDS);
     world.claim(Topic.crafting, "A thing that can be worn is still an ingredient: a kick-frame in the pack is made into a glider.", world.game.crafts.length == 0 && world.game.inventory.countOf(world.game.named("game:glider")) == 1, Measure.of("steps left", world.game.crafts.length));
@@ -498,6 +499,7 @@ void flatEquipment(ref Script world) {
     world.game.carried = Stack.init;
     world.game.store(Stack(world.game.named("ship:kick-frame"), 1));
     world.claim(Topic.movement, "A kick-frame by itself, equipped, gives the push off walls and not the glide.", world.game.kickOf(world.game.inventory) == Kick.able && !world.game.canGlide());
+    world.game.store(Stack(world.game.named("base:carpet"), 3));
     world.claim(Topic.crafting, "What is equipped is never spent as an ingredient.", !world.game.canQueue(world.game.recipeNamed("ship:strap-glider")));
 }
 

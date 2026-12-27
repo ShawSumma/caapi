@@ -10,8 +10,8 @@ import app.scripts.structure_caves : LEAST_TREAD_TURN, MOST_TREAD_TURN, turnBetw
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
 import app.trunks : CENSUS_TRUNKS, CLIMB_SETTLE_SECONDS, Climbed, LEAST_STAIR_ROWS, Row, TREAD_STAND, Trunk, TrunkClimb, WELL, climbTrunk, findTrunks, isOnTrunk, isRing, isWell;
-import app.voidregions : BUILT_OF, RegionRule, RegionTally, Regioned, builtShareAt, printRegions, tallyRegions;
-import app.voidsites : BoulderMaterials, SEED_EDGES, Sample, heightOf, sampleVoid, seedUnderSpawn;
+import app.voidregions : BUILT_OF, LATTICE_MOD, MOST_PLACE_SAMPLES, RegionRule, RegionTally, Regioned, Sought, builtShareAt, kindNameOf, placeOfKind, printRegions, tallyRegions;
+import app.voidsites : BoulderMaterials, Sample, heightOf, sampleVoid, seedUnderSpawn;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
@@ -34,6 +34,7 @@ import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
 import plugins.lattice.regions : REGION_REACH;
+import plugins.lattice.weave : MOST_STAIR_TILT;
 import plugins.turtle.turtle : TRUNK_EDGES;
 
 enum size_t DEFAULT_VOID_SAMPLES = 300;
@@ -493,10 +494,9 @@ size_t piecesIn(ref const Window window) {
     return pieces;
 }
 
-void census(ref Script world, ref const Kinds kinds, ref Tally tally, size_t most, size_t trunks) {
+void census(ref Script world, ref const Kinds kinds, ref Tally tally, Maybe!SiteFrame seed, size_t most, size_t trunks) {
     Graph* graph = &world.game.world.graph;
-    Maybe!SiteFrame seed = seedUnderSpawn(*graph);
-    world.check(seed.exists, "no vertex %d edges under a ground vertex near spawn lies in the open void", SEED_EDGES);
+    world.check(seed.exists, "no such place lies in the open void under spawn");
     if (seed.exists) {
         Array!Sample samples;
         sampleVoid(*graph, seed.value, most, samples);
@@ -613,21 +613,76 @@ void census(ref Script world, ref const Kinds kinds, ref Tally tally, size_t mos
 }
 
 enum size_t TESTED_SAMPLES = 160;
+enum string GIRDERS_REGION = "lattice:works";
 enum size_t MOST_GAPPED_SHARE = 10;
 enum double LEAST_BUILT_CONTRAST = 0.1;
 enum size_t FAR_RING = 3;
 static assert(FAR_RING <= REGION_REACH);
 
+enum size_t STAIR_PLACES = 60;
+enum string CORE_SETTING = "region-core";
+immutable string[2] STAIR_REGIONS = [GIRDERS_REGION, "lattice:gardens"];
+
+struct StairTally {
+    size_t places;
+    size_t walked;
+    size_t landed;
+}
+
+bool isInStairRegion(ref const RegionRule rule, Regioned region) {
+    const(char)[] name = kindNameOf(&rule.api, region.kind, rule.weights.kinds.count);
+    return region.distance <= rule.api.setting(&rule.api, LATTICE_MOD, CORE_SETTING) && (name == STAIR_REGIONS[0] || name == STAIR_REGIONS[1]);
+}
+
+StairTally walkStairs(ref Script world, ref const Kinds kinds) {
+    Graph* graph = &world.game.world.graph;
+    Maybe!SiteFrame seed = seedUnderSpawn(*graph);
+    world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
+    StairTally tally;
+    if (seed.exists) {
+        Array!Sample samples;
+        sampleVoid(*graph, seed.value, MOST_PLACE_SAMPLES, samples);
+        RegionRule rule = RegionRule.make(world.game.loaded);
+        Window window;
+        size_t index = 0;
+        while (index < samples.length && tally.places < STAIR_PLACES) {
+            Sample sample = samples.ptr[index];
+            index += 1;
+            if (leanBelow(*graph, sample.up) <= MOST_STAIR_TILT && isInStairRegion(rule, rule.regionOf(*graph, sample.at, sample.vertex))) {
+                tally.places += 1;
+                readWindow(world, sample.up, window);
+                if (isStairBetween(window, kinds, -STAIR_ROWS - 1, -2)) {
+                    final switch (climbOnto(world, window, kinds, sample.up)) {
+                        case Climbed.untried:
+                            break;
+                        case Climbed.landed:
+                            tally.walked += 1;
+                            tally.landed += 1;
+                            break;
+                        case Climbed.stuck:
+                            tally.walked += 1;
+                            break;
+                    }
+                }
+            }
+        }
+        rule.release();
+        samples.release();
+    }
+    return tally;
+}
+
 void voidStairs(ref Script world) {
     world.defaultWorld();
     Kinds kinds = Kinds.named(world.game);
+    StairTally stairs = walkStairs(world, kinds);
+    world.claim(Topic.structures, "Most pole stairs in the void under the default world can be climbed: where an upright pole runs through the thick of the girders and hanging gardens nearest spawn, a body set on a stair's lowest tread near a vertex and walked up it tread by tread steps off onto the floor at the vertex.", stairs.walked > 0 && stairs.landed * 2 > stairs.walked, Measure.of("upright edges looked at", stairs.places), Measure.of("stairs walked", stairs.walked), Measure.of("reached the floor", stairs.landed));
     Tally tally;
-    census(world, kinds, tally, TESTED_SAMPLES, 0);
-    world.claim(Topic.structures, "Most pole stairs in the void under the default world can be climbed: a body set on a stair's lowest tread near a vertex and walked up it tread by tread steps off onto the floor at the vertex.", tally.climbed > 0 && tally.landed * 2 > tally.climbed, Measure.of("vertices sampled", tally.sampled), Measure.of("stairs walked", tally.climbed), Measure.of("reached the floor", tally.landed), Measure.of("stairs ending under a floor", tally.vertices[Kind.cappedStair]));
+    census(world, kinds, tally, placeOfKind(world.game.world.graph, world.game.loaded, GIRDERS_REGION, Sought.border), TESTED_SAMPLES, 0);
     world.claim(Topic.structures, "A floor laid at a vertex of the void's lattice is whole: fewer than one in ten has open cells between its floor cells.", tally.floors > 0 && tally.vertices[Kind.slabGap] * MOST_GAPPED_SHARE < tally.floors, Measure.of("floors", tally.floors), Measure.of("floors with gaps", tally.vertices[Kind.slabGap]), Measure.of("open cells between floor cells", tally.cells[Kind.slabGap]));
     double near = builtShareAt(tally.regions, 1);
     double far = builtShareAt(tally.regions, FAR_RING);
-    world.claim(Topic.structures, "The void under the default world is made of places, each built of its own things: around the vertices nearest the open void under spawn, what is built one edge apart is more alike than what is built three edges apart.", tally.regions.builtPairs[1] > 0 && tally.regions.builtPairs[FAR_RING] > 0 && near > far + LEAST_BUILT_CONTRAST, Measure.of("share of materials held in common one edge apart", near), Measure.of("three edges apart", far), Measure.of("pairs one edge apart", tally.regions.builtPairs[1]), Measure.of("pairs three edges apart", tally.regions.builtPairs[FAR_RING]));
+    world.claim(Topic.structures, "The void under the default world is made of places, each built of its own things: around the edge of the girders nearest spawn, what is built one edge apart is more alike than what is built three edges apart.", tally.regions.builtPairs[1] > 0 && tally.regions.builtPairs[FAR_RING] > 0 && near > far + LEAST_BUILT_CONTRAST, Measure.of("share of materials held in common one edge apart", near), Measure.of("three edges apart", far), Measure.of("pairs one edge apart", tally.regions.builtPairs[1]), Measure.of("pairs three edges apart", tally.regions.builtPairs[FAR_RING]));
     tally.release();
 }
 
@@ -707,7 +762,7 @@ ExitStatus printVoidCensus(FILE* output, Worlds* worlds, Worldgen worldgen, Mayb
         Script script = Script.make(&game, stderr, &ledger);
         Kinds kinds = Kinds.named(game);
         Tally tally;
-        census(script, kinds, tally, most, CENSUS_TRUNKS);
+        census(script, kinds, tally, seedUnderSpawn(game.world.graph), most, CENSUS_TRUNKS);
         if (script.isFailed) {
             fprintf(output, "void-census: %s\n", script.failure.ptr);
         } else {

@@ -26,6 +26,7 @@ import plugins.game.hud : LINE_CAPACITY;
 enum string CITY_AREA = "grounds:city-area";
 enum string SUBWAY_AREA = "blocks:subway-area";
 enum string STATION_AREA = "blocks:station-area";
+enum string PARK_AREA = "blocks:park-area";
 enum float STAND_OVER = 1.5f;
 enum float PLATFORM_Z = 8.5f;
 enum int TRACK_Z = 10;
@@ -228,6 +229,7 @@ struct BuildingTally {
     uint named;
     uint open;
     uint plain;
+    uint park;
     Maybe!Position first;
     AreaPath otherwise;
     uint otherwiseAt;
@@ -280,8 +282,11 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
         }
     } else if (isUnderSky(world, column, cell)) {
         tally.open += 1;
-        if (pathAt(world, standing) == pathOf(world.game, CITY_AREA)) {
+        AreaPath here = pathAt(world, standing);
+        if (here == pathOf(world.game, CITY_AREA)) {
             tally.plain += 1;
+        } else if (here == pathOf(world.game, CITY_AREA, PARK_AREA)) {
+            tally.park += 1;
         }
     }
 }
@@ -326,7 +331,7 @@ void cityBuildings(ref Script world) {
     }
     grounds.release();
     char[LINE_CAPACITY] otherwise;
-    world.claim(Topic.navigation, "The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone.", tally.rooms > 0 && tally.named == tally.rooms && tally.open > 0 && tally.plain == tally.open, Measure.of("standing in a room", tally.rooms), Measure.of("named by a building's use", tally.named), Measure.of("first room named otherwise", tally.otherwiseAt), Measure.of("as", shown(world.game, tally.otherwise, otherwise[])), Measure.of("standing under open sky", tally.open), Measure.of("named the city alone", tally.plain));
+    world.claim(Topic.navigation, "The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone, or the city park it stands in.", tally.rooms > 0 && tally.named == tally.rooms && tally.plain > 0 && tally.plain + tally.park == tally.open, Measure.of("standing in a room", tally.rooms), Measure.of("named by a building's use", tally.named), Measure.of("first room named otherwise", tally.otherwiseAt), Measure.of("as", shown(world.game, tally.otherwise, otherwise[])), Measure.of("standing under open sky", tally.open), Measure.of("named the city alone", tally.plain), Measure.of("named a city park", tally.park));
     if (tally.first.exists) {
         Cost cost = costAt(world, tally.first.value);
         world.claim(Topic.navigation, "Telling which building the body is in costs a few microseconds a call once the plan of the lots around it is known: in the first building room found by the city's start, the least of five rounds of forty calls.", cost.place < CHECK_MICROSECONDS, Measure.of("microseconds a call", cost.place), Measure.of("places deep", cost.depth));

@@ -28,7 +28,6 @@ enum uint EDGE_FACES = 4;
 enum uint QUARTERS = 4;
 enum int PORT = 4;
 enum ulong MIX = TAG_MIX;
-enum uint MIX_SHIFT = 24;
 enum uint UNIT_STEPS = 1 << 24;
 enum uint UNIT_SHIFT = 40;
 enum uint FOLD_SHIFT = 31;
@@ -46,14 +45,6 @@ enum double UPRIGHT_ELEVATION = 89;
 enum int TREAD_DEPTH = 2;
 
 ulong mixed()(ulong hash, ulong salt) {
-    return ((hash ^ salt) * MIX) >> MIX_SHIFT;
-}
-
-double roll()(ulong hash, ulong salt) {
-    return (mixed(hash, salt) % PERCENT) / cast(double) PERCENT;
-}
-
-pragma(inline, true) ulong hashed(ulong hash, ulong salt) {
     ulong value = (hash ^ salt) * MIX;
     value ^= value >> FOLD_SHIFT;
     value *= MIX;
@@ -61,12 +52,12 @@ pragma(inline, true) ulong hashed(ulong hash, ulong salt) {
     return value;
 }
 
-pragma(inline, true) double unitOf(ulong hash, ulong salt) {
-    return (hashed(hash, salt) >> UNIT_SHIFT) / cast(double) UNIT_STEPS;
+double roll()(ulong hash, ulong salt) {
+    return (mixed(hash, salt) >> UNIT_SHIFT) / cast(double) UNIT_STEPS;
 }
 
 double between()(ulong hash, ulong salt, double low, double high) {
-    return low + (high - low) * unitOf(hash, salt);
+    return low + (high - low) * roll(hash, salt);
 }
 
 enum Found : ubyte {
@@ -409,6 +400,10 @@ Turtle[FACE_CORNERS] cornersOf(Turtle face) {
         corner = corner.forward(1).right();
     }
     return corners;
+}
+
+ulong quarterHash(Turtle corner) {
+    return mixed(corner.probeHash(SitePart.vertex), corner.probeHash(SitePart.face));
 }
 
 ulong strongestAround(Turtle face) {
@@ -1181,7 +1176,11 @@ Drawing besideDoor(Turtle door, ref const Doorstep step, int away) {
 }
 
 int riseBeside(Turtle door, ref const Doorstep step, int away) {
-    return step.raised - cast(int) floor(besideDoor(door, step, away).overLand() + 0.5);
+    return riseUnder(step, besideDoor(door, step, away));
+}
+
+int riseUnder(ref const Doorstep step, Drawing pen) {
+    return step.raised - cast(int) floor(pen.overLand() + 0.5);
 }
 
 int apart(int one, int other) {

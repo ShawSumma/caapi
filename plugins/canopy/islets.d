@@ -6,7 +6,7 @@ import contract.trees : grownTree;
 import plugins.canopy.houses : building;
 import plugins.canopy.plan : Islet, Materials, PLATEAU_SHARE, Use, cellOf, heightOf, isBuilt, raised, stretchAt;
 import plugins.tree.tree : Painter;
-import plugins.turtle.turtle : Drawing, FULL_TURN, HALF_TURN, QUARTER_TURN, Rows, Turtle, at, between, discRows, lowerOf, mixed, unitOf;
+import plugins.turtle.turtle : Drawing, FULL_TURN, HALF_TURN, QUARTER_TURN, Rows, Turtle, at, between, discRows, lowerOf, mixed, roll;
 
 enum uint LOBES = 5;
 enum double LOBE_AWAY = 0.55;
@@ -107,7 +107,7 @@ void planted(Ground ground, ref const Islet islet, uint count, double nearest, r
     foreach (index; 0 .. count) {
         ulong own = mixed(islet.hash, PLANT_SALT + index);
         ulong chosen = kind;
-        if (unitOf(own, SPECIES_SALT) < ANOTHER_KIND) {
+        if (roll(own, SPECIES_SALT) < ANOTHER_KIND) {
             chosen = own;
         }
         double turn = between(own, PLANT_SALT, 0, FULL_TURN);
@@ -125,7 +125,7 @@ void trees(Ground ground, ref const Islet islet, uint count, ref const Materials
             away = 0;
         }
         ulong chosen = species;
-        if (unitOf(islet.hash, SPECIES_SALT + index) < ANOTHER_KIND) {
+        if (roll(islet.hash, SPECIES_SALT + index) < ANOTHER_KIND) {
             chosen = species + 1;
         }
         grownTree(Painter(ground.over(turn, away)), materials.trees.items[chosen % materials.trees.count]);

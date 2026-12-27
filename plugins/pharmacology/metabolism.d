@@ -4,7 +4,7 @@ import core.stdc.math : expf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Rate, Ratio, Time;
-import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Species;
+import plugins.pharmacology.kinetics : Body, Species;
 import plugins.pharmacology.molecule : Fragment, GRID_SIDE, GridPoint, Molecule, Property, ROTATION_COUNT, cellOf, fragmentAt, isConjugated, propertyBit, rotated;
 import plugins.pharmacology.tape : DECREASE_BYTE, FLAG_CELL, INCREASE_BYTE, LOOP_BYTE, LOOP_END_BYTE, Program, RIGHT_BYTE, reworkedBy;
 
@@ -174,29 +174,32 @@ struct ProductCache {
 
 void metabolize(ref Body body, const(Enzyme)[] enzymes, ref ProductCache cache, Time step) {
     uint existing = body.count;
+    Array!(Maybe!Molecule) products;
     foreach (ref enzyme; enzymes) {
-        Maybe!Molecule[MOST_SPECIES] products;
+        products.clear();
         Ratio gutLoad = Ratio(0);
         Ratio bloodLoad = Ratio(0);
-        foreach (index; 0 .. existing) {
-            products[index] = cache.productOf(enzyme, body.species[index].molecule);
-            if (products[index].exists) {
-                gutLoad = gutLoad + body.species[index].gut;
-                bloodLoad = bloodLoad + body.species[index].blood;
+        foreach (ref held; body.species.slice()[0 .. existing]) {
+            products.append(cache.productOf(enzyme, held.molecule));
+            if (products.ptr[products.length - 1].exists) {
+                gutLoad = gutLoad + held.gut;
+                bloodLoad = bloodLoad + held.blood;
             }
         }
         float inGut = convertedOver(GUT_ENZYME_RATE, gutLoad, step);
         float inBlood = convertedOver(BLOOD_ENZYME_RATE, bloodLoad, step);
-        foreach (index; 0 .. existing) {
-            if (products[index].exists && body.hasRoomFor(products[index].value)) {
-                Ratio gut = body.species[index].gut * inGut;
-                Ratio blood = body.species[index].blood * inBlood;
-                body.species[index].gut = body.species[index].gut - gut;
-                body.species[index].blood = body.species[index].blood - blood;
-                Species* made = body.speciesFor(products[index].value);
+        foreach (index, ref product; products.slice()) {
+            if (product.exists) {
+                Species* held = &body.species.ptr[index];
+                Ratio gut = held.gut * inGut;
+                Ratio blood = held.blood * inBlood;
+                held.gut = held.gut - gut;
+                held.blood = held.blood - blood;
+                Species* made = body.speciesFor(product.value);
                 made.gut = made.gut + gut;
                 made.blood = made.blood + blood;
             }
         }
     }
+    products.release();
 }

@@ -17,6 +17,7 @@ const uint FINISHES_FROM = 256u;
 const uint LIT_PLANES = 64u;
 const uint LIT_PER_CHUNK = 8u;
 const uint LIT_NONE = 255u;
+const uint STAR_FRAMES = 8u;
 
 BOUND(0, 0) uniform Common {
     mat4 seeing;
@@ -105,6 +106,11 @@ BOUND(0, 0) uniform Common {
     vec4 land_bands[8];
     vec4 land_deeps[8];
     vec4 land_deep_bands[8];
+    vec4 land_vapors[8];
+    vec4 land_reaches[8];
+    mat4 star_frames[STAR_FRAMES];
+    vec4 star_shares[2];
+    uvec4 star_seeds[2];
     uvec4 land_waters[2];
     uint land_mapped;
     uint land_map_rings;

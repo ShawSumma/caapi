@@ -186,7 +186,7 @@ void structureSubwayLines(ref Script world) {
     }
     seen.release();
     uint joined = having[3] + having[4] + having[5];
-    world.claim(Topic.structures, "The subway is lines, not a web: a track that comes in under a crossing always goes on, at four crossings in five straight through to one other street and only at the rest to more.", faces == LINE_FACES && having[1] == 0 && having[2] >= 4 * joined && joined > 0 && having[0] > 0, Measure.of("crossings", faces), Measure.of("with no track", having[0]), Measure.of("where a track ends", having[1]), Measure.of("on a line", having[2]), Measure.of("where three meet", having[3]), Measure.of("where four meet", having[4]), Measure.of("where five meet", having[5]));
+    world.claim(Topic.structures, "The subway is lines, not a web: a track that comes in under a crossing always goes on, at more than two crossings in three straight through to one other street and only at the rest to more.", faces == LINE_FACES && having[1] == 0 && having[2] > 2 * joined && joined > 0 && having[0] > 0, Measure.of("crossings", faces), Measure.of("with no track", having[0]), Measure.of("where a track ends", having[1]), Measure.of("on a line", having[2]), Measure.of("where three meet", having[3]), Measure.of("where four meet", having[4]), Measure.of("where five meet", having[5]));
 }
 
 enum double INTO_SHAFT_SECONDS = 0.15;

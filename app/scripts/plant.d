@@ -4,10 +4,13 @@ import app.script : Script, degrees, materialNamed, named;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.moon : MOON_SOUNDING_HIGH, MoonWalker, ontoMoon, walkMoon;
 import app.scripts.tests : AHEAD_DEGREES, AIR_ASIDE_OF_TRUNK, AIR_STRIDES, GROUND_BRED, SHIP_HEAVY, SHIP_LIGHT, toldSince;
+import base.maybe : Maybe;
 import base.numbers : higherOf, isNan;
 import base.splitmix : SplitMix;
 import base.units : Length, Time;
+import client.world : Placement;
 import common.character.controller : MovementMode;
+import common.node : ChunkSlot;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.palette : dressNamed;
@@ -50,13 +53,40 @@ uint grownYield(ref Script world, Item crop, Heft bred) {
     return gathered;
 }
 
+enum uint MOST_PLANTING_PLACES = 24;
+enum uint PLANTING_STRIDES = 32;
+enum double PLANTING_APART = 1;
+
+bool isPlantingPlace(ref Script world) {
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.step();
+    Maybe!Placement target = world.game.world.placementTarget();
+    bool free = world.isOnGround() && target.exists && !world.game.isBodyOverlapping(ChunkSlot(world.game.world.graph.slotOf(target.value.chunk.node).value, target.value.chunk.corner), target.value);
+    world.look(degrees(0), degrees(-AHEAD_DEGREES));
+    return free;
+}
+
+void landOn(ref Script world, ref MoonWalker walker) {
+    world.game.placeAt(walker.at, Length(MOON_SOUNDING_HIGH * world.game.blockLength().value));
+    world.mode(MovementMode.walk);
+    world.wait(FIT_LANDING_SECONDS);
+}
+
+void standWherePlantsFit(ref Script world, ref MoonWalker walker) {
+    walkMoon(world, walker, AIR_ASIDE_OF_TRUNK, AIR_STRIDES);
+    landOn(world, walker);
+    uint places = 1;
+    while (places < MOST_PLANTING_PLACES && !isPlantingPlace(world)) {
+        walkMoon(world, walker, PLANTING_APART, PLANTING_STRIDES);
+        landOn(world, walker);
+        places += 1;
+    }
+}
+
 void plantWeight(ref Script world) {
     MoonWalker walker = ontoMoon(world, SHIP_HEAVY);
     if (!world.isFailed) {
-        walkMoon(world, walker, AIR_ASIDE_OF_TRUNK, AIR_STRIDES);
-        world.game.placeAt(walker.at, Length(MOON_SOUNDING_HIGH * world.game.blockLength().value));
-        world.mode(MovementMode.walk);
-        world.wait(FIT_LANDING_SECONDS);
+        standWherePlantsFit(world, walker);
         float weight = world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength;
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
         string best = FIT_CROPS[0];
@@ -83,10 +113,7 @@ enum float OFF_WEIGHT = 0.2f;
 void plantOchreWeight(ref Script world) {
     MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
     if (!world.isFailed) {
-        walkMoon(world, walker, AIR_ASIDE_OF_TRUNK, AIR_STRIDES);
-        world.game.placeAt(walker.at, Length(MOON_SOUNDING_HIGH * world.game.blockLength().value));
-        world.mode(MovementMode.walk);
-        world.wait(FIT_LANDING_SECONDS);
+        standWherePlantsFit(world, walker);
         float weight = world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength;
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
         string best = FIT_CROPS[0];
@@ -152,10 +179,10 @@ void plantEat(ref Script world) {
         float eaten = 0;
         uint matched = 0;
         foreach (held; 0 .. body.count) {
-            float amount = body.species[held].gut.value + body.species[held].blood.value;
+            float amount = body.species.ptr[held].gut.value + body.species.ptr[held].blood.value;
             eaten += amount;
             foreach (index; 0 .. made.count) {
-                if (body.species[held].molecule == made.molecules[index] && fabs(amount - PLANT_DOSE.value * made.shares[index]) < EATEN_TOLERANCE) {
+                if (body.species.ptr[held].molecule == made.molecules[index] && fabs(amount - PLANT_DOSE.value * made.shares[index]) < EATEN_TOLERANCE) {
                     matched += 1;
                 }
             }
@@ -209,10 +236,10 @@ void plantCollector(ref Script world) {
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
         AirMix air = airOf(world.game.loaded.palette, world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette));
         float expected = air.fractions[0].value * COLLECTION_RATE.value * cast(float) COLLECTING_SECONDS;
-        float held = body.species[0].lung.value + body.species[0].blood.value;
+        float held = body.species.ptr[0].lung.value + body.species.ptr[0].blood.value;
         world.link(Topic.air, Topic.body, "A collector gathers a gas at its level in the local air times the collection rate, and breathing it in puts that much into the body.", fabs(held - expected) < COLLECTED_TOLERANCE + expected * 0.05f, Measure.of("seconds collecting", COLLECTING_SECONDS), Measure.of("first gas breathed in", held), Measure.of("predicted", expected));
         world.game.breatheMachine();
-        float again = body.species[0].lung.value + body.species[0].blood.value;
+        float again = body.species.ptr[0].lung.value + body.species.ptr[0].blood.value;
         world.check(fabs(again - held) < COLLECTED_TOLERANCE, "collecting again at once added %.4f", again - held);
     }
 }

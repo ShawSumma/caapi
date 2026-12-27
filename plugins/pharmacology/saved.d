@@ -8,7 +8,7 @@ import plugins.crafting.crafting : Step, Taken;
 import plugins.crafting.inventory : Stack;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
 import plugins.game.game : Game;
-import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
+import plugins.game.save : Reader, Remap, Section, Writer, putName, takeAll, takeName;
 import plugins.pharmacology.compounds : SYNTHESIS, assayAll;
 import plugins.pharmacology.drips : Drip;
 import plugins.pharmacology.genome : Genome;
@@ -35,7 +35,9 @@ void write(ref const Game game, ref Writer writer) {
     writer.put(count);
     writer.putAll(own.compounds.slice());
     writer.put(own.organism.genome);
-    writer.put(own.organism.body);
+    uint inBody = own.organism.body.count;
+    writer.put(inBody);
+    writer.putAll(own.organism.body.species.slice());
     writer.put(own.organism.signaling);
     writer.put(own.organism.harm);
     writer.put(own.organism.hydrated);
@@ -88,7 +90,8 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     Ratio harm;
     Time hydrated;
     uint receptors;
-    if (whole && reader.take(genome) && reader.take(body) && reader.take(signaling) && reader.take(harm) && reader.take(hydrated) && reader.take(receptors)) {
+    uint inBody;
+    if (whole && reader.take(genome) && reader.take(inBody) && reader.takeAll(inBody, body.species) && reader.take(signaling) && reader.take(harm) && reader.take(hydrated) && reader.take(receptors)) {
         own.organism.release();
         own.organism = Organism.make(genome, game.pharmacy.starter.vital);
         own.organism.body = body;
@@ -111,6 +114,8 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             own.catalog.molecule = desk;
             readLasting(*own, reader);
         }
+    } else {
+        body.release();
     }
     held.release();
 }

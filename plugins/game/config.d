@@ -36,6 +36,15 @@ enum Setting : ubyte {
     subpixels,
     subpixelFit,
     blockShape,
+    compass,
+    roundMap,
+    questPanel,
+    effects,
+}
+
+enum Showing : ubyte {
+    hidden,
+    shown,
 }
 
 struct SettingChoice {
@@ -53,6 +62,10 @@ immutable SettingChoice[BlockShape.max + 1] SHAPE_CHOICES = [
     BlockShape.evenVolume: SettingChoice("Even volume", "volume"),
     BlockShape.evenEdges: SettingChoice("Even edges", "edges"),
 ];
+immutable SettingChoice[Showing.max + 1] SHOWING_CHOICES = [
+    Showing.hidden: SettingChoice("Off", "off"),
+    Showing.shown: SettingChoice("On", "on"),
+];
 
 const(SettingChoice)[] choicesOf(Setting setting) {
     final switch (setting) {
@@ -67,6 +80,11 @@ const(SettingChoice)[] choicesOf(Setting setting) {
             return FIT_CHOICES[];
         case Setting.blockShape:
             return SHAPE_CHOICES[];
+        case Setting.compass:
+        case Setting.roundMap:
+        case Setting.questPanel:
+        case Setting.effects:
+            return SHOWING_CHOICES[];
     }
 }
 
@@ -99,6 +117,10 @@ immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
     Setting.subpixels: SettingRange("texture_pixels", "Texture pixels along a block", 0, SUBPIXEL_CHOICES.length - 1, SettingScale.linear),
     Setting.subpixelFit: SettingRange("texture_pixel_shape", "Texture pixel shape", 0, FIT_CHOICES.length - 1, SettingScale.linear),
     Setting.blockShape: SettingRange("block_shape", "Block shape in new worlds", 0, SHAPE_CHOICES.length - 1, SettingScale.linear),
+    Setting.compass: SettingRange("compass", "Compass at the bottom right", 0, SHOWING_CHOICES.length - 1, SettingScale.linear),
+    Setting.roundMap: SettingRange("round_map", "Round map at the top right", 0, SHOWING_CHOICES.length - 1, SettingScale.linear),
+    Setting.questPanel: SettingRange("quest_panel", "Quest at the left side", 0, SHOWING_CHOICES.length - 1, SettingScale.linear),
+    Setting.effects: SettingRange("compound_effects", "What compounds do to you, at the left side", 0, SHOWING_CHOICES.length - 1, SettingScale.linear),
 ];
 
 enum string TURN_SPEED_KEY = "turn_speed";
@@ -149,6 +171,10 @@ struct ClientConfig {
     Ratio renderScale = Ratio(2.0f);
     Subpixels subpixels;
     BlockShape blockShape = BlockShape.evenEdges;
+    Showing compass = Showing.hidden;
+    Showing roundMap = Showing.shown;
+    Showing questPanel = Showing.shown;
+    Showing effects = Showing.shown;
     PitchAxis pitchAxis;
 
     float valueOf(Setting setting) const {
@@ -167,6 +193,14 @@ struct ClientConfig {
                 return subpixels.fit;
             case Setting.blockShape:
                 return blockShape;
+            case Setting.compass:
+                return compass;
+            case Setting.roundMap:
+                return roundMap;
+            case Setting.questPanel:
+                return questPanel;
+            case Setting.effects:
+                return effects;
         }
     }
 
@@ -215,6 +249,18 @@ struct ClientConfig {
                 break;
             case Setting.blockShape:
                 blockShape = cast(BlockShape) kept;
+                break;
+            case Setting.compass:
+                compass = cast(Showing) kept;
+                break;
+            case Setting.roundMap:
+                roundMap = cast(Showing) kept;
+                break;
+            case Setting.questPanel:
+                questPanel = cast(Showing) kept;
+                break;
+            case Setting.effects:
+                effects = cast(Showing) kept;
                 break;
         }
     }

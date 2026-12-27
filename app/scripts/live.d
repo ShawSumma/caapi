@@ -2,20 +2,22 @@ module app.scripts.live;
 
 import core.stdc.math : fabs;
 import app.probes : UnloadedCount, isLoadedAround, probeFrameDrift, unloadedWithin;
-import app.script : Script, degrees;
+import app.script : Script, StepHook, degrees;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : ONSET_STEP_SECONDS;
 import walk = app.scripts.walk;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
+import base.numbers : lowerOf;
 import base.units : Length;
-import base.vector3 : Vec3, scaled;
+import base.vector3 : Vec3, dot, scaled;
 import client.streaming : Pacing;
 import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.graph : Graph, NodeId;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
+import common.worldgen.horospheres : ROOT, ensurePlaneIn;
 import contract.material : Material;
 import geometry.lorentz : Shift = Motion;
 import plugins.game.around : BlockSpot, spotAt;
@@ -195,21 +197,38 @@ Probe groundBelow(ref Script world) {
     return Probe(below, steps * walk.NOCLIP_SPEED * world.timestep.value);
 }
 
+enum float STRAIGHT_PULL = 0.9999f;
+enum uint LEAST_STRAIGHT_LEGS = FAR_LEGS / 2;
+
+void pullHook(ref Script world, void* context) {
+    float* least = cast(float*) context;
+    Graph* graph = &world.game.world.graph;
+    Position at = world.game.characterState.position;
+    *least = lowerOf(*least, world.game.characterState.up.dot(graph.view.ensurePlaneIn(ROOT, graph.slotOf(at.node).value).upAt(at.local)));
+}
+
 void liveFar(ref Script world) {
     world.live();
     world.look(degrees(AWAY_FROM_TREE_DEGREES), degrees(0));
     world.mode(MovementMode.fly);
     world.press(FAR_CLIMB_SECONDS, Key.jump);
     world.mode(MovementMode.noclip);
-    float start = world.altitude().value;
+    uint straight = 0;
     foreach (leg; 0 .. FAR_LEGS) {
+        float start = world.altitude().value;
+        float pull = 1;
+        world.onStep(StepHook(&pullHook, &pull));
         world.press(FAR_LEG_DISTANCE / walk.NOCLIP_SPEED, Key.forward);
+        world.onStep(StepHook.init);
         float altitude = world.altitude().value;
         UnloadedCount unloaded = world.unloadedWithin(CLOSE);
         Probe probe = groundBelow(world);
-        world.check(fabs(altitude - start) < ALTITUDE_DRIFT && probe.below.exists, "after %.0f units: altitude %.3f from %.3f, %u fresh %u generating %u nodes missing, %s below within %.2f", (leg + 1) * FAR_LEG_DISTANCE, altitude, start, unloaded.fresh, unloaded.generating, unloaded.missingNodes, textFor(probe.below.exists, "something", "nothing"), probe.depth);
+        world.check((pull < STRAIGHT_PULL || fabs(altitude - start) < ALTITUDE_DRIFT) && probe.below.exists, "after %.0f units: altitude %.3f from %.3f, the pull straight down to a cosine of %.6f, %u fresh %u generating %u nodes missing, %s below within %.2f", (leg + 1) * FAR_LEG_DISTANCE, altitude, start, pull, unloaded.fresh, unloaded.generating, unloaded.missingNodes, textFor(probe.below.exists, "something", "nothing"), probe.depth);
+        if (!(pull < STRAIGHT_PULL)) {
+            straight += 1;
+        }
     }
-    world.link(Topic.movement, Topic.world, "Flying far and fast over Worlds, the body holds its height and there is always ground loaded below it.", !world.isFailed, Measure.of("legs flown", FAR_LEGS), Measure.of("each this long", FAR_LEG_DISTANCE));
+    world.link(Topic.movement, Topic.world, "Flying far and fast over Worlds, there is always ground loaded below the body, and it holds its height wherever nothing it passes bends the pull.", !world.isFailed && straight >= LEAST_STRAIGHT_LEGS, Measure.of("legs flown", FAR_LEGS), Measure.of("of them with the pull straight down", straight), Measure.of("each this long", FAR_LEG_DISTANCE));
 }
 
 enum uint FLY_SECONDS = 40;

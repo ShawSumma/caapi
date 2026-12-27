@@ -5,7 +5,7 @@ import base.units : Length;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import geometry.lorentz : Motion;
-import plugins.game.pipes : ensureChest;
+import plugins.game.storage : blockAt, ensureChest;
 import client.structures : StructureProblem;
 import client.world : Placement;
 import common.node : cellIndex;
@@ -109,7 +109,7 @@ void wiresAndPipes(ref Script world) {
             put(world, steppedBy(world, steppedBy(world, corner, right, cast(uint) index), ahead, 6), name);
         }
         BlockSpot chest = spotOf(world.game, steppedBy(world, corner, ahead, 6));
-        uint held = ensureChest(world.game, chest);
+        uint held = ensureChest(world.game, chest, blockAt(world.game, chest));
         world.game.storeInto(world.game.chests.ptr[held].held, Stack(world.game.named("base:lava"), BOARD_SIDE));
         Placement over = steppedBy(world, steppedBy(world, corner, right, 4), ahead, 4);
         Position at = Position(over.chunk.node, Motion!float.shiftTo(world.game.blockCenter(over.chunk, spotOf(world.game, over).cell)));

@@ -8,16 +8,17 @@ import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, Help;
 import base.units : Length;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, scaled;
 import client.meshing : Mesher, Quad, WINDOW_SHIFT;
 import client.meshpass : MeshBatch, MeshRecord;
 import client.structures : StructureProblem;
 import client.world : LocalWorld;
-import common.character.controller : Footing;
+import common.character.controller : Footing, movedBy;
 import common.neighbors : needsMesh;
 import common.graph : Graph;
 import common.node : BlockShape, Chunk, ChunkLayout, ChunkSlot, ChunkState, Level, cellIndex;
 import common.raycast.graph : GraphCastHit;
+import common.position : Position;
 import common.worldgen.generation : Worldgen;
 import core.math : sqrt;
 import core.stdc.math : fabs;
@@ -131,6 +132,25 @@ Maybe!Cell emptyBesideSolid(ref const Graph graph, ChunkSlot chunk) {
 
 bool isBesideSolid(const(Chunk)* held, ubyte dimension, uint x, uint y, uint z) {
     return held.voxels.at(cellIndex(dimension, x - 1, y, z)) != Material.none || held.voxels.at(cellIndex(dimension, x + 1, y, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y - 1, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y + 1, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y, z - 1)) != Material.none || held.voxels.at(cellIndex(dimension, x, y, z + 1)) != Material.none;
+}
+
+enum uint MOST_CELLS_DOWN = 16;
+
+Maybe!BlockSpot chunkWithRoom(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    Position at = world.game.characterState.position;
+    Vec3!float down = world.game.characterState.up.scaled(-world.game.blockLength().value);
+    Maybe!BlockSpot found;
+    uint dropped = 0;
+    while (!found.exists && dropped < MOST_CELLS_DOWN) {
+        Maybe!BlockSpot here = spotAt(world.game, at);
+        if (here.exists && emptyBesideSolid(*graph, ChunkSlot(graph.slotOf(here.value.chunk.node).value, here.value.chunk.corner)).exists) {
+            found = here;
+        }
+        at = (*graph).movedBy(at, down);
+        dropped += 1;
+    }
+    return found;
 }
 
 bool isSamePoint(Vec4!double a, Vec4!double b) {
@@ -334,8 +354,8 @@ void meshGrain(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     Graph* graph = &world.game.world.graph;
-    Maybe!BlockSpot spot = spotAt(world.game, world.game.characterState.position);
-    world.check(spot.exists, "the body stands in no loaded chunk");
+    Maybe!BlockSpot spot = chunkWithRoom(world);
+    world.check(spot.exists, "no chunk on the way down under the body has an empty cell beside a solid one");
     GrainMeet meet;
     KeptTiles kept;
     KeptTiles restored;

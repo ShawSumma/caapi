@@ -11,7 +11,7 @@ import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot, magnitude, minus, scaled;
-import client.sights : ensureSpot, nearestBlock;
+import client.sights : Arrival, Arrived, ensureSpot, nearestBlock, searchArrivals, sightNamed;
 import client.tiles : spotIn;
 import common.character.controller : MovementMode, movedBy, wayTo;
 import common.graph : Graph;
@@ -201,21 +201,49 @@ enum float USE_SEEN_FROM = 0.75f;
 enum float USE_SEEN_OVER = 7;
 enum float USE_AIM = 5;
 
-void useView(Use use)(ref Script view) {
-    Crown crown = inScene(view);
-    Array!Hung found = islands(view, crown);
+enum string CANOPY_SIGHT = "Canopy";
+enum uint MOST_CANOPIES = 8;
+
+Maybe!T inSomeTree(alias findIn, T)(ref Script view) {
+    Maybe!T found = findIn(view, inScene(view));
+    if (!view.isFailed && !found.exists) {
+        view.defaultWorld();
+        bool isInTree(Arrived arrived) {
+            view.game.placeAt(arrived.stand, Length(0));
+            Maybe!Crown near = crownNear(view);
+            if (near.exists) {
+                found = findIn(view, near.value);
+            }
+            return found.exists;
+        }
+        searchArrivals!isInTree(view.game.world.graph, sightNamed(view.game.world.graph, CANOPY_SIGHT).value, Arrival.beside, MOST_CANOPIES);
+    }
+    return found;
+}
+
+Maybe!Hung islandFor(Use use)(ref Script view, Crown crown) {
+    Array!Hung hung = islands(view, crown);
     size_t index = 0;
-    while (index < found.length && found.ptr[index].islet.use != use) {
+    while (index < hung.length && hung.ptr[index].islet.use != use) {
         index += 1;
     }
-    view.check(index < found.length, "no island of the kind wanted hangs in the scene's tree");
+    Maybe!Hung found;
+    if (index < hung.length) {
+        found = Maybe!Hung.of(hung.ptr[index]);
+    }
+    hung.release();
+    return found;
+}
+
+void useView(Use use)(ref Script view) {
+    Maybe!Hung found = inSomeTree!(islandFor!use, Hung)(view);
+    view.check(found.exists, "no island of the kind wanted hangs in the scene's tree or the canopies of Worlds");
     if (!view.isFailed) {
-        Hung hung = found.ptr[index];
+        Hung hung = found.value;
         placeBeside(view, overIslet(view, hung, USE_SEEN_OVER), towerSpot(view, hung.flat, 1.5f, 1.2f, hung.islet.top + 1 + USE_SEEN_OVER), USE_SEEN_FROM);
         aimAt(view, overIslet(view, hung, USE_AIM));
         view.step();
     }
-    found.release();
 }
 
 struct FoundWay {
@@ -253,10 +281,13 @@ Position wayStart(ref Script world, FoundWay way, float over) {
     return world.game.world.graph.view.ensureNormalized(world.game.world.graph.movedBy(from, along.scaled(FROM_BUILT * world.game.blockLength().value / magnitude(along))));
 }
 
+Maybe!FoundWay wayFor(WayKind kind)(ref Script view, Crown crown) {
+    return findWay(view, crown, kind);
+}
+
 void wayView(WayKind kind)(ref Script view) {
-    Crown crown = inScene(view);
-    Maybe!FoundWay found = findWay(view, crown, kind);
-    view.check(found.exists, "no way of the kind wanted in the scene's tree");
+    Maybe!FoundWay found = inSomeTree!(wayFor!kind, FoundWay)(view);
+    view.check(found.exists, "no way of the kind wanted in the scene's tree or the canopies of Worlds");
     if (!view.isFailed) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(wayStart(view, found.value, WAY_EYE), Length(0));
@@ -314,7 +345,7 @@ void crossWay(ref Script world, Crown crown, WayKind kind, string law) {
         world.release(Key.forward, Key.jump);
         world.wait(walk.SETTLE_SECONDS);
         float left = world.game.sightingOfPosition(goal).distance.value / block;
-        world.claim(Topic.blocks, law, started && world.isOnGround() && left < ARRIVED_BLOCKS + 1, Measure.of("blocks from the far island's middle at first", away), Measure.of("at the end", left), Measure.of("steps", steps), Measure.of("stands on at the end", walk.nameOf(world, underFeet(world))));
+        world.claim(Topic.structures, law, started && world.isOnGround() && left < ARRIVED_BLOCKS + 1, Measure.of("blocks from the far island's middle at first", away), Measure.of("at the end", left), Measure.of("steps", steps), Measure.of("stands on at the end", walk.nameOf(world, underFeet(world))));
     }
 }
 
@@ -373,7 +404,7 @@ void buildings(ref Script world) {
         }
     }
     found.release();
-    world.claim(Topic.blocks, "Buildings stand on a canopy's larger islands: in each a body stands on its floor under a roof, and it has a door.", built > 0 && stood == built && roofed == built && doors == built, Measure.of("buildings", built), Measure.of("stood in", stood), Measure.of("roofed", roofed), Measure.of("with a door", doors));
+    world.claim(Topic.structures, "Buildings stand on a canopy's larger islands: in each a body stands on its floor under a roof, and it has a door.", built > 0 && stood == built && roofed == built && doors == built, Measure.of("buildings", built), Measure.of("stood in", stood), Measure.of("roofed", roofed), Measure.of("with a door", doors));
 }
 
 enum uint LEAST_TIERS = 2;
@@ -397,7 +428,7 @@ void islandShare(ref Script world) {
     }
     float clear = (lowest - crown.growth.ground) / cast(float) crown.edge;
     float spread = (highest - lowest) / cast(float) crown.edge;
-    world.claim(Topic.blocks, "A canopy hangs high in a great tree and goes up it: its lowest island is over two edges above the land, and islands hang tier over tier along the trunk.", tiers >= LEAST_TIERS && solid == found.length && clear > LEAST_CLEAR_EDGES && spread > tiers - 2, Measure.of("tiers", tiers), Measure.of("islands at the ends of limbs", found.length), Measure.of("with ground at their top", solid), Measure.of("edges the lowest is over the land", clear), Measure.of("edges from the lowest to the highest", spread));
+    world.claim(Topic.structures, "A canopy hangs high in a great tree and goes up it: its lowest island is over two edges above the land, and islands hang tier over tier along the trunk.", tiers >= LEAST_TIERS && solid == found.length && clear > LEAST_CLEAR_EDGES && spread > tiers - 2, Measure.of("tiers", tiers), Measure.of("islands at the ends of limbs", found.length), Measure.of("with ground at their top", solid), Measure.of("edges the lowest is over the land", clear), Measure.of("edges from the lowest to the highest", spread));
     found.release();
 }
 
@@ -416,7 +447,7 @@ void rootIsland(ref Script world) {
             }
         }
         float up = world.altitude().value / world.game.blockLength().value;
-        world.claim(Topic.blocks, "A canopy's first deck hangs round the tree's trunk: the body stands on it high over the land, and under it the trunk goes on down.", wood == TRUNK_CELLS && world.isOnGround() && up > LEAST_CLEAR_EDGES * crown.edge, Measure.of("cells of trunk under it", wood), Measure.of("blocks over the land's plane", up));
+        world.claim(Topic.structures, "A canopy's first deck hangs round the tree's trunk: the body stands on it high over the land, and under it the trunk goes on down.", wood == TRUNK_CELLS && world.isOnGround() && up > LEAST_CLEAR_EDGES * crown.edge, Measure.of("cells of trunk under it", wood), Measure.of("blocks over the land's plane", up));
     }
 }
 

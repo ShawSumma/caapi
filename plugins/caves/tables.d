@@ -7,7 +7,7 @@ import contract.material : Material;
 import contract.site : Span;
 import contract.tags : KindTag;
 import plugins.carve.carve : Choice, MOST_ROW;
-import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, hashed, unitOf;
+import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, mixed, roll;
 import plugins.turtle.vectors : Vec;
 
 enum string NAME = "caves";
@@ -174,7 +174,7 @@ const(Rules)* themeIn(ref const Stack stack, double depth, ulong hash) {
     while (first > 0 && stack.layers.items[first - 1].from == stack.layers.items[last].from) {
         first -= 1;
     }
-    return &stack.layers.items[first + cast(uint)(hashed(hash, THEME_SALT) % (last - first + 1))];
+    return &stack.layers.items[first + cast(uint)(mixed(hash, THEME_SALT) % (last - first + 1))];
 }
 
 Well wellUnder(ref const Materials materials, KindTag ground) {
@@ -413,7 +413,7 @@ double widthIn(ulong hash, ulong salt, ref const Growth growth) {
 }
 
 uint countIn(ulong hash, ulong salt, ref const Growth growth) {
-    return growth.fewest + cast(uint)(unitOf(hash, salt) * (growth.most - growth.fewest + 1));
+    return growth.fewest + cast(uint)(roll(hash, salt) * (growth.most - growth.fewest + 1));
 }
 
 enum Mouth : ubyte {

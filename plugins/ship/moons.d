@@ -9,8 +9,10 @@ import plugins.ship.arches : arches, isArchGrove;
 import plugins.ship.auroras : MONU_SKIES, OCHRE_SKIES, auroras;
 import plugins.ship.clouds : clouds;
 import plugins.ship.materials : Materials;
+import plugins.ship.ravines : isRavineLine, ravineLine, ravineUp;
+import plugins.ship.settlements : settlements;
 import plugins.ship.towns : towns;
-import plugins.turtle.turtle : FACE_CORNERS, PI, Rows, TURN_TREADS, Turtle, at, between, boxOf, centered, cornersOf, discRows, higherOf, lowerOf, mixed, probeFoot, ringRows, roll, upright, wedgeRows;
+import plugins.turtle.turtle : FACE_CORNERS, Rows, TURN_TREADS, Turtle, at, between, boxOf, cornersOf, discRows, higherOf, lowerOf, mixed, probeFoot, quarterHash, ringRows, roll, upright, wedgeRows;
 
 enum int FOOTING = 6;
 enum ulong TOWER_SALT = 0x544F_5752;
@@ -259,74 +261,8 @@ void aloft(Turtle corner, ref const Materials materials) {
     }
 }
 
-enum ulong RAVINE_SALT = 0x5241_5649;
-enum ulong ARCH_SALT = 0x4152_4348;
-enum uint MOST_WAVES = 3;
-enum int RAVINE_EDGES = 1;
-enum int RAVINE_SWING = 2;
-enum int LEAST_RAVINE_WIDTH = 1;
-enum uint RAVINE_WIDTH_CHOICES = 3;
-enum double RAVINE_ODDS = 0.6;
-enum double ARCH_ODDS = 0.25;
-enum int ARCH_TALL = 4;
-enum int ARCH_HALF = 2;
-
 bool isLeadingEdge(Turtle[FACE_CORNERS] corners, uint index) {
     return corners[index].probeHash(SitePart.vertex) < corners[(index + 1) % FACE_CORNERS].probeHash(SitePart.vertex);
-}
-
-Turtle shiftedLevel(Turtle corner, int edges) {
-    if (edges > 0) {
-        return corner.pitchUp().forward(edges).pitchDown();
-    } else {
-        return corner.pitchDown().forward(-edges).pitchUp();
-    }
-}
-
-int wave(ulong hash, ulong salt, int along, int length, int swing) {
-    uint waves = 1 + cast(uint)(mixed(hash, salt) % MOST_WAVES);
-    double sign = 1;
-    if (mixed(hash, salt + 1) % 2 == 0) {
-        sign = -1;
-    }
-    return cast(int) round(sign * swing * sin(PI * waves * (along + 0.5) / length));
-}
-
-void ravine(Turtle level, ulong line, RavinePart part) {
-    Span column = level.column();
-    int length = level.edgeCells();
-    foreach (along; 0 .. length) {
-        int across = wave(line, RAVINE_SALT + 2, along, length, RAVINE_SWING);
-        int half = LEAST_RAVINE_WIDTH + cast(int)(mixed(line, RAVINE_SALT + 4 + along / 4) % RAVINE_WIDTH_CHOICES);
-        int bottom = column.low;
-        if (part == RavinePart.floor) {
-            bottom = column.low + 1 + cast(int)(mixed(line, RAVINE_SALT + 5 + along / 6) % 3);
-        }
-        level.replace(Material.none, boxOf(Span(across - half, across + half - 1), Span(bottom, column.high), at(along)));
-    }
-}
-
-enum RavinePart : ubyte {
-    floor,
-    walls,
-}
-
-void ravineUp(Turtle corner, Turtle next, ulong line) {
-    int cells = corner.edgeCells();
-    int top = cast(int) ceil(higherOf(higherOf(reliefCellsAt(corner), reliefCellsAt(next)), 0.0));
-    ravine(shiftedLevel(corner, -RAVINE_EDGES), line, RavinePart.floor);
-    foreach (level; 0 .. top / cells + 1) {
-        if (level == 0) {
-            ravine(corner, line, RavinePart.walls);
-        } else {
-            ravine(shiftedLevel(corner, level), line, RavinePart.walls);
-        }
-    }
-}
-
-void arch(Turtle corner) {
-    int length = corner.edgeCells();
-    corner.replace(Material.none, boxOf(centered(ARCH_HALF), Span(1, ARCH_TALL), Span(length / 3, 2 * length / 3)));
 }
 
 enum double TOWN_FLAT_CELLS = 2;
@@ -343,14 +279,12 @@ void monuSteps(const(Api)* api, Site site, ref const Risen risen, ref const Moon
     }
     Turtle[FACE_CORNERS] corners = cornersOf(face);
     foreach (index, corner; corners) {
+        settlements(corner, risen, *moon.materials);
         if (isLeadingEdge(corners, cast(uint) index) && !isFootAt(corner, risen)) {
-            ulong line = shiftedLevel(corner, -RAVINE_EDGES).probeHash(SitePart.line);
+            ulong line = ravineLine(corner);
             Turtle next = corners[(index + 1) % FACE_CORNERS];
-            if (roll(line, RAVINE_SALT) < RAVINE_ODDS && !(higherOf(reliefCellsAt(corner), reliefCellsAt(next)) < TOWN_FLAT_CELLS)) {
+            if (isRavineLine(line) &&!(higherOf(reliefCellsAt(corner), reliefCellsAt(next)) < TOWN_FLAT_CELLS)) {
                 ravineUp(corner, next, line);
-            }
-            if (roll(corner.probeHash(SitePart.edge), ARCH_SALT) < ARCH_ODDS) {
-                arch(corner);
             }
         }
     }
@@ -489,14 +423,13 @@ void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const M
     Turtle face = Turtle(api, site);
     auroras(face, OCHRE_SKIES[], *moon.materials);
     clouds(face, moon.materials.cloud);
-    ulong hash = face.probeHash(SitePart.face);
     Lows reliefs = reliefsOf(face);
     int low = cast(int) floor(reliefs.lowest) - FOOTING;
     foreach (corner; cornersOf(face)) {
         aloft(corner, *moon.materials);
         ulong vertex = corner.probeHash(SitePart.vertex);
         if (!isFootAt(corner, risen) && !isTowerAt(vertex) && roll(vertex, HAZE_SALT) < HAZE_ODDS) {
-            hazeBank(corner, vertex, vertex ^ hash, *moon.materials);
+            hazeBank(corner, vertex, quarterHash(corner), *moon.materials);
         }
         if (corner.probeOwns(SitePart.vertex) && corner.probeRelief() > 0 && !isFootAt(corner, risen) && !isTowerAt(vertex) && isArchGrove(corner)) {
             arches(corner, moon.materials.arch);
@@ -508,7 +441,7 @@ void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const M
             int floorLevel = cast(int) ceil(higherOf(reliefCellsAt(corner), 0.0));
             int stories = lowerOf(LEAST_STORIES + cast(int)(mixed(vertex, TOWER_TALL_SALT) % STORY_CHOICES), (MOST_TOWER_TOP - TOWER_CROWN - floorLevel) / TOWER_STORY);
             if (stories >= LEAST_STORIES) {
-                tower(upright(corner), vertex ^ hash, low, floorLevel, stories, *moon.materials);
+                tower(upright(corner), quarterHash(corner), low, floorLevel, stories, *moon.materials);
             }
         }
     }

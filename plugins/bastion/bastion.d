@@ -1,6 +1,6 @@
 module plugins.bastion.bastion;
 
-import contract.api : Api, Declare, dataOf;
+import contract.api : Declare, dataOf;
 import contract.content : Content, stateOf;
 import contract.material : Material;
 import contract.registry : Entered;
@@ -118,9 +118,9 @@ void resolve(const(Content)* content, void* state) {
     stateOf!(box.Palettes)(state) = box.palettesOf(content);
 }
 
-void landmark(const(Api)* api, Site root, const(void)* data) {
+void world(const(Declare)* declare, Site root, const(void)* data) {
     const(box.Palettes)* palettes = cast(const(box.Palettes)*) dataOf!Entered(data).state;
-    Turtle site = Turtle(api, root);
+    Turtle site = Turtle(&declare.api, root);
     box.Palette palette = box.palette(site, *palettes);
     int top = box.top(site, HEIGHT_EDGES);
     int bridgeFloor = site.edgeCells();
@@ -149,11 +149,6 @@ void landmark(const(Api)* api, Site root, const(void)* data) {
     second.stop(box.ROUTE_LANE, box.HALF_WIDTH - 1.5f, bridgeFloor + 1);
     second.stop(box.ROUTE_LANE, box.ROUTE_LANE, bridgeFloor + 1);
     box.stairRoute(second, bridgeFloor, top);
-}
-
-void world(const(Declare)* declare, Site root, const(void)* data) {
-    Turtle site = Turtle(&declare.api, root);
-    landmark(&declare.api, root, data);
     declare.worldLook(declare, SKY_LOOK);
     site.entrance(0, 1, site.edgeCells() / 2);
 }

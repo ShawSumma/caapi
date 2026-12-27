@@ -8,7 +8,7 @@ import contract.site : Box, SitePart, Spot;
 import plugins.lattice.boulders : canonOf;
 import plugins.lattice.room : Foot, Room, cellPointOf, roomOf, spaceOf;
 import plugins.turtle.lorentz : pointAt;
-import plugins.turtle.turtle : Found, PI, Pass, Turtle, WAYS, WAY_COUNT, along, between, bothEnds, clamped, eachPaintedQuarter, eachPartRun, hashed, lowerOf, signedKleinOf, unitOf;
+import plugins.turtle.turtle : Found, PI, Pass, Turtle, WAYS, WAY_COUNT, along, between, bothEnds, clamped, eachPaintedQuarter, eachPartRun, lowerOf, mixed, roll, signedKleinOf;
 import plugins.turtle.vectors : Vec, dot, noiseAt, normalized, rejected;
 import plugins.worlds.templesites : anchorAt;
 import plugins.worlds.tuning : Worlds;
@@ -153,7 +153,7 @@ bool isByTemple(Turtle vertex, ref const Worlds worlds) {
 }
 
 bool isRuinVertex(Turtle vertex, ref const Worlds worlds) {
-    if (!(vertex.probeBottom() < double.infinity) || !(unitOf(vertex.probeHash(SitePart.vertex), RUIN_SALT) < worlds.ruins.odds)) {
+    if (!(vertex.probeBottom() < double.infinity) || !(roll(vertex.probeHash(SitePart.vertex), RUIN_SALT) < worlds.ruins.odds)) {
         return false;
     } else {
         double over = overRock(vertex);
@@ -164,17 +164,17 @@ bool isRuinVertex(Turtle vertex, ref const Worlds worlds) {
 Ruin ruinOf(ulong vertex, ref const RuinMaterials materials) {
     Ruin ruin;
     ruin.seed = vertex;
-    ruin.form = cast(Form) lowerOf(cast(uint)(unitOf(vertex, FORM_SALT) * FORMS), FORMS - 1);
-    ruin.stone = materials.stones.items[lowerOf(cast(uint)(unitOf(vertex, STONE_SALT) * materials.stones.count), materials.stones.count - 1)];
-    double lean = 2 * PI * unitOf(vertex, LEAN_SALT);
+    ruin.form = cast(Form) lowerOf(cast(uint)(roll(vertex, FORM_SALT) * FORMS), FORMS - 1);
+    ruin.stone = materials.stones.items[lowerOf(cast(uint)(roll(vertex, STONE_SALT) * materials.stones.count), materials.stones.count - 1)];
+    double lean = 2 * PI * roll(vertex, LEAN_SALT);
     ruin.lean = Vec(cos(lean), sin(lean));
     foreach (index, ref column; ruin.columns) {
         double turn = 2 * PI * (index + 0.5) / COLUMNS;
         column.at = Vec(RING_RADIUS * cos(turn), RING_RADIUS * sin(turn));
-        if (unitOf(hashed(vertex, index), COLUMN_SALT) < STANDING_ODDS) {
+        if (roll(mixed(vertex, index), COLUMN_SALT) < STANDING_ODDS) {
             column.top = CAPITAL_HIGH;
         } else {
-            column.top = between(hashed(vertex, index), COLUMN_HEIGHT_SALT, LEAST_STUMP, MOST_STUMP);
+            column.top = between(mixed(vertex, index), COLUMN_HEIGHT_SALT, LEAST_STUMP, MOST_STUMP);
         }
     }
     return ruin;
@@ -212,12 +212,12 @@ double awayFrom(Vec at, Vec middle) {
 
 double keptShare(ref const Ruin ruin, Vec at, double reach) {
     double leaning = (ruin.lean.x * at.x + ruin.lean.y * at.y) / reach;
-    double rough = noiseAt(hashed(ruin.seed, TOP_SALT), Vec(at.x, at.y), TOP_SCALE) - 0.5;
+    double rough = noiseAt(mixed(ruin.seed, TOP_SALT), Vec(at.x, at.y), TOP_SCALE) - 0.5;
     return clamped(0.5 + LEAN * leaning + TOP_ROUGHNESS * rough, 0.0, 1.0);
 }
 
 double rubbleAt(ref const Ruin ruin, Vec at, double reach) {
-    double rough = noiseAt(hashed(ruin.seed, RUBBLE_SALT), Vec(at.x, at.y), RUBBLE_SCALE) - RUBBLE_FROM;
+    double rough = noiseAt(mixed(ruin.seed, RUBBLE_SALT), Vec(at.x, at.y), RUBBLE_SCALE) - RUBBLE_FROM;
     return clamped(RUBBLE_HIGH * rough * (1 - keptShare(ruin, at, reach)), 0.0, MOST_RUBBLE);
 }
 
@@ -332,7 +332,7 @@ bool isBuilt(ref const Ruin ruin, Vec at) {
 }
 
 Part stoneAt(ref const Ruin ruin, Vec at) {
-    if (noiseAt(hashed(ruin.seed, WORN_SALT), at, WORN_SCALE) > WORN_FROM) {
+    if (noiseAt(mixed(ruin.seed, WORN_SALT), at, WORN_SCALE) > WORN_FROM) {
         return Part.worn;
     } else {
         return Part.stone;

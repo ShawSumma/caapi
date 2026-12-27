@@ -11,7 +11,7 @@ import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, screeningOf, turnsOn;
-import plugins.pharmacology.compounds : BODY_FULL, DOSED, doseBy, knownCompound, moleculeName, tellDosed;
+import plugins.pharmacology.compounds : DOSED, doseBy, knownCompound, moleculeName, tellDosed;
 import plugins.pharmacology.drips : isDrip, loadDrip;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
@@ -83,20 +83,16 @@ bool consume(ref Game game) {
 }
 
 void take(ref Game game, ref const DoseRoute route, Molecule molecule) {
-    if (!game.organism.body.hasRoomFor(molecule)) {
-        game.write(Told.bodyFull, BODY_FULL);
-    } else {
-        Dose taken = doseBy(game, molecule, route.route);
-        game.organism.dose(taken);
-        game.inventory.spendHeld();
-        if (route.device.kind != ItemKind.nothing && route.uses == 0) {
-            game.store(Stack(route.device, 1));
-        }
-        knownCompound(game, molecule).knowledge = Knowledge.taken;
-        knownCompound(game, taken.molecule).knowledge = Knowledge.taken;
-        tellDosed(game, taken.molecule, route.route);
-        game.happen(DOSED, route.name);
+    Dose taken = doseBy(game, molecule, route.route);
+    game.organism.dose(taken);
+    game.inventory.spendHeld();
+    if (route.device.kind != ItemKind.nothing && route.uses == 0) {
+        game.store(Stack(route.device, 1));
     }
+    knownCompound(game, molecule).knowledge = Knowledge.taken;
+    knownCompound(game, taken.molecule).knowledge = Knowledge.taken;
+    tellDosed(game, taken.molecule, route.route);
+    game.happen(DOSED, route.name);
 }
 
 bool offer(ref Game game, Material target) {

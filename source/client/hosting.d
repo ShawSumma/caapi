@@ -16,10 +16,10 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : CellBox, Rhythm;
 import common.worldgen.climate : Climate, Land, coverOf, ensureCubeClimate, soilOf;
-import common.worldgen.climatehere : ensureBottomAt, ensureClimateHere, ensureUndersideAt;
+import common.worldgen.climatehere : Foot, ensureBottomAt, ensureClimateOver, ensureDressedAt, ensureFootOf, ensureUndersideAt;
 import common.worldgen.gravity : columnGravityShare, columnUp;
 import common.worldgen.horospheres : ChunkPoint, EdgeLine, Fill, Ground, Grounds, Horosphere, HorosphereId, ROOT, Rise, chunkPointOf, edgeLineOver, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
-import common.worldgen.palette : GroundDress, Palette, seaLevelBy, shapedBy;
+import common.worldgen.palette : GroundDress, Palette, isFooted, seaLevelBy, shapedBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.strokes : BoxSection, StrokeForm;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, pathBetween, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
@@ -357,7 +357,7 @@ double probeRelief(ref GraphView view, Site site, HorosphereId over) {
     } else {
         SiteFrame frame = frameOf(site);
         Position at = view.ensureNormalized(Position(view.idAt(frame.node), sitePlacement(frame, view.layout)));
-        return view.ensureClimateHere(view.slotOf(at.node).value, at.local * Point!float.origin()).over(view.horospheres.dressOf(over)).relief / cellLengthOf(view.layout);
+        return view.ensureDressedAt(over, at).relief / cellLengthOf(view.layout);
     }
 }
 
@@ -632,9 +632,13 @@ struct LandTop {
 }
 
 LandTop landTopAt(ref GraphView view, uint slot, Point!float point, ref const Ground ground) {
-    ChunkPoint inChunk = chunkPointOf(point);
     const(Palette)* palette = &view.palette();
-    Land land = view.ensureCubeClimate(slot, inChunk.corner).landAt(inChunk.coords);
+    Foot read = Foot(slot, point);
+    if (isFooted(*palette, ground.dress)) {
+        read = view.ensureFootOf(slot, point, ground.surface);
+    }
+    ChunkPoint inChunk = chunkPointOf(read.point);
+    Land land = view.ensureCubeClimate(read.slot, inChunk.corner).landAt(inChunk.coords);
     Climate shaped = land.climate.shaped(*palette, ground.dress);
     float surface = shapedBy(*palette, ground.dress, land.climate.relief + palette.shape.groundRoughness * land.roughness, land.climate.strata);
     return LandTop(shaped, shaped.withRelief(surface).shiftedBy(land.shift, *palette), surface);
@@ -647,7 +651,7 @@ double clearanceBelow(ref GraphView view, PenFrame pen) {
     foreach (ground; under.grounds.items[0 .. under.grounds.count]) {
         double over = ground.surface.distanceTo(under.point) / cell;
         if (view.horospheres.fillOf(ground.horosphere) == Fill.terrain) {
-            over -= view.ensureClimateHere(under.slot, under.point).over(ground.dress).relief / cell;
+            over -= view.ensureClimateOver(under.slot, under.point, ground.surface, ground.dress).relief / cell;
         }
         if (over >= 0 && over < least) {
             least = over;
@@ -676,7 +680,8 @@ double reliefUnder(ref GraphView view, PenFrame pen) {
     if (view.horospheres.fillOf(under.grounds.items[nearest].horosphere) != Fill.terrain) {
         return 0;
     } else {
-        return view.ensureClimateHere(under.slot, under.point).over(under.grounds.items[nearest].dress).relief / cellLengthOf(view.layout);
+        const(Ground)* ground = &under.grounds.items[nearest];
+        return view.ensureClimateOver(under.slot, under.point, ground.surface, ground.dress).relief / cellLengthOf(view.layout);
     }
 }
 

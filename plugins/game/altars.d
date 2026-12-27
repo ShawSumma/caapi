@@ -19,6 +19,7 @@ import plugins.game.ui : Screen;
 
 enum string NO_VOTIVE = "The altar needs a votive, an offering that takes you to a mark. Look in temple chests.";
 enum string ALTAR_GONE = "The altar is gone. You keep the votive.";
+enum string ONLY_AT_ALTAR = "Away from an altar a votive takes you only to where the world starts.";
 
 bool isAltar(ref const Game game, Material material) {
     return game.tables.roles.altarBlocks.has(material);
@@ -29,13 +30,34 @@ void tell(ref Game game, string text) {
     game.post(made);
 }
 
+struct Offering {
+    Maybe!BlockSpot altar;
+}
+
+bool isOffered(ref const Offering offering, uint mark) {
+    return offering.altar.exists || isStartMark(mark);
+}
+
+void offer(ref Game game, Offering offering) {
+    game.openScreen(Screen.map);
+    game.offering = Maybe!Offering.of(offering);
+    game.areas.chosen = Maybe!Place.of(markPlace(START_MARK));
+}
+
 void offerAtAltar(ref Game game) {
     if (game.inventory.countOf(game.tables.roles.votiveItem) == 0) {
         tell(game, NO_VOTIVE);
     } else {
-        game.openScreen(Screen.map);
-        game.offering = Maybe!BlockSpot.of(BlockSpot(game.machine, game.machineCell));
-        game.areas.chosen = Maybe!Place.of(markPlace(START_MARK));
+        offer(game, Offering(Maybe!BlockSpot.of(BlockSpot(game.machine, game.machineCell))));
+    }
+}
+
+bool offerInHand(ref Game game) {
+    if (game.inventory.held() != game.tables.roles.votiveItem) {
+        return false;
+    } else {
+        offer(game, Offering.init);
+        return true;
     }
 }
 
@@ -52,8 +74,12 @@ bool travelToMark(ref Game game, uint index) {
     char[LINE_CAPACITY] named;
     char[NOTE_CAPACITY] buffer;
     const(char)[] title = markTitle(game, index, named[]);
-    if (!isAltarStanding(game, game.offering.value)) {
+    Offering offering = game.offering.value;
+    if (offering.altar.exists && !isAltarStanding(game, offering.altar.value)) {
         tell(game, ALTAR_GONE);
+        return false;
+    } else if (!isOffered(offering, index)) {
+        tell(game, ONLY_AT_ALTAR);
         return false;
     } else {
         Position at = game.marks.ptr[index].at;

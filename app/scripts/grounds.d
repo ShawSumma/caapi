@@ -30,7 +30,6 @@ enum float BENEATH_MARGIN_EDGES = 0.5f;
 enum string POLE_STEP = "base:wood-planks";
 enum int POLE_LINE_EDGES = 4;
 enum uint MAZE_GROUND = tagNamed("lattice:maze");
-enum int MAZE_EDGES_AWAY = 5;
 enum float MAZE_ASIDE = 0.5f;
 enum float MAZE_ALONG = 8;
 enum string MAZE_DECK = "base:gravel";
@@ -52,7 +51,7 @@ Array!uint groundsAround(ref Script world, size_t most) {
     Array!uint grounds;
     grounds.append(graph.view.ensureGroundNode(graph.anchorSlot, ROOT));
     size_t head = 0;
-    while (head < grounds.length) {
+    while (head < grounds.length && grounds.length < most) {
         foreach (beside; graph.view.ensureGroundRing(grounds.ptr[head], Face.first)) {
             size_t seen = 0;
             while (seen < grounds.length && grounds.ptr[seen] != beside) {
@@ -307,15 +306,23 @@ Maybe!RisenGround ensureRisen(ref Script world, uint tag) {
     }
 }
 
-Maybe!HorosphereId ensureMaze(ref Script world) {
+Maybe!SiteFrame ensureMazeSite(ref Script world) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame turned = graph.view.turnSite(graph.view.turnSite(rootSite(graph.anchorSlot), Turn.left), Turn.left);
-    SiteFrame site = graph.view.moveToLevel(forwarded(turned, MAZE_EDGES_AWAY), 0);
-    world.check(graph.view.ensureRisingTag(siteOf(site), ROOT) == KindTag.of(MAZE_GROUND), "the vertex %d edges from spawn where the default world hangs its maze has none", MAZE_EDGES_AWAY);
-    if (world.isFailed) {
-        return Maybe!HorosphereId.init;
+    bool isMaze(SiteFrame site) {
+        double relief = graph.view.probeRelief(siteOf(site), ROOT);
+        return relief > WELL_LOWEST && relief < WELL_HIGHEST && graph.view.ensureRisingTag(siteOf(site), ROOT) == KindTag.of(MAZE_GROUND);
+    }
+    Maybe!SiteFrame site = firstCorner!isMaze(*graph, rootSite(graph.anchorSlot), MOST_PORT_SITES);
+    world.check(site.exists, "no maze hangs under the %zu ground vertices nearest the start", MOST_PORT_SITES);
+    return site;
+}
+
+Maybe!HorosphereId ensureMaze(ref Script world) {
+    Maybe!SiteFrame site = ensureMazeSite(world);
+    if (site.exists) {
+        return world.game.world.graph.view.ensureHorosphereOver(site.value.node, site.value.corner, ROOT);
     } else {
-        return graph.view.ensureHorosphereOver(site.node, site.corner, ROOT);
+        return Maybe!HorosphereId.init;
     }
 }
 

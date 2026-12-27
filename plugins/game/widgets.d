@@ -126,6 +126,24 @@ void choiceGrid(ref Hud hud, ref Panel panel, float indent, const(char)[] label,
     }
 }
 
+alias GroupAt = const(char)[] delegate(uint index);
+
+void groupedGrid(ref Hud hud, ref Panel panel, uint count, scope GroupAt groupAt, scope ChoiceAt choiceAt) {
+    uint first = 0;
+    while (first < count) {
+        uint past = first + 1;
+        while (past < count && groupAt(past) == groupAt(first)) {
+            past += 1;
+        }
+        Choice grouped(uint index, char[] buffer) {
+            return choiceAt(first + index, buffer);
+        }
+        heading(hud, panel, groupAt(first));
+        choiceGrid(hud, panel, 0, "", past - first, &grouped);
+        first = past;
+    }
+}
+
 ChoiceMark markOf(bool chosen) {
     if (chosen) {
         return ChoiceMark.chosen;

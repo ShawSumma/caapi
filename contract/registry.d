@@ -38,7 +38,6 @@ struct Registry {
     void* host;
     void function(const(Registry)* registry, string name, string title, World world) add;
     void function(const(Registry)* registry, string name, const(RisingKind)* kind) addKind;
-    void function(const(Registry)* registry, string name, World landmark) addLandmark;
     void function(const(Registry)* registry, const(Manifest)* manifest) declare;
     void function(const(Registry)* registry, string name, string title, World world) addDebug;
     void function(const(Registry)* registry, string name, const(Form)* form) addForm;

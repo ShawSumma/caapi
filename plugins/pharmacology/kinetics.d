@@ -1,10 +1,10 @@
 module plugins.pharmacology.kinetics;
 
 import core.stdc.math : expf, expm1f;
+import base.array : Array;
 import base.units : Rate, Ratio, Time;
 import plugins.pharmacology.molecule : GRID_CELLS, Molecule, Property, fragmentAt, isConjugated;
 
-enum uint MOST_SPECIES = 16;
 enum Rate GUT_ABSORPTION = Rate(0.2f);
 enum Rate LUNG_ABSORPTION = Rate(2.0f);
 enum Rate BASE_CLEARANCE = Rate(0.02f);
@@ -51,29 +51,26 @@ float absorbedInto(float held, Rate absorption, Rate clearance, Time step) {
 }
 
 struct Body {
-    Species[MOST_SPECIES] species;
-    uint count;
+    Array!Species species;
+
+    uint count() const {
+        return cast(uint) species.length;
+    }
 
     uint indexOf(Molecule molecule) const {
         uint index = 0;
-        while (index < count && species[index].molecule != molecule) {
+        while (index < count && species.ptr[index].molecule != molecule) {
             index += 1;
         }
         return index;
     }
 
-    bool hasRoomFor(Molecule molecule) const {
-        return indexOf(molecule) < count || count < MOST_SPECIES;
-    }
-
     Species* speciesFor(Molecule molecule) {
         uint index = indexOf(molecule);
         if (index == count) {
-            assert(count < MOST_SPECIES);
-            species[index] = Species(molecule);
-            count += 1;
+            species.append(Species(molecule));
         }
-        return &species[index];
+        return &species.ptr[index];
     }
 
     void dose(Molecule molecule, Ratio amount, Route route) {
@@ -92,7 +89,7 @@ struct Body {
     }
 
     void advance(Time step, Ratio clearing) {
-        foreach (ref held; species[0 .. count]) {
+        foreach (ref held; species.slice()) {
             Rate clearance = clearanceOf(held.molecule) * clearing.value;
             float blood = held.blood.value * expf(-(clearance * step).value) + absorbedInto(held.gut.value, GUT_ABSORPTION, clearance, step) + absorbedInto(held.lung.value, LUNG_ABSORPTION, clearance, step);
             held.gut = held.gut * expf(-(GUT_ABSORPTION * step).value);
@@ -101,19 +98,23 @@ struct Body {
         }
         uint kept = 0;
         foreach (index; 0 .. count) {
-            Species held = species[index];
+            Species held = species.ptr[index];
             if (held.gut.value + held.lung.value + held.blood.value > CLEARED_AMOUNT.value) {
-                species[kept] = held;
+                species.ptr[kept] = held;
                 kept += 1;
             }
         }
-        count = kept;
+        species.length = kept;
+    }
+
+    void release() {
+        species.release();
     }
 
     Ratio bloodOf(Molecule molecule) const {
         uint index = indexOf(molecule);
         if (index < count) {
-            return species[index].blood;
+            return species.ptr[index].blood;
         } else {
             return Ratio(0);
         }

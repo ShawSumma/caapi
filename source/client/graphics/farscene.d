@@ -10,6 +10,7 @@ import client.farlands : FarLands, LandPlanes, settleAir, settleLit;
 import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
 import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, layTints, layerNoises, waterUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
+import client.stars : settleStars;
 import client.texels : Subpixels;
 import client.world : LocalWorld;
 import common.material : Materials;
@@ -123,6 +124,7 @@ struct FarScene {
         }
         settleAir(world, planes, uniforms.lands);
         settleLit(world.graph, planes, uniforms.lands);
+        settleStars(world, uniforms.lands);
         timePart(FarPart.lands, since);
         uniforms.water = waterUniforms(world);
         uniforms.noises = layerNoises(world.graph.materials());

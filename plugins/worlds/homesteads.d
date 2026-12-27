@@ -6,6 +6,7 @@ import contract.grounds : Risen;
 import contract.site : Site, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
 import caves = plugins.caves.graph;
+import plugins.caves.tables : ADIT_RELIEF, ADIT_SALT;
 import palace = plugins.palace.palace;
 import plugins.turtle.turtle : CORNER_WAYS, FACE_CORNERS, Found, Lie, Turtle, aroundCorner, backOf, cornersOf, higherOf, isWithin, laidFlat, probeBuilt, reversed, roll, settled, upright;
 import plugins.turtle.vectors : Vec;
@@ -33,11 +34,11 @@ enum Homestead : ubyte {
 
 Homestead homesteadAt(Turtle post, ref const Land land) {
     ulong hash = post.probeHash(SitePart.vertex);
-    if (caves.isKeptForMouth(hash, land.root)) {
+    if (caves.isRolledMouth(hash, land.root)) {
         return Homestead.none;
     } else {
         double relief = post.probeRelief();
-        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !probeBuilt(post) && !isRisingAt(laidFlat(post))) {
+        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !probeBuilt(post) && !isRisingAt(laidFlat(post)) && !hasAditBeside(laidFlat(post), land)) {
             return Homestead.watchtower;
         } else {
             return Homestead.none;
@@ -117,7 +118,7 @@ RoomTag standingRoom(Turtle start, Lie lie, ref const Land land) {
 
 bool isKeptClear(Turtle end, ref const Land land) {
     ulong vertex = end.probeHash(SitePart.vertex);
-    return caves.isKeptForMouth(vertex, land.root) || probeBuilt(end) || homesteadAt(end.pitchUp(), land) != Homestead.none;
+    return caves.isRolledMouth(vertex, land.root) || probeBuilt(end) || homesteadAt(end.pitchUp(), land) != Homestead.none;
 }
 
 bool isStandingAround(Turtle corner, ref const Land land) {
@@ -130,7 +131,7 @@ bool isStandingAround(Turtle corner, ref const Land land) {
 }
 
 bool isStoodOn(Turtle corner, ref const Land land) {
-    return land.standing.contains(corner.probeHash(SitePart.vertex)) || homesteadAt(upright(corner), land) != Homestead.none || isStandingAround(corner, land);
+    return homesteadAt(upright(corner), land) != Homestead.none || isStandingAround(corner, land);
 }
 
 bool isClearing(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data) {
@@ -163,12 +164,25 @@ bool isRisingBeside(Turtle corner) {
     return index < CORNER_WAYS;
 }
 
+bool isAditAt(Turtle corner, ref const Land land) {
+    return roll(corner.probeHash(SitePart.vertex), ADIT_SALT) < land.worlds.caves.tuning.aditOdds && corner.probeRelief() >= ADIT_RELIEF;
+}
+
+bool hasAditBeside(Turtle corner, ref const Land land) {
+    Turtle[CORNER_WAYS] ways = aroundCorner(corner);
+    uint index = 0;
+    while (index < CORNER_WAYS && !isAditAt(ways[index].forward(1), land)) {
+        index += 1;
+    }
+    return index < CORNER_WAYS;
+}
+
 bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
     ulong vertex = corner.probeHash(SitePart.vertex);
     double relief = corner.probeRelief();
     if (!(relief > footing.lowest && relief < footing.highest)) {
         return false;
-    } else if (caves.isKeptForMouth(vertex, land.root) || probeBuilt(corner)) {
+    } else if (caves.isRolledMouth(vertex, land.root) || probeBuilt(corner) || hasAditBeside(corner, land)) {
         return false;
     } else {
         return homesteadAt(upright(corner), land) == Homestead.none;

@@ -4,6 +4,7 @@ import core.stdc.math : floorf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : enumNamed;
+import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
@@ -148,7 +149,7 @@ enum uint MOST_STEPS = 16;
 enum uint MOST_DRESS_COVERS = 8;
 enum uint MOST_GROWN_RULES = 8;
 enum uint MOST_DRESS_PLANTS = 8;
-enum float FOLD_SHOULDER = 0.25f;
+enum float RAMP_SHOULDER = 0.25f;
 
 struct GrownRule {
     Bounds wetness;
@@ -186,7 +187,16 @@ struct GroundDress {
     float plantDensity = 0;
     float terrace = 0;
     float riser = 0;
-    Fold fold;
+    Ramps ramps;
+    LandFrom from;
+
+    float lowestEver() const {
+        return shapedAt(-float.infinity, 0);
+    }
+
+    float highestEver() const {
+        return higherOf(shapedAt(float.infinity, 0), mapped(float.infinity));
+    }
 
     float terraced(float height) const {
         if (!(terrace > 0)) {
@@ -198,16 +208,24 @@ struct GroundDress {
         }
     }
 
+    float rampedAt(float relief, float share) const {
+        float smooth = mapped(relief);
+        float stepped = terraced(smooth);
+        return stepped + (smooth - stepped) * share;
+    }
+
     float shapedAt(float relief, float strata) const {
-        return terraced(mapped(relief) + fold.at(strata));
+        return rampedAt(relief, ramps.at(strata));
     }
 
     float lowestAt(float relief, float strataLow, float strataHigh) const {
-        return terraced(mapped(relief) + fold.span(strataLow, strataHigh).low);
+        Interval shares = ramps.span(strataLow, strataHigh);
+        return lowerOf(rampedAt(relief, shares.low), rampedAt(relief, shares.high));
     }
 
     float highestAt(float relief, float strataLow, float strataHigh) const {
-        return terraced(mapped(relief) + fold.span(strataLow, strataHigh).high);
+        Interval shares = ramps.span(strataLow, strataHigh);
+        return higherOf(rampedAt(relief, shares.low), rampedAt(relief, shares.high));
     }
 
     Material plantAt(float warmth, float wetness, float relief) const {
@@ -347,8 +365,16 @@ struct Interval {
     }
 }
 
-struct Fold {
-    float height = 0;
+enum LandFrom : ubyte {
+    place,
+    foot,
+}
+
+bool isFooted(ref const Palette palette, MaybeIndex!ubyte dress) {
+    return dress.exists && palette.dresses.ptr[dress.value].from == LandFrom.foot;
+}
+
+struct Ramps {
     float spacing = 1;
     float share = 0;
 
@@ -360,12 +386,12 @@ struct Fold {
             if (share - phase < edge) {
                 edge = share - phase;
             }
-            return height * clampedUnit(edge / (share * FOLD_SHOULDER));
+            return clampedUnit(edge / (share * RAMP_SHOULDER));
         }
     }
 
     float at(float strata) const {
-        if (!(height > 0)) {
+        if (!(share > 0)) {
             return 0;
         } else {
             float turns = strata / spacing;
@@ -374,14 +400,14 @@ struct Fold {
     }
 
     Interval span(float strataLow, float strataHigh) const {
-        if (!(height > 0)) {
+        if (!(share > 0)) {
             return Interval(0, 0);
         } else if (!(strataHigh - strataLow < spacing)) {
-            return Interval(0, height);
+            return Interval(0, 1);
         } else {
             float first = at(strataLow);
             Interval found = Interval(first, first).including(at(strataHigh));
-            immutable float[4] breaks = [0, FOLD_SHOULDER, 1 - FOLD_SHOULDER, 1];
+            immutable float[4] breaks = [0, RAMP_SHOULDER, 1 - RAMP_SHOULDER, 1];
             float period = floorf(strataLow / spacing);
             foreach (turn; 0 .. 2) {
                 foreach (mark; breaks) {
@@ -536,9 +562,9 @@ kind ground-dress {
     plant-density: number 0..1 = 0 "the share of cells tried for a small plant"
     terrace: number 0.. = 0 "the height of one level of a stepped ground, the most a cliff on it rises"
     riser: number 0..1 = 0.25 "the share of each level's rise taken by its cliff"
-    fold-height: number 0.. = 0 "how high a ridge stands where a hard stratum outcrops"
-    fold-spacing: number 0.. = 1 "how far apart in strata the ridges are"
-    fold-share: number 0..1 = 0.3 "the share of each spacing that is ridge"
+    ramp-share: number 0..1 = 0 "the share of a terraced ground whose cliffs are smooth slopes instead"
+    ramp-spacing: number 0.01.. = 1 "how far apart in strata those slopes are"
+    footed: flag "its land has one shape over each place of the plane, so nothing of it overhangs or floats"
 }
 
 kind great-limb {
@@ -852,15 +878,19 @@ GroundDress dressOf(ref ContentGraph graph, uint node) {
     dress.plantDensity = numberAt(graph, own, "plant-density");
     dress.terrace = numberAt(graph, own, "terrace");
     dress.riser = numberAt(graph, own, "riser");
-    dress.fold = Fold(numberAt(graph, own, "fold-height"), numberAt(graph, own, "fold-spacing"), numberAt(graph, own, "fold-share"));
+    dress.ramps = Ramps(numberAt(graph, own, "ramp-spacing"), numberAt(graph, own, "ramp-share"));
+    dress.from = cast(LandFrom) cast(ubyte) graph.number(own, "footed");
     if (!isClimbing(dress)) {
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the steps of the ground dress '%.*s' must go up in 'at' and never down in 'gives'", cast(int) dress.name.length, dress.name.ptr));
     }
     if (dress.terrace > 0 && !(dress.riser > 0)) {
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has terraces with no riser between them", cast(int) dress.name.length, dress.name.ptr));
     }
-    if (dress.fold.height > 0 && !(dress.fold.spacing > 0 && dress.fold.share > 0)) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has ridges with no spacing or width", cast(int) dress.name.length, dress.name.ptr));
+    if (dress.from == LandFrom.foot && dress.grownTries > 0) {
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' is footed and grows great trees, which root only on land shaped where they stand", cast(int) dress.name.length, dress.name.ptr));
+    }
+    if (dress.from == LandFrom.foot && dress.stepCount == 0) {
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' is footed and has no steps to bound its heights", cast(int) dress.name.length, dress.name.ptr));
     }
     return dress;
 }

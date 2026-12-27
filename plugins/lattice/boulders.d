@@ -8,7 +8,7 @@ import plugins.branching.branching : AXES, Body, BodyCell, Flesh, Frame, Tissue,
 import plugins.lattice.room : Rising, Room, cellPointOf, groundIn, heightOf, kleinOf, risingAt, roomOf, undersideAt;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Materials, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, placeWith, strutOf, wovenOf;
 import plugins.turtle.lorentz : applied, boostAlong, boostTo, inverted, minkowski, pointAt, product, tangentOf;
-import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, Pass, RADIANS_PER_DEGREE, Turtle, backOf, between, bothEnds, boxOf, eachPaintedQuarter, eachPartRun, hashed, isNeverBlank, isWellVertex, layLamp, reversed, signOf, unitOf;
+import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, Pass, RADIANS_PER_DEGREE, Turtle, backOf, between, bothEnds, boxOf, eachPaintedQuarter, eachPartRun, isNeverBlank, isWellVertex, layLamp, mixed, reversed, roll, signOf;
 import plugins.turtle.vectors : Vec, crossed, dot, length, minus, noiseAt, normalized, plus, rejected, scaled, squared;
 
 enum ulong BOULDER_SALT = 0x424F554C;
@@ -183,8 +183,8 @@ struct Octant {
 }
 
 Vec sphereAt(ulong seed, ulong heightSalt, ulong turnSalt) {
-    double height = 2 * unitOf(seed, heightSalt) - 1;
-    double turn = 2 * PI * unitOf(seed, turnSalt);
+    double height = 2 * roll(seed, heightSalt) - 1;
+    double turn = 2 * PI * roll(seed, turnSalt);
     double across = sqrt(1 - height * height);
     return Vec(across * cos(turn), across * sin(turn), height);
 }
@@ -229,13 +229,13 @@ double[16] canonOf(Turtle chunk) {
 }
 
 bool isClusterCenter(ulong vertex, Place place) {
-    return unitOf(vertex, CLUSTER_SALT) < place.kind.clusterOdds * place.share;
+    return roll(vertex, CLUSTER_SALT) < place.kind.clusterOdds * place.share;
 }
 
 bool hasCenterBeside(Turtle end, Place place, ref Rule rule) {
     Found found = Found.none;
     void visit(Turtle next, ulong beside) {
-        if (found == Found.none && unitOf(beside, CLUSTER_SALT) < place.kind.clusterOdds) {
+        if (found == Found.none && roll(beside, CLUSTER_SALT) < place.kind.clusterOdds) {
             Place there = placeWith(next, beside, rule);
             if (isSamePlace(there, place) && isClusterCenter(beside, there)) {
                 found = Found.some;
@@ -249,7 +249,7 @@ bool hasCenterBeside(Turtle end, Place place, ref Rule rule) {
 Bouldered boulderingOf(Turtle end, ulong vertex, Place place, ref Rule rule) {
     if (place.kind.clusterOdds > 0 && (isClusterCenter(vertex, place) || hasCenterBeside(end, place, rule))) {
         return Bouldered.clustered;
-    } else if (unitOf(vertex, BOULDER_SALT) < place.kind.boulderOdds * place.share) {
+    } else if (roll(vertex, BOULDER_SALT) < place.kind.boulderOdds * place.share) {
         return Bouldered.alone;
     } else {
         return Bouldered.none;
@@ -260,13 +260,13 @@ double sizeOf(ulong vertex, Bouldered held) {
     if (held == Bouldered.clustered) {
         return between(vertex, BOULDER_SIZE_SALT, LEAST_CLUSTER_SHARE, 1);
     } else {
-        return pow(LEAST_BOULDER_SHARE, 1 - pow(unitOf(vertex, BOULDER_SIZE_SALT), BOULDER_SIZE_SKEW));
+        return pow(LEAST_BOULDER_SHARE, 1 - pow(roll(vertex, BOULDER_SIZE_SALT), BOULDER_SIZE_SKEW));
     }
 }
 
 Boulder lumpOf(ulong vertex, ref const Room room, double size) {
     Boulder boulder;
-    boulder.seed = hashed(vertex, BOULDER_NOISE_SALT);
+    boulder.seed = mixed(vertex, BOULDER_NOISE_SALT);
     boulder.lumps = between(vertex, BOULDER_LUMP_SALT, LEAST_LUMPS, MOST_LUMPS);
     boulder.reach = size * room.reach;
     double longest = boulder.reach / (1 + boulder.lumps * LUMP_BOUND);
@@ -276,18 +276,18 @@ Boulder lumpOf(ulong vertex, ref const Room room, double size) {
     double mean = cbrt(longest * middle * shortest);
     boulder.wave = LUMP_WAVES / mean;
     Vec way = sphereAt(vertex, BOULDER_DRIFT_SALTS[0], BOULDER_DRIFT_SALTS[1]);
-    double drift = (room.reach - boulder.reach) * cbrt(unitOf(vertex, BOULDER_DRIFT_SALTS[2]));
+    double drift = (room.reach - boulder.reach) * cbrt(roll(vertex, BOULDER_DRIFT_SALTS[2]));
     double[16] moved = boostAlong(way.scaled(drift));
     double[16] turned = turnOf(vertex);
     boulder.place = product(moved, turned);
-    boulder.craterCount = cast(uint)(unitOf(vertex, CRATER_COUNT_SALT) * (MOST_CRATERS + 1));
+    boulder.craterCount = cast(uint)(roll(vertex, CRATER_COUNT_SALT) * (MOST_CRATERS + 1));
     if (boulder.craterCount > MOST_CRATERS) {
         boulder.craterCount = MOST_CRATERS;
     }
     foreach (index; 0 .. boulder.craterCount) {
-        ulong seed = hashed(vertex, CRATER_SALT + index);
+        ulong seed = mixed(vertex, CRATER_SALT + index);
         Vec toward = sphereAt(seed, CRATER_WAY_SALTS[0], CRATER_WAY_SALTS[1]);
-        double radius = mean * LEAST_CRATER * pow(MOST_CRATER / LEAST_CRATER, unitOf(seed, CRATER_SIZE_SALT));
+        double radius = mean * LEAST_CRATER * pow(MOST_CRATER / LEAST_CRATER, roll(seed, CRATER_SIZE_SALT));
         double surface = 1 / shapeOf(boulder, toward);
         surface *= 1 + boulder.lumps * lumpsAt(boulder, toward.scaled(surface));
         boulder.craters[index] = Crater(toward.scaled(surface + CRATER_RISE * radius), radius);
@@ -322,7 +322,7 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
     if (isManyheadVertex(vertex, kind)) {
         boulder.manyhead = Found.some;
     }
-    boulder.patchSeed = hashed(vertex, GROWTH_PATCH_SALT);
+    boulder.patchSeed = mixed(vertex, GROWTH_PATCH_SALT);
     boulder.patchWave = GROWTH_WAVES / mean;
     boulder.dust = dustOf(vertex, lattice.materials);
     boulder.dustCells = between(vertex, DUST_DEPTH_SALT, LEAST_DUST_CELLS, MOST_DUST_CELLS);
@@ -331,7 +331,7 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
 
 Material dustOf(ulong vertex, ref const Materials materials) {
     uint count = materials.dusts.count;
-    uint index = cast(uint)(unitOf(vertex, DUST_SALT) * count);
+    uint index = cast(uint)(roll(vertex, DUST_SALT) * count);
     if (index > count - 1) {
         index = count - 1;
     }
@@ -351,7 +351,7 @@ double lumpsAt(ref const Boulder boulder, Vec at) {
     double amplitude = 1;
     double wave = boulder.wave;
     foreach (octave; 0 .. LUMP_OCTAVES) {
-        total += amplitude * valueAt(hashed(boulder.seed, octave), at, wave);
+        total += amplitude * valueAt(mixed(boulder.seed, octave), at, wave);
         amplitude *= LUMP_GAIN;
         wave *= LUMP_LACUNARITY;
     }
@@ -685,7 +685,7 @@ Rooting rootingOf(Turtle chunk, ref const Boulder boulder, ref const Room room, 
             Reaching reaching = Reaching(chunk, pen, ground, signs, rising.axis, rising.sign * signs[rising.axis], [fabs(top[0] / top[3]), fabs(top[1] / top[3]), fabs(top[2] / top[3])]);
             uint attempt = 0;
             while (made.found == Found.none && attempt < MANYHEAD_TRIES) {
-                made = rootingTried(reaching, boulder, room, toBoulder, near, hashed(boulder.seed, MANYHEAD_ROOT_SALT + attempt));
+                made = rootingTried(reaching, boulder, room, toBoulder, near, mixed(boulder.seed, MANYHEAD_ROOT_SALT + attempt));
                 attempt += 1;
             }
         }
@@ -713,8 +713,8 @@ Rooting rootingTried(ref const Reaching reaching, ref const Boulder boulder, ref
         second = (up + 1) % AXES;
     }
     int[3] root;
-    root[first] = besideNear(room, near[first], hashed(seed, 1));
-    root[second] = besideNear(room, near[second], hashed(seed, 2));
+    root[first] = besideNear(room, near[first], mixed(seed, 1));
+    root[second] = besideNear(room, near[second], mixed(seed, 2));
     int along = room.across - 1;
     if (reaching.rise < 0) {
         along = 0;
@@ -810,11 +810,11 @@ void boulders(Turtle start, ref Rule rule, ref const Sides sides, Pass pass) {
 }
 
 bool isGrownVertex(ulong vertex, ref const Region kind) {
-    return unitOf(vertex, GROWTH_SALT) < kind.growthOdds;
+    return roll(vertex, GROWTH_SALT) < kind.growthOdds;
 }
 
 bool isManyheadVertex(ulong vertex, ref const Region kind) {
-    return !isGrownVertex(vertex, kind) && unitOf(vertex, MANYHEAD_SALT) < kind.manyheadOdds;
+    return !isGrownVertex(vertex, kind) && roll(vertex, MANYHEAD_SALT) < kind.manyheadOdds;
 }
 
 bool isBoulderAt(Turtle end, ref Rule rule) {

@@ -23,7 +23,7 @@ import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
 import common.detail : FaceDetail;
 import common.graph : NodeId;
-import common.material : MaterialSet, Materials;
+import common.material : MaterialSet, Materials, without;
 import common.node : ChunkLayout;
 import common.signs : SignStore;
 import common.traversal : NearbyScratch;
@@ -421,7 +421,8 @@ struct WebRenderer {
         ChunkLayout layout = world.graph.layout;
         const(Materials)* materials = &world.graph.materials();
         const(uint)* glowing = materials.glowing.words.ptr;
-        const(uint)* framed = materials.seeThrough.words.ptr;
+        MaterialSet windowed = materials.seeThrough.without(materials.leafy);
+        const(uint)* framed = windowed.words.ptr;
         web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.solid);
         if (far.lamps.lamps.length > 0) {
             web_gl_far_lamp_draw(cast(uint) far.lamps.lamps.length, &lampPush);

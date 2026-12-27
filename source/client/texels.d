@@ -20,6 +20,9 @@ enum float CHANNEL_MOST = 255;
 enum ulong OCTAVE_SALT = GOLDEN_RATIO_BITS;
 enum ulong CORNER_SALT = 0xC2B2AE3D27D4EB4F;
 enum ulong EDGE_SALT = 0x165667B19E3779F9;
+enum ulong LEAF_SALT = 0x4C45_4146;
+enum uint LEAF_TEXELS = 4;
+enum float LEAF_HOLES = 0.35f;
 enum uint TILE_SHIFT = 40;
 enum uint GRAIN_INTERVALS = 16;
 enum uint GRAIN_SIDE = GRAIN_INTERVALS + 1;
@@ -184,6 +187,18 @@ bool insideFrame(uint u, uint v) {
     return u >= TEXELS_PER_WINDOW && v >= TEXELS_PER_WINDOW && u < TEXTURE_SIZE - TEXELS_PER_WINDOW && v < TEXTURE_SIZE - TEXELS_PER_WINDOW;
 }
 
+bool isBetweenLeaves(uint u, uint v) {
+    return SplitMix(LEAF_SALT ^ (cast(ulong)(u / LEAF_TEXELS) << 20) ^ (v / LEAF_TEXELS)).roll() < LEAF_HOLES;
+}
+
+bool isHole(ref const Materials materials, Material material, uint u, uint v) {
+    if (materials.leafy.has(material)) {
+        return isBetweenLeaves(u, v);
+    } else {
+        return materials.seeThrough.has(material) && !materials.hazy.has(material) && !materials.clear.has(material) && insideFrame(u, v);
+    }
+}
+
 float fromMiddle(uint texel) {
     return texel % TEXELS_PER_WINDOW + 0.5f - TEXELS_PER_WINDOW / 2.0f;
 }
@@ -203,7 +218,7 @@ void fillLayer(ref const Materials materials, Material material, ubyte[] pixels)
             pixels[at + 1] = written.green;
             pixels[at + 2] = written.blue;
             pixels[at + RGB_CHANNELS] = alpha;
-            if (materials.seeThrough.has(material) && !materials.hazy.has(material) && !materials.clear.has(material) && insideFrame(u, v)) {
+            if (isHole(materials, material, u, v)) {
                 pixels[at + RGB_CHANNELS] = TEXTURE_CLEAR;
             }
             at += TEXEL_BYTES;

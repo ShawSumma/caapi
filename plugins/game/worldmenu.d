@@ -9,7 +9,6 @@ import client.structures : StructureProblem;
 import common.node : BlockShape;
 import contract.flags : Flags;
 import contract.registry : Choices;
-import contract.sights : SightKind;
 import plugins.game.bindings : Rules;
 
 enum MenuStage : ubyte {
@@ -90,13 +89,13 @@ enum uint DEFAULT_WORLD = 0;
 struct StartTitle {
     char[WORLD_NAME_CAPACITY] text;
     ubyte length;
-    SightKind kind;
+    const(char)[] group;
 
-    static StartTitle of(const(char)[] title, SightKind kind) {
+    static StartTitle of(const(char)[] title, const(char)[] group) {
         StartTitle made;
         made.length = cast(ubyte) lowerOf(title.length, WORLD_NAME_CAPACITY);
         memcpy(made.text.ptr, title.ptr, made.length);
-        made.kind = kind;
+        made.group = group;
         return made;
     }
 

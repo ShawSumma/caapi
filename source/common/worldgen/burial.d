@@ -9,7 +9,7 @@ import common.view : GraphView;
 import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState, anchorDistanceOf;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinRisingReach, undersideUnder;
-import common.worldgen.palette : Palette, canopyOver, highestBy, lowestBy;
+import common.worldgen.palette : Palette, canopyOver, highestBy, isFooted, lowestBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeCells, pathBetween;
 import geometry.honeycomb : CUBE_GRID_RADIUS, Corner, Face, NODE_RADIUS, across, cornerToNode, faces;
@@ -80,12 +80,28 @@ double edgeLineDistance() {
     return acoshAtCompileTime(sqrtAtCompileTime(alongCorner * alongCorner - alongEdge * alongEdge));
 }
 
+float lowestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+    if (palette.isFooted(dress)) {
+        return palette.dresses.ptr[dress.value].lowestEver();
+    } else {
+        return palette.lowestBy(dress, relief, strataLow, strataHigh);
+    }
+}
+
+float highestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+    if (palette.isFooted(dress)) {
+        return palette.dresses.ptr[dress.value].highestEver();
+    } else {
+        return palette.highestBy(dress, relief, strataLow, strataHigh);
+    }
+}
+
 ReliefSpan surfaceSpan(ref const Palette palette, Climate climate, MaybeIndex!ubyte dress) {
     float slack = palette.reliefSlack();
     float bound = palette.reliefBound();
     float strataLow = climate.strata - palette.strataSlack();
     float strataHigh = climate.strata + palette.strataSlack();
-    ReliefSpan span = ReliefSpan(palette.lowestBy(dress, higherOf(climate.relief - slack, -bound), strataLow, strataHigh), palette.highestBy(dress, lowerOf(climate.relief + slack, bound), strataLow, strataHigh));
+    ReliefSpan span = ReliefSpan(palette.lowestUnder(dress, higherOf(climate.relief - slack, -bound), strataLow, strataHigh), palette.highestUnder(dress, lowerOf(climate.relief + slack, bound), strataLow, strataHigh));
     if (dress.exists) {
         span.lowest = lowerOf(span.lowest, 0.0f);
         span.highest = higherOf(span.highest, 0.0f);
@@ -161,11 +177,11 @@ struct ReliefSpan {
     float strataHigh = 0;
 
     float lowestOver(ref const Palette palette, MaybeIndex!ubyte dress) const {
-        return lowerOf(palette.lowestBy(dress, lowest, strataLow, strataHigh), 0.0f);
+        return lowerOf(palette.lowestUnder(dress, lowest, strataLow, strataHigh), 0.0f);
     }
 
     float highestOver(ref const Palette palette, MaybeIndex!ubyte dress) const {
-        return higherOf(palette.highestBy(dress, highest, strataLow, strataHigh), 0.0f);
+        return higherOf(palette.highestUnder(dress, highest, strataLow, strataHigh), 0.0f);
     }
 }
 

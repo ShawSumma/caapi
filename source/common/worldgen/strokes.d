@@ -8,7 +8,7 @@ import base.numbers : higherOf;
 import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.traversal : MIRRORED_ORIGINS;
 import common.view : GraphView;
-import common.worldgen.blueprint : PaintOwner;
+import common.worldgen.blueprint : LaidBy, PaintOwner;
 import contract.material : Material;
 import contract.site : Profile;
 import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, exactMirror;
@@ -88,6 +88,7 @@ struct Stroke {
     Vec4!float up;
     float[4] sinhBox = 0;
     Profile profile;
+    LaidBy by;
 
     static Stroke make(Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form, Profile profile = Profile.round) {
         Stroke made = between(frame.m.column(3), frame.m.column(2), length, startRadius, endRadius, material, form);

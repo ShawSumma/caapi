@@ -7,7 +7,7 @@ import contract.tags : MaybeIndex;
 import plugins.carve.carve : Cell3, Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
 import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, neighborOf, placeOf, probeWell, themeOf;
 import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, Caves, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Materials, Mouth, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, Tuning, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn;
-import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, WAYS, WAY_COUNT, Way, along, between, clamped, hashedAround, higherOf, lowerOf, opposite, signOf, smoothed, unitOf;
+import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, WAYS, WAY_COUNT, Way, along, between, clamped, hashedAround, higherOf, lowerOf, opposite, roll, signOf, smoothed;
 import plugins.turtle.vectors : Vec, crossed, dot, latticeHash, length, minus, mixed, noiseAt, normalized, plus, rejected, scaled, squared;
 
 struct Tube {
@@ -142,7 +142,7 @@ double radiusOf(ref const Vertex near, ref const Vertex far, ref const Tuning tu
 }
 
 bool isCavern(ref const Vertex at, ulong hash, ref const Tuning tuning) {
-    return !isSurface(at) && depthOf(at) >= FIRST_BAND && unitOf(hash, CAVERN_SALT) < tuning.cavernOdds;
+    return !isSurface(at) && depthOf(at) >= FIRST_BAND && roll(hash, CAVERN_SALT) < tuning.cavernOdds;
 }
 
 bool isWalking(Form form) {
@@ -178,7 +178,7 @@ void shapePassage(ref Tube tube, ref const Vertex at, ref const Vertex to, Way w
     if (isCavern(at, mine, tuning) || isCavern(to, theirs, tuning)) {
         tube.radius = CAVERN_RADIUS;
     } else {
-        double chosen = unitOf(along(at.frame, way).probeHash(SitePart.line), STYLE_SALT);
+        double chosen = roll(along(at.frame, way).probeHash(SitePart.line), STYLE_SALT);
         if (chosen >= tuning.riftOdds && chosen < tuning.riftOdds + tuning.ledgeOdds + tuning.burrowOdds) {
             tube.side = handed(crossed(tube.axis, mixed(at.up, to.up, 0.5)).normalized, at, way);
         }
@@ -297,7 +297,7 @@ double cutFloor(ref const Cut cut, double along) {
 }
 
 double cutSway(ref const Cut cut, double along) {
-    return CUT_SWAY * sin(2 * PI * (along / CUT_WAVE + unitOf(cut.hash, CUT_SALT)));
+    return CUT_SWAY * sin(2 * PI * (along / CUT_WAVE + roll(cut.hash, CUT_SALT)));
 }
 
 Space cutSpaceOf(ref const Cut cut, ref const Relief relief, Vec point) {
@@ -464,7 +464,7 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
     if (scene.place == Place.chamber) {
         uint band = bandOf(depthOf(at));
         double dome = widest + JUNCTION_MARGIN;
-        if ((scene.count >= 3 && widest > TIGHT_JUNCTION) || unitOf(scene.seed, DOME_SALT) < bed.tuning.chamberOdds || isOpenedBy(scene.well, bed)) {
+        if ((scene.count >= 3 && widest > TIGHT_JUNCTION) || roll(scene.seed, DOME_SALT) < bed.tuning.chamberOdds || isOpenedBy(scene.well, bed)) {
             dome = bed.tuning.domeSizes[band] + between(scene.seed, DOME_SALT + 1, -DOME_SPREAD, DOME_SPREAD);
         }
         if (scene.rule.dome > 0) {
@@ -521,8 +521,8 @@ void shapeMouth(ref Scene scene) {
     scene.relief = reliefAround(scene.at.pen, scene.at.up, level[0], level[1], Vec(0, 0, 0));
     scene.ground = scene.at.pen.surface();
     foreach (index; 0 .. RIM_WAVES) {
-        scene.sways[index] = RIM_SWAYS[index] * unitOf(scene.seed, RIM_SALT + index);
-        scene.phases[index] = 2 * PI * unitOf(scene.seed, RIM_SALT + RIM_WAVES + index);
+        scene.sways[index] = RIM_SWAYS[index] * roll(scene.seed, RIM_SALT + index);
+        scene.phases[index] = 2 * PI * roll(scene.seed, RIM_SALT + RIM_WAVES + index);
     }
     if (scene.entrance == Entrance.adit) {
         Way outward = daylightOf(scene.at).way;
@@ -1111,7 +1111,7 @@ double patchAt(ref const Scene scene, Vec point) {
 }
 
 double cellRoll(ref const Scene scene, Vec point) {
-    return unitOf(cellKey(scene, point), CELL_SALT);
+    return roll(cellKey(scene, point), CELL_SALT);
 }
 
 Choice floorChoice(ref const Scene scene, Vec point) {

@@ -8,7 +8,7 @@ import climb = app.scripts.climb;
 import escher = app.scripts.escher;
 import app.scripts.grounds : Beneath, ensureUnderGround, groundsAround;
 import app.scripts.savecopies : isSameFound, loadsBack, withoutSection;
-import app.scripts.structure_caves : wayIntoCaves;
+import app.scripts.structure_caves : DESCENT, wayIntoCaves;
 import app.scripts.structure_library : CopyWell, copyRoomUnder, ensureCopyWell, stopsDownWell;
 import app.scripts.structure_subway : standAt;
 import temples = app.scripts.temples;
@@ -218,19 +218,23 @@ void flicker(ref Script world, Position room, Position stair) {
 }
 
 void underground(ref Script world) {
-    world.defaultWorld();
+    world.structure(DESCENT);
     Array!Position path = wayIntoCaves(world);
-    standAt(world, path.ptr[0]);
-    world.wait(SETTLED_SECONDS);
-    AreaPath before = world.game.areas.current;
-    climb.followPath(world, path.slice());
+    world.check(path.length > 0, "the scene with a way down has no way into its caves");
+    AreaPath before;
+    if (!world.isFailed) {
+        standAt(world, path.ptr[0]);
+        world.wait(SETTLED_SECONDS);
+        before = world.game.areas.current;
+        climb.followPath(world, path.slice());
+        world.wait(SETTLED_SECONDS);
+    }
     path.release();
-    world.wait(SETTLED_SECONDS);
     if (!world.isFailed) {
         char[LINE_CAPACITY] buffer;
         char[LINE_CAPACITY] below;
         bool caves = before == pathOf(world.game, WILD_AREA) && world.game.areas.current == pathOf(world.game, WILD_AREA, CAVES_AREA);
-        world.claim(Topic.navigation, "Outside the default world's way into the caves the body is on wild ground; walked down it, the area says it is in the caves under that ground.", caves, Measure.of("outside", shown(world.game, before, buffer[])), Measure.of("walked in", shown(world.game, world.game.areas.current, below[])));
+        world.claim(Topic.navigation, "Outside a way into the caves, in a world laid as the default one is, the body is on wild ground; walked down it, the area says it is in the caves under that ground.", caves, Measure.of("outside", shown(world.game, before, buffer[])), Measure.of("walked in", shown(world.game, world.game.areas.current, below[])));
         world.claim(Topic.navigation, "Walking into the caves from the open ground keeps one crossing, wild ground to caves.", caves && world.game.areas.crossings.length == 1 && crossedBetween(world, WILD_AREA, CAVES_AREA) == 1, Measure.of("crossings kept", world.game.areas.crossings.length));
     }
     Maybe!SiteFrame broken = seedUnderSpawn(world.game.world.graph);

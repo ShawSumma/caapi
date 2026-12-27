@@ -1,0 +1,31 @@
+# A computer with 4 words of memory, a sum and a program.
+# An instruction is its operation times 1000, plus its argument.
+#   1 set the sum to the argument     5 take a word away from the sum
+#   2 set the sum to a word           6 go on at the argument
+#   3 keep the sum in a word          7 go on there if the sum is above 0
+#   4 add a word to the sum           8 show the sum
+# The program shows the Fibonacci numbers below 1000 and starts over:
+#    0 word 0 = 0, word 1 = 1
+#    4 show word 1, word 2 = word 1 + word 0, word 0 = word 1, word 1 = word 2
+#   12 go back to 4 if 999 - word 1 is above 0, or else to 0
+rom code = 1000 3000 1001 3001 2001 8000 4000 3002 2001 3000 2002 3001 1999 5001 7004 6000
+in run
+reg at
+reg sum
+reg shown
+ram word 4
+let instruction = code[at]
+let what = instruction / 1000
+let argument = instruction % 1000
+let held = word[argument]
+at <- at + 1 when run
+at <- argument when run and (what = 6 or what = 7 and sum > 0)
+sum <- argument when run and what = 1
+sum <- held when run and what = 2
+sum <- sum + held when run and what = 4
+sum <- sum - held when run and what = 5
+word[argument] <- sum when run and what = 3
+shown <- sum when run and what = 8
+show shown wide 3
+show at wide 2
+lamp run

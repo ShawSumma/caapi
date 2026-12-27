@@ -24,7 +24,7 @@ import geometry.lorentz : Motion, Point, Vec4;
 enum CaveBand UPPER_CAVES = CaveBand(0.5f, 1.9f);
 enum CaveBand DEEP_CAVES = CaveBand(1.9f, 5.2f);
 enum uint LEAST_CAVE_CELLS = 64;
-enum string DRAIN_WOOD = "base:spruce-wood";
+enum string DRAIN_WOOD = "base:spruce-planks";
 
 struct CaveCell {
     ChunkSlot chunk;

@@ -36,7 +36,7 @@ enum uint MOST_GROUNDS = 4;
 enum uint MOST_NEAR_RINGS = GROUND_RING * GROUND_RING;
 enum float RISE_REACH = 7.0f;
 enum float REACH_TOLERANCE = 0.01f;
-enum float GROUND_REACH = 4.5f;
+enum float GROUND_CLEARANCE = 4.5f;
 enum uint GROUND_EDGES = 4;
 enum ubyte LOWEST_RISE_EDGES = 2;
 enum ubyte RISE_EDGE_CHOICES = 3;
@@ -138,6 +138,7 @@ struct HorosphereKind {
     ubyte dropsEdges;
     float footSpread = 0;
     float crown = 0;
+    float knownTo = GROUND_CLEARANCE;
 }
 
 HorosphereKind plainKind(Fill fill) {
@@ -607,6 +608,10 @@ struct Horospheres {
         return recordOf(id).dress;
     }
 
+    float knownTo(HorosphereId id) const {
+        return recordOf(id).knownTo;
+    }
+
     TileReach reachOf(HorosphereId id) const {
         return recordOf(id).reach;
     }
@@ -857,7 +862,7 @@ bool isEdgeOfNode(ref const EdgeLine line) {
 }
 
 bool isFarAbove(ref const GraphView view, ref const HorosphereRef near) {
-    return view.horospheres.isDropped(near.horosphere) && near.plane.height > GROUND_REACH;
+    return view.horospheres.isDropped(near.horosphere) && near.plane.height > view.horospheres.knownTo(near.horosphere);
 }
 
 Maybe!HorosphereRef carriedDown(ref const GraphView view, HorosphereRef moved, uint slot) {
@@ -866,7 +871,7 @@ Maybe!HorosphereRef carriedDown(ref const GraphView view, HorosphereRef moved, u
     moved.plane = found.plane.carriedAlong(path.slice());
     path.release();
     float depth = (found.edges + 1) * view.edgeOf();
-    if (moved.plane.height <= GROUND_REACH || (isEdgeOfNode(moved.column) && moved.plane.height <= depth)) {
+    if (moved.plane.height <= view.horospheres.knownTo(moved.horosphere) || (isEdgeOfNode(moved.column) && moved.plane.height <= depth)) {
         return Maybe!HorosphereRef.of(moved);
     } else {
         return Maybe!HorosphereRef.init;
@@ -896,7 +901,7 @@ void discoverHorospheres(ref GraphView view, uint slot, ref Array!HorosphereRef 
                     if (carried.exists) {
                         found.append(carried.value);
                     }
-                } else if (view.isWithinPlaneReach(moved, GROUND_REACH) || view.horospheres.isInFootCorridor(moved, view.edgeOf())) {
+                } else if (view.isWithinPlaneReach(moved, view.horospheres.knownTo(moved.horosphere)) || view.horospheres.isInFootCorridor(moved, view.edgeOf())) {
                     found.append(moved);
                 }
             }
@@ -1584,7 +1589,7 @@ Grounds groundsOf(ref const Horospheres horospheres, Plane surface, const(Horosp
     grounds.items[0] = Ground(surface, horospheres.fillOf(ROOT), ROOT, horospheres.crustOf(ROOT));
     grounds.count = 1;
     foreach (found; near) {
-        if (!horospheres.isUpright(found.horosphere) && found.plane.height <= GROUND_REACH) {
+        if (!horospheres.isUpright(found.horosphere) && found.plane.height <= horospheres.knownTo(found.horosphere)) {
             Ground ground = Ground(found.plane, horospheres.fillOf(found.horosphere), found.horosphere, horospheres.crustOf(found.horosphere), horospheres.dressOf(found.horosphere));
             if (grounds.count < MOST_GROUNDS) {
                 grounds.items[grounds.count] = ground;

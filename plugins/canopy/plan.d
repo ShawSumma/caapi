@@ -5,7 +5,7 @@ import contract.binding : List;
 import contract.material : Material;
 import contract.trees : GreatTree;
 import plugins.tree.tree : Growth, endSegment, isEnding, segmentAbove;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, lowerOf, mixed, unitOf;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, lowerOf, mixed, roll;
 
 enum int FIRST_TIER = 3;
 enum int MOST_TIERS = 5;
@@ -151,7 +151,7 @@ Islet vertexIslet()(ulong vertex, ref const Islet deck) {
 }
 
 Islet faceIslet()(ulong face, ref const Islet deck, ref const Tuning tuning) {
-    if (!(unitOf(face, ISLET_SALT) < tuning.faceOdds)) {
+    if (!(roll(face, ISLET_SALT) < tuning.faceOdds)) {
         return Islet.init;
     } else {
         return Islet(Found.some, SMALL_USES[mixed(face, USE_SALT) % SMALL_USES.length], deck.top + swung(face, FACE_SWING), between(face, RADIUS_SALT, LEAST_FACE_RADIUS, MOST_FACE_RADIUS), face);

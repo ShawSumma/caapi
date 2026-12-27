@@ -138,12 +138,13 @@ void structureGallery(ref Script world) {
     }
 }
 
+enum string DESCENT = "descent";
 enum float FORCED_ROUTE_BELOW_EDGES = 0.5f;
 enum float FORCED_ROUTE_SLACK_EDGES = 0.5f;
 enum size_t LEAST_FORCED_STOPS = 3;
 
 void structureForcedRoute(ref Script world) {
-    world.defaultWorld();
+    world.structure(DESCENT);
     Graph* graph = &world.game.world.graph;
     float edge = graph.view.edgeOf();
     Array!Position path;
@@ -153,7 +154,7 @@ void structureForcedRoute(ref Script world) {
             path.append(at);
         }
     }
-    world.check(path.length >= LEAST_FORCED_STOPS, "the default world's route has %zu stops under the ground, too few for a route down through its caves", path.length);
+    world.check(path.length >= LEAST_FORCED_STOPS, "the route has %zu stops under the ground, too few for a route down through its caves", path.length);
     if (!world.isFailed) {
         size_t walked = path.length - 2;
         standAt(world, path.ptr[0]);
@@ -166,7 +167,7 @@ void structureForcedRoute(ref Script world) {
         Position at = world.game.characterState.position;
         float depth = -graph.view.ensurePlaneHeight(ROOT, at);
         float underside = graph.view.ensureUndersideAt(ROOT, at);
-        world.claim(Topic.structures, "Near spawn the default world lays a route from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(world, walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
+        world.claim(Topic.structures, "In a world laid as the default one is, a way leads from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(world, walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
         world.passage(Place.caves, Place.underRock, Trip.fell, world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge);
     }
     path.release();
@@ -434,14 +435,14 @@ Array!Position wayIntoCaves(ref Script world) {
 }
 
 void structureSinkhole(ref Script world) {
-    world.defaultWorld();
+    world.structure(DESCENT);
     Array!Position path = wayIntoCaves(world);
     Graph* graph = &world.game.world.graph;
     standAt(world, path.ptr[0]);
     float start = graph.view.ensurePlaneHeight(ROOT, world.game.characterState.position);
     size_t reached = climb.followPath(world, path.slice());
     float down = (start - graph.view.ensurePlaneHeight(ROOT, world.game.characterState.position)) / graph.view.edgeOf();
-    world.claim(Topic.structures, "The default world's way into the caves near spawn is walked: from the open ground a body goes down it on foot, most of an edge below where it began.", reached == path.length && down >= CAVES_LEAST_DESCENT - MOUTH_HOME_TOLERANCE, Measure.of("stops", path.length), Measure.of("stops reached", reached), Measure.of("began this many edges up", start / graph.view.edgeOf()), Measure.of("edges gone down", down), Measure.of("stops on the whole route", graph.structures.blueprint.route.length));
+    world.claim(Topic.structures, "In a world laid as the default one is, a way into the caves is walked: from the open ground a body goes down it on foot, most of an edge below where it began.", reached == path.length && down >= CAVES_LEAST_DESCENT - MOUTH_HOME_TOLERANCE, Measure.of("stops", path.length), Measure.of("stops reached", reached), Measure.of("began this many edges up", start / graph.view.edgeOf()), Measure.of("edges gone down", down), Measure.of("stops on the whole route", graph.structures.blueprint.route.length));
     world.passage(Place.sinkholeRim, Place.caves, Trip.walked, reached == path.length);
     path.release();
 }

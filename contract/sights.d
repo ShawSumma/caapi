@@ -5,7 +5,7 @@ import contract.material : Material;
 import contract.site : Site, Spot;
 import contract.tags : KindTag;
 
-enum uint MOST_SIGHT_LEGS = 2;
+enum uint MOST_SIGHT_LEGS = 3;
 
 struct Leg {
     Site from;

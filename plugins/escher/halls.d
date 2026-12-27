@@ -4,7 +4,7 @@ import core.stdc.math : cos, floor, sin, sqrt;
 import contract.material : Material;
 import contract.site : Span;
 import plugins.escher.escher : CEILING, FLOOR, Half, Materials, SIDE, Stonework, layer;
-import plugins.turtle.turtle : PI, at, between, hashed, middle, middleCell, mixed, roll, unitOf;
+import plugins.turtle.turtle : PI, at, between, middle, middleCell, mixed, roll;
 
 enum ulong FLOOR_SALT = 0x464C4F52;
 enum ulong CEILING_SALT = 0x4345494C;
@@ -141,12 +141,12 @@ void ball(ref const Lay lay, int over, Material material) {
 }
 
 ulong leafHash(ulong clump, int x, int y, int over) {
-    return hashed(hashed(hashed(clump, x), y), over);
+    return mixed(mixed(mixed(clump, x), y), over);
 }
 
 void foliage(ref const Lay lay, ref const Round round, ulong clump) {
     void leaf(int x, int y, int over) {
-        if (round.awayAt(x, y, over) < LEAF_CORE || unitOf(leafHash(clump, x, y, over), LEAF_SALT) < LEAF_ODDS) {
+        if (round.awayAt(x, y, over) < LEAF_CORE || roll(leafHash(clump, x, y, over), LEAF_SALT) < LEAF_ODDS) {
             lay.slab(lay.materials.leaves, at(x), at(y), over, over);
         }
     }
@@ -156,8 +156,8 @@ void foliage(ref const Lay lay, ref const Round round, ulong clump) {
 void tree(ref const Lay lay, int x, int y, int foot) {
     int top = foot + LEAST_TRUNK + cast(int)(mixed(lay.hash, TRUNK_SALT) % TRUNK_CHOICES);
     foreach (index; 0 .. CLUMPS) {
-        ulong clump = hashed(lay.hash, CLUMP_SALT + index);
-        double turned = 2 * PI * (index + unitOf(clump, TURN_SALT)) / CLUMPS;
+        ulong clump = mixed(lay.hash, CLUMP_SALT + index);
+        double turned = 2 * PI * (index + roll(clump, TURN_SALT)) / CLUMPS;
         double aside = between(clump, OUT_SALT, LEAST_OUT, MOST_OUT);
         Round round = Round(x + 0.5 + aside * cos(turned), y + 0.5 + aside * sin(turned), top + between(clump, OVER_SALT, 0, 1), between(clump, SIZE_SALT, LEAST_CLUMP, MOST_CLUMP));
         foliage(lay, round, clump);

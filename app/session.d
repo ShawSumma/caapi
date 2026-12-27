@@ -29,6 +29,7 @@ import client.world : DISPLAY_FRAME_MILLISECONDS;
 import common.settings : CHUNK_DIMENSION;
 import contract.flags : Flags;
 import plugins.game.bindings : Rules;
+import plugins.game.circuits : OwnCircuit;
 import plugins.game.clicks : HudClick, clickHud, hudClickOf, pointHud;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : Game, MOST_STEP_SECONDS;
@@ -37,6 +38,7 @@ import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName,
 import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
+import plugins.game.naming : Label;
 import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickOf, worldIndexNamed, worldgenOf;
 import plugins.game.save : SaveHeader, entryOf;
@@ -52,6 +54,8 @@ enum size_t PATH_CAPACITY = 4096;
 enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
 enum string PICTURE_DIRECTORY = "screenshots";
+enum string CIRCUIT_DIRECTORY = "circuits";
+enum string CIRCUIT_SUFFIX = ".circuit";
 
 version (Windows) {
     import core.sys.windows.psapi : GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS;
@@ -253,6 +257,22 @@ void savedNames(void* host, ref Array!SaveName names) {
     }
     char[PATH_CAPACITY] directory = 0;
     dataPathOf(SAVE_DIRECTORY.ptr, directory[]);
+    visitFiles(directory.ptr, &add);
+}
+
+void loadCircuits(ref Game game) {
+    char[PATH_CAPACITY] directory = 0;
+    dataPathOf(CIRCUIT_DIRECTORY.ptr, directory[]);
+    void add(const(char)[] file) {
+        if (file.length > CIRCUIT_SUFFIX.length && file[$ - CIRCUIT_SUFFIX.length .. $] == CIRCUIT_SUFFIX) {
+            char[PATH_CAPACITY] path = 0;
+            snprintf(path.ptr, path.length, "%s/%.*s", directory.ptr, cast(int) file.length, file.ptr);
+            Maybe!(Array!ubyte) text = readFile(path.ptr);
+            if (text.exists) {
+                game.circuits.append(OwnCircuit(Label.of(file[0 .. $ - CIRCUIT_SUFFIX.length]), text.value));
+            }
+        }
+    }
     visitFiles(directory.ptr, &add);
 }
 
@@ -534,6 +554,7 @@ struct Session {
             capture.start(captureHeaderOf(game, config.reach, renderer.swapchain.extent.width, renderer.swapchain.extent.height));
         }
         flow.listSaves(game);
+        loadCircuits(game);
         ExitStatus status = ExitStatus.ok;
         if (!isDriven && !arguments.isWorldGiven()) {
             flow.openMenu(game, MenuStage.opening);

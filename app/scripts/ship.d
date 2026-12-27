@@ -4,7 +4,7 @@ import core.stdc.math : acos, atan2, fabs, fabsf;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Place, Topic, Trip, claim, link, passage;
 import climb = app.scripts.climb;
-import app.scripts.tests : Branch, DOOR_STAND_LIFT, SECONDS_PER_MINUTE, SHIP_BACK_TURNS, SHIP_CABIN_EDGES, SHIP_CABIN_KINDS, SHIP_CABIN_MIDDLE, SHIP_DOOR_Y, SHIP_FIRST_CABIN_EDGE, SHIP_HEAVY, SHIP_HUB_FLOOR, SHIP_KEEL_EDGE, SHIP_LIGHT, SHIP_LINK_EDGES, SHIP_OUT_X, SHIP_PIVOTS_CHECKED, SHIP_PIVOT_PROBE, SHIP_PIVOT_TURNS, SHIP_PIVOT_WEIGHT, SHIP_PROBE_X, SHIP_PROBE_Y, SHIP_WEIGHT_AGREES, ShipFoot, SownSearch, TALL_RELIEF, TRUNK_CHECKED_CELLS, TRUNK_CROSS, TRUNK_LANDINGS, TRUNK_SAMPLES, TRUNK_SHELL_HIGH, TRUNK_SHELL_LOW, TRUNK_STAND_X, WEIGHT_BAND, cabinKindOf, heldAt, isSlowCabinWeight, onwardArm, otherTrunkUp, sampleTrunk, searchSown, shipArm, shipBeyond, shipGravityAt, shipGround, shipHome, shipPath, trunkSpot, turnAt;
+import app.scripts.tests : Branch, DOOR_STAND_LIFT, SECONDS_PER_MINUTE, SHIP_BACK_TURNS, SHIP_CABIN_EDGES, SHIP_CABIN_KINDS, SHIP_CABIN_MIDDLE, SHIP_DOOR_Y, SHIP_FIRST_CABIN_EDGE, SHIP_HEAVY, SHIP_HUB_FLOOR, SHIP_KEEL_EDGE, SHIP_LIGHT, SHIP_LINK_EDGES, SHIP_OUT_X, SHIP_PIVOTS_CHECKED, SHIP_PIVOT_PROBE, SHIP_PIVOT_TURNS, SHIP_PIVOT_WEIGHT, SHIP_PROBE_X, SHIP_PROBE_Y, SHIP_WEIGHT_AGREES, ShipFoot, SownSearch, TALL_RELIEF, TRUNK_CHECKED_CELLS, TRUNK_CROSS, TRUNK_LANDINGS, TRUNK_SAMPLES, TRUNK_SHELL_HIGH, TRUNK_SHELL_LOW, TRUNK_STAND_X, WEIGHT_BAND, cabinArm, cabinKindOf, heldAt, isSlowCabinWeight, onwardArm, otherTrunkUp, sampleTrunk, searchSown, shipArm, shipBeyond, shipGravityAt, shipGround, shipHome, shipPath, trunkSpot, trunkUpFrom, turnAt;
 import walk = app.scripts.walk;
 import base.array : Array;
 import base.maybe : Maybe;
@@ -1173,6 +1173,57 @@ void shipOtherOrder(ref Script world) {
     foreach (ref run; seen) {
         run.release();
     }
+}
+
+immutable string[8] SKY_STUFF = ["ship:cloud", "ship:haze", "ship:ring-ice", "ship:oxygen-aurora", "ship:thin-oxygen-aurora", "ship:nitrogen-aurora", "ship:nitrogen-ion-aurora", "ship:hydrogen-aurora"];
+enum int SKY_BESIDE = 4;
+
+struct SkyFound {
+    uint within;
+    uint beside;
+}
+
+bool isInShell(int cell) {
+    return cell >= TRUNK_SHELL_LOW && cell <= TRUNK_SHELL_HIGH;
+}
+
+SkyFound skyAlong(ref Script world, SiteFrame up) {
+    Graph* graph = &world.game.world.graph;
+    int cells = edgeCells(graph.layout.dimension);
+    float reach = (TRUNK_CROSS + 2 * SKY_BESIDE) * world.game.blockLength().value;
+    SkyFound found;
+    foreach (height; 0 .. TRUNK_LANDINGS * cells - SHIP_TRUNK_CELLS_UNDER) {
+        SiteFrame near = graph.view.moveToLevel(forwarded(up, height / cells), 0);
+        world.game.generateWithin(walk.cellPosition(world, near, 0, 0, height % cells), Length(reach));
+        foreach (x; TRUNK_SHELL_LOW - SKY_BESIDE .. TRUNK_SHELL_HIGH + SKY_BESIDE + 1) {
+            foreach (y; TRUNK_SHELL_LOW - SKY_BESIDE .. TRUNK_SHELL_HIGH + SKY_BESIDE + 1) {
+                if (walk.isOneOf(world, walk.generatedAt(world, walk.cellPosition(world, near, x, y, height % cells)), SKY_STUFF[])) {
+                    if (isInShell(x) && isInShell(y)) {
+                        found.within += 1;
+                    } else {
+                        found.beside += 1;
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
+
+enum uint MOST_SKY_TRUNKS = 12;
+
+void shipThroughSky(uint kind)(ref Script world) {
+    world.structure("ship");
+    SiteFrame pivot = shipHome(world, ShipFoot.scene);
+    SkyFound found;
+    uint trunks = 0;
+    while (!world.isFailed && found.beside == 0 && trunks < MOST_SKY_TRUNKS) {
+        SiteFrame arm = cabinArm(world, pivot, kind);
+        found = skyAlong(world, trunkUpFrom(world, arm));
+        trunks += 1;
+        pivot = shipBeyond(world, onwardArm(world, shipBeyond(world, arm), Branch.first, 1));
+    }
+    world.claim(Topic.structures, "What hangs in a moon's sky stops at the Ship: a trunk that goes up through clouds or aurora has none of it in its walls or in its shaft, though they touch it outside.", found.within == 0 && found.beside > 0, Measure.of("kind of cabin over it", kind), Measure.of("trunks looked along", trunks), Measure.of("blocks of sky inside the last", found.within), Measure.of("within four blocks outside it", found.beside));
 }
 
 enum int MAST_WINDOW_X = 4;

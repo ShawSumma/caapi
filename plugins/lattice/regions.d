@@ -1,6 +1,6 @@
 module plugins.lattice.regions;
 
-import plugins.turtle.turtle : Found, mixed;
+import plugins.turtle.turtle : Found, mixed, roll;
 
 enum int REGION_REACH = 3;
 enum size_t BESIDE = 6;
@@ -11,7 +11,6 @@ enum ulong SEED_SALT = 0x53454544;
 enum ulong KIND_SALT = 0x4B494E44;
 enum ulong MEMO_SALT = 0x4D454D4F;
 enum ulong RICH_SALT = 0x52494348;
-enum ulong FINE_STEPS = 1 << 20;
 
 struct Nearest {
     ulong seed;
@@ -70,12 +69,8 @@ struct Memo {
     EdgeMemo climbs;
 }
 
-double unitRoll()(ulong hash, ulong salt) {
-    return (mixed(hash, salt) % FINE_STEPS) / cast(double) FINE_STEPS;
-}
-
 bool isSeed()(ulong vertex, double odds) {
-    return unitRoll(vertex, SEED_SALT) < odds;
+    return roll(vertex, SEED_SALT) < odds;
 }
 
 bool isNearer()(Nearest candidate, Nearest best) {
@@ -178,7 +173,7 @@ double shareFrom()(Nearest nearest, uint core, double fade) {
 
 double richnessOf()(Nearest nearest, double least) {
     if (nearest.found == Found.some) {
-        return least + (1 - least) * unitRoll(nearest.seed, RICH_SALT);
+        return least + (1 - least) * roll(nearest.seed, RICH_SALT);
     } else {
         return least;
     }
@@ -189,7 +184,7 @@ size_t kindIndexOf(Kind)(ulong seed, const(Kind)[] kinds) {
     foreach (ref kind; kinds) {
         total += kind.weight;
     }
-    double chosen = unitRoll(seed, KIND_SALT) * total;
+    double chosen = roll(seed, KIND_SALT) * total;
     size_t index = 0;
     double below = kinds[0].weight;
     while (index + 1 < kinds.length && !(chosen < below)) {

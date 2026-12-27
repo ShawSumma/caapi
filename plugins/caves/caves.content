@@ -5,7 +5,7 @@ let built-third = 3.9
 
 look look { }
 
-area caves-area { title: "Caves", under: caves:look }
+area caves-area { title: "Caves", listed -> game:buried-places, under: caves:look }
 
 caves-materials materials {
     stair -> base:limestone

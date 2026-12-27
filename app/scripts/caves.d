@@ -7,8 +7,8 @@ import climb = app.scripts.climb;
 import app.scripts.grounds : BENEATH_EDGES, Beneath, ensureUnderGround;
 import app.scripts.views : AIM_ASIDE, aimAt, noclip;
 import walk = app.scripts.walk : SETTLE_SECONDS, ensureVertex;
+import app.scripts.wilds : nearestGrowth;
 import app.voidregions : Sought, placeOfKind;
-import app.voidsites : seedUnderSpawn;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PRECISE_PI, higherOf;
@@ -478,24 +478,16 @@ void lightBoulder(ref Script view, Position center, float reach) {
     }
 }
 
-enum uint GROWTH_RINGS = 4;
-
-void voidGrowth(string material, double yaw, double rise, float back)(ref Script view) {
+void voidGrowth(double yaw, double rise, float back)(ref Script view) {
     view.defaultWorld();
-    Graph* graph = &view.game.world.graph;
-    Maybe!SiteFrame seed = seedUnderSpawn(*graph);
-    view.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
-    if (seed.exists) {
-        Maybe!Position found = walk.ensureNearest(view, (*graph).ensureVertex(seed.value), view.game.materialNamed(material), GROWTH_RINGS);
-        view.check(found.exists, "no %s grows within %u hops of the open void under spawn", material.ptr, GROWTH_RINGS);
-        if (found.exists) {
-            view.mode(MovementMode.noclip);
-            view.game.placeAt(found.value, Length(0));
-            view.look(degrees(yaw), degrees(rise));
-            noclip(view, back, Key.back);
-            view.look(degrees(0), degrees(-rise));
-            faceToward(view, found.value);
-        }
+    Maybe!Position found = nearestGrowth(view);
+    if (found.exists) {
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(found.value, Length(0));
+        view.look(degrees(yaw), degrees(rise));
+        noclip(view, back, Key.back);
+        view.look(degrees(0), degrees(-rise));
+        faceToward(view, found.value);
     }
     view.step();
 }

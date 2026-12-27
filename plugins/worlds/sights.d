@@ -4,12 +4,12 @@ import core.stdc.math : floor;
 import contract.api : Api, Declare, dataOf;
 import contract.binding : List, Text;
 import contract.material : Material;
-import contract.sights : Leg, Sight, SightKind, SightRule, Sighting;
+import contract.sights : Leg, MOST_SIGHT_LEGS, Sight, SightKind, SightRule, Sighting;
 import contract.site : Site, SitePart, Spot;
 import contract.tags : KindTag, kindNamed;
 import plugins.canopy.canopy : CANOPY_TAG, arrivalOver;
 import caves = plugins.caves.graph;
-import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
+import plugins.ship.lattice : CabinKind, FIRST_CABIN_EDGE, HUB_FLOOR, KEEL_EDGE, LINK_EDGES, Pivot, headed, homePivot, onwardFrom, reachedPivot;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
 import plugins.turtle.turtle : CORNER_WAYS, Found, Turtle, aroundCorner, higherOf, middle, reversed, upright;
@@ -29,6 +29,10 @@ enum float CROWN_MIDDLE = 6;
 enum float DOOR_AHEAD = 9;
 enum float DOOR_MIDDLE = 3;
 enum float PIVOT_SEEN = 20;
+enum int CABIN_SEEN_EDGE = 17;
+enum int CABLE_SEEN_EDGES = 3;
+enum float CABLE_ACROSS = 2.5f;
+enum float CABLE_ALONG = 2.5f;
 enum double VOID_SPAN = 2;
 enum float BESIDE_LINE = 8.5f;
 enum size_t MOST_GROUND_SIGHTS = 24;
@@ -89,15 +93,6 @@ Sighting mouthSighting(Turtle vertex) {
     return Sighting(upright(vertex).site, Spot(BESIDE_MOUTH, BESIDE_MOUTH, height), Spot(0, 0, height - 2 * SIGHT_LIFT));
 }
 
-void declarePlace(const(Declare)* declare, const(char)[] title, Sighting at) {
-    Sight sight = {title: title, kind: SightKind.place, at: at};
-    declare.sight(declare, &sight);
-}
-
-void declareMouth(const(Declare)* declare, Turtle vertex, const(char)[] title) {
-    declarePlace(declare, title, mouthSighting(vertex));
-}
-
 Sighting doorSighting(Turtle up) {
     float across = middle(treadOfHeight(0).y);
     return Sighting(up.site, Spot(OUTSIDE_STOP, across, SIGHT_LIFT), Spot(0, across, SIGHT_LIFT));
@@ -128,31 +123,103 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     if (!api.probeSown(api, site, &ground)) {
         return false;
     } else {
-        Turtle foot = Turtle(api, ground);
-        Pivot home = homePivot(foot.probeHash(SitePart.vertex));
+        CabinKind wanted = dataOf!CabinKind(data);
+        Hinge home = homeHinge(Turtle(api, ground));
+        Turtle arm = home.armTo(wanted);
+        Legs legs;
+        if (wanted == home.pivot.kinds[0]) {
+            Turtle across = home.armTo(home.pivot.kinds[1]);
+            Hinge beyond = hingePast(across, home.pivot.kinds[1]);
+            arm = beyond.armTo(wanted);
+            legs.add(Leg(armAt(across, KEEL_EDGE).site, 0));
+            legs.add(Leg(armAt(arm, KEEL_EDGE).site, 0));
+        }
+        Turtle down = armAt(arm, KEEL_EDGE).pitchDown();
+        legs.add(Leg(down.site, LANDINGS));
+        *seen = doorSighting(reversed(down.forward(LANDINGS)));
+        seen.legs = legs.items;
+        seen.legCount = legs.count;
+        return true;
+    }
+}
+
+struct Legs {
+    Leg[MOST_SIGHT_LEGS] items;
+    uint count;
+
+    void add(Leg leg) {
+        items[count] = leg;
+        count += 1;
+    }
+}
+
+struct Hinge {
+    Turtle at;
+    Pivot pivot;
+
+    Turtle armTo(CabinKind kind) {
         uint index = 0;
-        while (home.kinds[index] != dataOf!CabinKind(data)) {
+        while (pivot.kinds[index] != kind) {
             index += 1;
         }
-        Turtle path = headed(homePivotOver(foot), home.arms[index]);
-        foreach (edge; 0 .. KEEL_EDGE) {
-            path = onwardFrom(path, edge);
-        }
-        Turtle down = path.pitchDown();
-        *seen = doorSighting(reversed(down.forward(LANDINGS)));
-        seen.legs[0] = Leg(down.site, LANDINGS);
-        seen.legCount = 1;
+        return headed(at, pivot.arms[index]);
+    }
+}
+
+Hinge homeHinge(Turtle ground) {
+    return Hinge(homePivotOver(ground), homePivot(ground.probeHash(SitePart.vertex)));
+}
+
+Hinge hingePast(Turtle arm, CabinKind arrived) {
+    Turtle at = armAt(arm, LINK_EDGES - 1).forward(1);
+    return Hinge(at, reachedPivot(at.probeHash(SitePart.vertex), arrived));
+}
+
+Turtle armAt(Turtle arm, int edge) {
+    Turtle path = arm;
+    foreach (walked; 0 .. edge) {
+        path = onwardFrom(path, walked);
+    }
+    return path;
+}
+
+Turtle homeArm(Turtle ground) {
+    Hinge home = homeHinge(ground);
+    return home.armTo(home.pivot.kinds[0]);
+}
+
+bool probeShipCabin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        *seen = Sighting(armAt(homeArm(Turtle(api, ground)), CABIN_SEEN_EDGE).site, Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_ALONG), Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_SEEN));
+        return true;
+    }
+}
+
+bool probeShipCable(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        Turtle up = armAt(homeArm(Turtle(api, ground)), FIRST_CABIN_EDGE).pitchUp();
+        float height = HUB_FLOOR + CABLE_SEEN_EDGES * up.edgeCells();
+        *seen = Sighting(up.site, Spot(CABLE_ACROSS, CABLE_ALONG, height), Spot(-CABLE_ACROSS, CABLE_ALONG, height));
         return true;
     }
 }
 
 void declareShips(const(Declare)* declare) {
-    seek(declare, "Ship entrance", &probeShipDoor);
+    immutable string[3] moons = [CabinKind.light: "Ochre", CabinKind.middle: "Toxic moon", CabinKind.heavy: "Monu"];
+    seek(declare, "Ship", &probeShipDoor);
     seek(declare, "Ship hinge", &probeShipPivot);
-    CabinKind light = CabinKind.light;
-    CabinKind heavy = CabinKind.heavy;
-    seek(declare, "Ochre", &probeMoon, light);
-    seek(declare, "Monu", &probeMoon, heavy);
+    seek(declare, "Ship cabin", &probeShipCabin);
+    seek(declare, "Ship cable", &probeShipCable);
+    foreach (index, title; moons) {
+        CabinKind kind = cast(CabinKind) index;
+        seek(declare, title, &probeMoon, kind);
+    }
 }
 
 bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
@@ -202,7 +269,7 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
     const(caves.Root)* root = &dataOf!Land(data).root;
     Turtle vertex = Turtle(api, site);
     ulong hash = vertex.probeHash(SitePart.vertex);
-    if (hash == root.spawn || root.forced.contains(hash) || !isMouthAt(vertex, hash, *root)) {
+    if (!isMouthAt(vertex, hash, *root)) {
         return false;
     } else {
         *seen = mouthSighting(vertex);
@@ -300,7 +367,7 @@ void declareSought(const(Declare)* declare, ref const Land land) {
     seek(declare, "Palace", &probePalace, land);
     seek(declare, "Ring of towers", &probeCrown, land);
     seek(declare, "Watchtower", &probeWatchtower, land);
-    seek(declare, "Sinkhole", &probeSinkhole, land);
+    seek(declare, "Caves", &probeSinkhole, land);
     seek(declare, "Canopy", &probeCanopy, worlds);
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
     immutable string[3] titles = ["Buried bunker", "Buried lab", "Geode"];
@@ -320,7 +387,9 @@ void declareSought(const(Declare)* declare, ref const Land land) {
         }
         from = layer.until;
     }
-    seek(declare, "Ruin on the bottom rock", &probeRuin, worlds);
-    seek(declare, "Temple on the bottom rock", &probeTemple, worlds);
+    seek(declare, "Ruin", &probeRuin, worlds);
+    seek(declare, "Temple", &probeTemple, worlds);
     seek(declare, "Bottom rock", &probeBottomRock);
+    float under = -cast(float)((worlds.tuning.libraryCrust + VOID_SPAN) * declare.api.edgeCells(&declare.api));
+    declareGround(declare, "Endless library", KindTag.of(worlds.library.ground.tag), Spot(BESIDE_LINE, BESIDE_LINE, under), Spot(0.5f, 0.5f, under));
 }

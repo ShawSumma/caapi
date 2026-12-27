@@ -8,7 +8,7 @@ import contract.site : Box, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Mouth;
-import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, Winding, boxOf, eachPartRun, flightAt, floorDiv, higherOf, lowerOf, roll, unitOf, upright, wound;
+import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, Winding, boxOf, eachPartRun, flightAt, floorDiv, higherOf, lowerOf, roll, upright, wound;
 import plugins.turtle.vectors : Vec, dot;
 
 enum ulong FIND_SALT = 0x4649_4E44;
@@ -177,7 +177,7 @@ Find findOf(ulong hash, ref const FindsMaterials materials) {
 }
 
 Plan planOf(Find find, ulong hash) {
-    double turned = unitOf(hash, TURN_SALT);
+    double turned = roll(hash, TURN_SALT);
     uint choice = cast(uint)(turned * 2 * WINGS);
     Plan plan = Plan(find, choice % WINGS, 1, 2 * PI * turned);
     if (choice >= WINGS) {

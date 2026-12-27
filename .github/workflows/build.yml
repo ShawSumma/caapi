@@ -2,6 +2,7 @@ name: build
 
 on:
   push:
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -83,7 +84,12 @@ jobs:
           path: caapi-linux-x86_64.tar.gz
           if-no-files-found: error
       - run: ./build/caapi-headless content-check
-      - run: ./build/caapi-headless claims
+      - run: ./build/caapi-headless --out wiki.md wiki
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wiki
+          path: wiki.md
+          if-no-files-found: error
       - run: ./build/caapi-headless views
       - run: ./build/caapi-headless films
       - run: ./build/caapi-headless --worldgen world worlds check-repaint
