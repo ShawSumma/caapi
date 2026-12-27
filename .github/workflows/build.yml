@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   web:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update
@@ -69,7 +69,7 @@ jobs:
             chrome.log
 
   linux:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -126,7 +126,7 @@ jobs:
       - run: .\build\caapi-headless.exe tests flat/ structure/straight signals/ pipes/ gene/ ui/
 
   macos-arm64:
-    runs-on: macos-27
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
