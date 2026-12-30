@@ -1,9 +1,9 @@
 module plugins.buildings.building;
 
-import contract.binding : List;
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : Box, Rhythm, Span;
+import base.flags : Flags;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : Box, Rhythm, Span;
 import plugins.turtle.turtle : Along, SIDES, Side, Turtle, at, boxOf, floorDiv, higherOf, lowerOf, middleCell, mixed, upright, width;
 
 enum size_t MOST_PALETTES = 16;

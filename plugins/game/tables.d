@@ -19,6 +19,7 @@ import plugins.game.pipes : Pipes;
 import plugins.game.ranging : Rangefinder;
 import plugins.game.riding : Cars;
 import plugins.game.roles : Roles;
+import plugins.game.senses : WayOfSeeing;
 import plugins.game.signals : Signals;
 import plugins.game.storage : Storage;
 import plugins.game.tags : Laying;
@@ -40,7 +41,6 @@ struct GameTables {
     Pipes pipes;
     Array!Icon icons;
     GuideTables guide;
-    Array!uint enoughFor;
     Array!Rangefinder rangefinders;
     Array!Laying layings;
     Array!FoundTape foundTapes;
@@ -50,6 +50,7 @@ struct GameTables {
     Array!AreaKind areaKinds;
     Array!Item filledItems;
     Array!Dyestuff dyestuffs;
+    Array!WayOfSeeing waysOfSeeing;
 
     const(Wears)[] worn() const return {
         return equipment.worn.slice();

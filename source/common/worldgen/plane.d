@@ -89,27 +89,30 @@ struct Plane {
         return away.spatial().unit().as!float();
     }
 
-    Vec3!float gridUpAt(Corner chunk, ref const ChunkLayout layout, Vec3!float grid) const {
-        Point!float point = (chunk.cubeToNode * Vec4!float([layout.gridToCube(grid.x), layout.gridToCube(grid.y), layout.gridToCube(grid.z), 1.0f])).toPoint();
-        Motion!float local = Motion!float.shiftTo(point);
-        return applied(gridJacobian(layout, chunk.nodeToCorner * local), upAt(local)).unit();
-    }
-
     int risingNeighbor(Corner chunk, ref const ChunkLayout layout, Vec3!int cell) const {
-        Vec3!float up = gridUpAt(chunk, layout, Vec3!float(cell.x + 0.5f, cell.y + 0.5f, cell.z + 0.5f));
-        int rising = 0;
-        float steepest = 0;
-        foreach (axis; 0 .. 3) {
-            if (axis == 0 || fabsf(up[axis]) > steepest) {
-                steepest = fabsf(up[axis]);
-                rising = cast(int)(2 * axis);
-                if (up[axis] > 0) {
-                    rising += 1;
-                }
+        Motion!float local = cellFrame(chunk, layout, cell);
+        return neighborToward(chunk, layout, local, upAt(local));
+    }
+}
+
+Motion!float cellFrame(Corner chunk, ref const ChunkLayout layout, Vec3!int cell) {
+    return Motion!float.shiftTo(chunkPoint(chunk, Vec3!float(layout.gridToCube(cell.x + 0.5f), layout.gridToCube(cell.y + 0.5f), layout.gridToCube(cell.z + 0.5f))));
+}
+
+int neighborToward(Corner chunk, ref const ChunkLayout layout, Motion!float local, Vec3!float way) {
+    Vec3!float toward = applied(gridJacobian(layout, chunk.nodeToCorner * local), way).unit();
+    int chosen = 0;
+    float steepest = 0;
+    foreach (axis; 0 .. 3) {
+        if (axis == 0 || fabsf(toward[axis]) > steepest) {
+            steepest = fabsf(toward[axis]);
+            chosen = cast(int)(2 * axis);
+            if (toward[axis] > 0) {
+                chosen += 1;
             }
         }
-        return rising;
     }
+    return chosen;
 }
 
 struct PlaneMeasure {

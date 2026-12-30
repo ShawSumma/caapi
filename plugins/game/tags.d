@@ -6,18 +6,15 @@ import base.maybe : Maybe;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Time;
-import common.content.graph : ContentGraph;
 import common.edits : ChunkEdits;
-import common.material : MATERIAL_KIND;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
+import common.material : Material;
 import plugins.game.around : BlockSpot;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game;
 import plugins.game.names : NAME_CAPACITY, spanText;
 import plugins.game.naming : Label;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 
-enum string TAGS_SECTION = "game:tags";
 enum uint MOST_PLACINGS = 1 << 20;
 enum uint TAG_CAPACITY = 128;
 enum uint PLACED_BY_YOU = 0;
@@ -55,12 +52,9 @@ struct Laying {
     float over = 0;
 }
 
-void buildTags(ref ContentGraph graph, ref Array!Laying layings) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            ContentRef at = ContentRef(node, Holder.node);
-            layings.append(Laying(graph.textAt(at, "laid-by"), cast(float) graph.number(at, "laid-years"), cast(float) graph.number(at, "laid-over")));
-        }
+void buildTags(ref const Facts facts, ref Array!Laying layings) {
+    foreach (ref block; facts.blocks.slice()) {
+        layings.append(block.laying);
     }
 }
 
@@ -146,7 +140,7 @@ void writeTags(ref const Game game, ref Writer writer) {
     writer.putAll(game.placings.slice());
 }
 
-void readTags(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readTags(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_PLACINGS;
@@ -162,4 +156,4 @@ void readTags(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
-immutable Section TAGS = Section(TAGS_SECTION, &writeTags, &readTags);
+immutable Section TAGS = Section(&writeTags, &readTags);

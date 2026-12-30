@@ -11,13 +11,12 @@ import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled, unit;
 import common.chart : Matrix3, gridJacobian, inverted;
 import common.detail : DetailSampler;
 import common.graph : Graph;
-import common.material : MaterialSet, has;
+import common.material : Material, MaterialSet, has;
 import common.neighbors : Lacking, chunkNeighborSlot, indexIn, isInside, materialNear;
 import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
 import common.perception : Bend;
 import common.position : Position;
 import common.traversal : NodeVisit, VisitQueue;
-import contract.material : Material;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, faces, mirror, nodeToCorner;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
@@ -467,9 +466,6 @@ struct CellOverlap {
     float radius;
     uint overlaps;
 
-    void visitMissingNode(uint, Face) {
-    }
-
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         Vec3!int cell = coords.as!int();
         if (slot == target && range.contains(cell) && overlaps == 0 && isTouchingAny(frame.cell(graph.layout, slot.corner, cell), centers, radius)) {
@@ -483,9 +479,6 @@ struct MaterialOverlap {
     MaterialSet materials;
     float radius;
     uint overlaps;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         void count(Vec3!int cell) {
@@ -520,9 +513,6 @@ struct NearestCell {
     MaterialSet materials;
     float radius;
     Maybe!(Vec3!float) nearest;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         void keep(Vec3!int cell) {
@@ -564,9 +554,6 @@ struct CellEdges {
 
 struct CellProbe {
     Maybe!CellEdges cell;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange) {
         Motion!float toCorner = slot.corner.nodeToCorner * frame.toBody.inverse();
@@ -647,10 +634,12 @@ void visitCells(V)(ref const Graph graph, Position body, Length reach, ref V vis
                 }
             }
         }
-        foreach (index; 0 .. FACE_COUNT) {
-            Face side = cast(Face) index;
-            if (!graph.neighborSlot(visit.slot, side).exists && !((side.mirror * visit.inverse * point).c[3] > nodeThreshold)) {
-                visitor.visitMissingNode(visit.slot, side);
+        static if (__traits(hasMember, V, "visitMissingNode")) {
+            foreach (index; 0 .. FACE_COUNT) {
+                Face side = cast(Face) index;
+                if (!graph.neighborSlot(visit.slot, side).exists && !((side.mirror * visit.inverse * point).c[3] > nodeThreshold)) {
+                    visitor.visitMissingNode(visit.slot, side);
+                }
             }
         }
         queue.expand(graph, visit, point, nodeThreshold);

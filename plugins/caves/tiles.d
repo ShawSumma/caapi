@@ -1,15 +1,15 @@
 module plugins.caves.tiles;
 
 import core.stdc.math : ceil, fabs;
-import contract.api : Api, Declare;
-import contract.grounds : Below, Risen;
-import contract.material : Material, Surface;
-import contract.site : Site, SitePart, Span;
-import contract.tags : KindTag;
+import common.material : Material, Surface;
+import common.worldgen.api : Api, Declare;
+import common.worldgen.grounds : Below, Risen;
+import common.worldgen.site : Site, SitePart, Span;
+import common.worldgen.tags : KindTag;
 import plugins.carve.carve : Cell3, Choice, Slab, Triad, emit, isOwnedBy, slabAt, triadAt, upwardOf;
 import plugins.caves.caves : Cut, Relief, Scene, SpaceGrid, choiceAt, cutOf, cutSpaceOf, floorDressed, levelAcross, nearestStep, reliefAround, sceneAt, surfaceAt, underDressed;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
-import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, LOOK, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, wellUnder;
+import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, caveLook, wellUnder;
 import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, isWellVertex, lieOf, mouthAbove, negated, reversed, rimBoxes, roll, settled, treadAround, treadRhythm, wellSegmentOf, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, noiseAt, plus;
 
@@ -38,13 +38,16 @@ void paintEnd(Turtle frame, Way own, ref Bed bed) {
 }
 
 void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    Turtle start = Turtle(api, site);
+    tileAlong(start, lieOf(start), risen, cast(const(Root)*) data);
+}
+
+void tileAlong(Turtle start, Lie lie, const(Risen)* risen, const(Root)* root) {
     Memo memo;
-    Bed bed = Bed.ofGround(cast(const(Root)*) data, *risen, &memo);
+    Bed bed = Bed.ofGround(root, *risen, &memo);
     if (bed.mouth != Mouth.none) {
-        Turtle start = Turtle(api, site);
         paintEnd(start, Way.zPlus, bed);
         paintEnd(start.forward(1), Way.zMinus, bed);
-        Lie lie = lieOf(start);
         Well kind = wellUnder(bed.materials, risen.tag);
         Found sunk = well(start, lie, kind, bed);
         if (bed.mouth == Mouth.open) {
@@ -126,7 +129,7 @@ bool isGalleryEnd(Turtle vertex, double height) {
 
 void gallery(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
-    if (roll(start.probeHash(SitePart.line), GALLERY_SALT) < bed.tuning.galleryOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && isGalleryEnd(start, lie.near) && isGalleryEnd(start.forward(1), lie.far)) {
+    if (fabs(lie.far - lie.near) < GALLERY_GRADE * edge && roll(start.probeHash(SitePart.line), GALLERY_SALT) < bed.tuning.galleryOdds && isGalleryEnd(start, lie.near) && isGalleryEnd(start.forward(1), lie.far)) {
         tunnel(start, bed);
     }
 }
@@ -134,7 +137,7 @@ void gallery(Turtle start, Lie lie, ref Bed bed) {
 void mouth(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
     Turtle end = start.forward(1);
-    if (roll(start.probeHash(SitePart.edge), MOUTH_SALT) < bed.tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
+    if (fabs(lie.far - lie.near) < GALLERY_GRADE * edge && roll(start.probeHash(SitePart.edge), MOUTH_SALT) < bed.tuning.mouthOdds && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
         tunnel(start, bed);
     }
 }
@@ -383,7 +386,7 @@ void carve(const(Declare)* declare, const(Caves)* caves) {
 }
 
 void layCaves(const(Declare)* declare, ref const Caves caves, KindTag ground, double depth) {
-    declare.under(declare, ground, LOOK, Below.ground, depth, caves.tuning.loadRadius);
+    declare.under(declare, ground, caveLook(), Below.ground, depth, caves.tuning.loadRadius);
 }
 
 void underlie(const(Declare)* declare, const(Caves)* caves) {

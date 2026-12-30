@@ -1,6 +1,6 @@
 module plugins.buildings.rowhouse;
 
-import contract.site : Box;
+import common.worldgen.site : Box;
 import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, chimney, enter, footprint, isEmpty, partOf, pickCrown, punchWindows, roof, shell, tiers;
 import plugins.turtle.turtle : Turtle;
 

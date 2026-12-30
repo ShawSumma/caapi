@@ -1,22 +1,15 @@
 module plugins.tree.tree;
 
 import core.stdc.math : acosh, ceil, fabs, fmod, sin;
-import contract.api : Api;
-import contract.binding : bound;
-import contract.content : Content;
-import contract.grounds : Heights, Risen;
-import contract.material : Material;
-import contract.site : Limb, Pen, Profile;
-import contract.trees : GreatTree, Limbs, bough, forkedFrom, rootsOf;
+import common.material : Material;
+import common.worldgen.api : Api;
+import common.worldgen.greattree : GreatTree, Limbs, bough, forkedFrom, rootsOf;
+import common.worldgen.grounds : Heights, Risen;
+import common.worldgen.site : Limb, Pen, Profile;
 import plugins.turtle.lorentz : applied, inverted, minkowski;
 import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, RADIANS_PER_DEGREE, TIME_COLUMN, Turtle, clamped, higherOf, mixed, probeFootHash, roll;
 
-enum string TREE_KIND = "grounds:tree";
 enum Heights TREE_HEIGHTS = Heights(-double.infinity, 1.5);
-
-GreatTree treeOf(const(Content)* content) {
-    return content.bound!GreatTree("grounds:tree");
-}
 
 enum double STEP = 3;
 enum double TRUNK_SINK = 12;

@@ -1,13 +1,12 @@
 module plugins.caves.routes;
 
 import core.stdc.math : atan2, fabs;
-import contract.site : SitePart, Spot;
+import common.worldgen.site : Spot;
 import plugins.carve.carve : axisOf, fromAlong;
 import plugins.caves.caves : Helix, Tube, gullyFloor, helixOf, strayAt, tubeTo;
-import plugins.caves.graph : Bed, Memo, Root, Vertex, Ways, daylightOf, downOf, entranceOf, hasDaylightBeside, isLevelWay, isOpenVertex, isOverVoid, isSurface, jointOf, keepsInRock, neighborOf, probeSunk, probeWell, vertexAt;
-import plugins.caves.tables : ADIT_DOOR, ADIT_RELIEF, ADIT_STOPS, CENTRE_STOP, CHUTE_ENTRY, DOOR_OUT, DRAIN_SALT, Entrance, Form, GULLY_LONG, GULLY_STOPS, Joint, LANDING_STOP, LINK_STOPS, MOST_ADIT_SITES, MOST_DESCENT, MOST_ENTRY_TRIES, MOST_STOPS, SURFACE_BAND, TUBE_STOPS;
-import plugins.caves.tiles : isInOpen, isStairDrain;
-import plugins.turtle.turtle : Flight, Found, Lie, PI, Tread, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, Way, along, flightAt, lieOf, middle, opposite, roll, wellTreadAt, wound;
+import plugins.caves.graph : Bed, Memo, Root, Vertex, Ways, daylightOf, downOf, entranceOf, hasDaylightBeside, isLevelWay, isOpenVertex, isSurface, jointOf, neighborOf, vertexAt;
+import plugins.caves.tables : ADIT_DOOR, ADIT_RELIEF, ADIT_STOPS, CENTRE_STOP, DOOR_OUT, Entrance, GULLY_LONG, GULLY_STOPS, Joint, LANDING_STOP, MOST_ADIT_SITES, MOST_ENTRY_TRIES, MOST_STOPS, TUBE_STOPS;
+import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, WAYS, WAY_COUNT, Way, along, flightAt, middle, opposite, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, plus, scaled;
 
 void flightStops(Turtle mouth, int edges) {
@@ -245,123 +244,6 @@ void route(ref const Entry entry, ref const Root root) {
     foreach_reverse (index; 0 .. stops.count - 1) {
         Stop stop = stops.items[index];
         stop.site.stop(stop.spot.x, stop.spot.y, stop.spot.z);
-    }
-}
-
-struct Descent {
-    Vertex at;
-    uint parent;
-    Way way;
-    ulong hash;
-}
-
-bool isReached(const(Descent)[] reached, ulong hash) {
-    size_t index = 0;
-    while (index < reached.length && reached[index].hash != hash) {
-        index += 1;
-    }
-    return index < reached.length;
-}
-
-bool isRoutedTo(ref const Vertex at, ref const Vertex child, Way way, ref Bed bed) {
-    Joint joint = jointOf(at, child, way, bed);
-    return joint == Joint.level || (joint != Joint.none && child.height < at.height);
-}
-
-bool hasChuteBelow(ref const Vertex at, ref Bed bed) {
-    Turtle down = along(at.frame, downOf(at));
-    Lie lie = lieOf(down);
-    double edge = down.edgeCells();
-    ulong hash = down.probeHash(SitePart.edge);
-    if (!(fabs(fabs(lie.far - lie.near) - edge) < VERTICAL_SLACK && lie.near < -SURFACE_BAND && lie.far < -SURFACE_BAND && lie.far < lie.near)) {
-        return false;
-    } else if (!(roll(hash, DRAIN_SALT) < bed.tuning.drainOdds) || isStairDrain(hash, bed)) {
-        return false;
-    } else {
-        return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && isOpenVertex(at, bed);
-    }
-}
-
-void gullyStops(Turtle link, ref const Tube tube) {
-    Helix helix = helixOf(link);
-    foreach (index; 0 .. GULLY_STOPS.length) {
-        Vec at = helix.start.scaled(GULLY_STOPS[index].x).plus(helix.turn.scaled(GULLY_STOPS[index].y));
-        link.stop(at.x, at.y, gullyFloor(tube.rim, GULLY_STOPS[index].x, GULLY_STOPS[index].y));
-    }
-}
-
-void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, Joint joint, ref Bed bed) {
-    Turtle link = along(upper.frame, way);
-    Tube tube = tubeTo(upper, lower, way, joint, bed);
-    final switch (tube.form) {
-        case Form.passage:
-        case Form.rift:
-        case Form.ledged:
-            foreach (cell; LINK_STOPS) {
-                Vec at = passageStop(tube, upper.up, way, cell, link.edgeCells());
-                link.stop(at.x, at.y, at.z);
-            }
-            break;
-        case Form.gully:
-            gullyStops(link, tube);
-            break;
-    }
-}
-
-Found routeToDrain(ref const Entry entry, ref const Root root) {
-    Memo memo;
-    Bed bed = Bed.ofSurface(&root, &memo);
-    Descent[MOST_DESCENT] reached;
-    reached[0] = Descent(neighborOf(entry.surface, entry.down), 0, entry.down);
-    reached[0].hash = reached[0].at.frame.probeHash(SitePart.vertex);
-    if (!probeSunk(entry.surface, entry.surface.frame.probeHash(SitePart.vertex), bed) || isOverVoid(reached[0].at)) {
-        return Found.none;
-    } else {
-        return routeDown(entry, reached, bed);
-    }
-}
-
-Found routeDown(ref const Entry entry, ref Descent[MOST_DESCENT] reached, ref Bed bed) {
-    uint count = 1;
-    uint next = 0;
-    while (next < count && !hasChuteBelow(reached[next].at, bed)) {
-        foreach (way; WAYS) {
-            Vertex child = neighborOf(reached[next].at, way);
-            ulong hash = child.frame.probeHash(SitePart.vertex);
-            if (count < MOST_DESCENT && !isSurface(child) && !isReached(reached[0 .. count], hash) && isRoutedTo(reached[next].at, child, way, bed) && (!isOverVoid(child) || hasChuteBelow(child, bed))) {
-                reached[count] = Descent(child, next, way, hash);
-                count += 1;
-            }
-        }
-        next += 1;
-    }
-    if (!(next < count && next > 0)) {
-        return Found.none;
-    } else {
-        uint[MOST_DESCENT] path;
-        uint steps = 0;
-        uint at = next;
-        while (at != 0) {
-            path[steps] = at;
-            steps += 1;
-            at = reached[at].parent;
-        }
-        Way first = entry.down;
-        if (steps > 0) {
-            first = reached[path[steps - 1]].way;
-        }
-        Tube tube = tubeTo(entry.surface, reached[0].at, entry.down, Joint.entrance, bed);
-        Stops stops;
-        intoCave(stops, entry, tube, first, bed);
-        stops.lay();
-        foreach_reverse (index; 0 .. steps) {
-            Descent step = reached[path[index]];
-            linkStops(reached[step.parent].at, step.at, step.way, jointOf(reached[step.parent].at, step.at, step.way, bed), bed);
-        }
-        Turtle chute = along(reached[next].at.frame, downOf(reached[next].at));
-        chute.stop(0, 0, CHUTE_ENTRY);
-        chute.stop(0, 0, chute.edgeCells() - 1);
-        return Found.some;
     }
 }
 

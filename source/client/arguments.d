@@ -4,16 +4,15 @@ import core.stdc.stdio : FILE, fclose, fopen, fprintf, stderr, stdout;
 import core.stdc.stdlib : strtof;
 import core.stdc.string : strlen;
 import base.maybe : Maybe;
-import client.plugins : Worlds;
-import common.worldgen.generation : PlaneWorld, STRUCTURE_NAME_CAPACITY, StructureWorld, Worldgen, degreesToRadians;
-import contract.registry : Parameter;
+import client.plugins : Worlds, savedAs;
+import common.worldgen.generation : Worldgen, degreesToRadians;
+import common.worldgen.world : Choices, World;
 
 enum string VERSION = "0.0.3";
 enum string VERSION_TEXT = "caapi " ~ VERSION ~ "\n";
 enum string UNKNOWN_OPTION = "Unknown option";
 enum string NOT_A_NUMBER = "needs a number, not";
 enum string REPORT_UNOPENED = "Could not write the report to";
-enum string NO_WORLDS = "No worlds were found. Check that the lib folder is next to the program.";
 enum size_t HELP_COLUMN = 30;
 
 enum string WORLD_WORD = "world";
@@ -45,6 +44,7 @@ struct StartupError {
     const(char)* message;
     const(char)* argument;
     const(char)[] flag;
+    const(World)[] worlds;
 
     bool isPresent() const {
         return message !is null;
@@ -61,6 +61,9 @@ struct StartupError {
         }
         foreach (index, choice; choices) {
             fprintf(stderr, "%s%.*s", choiceSeparator(index), cast(int) choice.length, choice.ptr);
+        }
+        foreach (index, ref world; worlds) {
+            fprintf(stderr, "%s%.*s", choiceSeparator(index), cast(int) world.saveName.length, world.saveName.ptr);
         }
         fprintf(stderr, "\n");
     }
@@ -185,17 +188,17 @@ struct WorldgenArgument {
         const(char)* kindText = cursor.next();
         switch (sliceOf(kindText)) {
             case WORLD_WORD:
-                return WorldgenArgument.structure(cursor, worlds);
+                return WorldgenArgument.ofWorld(cursor, worlds);
             case SCENE_WORD:
-                return WorldgenArgument.debugStructure(cursor, worlds);
+                return WorldgenArgument.ofScene(cursor, worlds);
             case PLANE_WORD:
-                return WorldgenArgument.plane(cursor);
+                return WorldgenArgument.plane(cursor, worlds);
             default:
                 return WorldgenArgument(StartupError(WORLDGEN_WORDS[], "Unknown world type", kindText), Worldgen.init);
         }
     }
 
-    static WorldgenArgument plane(ref ArgumentCursor cursor) {
+    static WorldgenArgument plane(ref ArgumentCursor cursor, ref const Worlds worlds) {
         if (!cursor.hasMore) {
             return WorldgenArgument(StartupError(null, "Add the tilt of the plane in degrees."), Worldgen.init);
         } else {
@@ -204,46 +207,55 @@ struct WorldgenArgument {
             if (!tilt.exists) {
                 return WorldgenArgument(StartupError(null, "The tilt of the plane must be a number, not", text), Worldgen.init);
             } else {
-                return WorldgenArgument(StartupError.init, Worldgen.fromPlane(PlaneWorld(degreesToRadians(tilt.value))));
+                return WorldgenArgument(StartupError.init, Worldgen.fromPlane(&worlds.worlds.ptr[0], degreesToRadians(tilt.value)));
             }
         }
     }
 
-    static WorldgenArgument structure(ref ArgumentCursor cursor, ref const Worlds worlds) {
-        if (!cursor.hasMore) {
-            return WorldgenArgument(StartupError(worlds.allNames(), "Add the name of a world"), Worldgen.init);
-        } else {
-            const(char)* text = cursor.next();
-            return WorldgenArgument.named(StructureName.ofWorld(sliceOf(text), worlds), text);
-        }
+    static WorldgenArgument unknown(const(World)[] offered, const(char)* message, const(char)* text) {
+        return WorldgenArgument(StartupError(null, message, text, null, offered), Worldgen.init);
     }
 
-    static WorldgenArgument debugStructure(ref ArgumentCursor cursor, ref const Worlds worlds) {
+    static WorldgenArgument ofWorld(ref ArgumentCursor cursor, ref const Worlds worlds) {
         if (!cursor.hasMore) {
-            return WorldgenArgument(StartupError(worlds.allDebugNames(), "Add the name of a scene"), Worldgen.init);
+            return unknown(worlds.worlds.slice(), "Add the name of a world", null);
         } else {
             const(char)* text = cursor.next();
-            return WorldgenArgument.chosen(cursor, StructureName.ofDebug(sliceOf(text), worlds), text, worlds);
-        }
-    }
-
-    static WorldgenArgument chosen(ref ArgumentCursor cursor, StructureName name, const(char)* text, ref const Worlds worlds) {
-        if (name.problem !is null) {
-            return WorldgenArgument.named(name, text);
-        } else {
-            StructureName made = name;
-            StartupError refusal;
-            const(Parameter)[] parameters = worlds.parametersOf(name.world.name());
-            size_t index = 0;
-            while (index < parameters.length && !refusal.isPresent()) {
-                refusal = pick(cursor, parameters[index].choices, text, made.world.choices.picked[index]);
-                index += 1;
-            }
-            if (refusal.isPresent()) {
-                return WorldgenArgument(refusal, Worldgen.init);
+            const(World)* world = savedAs(worlds.worlds, sliceOf(text));
+            if (world is null) {
+                return unknown(worlds.worlds.slice(), "Unknown world", text);
             } else {
-                return WorldgenArgument.named(made, text);
+                return WorldgenArgument(StartupError.init, Worldgen.fromWorld(world));
             }
+        }
+    }
+
+    static WorldgenArgument ofScene(ref ArgumentCursor cursor, ref const Worlds worlds) {
+        if (!cursor.hasMore) {
+            return unknown(worlds.scenes.slice(), "Add the name of a scene", null);
+        } else {
+            const(char)* text = cursor.next();
+            const(World)* scene = savedAs(worlds.scenes, sliceOf(text));
+            if (scene is null) {
+                return unknown(worlds.scenes.slice(), "Unknown scene", text);
+            } else {
+                return WorldgenArgument.chosen(cursor, scene, text);
+            }
+        }
+    }
+
+    static WorldgenArgument chosen(ref ArgumentCursor cursor, const(World)* scene, const(char)* text) {
+        Choices choices;
+        StartupError refusal;
+        size_t index = 0;
+        while (index < scene.parameters.length && !refusal.isPresent()) {
+            refusal = pick(cursor, scene.parameters[index].choices, text, choices.picked[index]);
+            index += 1;
+        }
+        if (refusal.isPresent()) {
+            return WorldgenArgument(refusal, Worldgen.init);
+        } else {
+            return WorldgenArgument(StartupError.init, Worldgen.fromWorld(scene, choices));
         }
     }
 
@@ -261,14 +273,6 @@ struct WorldgenArgument {
             }
         }
     }
-
-    static WorldgenArgument named(StructureName name, const(char)* text) {
-        if (name.problem !is null) {
-            return WorldgenArgument(StartupError(name.choices, name.problem, text), Worldgen.init);
-        } else {
-            return WorldgenArgument(StartupError.init, Worldgen.fromStructure(name.world));
-        }
-    }
 }
 
 Maybe!ubyte choiceNamed(const(string)[] choices, const(char)[] name) {
@@ -280,39 +284,5 @@ Maybe!ubyte choiceNamed(const(string)[] choices, const(char)[] name) {
         return Maybe!ubyte.of(index);
     } else {
         return Maybe!ubyte.init;
-    }
-}
-
-struct StructureName {
-    StructureWorld world;
-    const(string)[] choices;
-    const(char)* problem;
-
-    static StructureName fromText(const(char)[] text, ref const Worlds worlds) {
-        if (text.length > STRUCTURE_NAME_CAPACITY) {
-            return StructureName(StructureWorld.init, null, "This name is too long:");
-        } else if (worlds.find(text).world is null) {
-            return StructureName(StructureWorld.init, worlds.allNames(), "Unknown world");
-        } else {
-            return StructureName(StructureWorld.fromName(text), null, null);
-        }
-    }
-
-    static StructureName ofWorld(const(char)[] text, ref const Worlds worlds) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).world is null && worlds.findDebug(text).world !is null) {
-            return StructureName(StructureWorld.init, null, "This is a scene. Use --worldgen scene");
-        } else if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).world is null) {
-            return StructureName(StructureWorld.init, worlds.allNames(), "Unknown world");
-        } else {
-            return StructureName.fromText(text, worlds);
-        }
-    }
-
-    static StructureName ofDebug(const(char)[] text, ref const Worlds worlds) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findDebug(text).world is null) {
-            return StructureName(StructureWorld.init, worlds.allDebugNames(), "Unknown scene");
-        } else {
-            return StructureName.fromText(text, worlds);
-        }
     }
 }

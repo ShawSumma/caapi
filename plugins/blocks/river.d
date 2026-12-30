@@ -1,8 +1,8 @@
 module plugins.blocks.river;
 
-import contract.material : Material;
-import contract.site : SitePart, Span;
-import plugins.blocks.blocks : FRONT, Materials, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, hasPaths, isRiver;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span;
+import plugins.blocks.blocks : FRONT, Materials, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, hasPaths, isRiver, probeRootVertex;
 import plugins.blocks.subway : Arm, Service;
 import plugins.turtle.turtle : Along, Turtle, at, mixed, roll, upright;
 
@@ -24,18 +24,24 @@ enum int GIRDER_POSTS = 3;
 enum int RAIL = 2;
 enum int LAMP_POST = 4;
 
-void bank(ref const Arm arm, int far, ref const Materials materials) {
-    arm.paint(materials.quay, Span(0, CHANNEL), Span(0, far), Span(BED, 0));
-    arm.paint(materials.sidewalk, at(CHANNEL + 1), Span(0, far - FRONT), Span(-1, 0));
+void bank(ref const Arm arm, Span reach, Span open, ref const Materials materials) {
+    arm.paint(materials.quay, Span(0, CHANNEL), reach, Span(BED, WATER.high));
+    arm.paint(materials.quay, Span(0, CHANNEL), open, OVER_WATER);
+    Span walk = Span(open.low, reach.high - FRONT);
+    if (walk.low <= walk.high) {
+        arm.paint(materials.sidewalk, at(CHANNEL + 1), walk, Span(-1, 0));
+    }
+}
+
+void rail(ref const Arm arm, int far, ref const Materials materials) {
     arm.paint(materials.frame, at(CHANNEL), Span(0, far - FRONT), at(1));
 }
 
-void channel(ref const Arm arm, int far, ref const Materials materials) {
+void channel(ref const Arm arm, Span reach, Span open, ref const Materials materials) {
     Span wide = Span(0, CHANNEL - 1);
-    Span reach = Span(0, far);
     arm.paint(materials.pondBed, wide, reach, at(BED));
     arm.paint(materials.water, wide, reach, WATER);
-    arm.paint(Material.none, wide, reach, OVER_WATER);
+    arm.paint(Material.none, wide, open, OVER_WATER);
 }
 
 void landing(ref const Arm arm, ref const Materials materials) {
@@ -65,11 +71,14 @@ Streets crossedBy(Turtle face, Turtle beside, ref const Root root) {
     }
 }
 
-void bridge(ref const Arm arm, int far, BridgeKind kind, Streets street, ref const Materials materials) {
+int walkEdgeOf(int far) {
+    return far - ROAD_HALF + 1 - SIDEWALK_WIDTH;
+}
+
+void deck(ref const Arm arm, int far, Streets street, ref const Materials materials) {
     Span road = Span(far - ROAD_HALF + 1, far);
-    Span walk = Span(road.low - SIDEWALK_WIDTH, road.low - 1);
+    Span walk = Span(walkEdgeOf(far), road.low - 1);
     Span wide = Span(0, CHANNEL);
-    Span edge = at(walk.low);
     arm.paint(Material.none, wide, Span(walk.low, far), at(0));
     final switch (street) {
         case Streets.paved:
@@ -80,12 +89,17 @@ void bridge(ref const Arm arm, int far, BridgeKind kind, Streets street, ref con
             arm.paint(materials.bench, wide, Span(walk.low, far), Span(-1, 0));
             break;
     }
+}
+
+void parapet(ref const Arm arm, int far, BridgeKind kind, ref const Materials materials) {
+    Span wide = Span(0, CHANNEL);
+    Span edge = at(walkEdgeOf(far));
     final switch (kind) {
         case BridgeKind.truss:
             truss(arm, wide, edge, materials);
             break;
         case BridgeKind.arch:
-            arch(arm, wide, edge, Span(walk.low, far), materials);
+            arch(arm, wide, edge, Span(edge.low, far), materials);
             break;
         case BridgeKind.timber:
             timber(arm, edge, materials);
@@ -132,6 +146,10 @@ void truss(ref const Arm arm, Span wide, Span edge, ref const Materials material
     arm.paint(materials.bridge, at(CHORD_END + 1), edge, Span(1, CHORD - 1));
 }
 
+bool isCovered(Turtle corner, ref const Root root) {
+    return probeRootVertex(corner, root) || corner.probeRising().exists;
+}
+
 void river(Turtle corner, ref const Root root) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
@@ -143,23 +161,49 @@ void river(Turtle corner, ref const Root root) {
     if (isRiver(corner.right(), root.tuning)) {
         arms[1].service = Service.running;
     }
+    if (arms[0].isRunning() || arms[1].isRunning()) {
+        Turtle[2] edges = [corner, corner.right()];
+        Turtle[2] beside = [corner.left(), corner.right()];
+        Streets[2] streets = [crossedBy(corner, beside[0], root), crossedBy(corner, beside[1], root)];
+        if (isCovered(corner, root)) {
+            waters(arms, Span(0, far), Span(walkEdgeOf(far), far), root.materials);
+            decks(arms, far, streets, root.materials);
+        } else {
+            waters(arms, Span(0, far), Span(0, far), root.materials);
+            decks(arms, far, streets, root.materials);
+            shores(arms, far, own, edges, root.materials);
+        }
+    }
+}
+
+void waters(ref const Arm[2] arms, Span reach, Span open, ref const Materials materials) {
     foreach (ref arm; arms) {
         if (arm.isRunning()) {
-            bank(arm, far, root.materials);
+            bank(arm, reach, open, materials);
         }
     }
     foreach (ref arm; arms) {
         if (arm.isRunning()) {
-            channel(arm, far, root.materials);
+            channel(arm, reach, open, materials);
         }
     }
-    Turtle[2] edges = [corner, corner.right()];
-    Turtle[2] beside = [corner.left(), corner.right()];
+}
+
+void decks(ref const Arm[2] arms, int far, Streets[2] streets, ref const Materials materials) {
     foreach (index, ref arm; arms) {
         if (arm.isRunning()) {
-            bridge(arm, far, bridgeKindOf(edges[index]), crossedBy(corner, beside[index], root), root.materials);
+            deck(arm, far, streets[index], materials);
+        }
+    }
+}
+
+void shores(ref const Arm[2] arms, int far, ulong own, Turtle[2] edges, ref const Materials materials) {
+    foreach (index, ref arm; arms) {
+        if (arm.isRunning()) {
+            rail(arm, far, materials);
+            parapet(arm, far, bridgeKindOf(edges[index]), materials);
             if (!arms[1 - index].isRunning() && roll(own, LANDING_SALT) < LANDING_ODDS) {
-                landing(arm, root.materials);
+                landing(arm, materials);
             }
         }
     }

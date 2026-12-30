@@ -1,23 +1,20 @@
 module plugins.vaults.vaults;
 
 import core.stdc.math : cosh, fabs, floor, pow, sinh, sqrt;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : List, bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, Heights, HorosphereForm, Risen;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Site, SitePart, Span;
-import contract.tags : KindTag, kindNamed;
+import base.list : List;
+import common.look : Look, Sky;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : GroundKind, Heights, HorosphereForm, Risen;
+import common.worldgen.site : Site, SitePart, Span;
+import common.worldgen.world : Entered, World;
 import plugins.carve.carve : Cell3, Choice, Slab, emit;
 import plugins.carve.geometry : Folded, Point, QUARTER, Space, UPPER_COLUMN_REACH, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
 import plugins.connector.connector : Connection, connect, footTile;
-import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
-import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, probeTaken, roll, signedKleinOf, upright;
+import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style;
+import plugins.turtle.turtle : FACES_AROUND, FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, facesAround, floorMod, higherOf, lowerOf, ownerAround, probeTaken, roll, signedKleinOf, upright;
+import plugins.vaults.tags : VAULTS;
 
-enum string LOOK = "vaults:look";
-
-enum KindTag VAULT_TAG = kindNamed("vaults:vaults");
 enum int FLOOR = -1;
 enum int TOP = 21;
 enum double CENTER = 12;
@@ -108,13 +105,13 @@ struct Materials {
 }
 
 struct Tuning {
-    double doorOdds;
-    double arcadeOdds;
-    double spireOdds;
-    double portShare;
-    double cryptOdds;
-    double cisternOdds;
-    double passageOdds;
+    double doorOdds = 0.55;
+    double arcadeOdds = 0.75;
+    double spireOdds = 0.45;
+    double portShare = 0.05;
+    double cryptOdds = 0.33;
+    double cisternOdds = 0.34;
+    double passageOdds = 0.7;
 }
 
 struct Vaults {
@@ -123,11 +120,13 @@ struct Vaults {
     ConnectorMaterials connector;
 }
 
-void resolve(const(Content)* content, void* state) {
-    Vaults* vaults = &stateOf!Vaults(state);
-    vaults.connector = connectorOf(content);
-    vaults.materials = content.bound!Materials("vaults:materials");
-    vaults.tuning = content.settingsOf!Tuning("vaults");
+struct VaultsWorld {
+    const(Vaults)* vaults;
+    World under;
+}
+
+Look vaultsLook() {
+    return Sky.init.look();
 }
 
 const(Vaults)* vaultsIn(const(void)* data) {
@@ -159,7 +158,7 @@ bool portAt(const(Api)* api, Site vertex, double rolled, const(void)* data) {
 }
 
 void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&vaultsIn(data).connector));
+    connect(Turtle(api, site), *risen, risen.tag, Connection.rolled(&vaultsIn(data).connector));
 }
 
 Clearing clearingAt(Turtle corner, ref const Risen risen) {
@@ -807,26 +806,40 @@ void route(ref const Turtle[FACE_CORNERS] corners, ref const Room made) {
 }
 
 void addVaults(const(Declare)* declare, const(Vaults)* vaults) {
-    GroundKind kind = {tag: VAULT_TAG, form: HorosphereForm.solid, tile: &hall, data: &vaults, size: vaults.sizeof};
+    GroundKind kind = {tag: VAULTS, form: HorosphereForm.solid, tile: &hall, data: &vaults, size: vaults.sizeof};
     declare.horosphere(declare, &kind);
-    declare.look(declare, VAULT_TAG, LOOK);
-    declare.tileReach(declare, VAULT_TAG, UPPER_COLUMN_REACH, CRYPT_BELOW);
+    declare.look(declare, VAULTS, vaultsLook());
+    declare.tileReach(declare, VAULTS, UPPER_COLUMN_REACH, CRYPT_BELOW);
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Vaults)* vaults = cast(const(Vaults)*) dataOf!Entered(data).state;
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(VaultsWorld)* state = cast(const(VaultsWorld)*) entered.state;
+    const(Vaults)* vaults = state.vaults;
     addVaults(declare, vaults);
-    declare.rooted(declare, VAULT_TAG);
-    declare.portRule(declare, VAULT_TAG, vaults.tuning.portShare, &portAt, &vaults, vaults.sizeof);
-    declare.worldLook(declare, LOOK);
-    declare.build(declare, "underground", site);
+    declare.rooted(declare, VAULTS);
+    declare.portRule(declare, VAULTS, vaults.tuning.portShare, &portAt, &vaults, vaults.sizeof);
+    declare.worldLook(declare, vaultsLook());
+    declare.build(declare, &state.under, site);
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(&declare.api, site));
     Space space = spaceOf(corners[0]);
     Room made = roomOf(corners, space, *vaults);
     route(corners, made);
-    Turtle facing = upright(corners[(made.stair + SPAWN_EDGE) % FACE_CORNERS]).rollLeft();
+    Turtle facing = upright(startingCorner(Turtle(&declare.api, site), space, *vaults)).rollLeft();
     Flat door = doorBefore(Flat(facing.gridKlein(SPAWN_FROM_WALL), -space.klein));
     facing.entrance(cast(float) gridAt(facing, door.x), cast(float) gridAt(facing, door.y), 0);
+}
+
+Turtle startingCorner(Turtle start, ref const Space space, ref const Vaults vaults) {
+    Turtle[FACES_AROUND] halls = facesAround(start);
+    size_t index = 0;
+    Turtle[FACE_CORNERS] corners = cornersOf(halls[index]);
+    Room room = roomOf(corners, space, vaults);
+    while (room.spire != Spire.none && index + 1 < halls.length) {
+        index += 1;
+        corners = cornersOf(halls[index]);
+        room = roomOf(corners, space, vaults);
+    }
+    return corners[(room.stair + SPAWN_EDGE) % FACE_CORNERS];
 }
 
 struct Flat {
@@ -882,10 +895,10 @@ double gridAt(Turtle frame, double klein) {
 
 enum uint RIG_EDGES = 2;
 
-void risenVaults(const(Declare)* declare, Site site, const(void)* data) {
-    const(Vaults)* vaults = cast(const(Vaults)*) dataOf!Entered(data).state;
+void risenVaults(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Vaults)* vaults = cast(const(Vaults)*) entered.state;
     Connection routed = Connection.forced(Style.hidden, Routing.routed, &vaults.connector);
     addVaults(declare, vaults);
-    declare.foot(declare, VAULT_TAG, &footTile, &routed, Connection.sizeof, 0);
-    declare.openHorosphere(declare, site, VAULT_TAG, RIG_EDGES);
+    declare.foot(declare, VAULTS, &footTile, &routed, Connection.sizeof, 0);
+    declare.openHorosphere(declare, site, VAULTS, RIG_EDGES);
 }

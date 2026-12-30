@@ -1,13 +1,13 @@
 module plugins.lattice.ways;
 
 import core.stdc.math : fabs;
-import contract.material : Material;
-import contract.site : Box, Cover, SitePart, Span;
+import common.material : Material;
+import common.worldgen.site : Box, Cover, SitePart, Span;
 import plugins.lattice.regions : EdgeMemo, Laid;
 import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, keep, recalled, runThrough;
 import plugins.lattice.tendrils : layTendrils;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Region, Rule, WELL, leastWayShareOf, placeAt, shareOfWaysAt = wayShareAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, Tread, Turtle, WELL_TREADS, Winding, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, roll, treadRhythm, waysFrom, wellTreadAt, wound;
+import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Pass, Tread, Turtle, WELL_TREADS, Way, Winding, along, at, bothEnds, boxOf, boxesAround, centered, eachPaintedQuarter, flightAt, higherOf, isWellVertex, layLamp, lowerOf, mixed, reversed, riseOf, roll, treadRhythm, waysFrom, wellTreadAt, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -15,6 +15,7 @@ enum ulong SHOOT_SALT = 0x5753484F;
 enum int STAIR_HALF = WELL + 2;
 enum int VINE_LANDING = 2;
 enum int VINE_RISE = 4;
+enum int VINE_TURN = 2;
 enum int WANDER_EVERY = 6;
 enum double WANDER_ODDS = 0.5;
 enum double SHOOT_ODDS = 0.15;
@@ -222,8 +223,30 @@ Box woundBox(Span x, Span y, Span z, Winding winding) {
     return boxOf(across.x, across.y, z);
 }
 
-void vineTop(ref TileWalker walker, Turtle up, ref const Run!Turtle run, Material floor) {
-    Flight flight = flightAt(run.bottom);
+Way sideOf(Winding winding) {
+    final switch (winding) {
+        case Winding.straight:
+            return Way.yPlus;
+        case Winding.mirrored:
+            return Way.yMinus;
+    }
+}
+
+ulong vineColumnHash(Turtle level, Winding winding) {
+    return along(level, Way.xPlus).probeHash(SitePart.edge) ^ along(level, sideOf(winding)).probeHash(SitePart.edge);
+}
+
+bool isVineGoingOn(ref const Run!Turtle above, Turtle top, Winding winding) {
+    if (above.climb != Climb.vine) {
+        return false;
+    } else {
+        Flight next = flightAt(above.bottom);
+        return vineColumnHash(next.frame, next.winding) == vineColumnHash(top, winding);
+    }
+}
+
+void vineTop(ref TileWalker walker, Turtle up, ref const Ends ends, Material floor) {
+    Flight flight = flightAt(ends.below.bottom);
     Turtle top = flight.frame.forward(gapOf(walker.ways));
     if (top.probeHash(SitePart.edge) == up.probeHash(SitePart.edge)) {
         Span column = at(VINE_LANDING);
@@ -231,9 +254,11 @@ void vineTop(ref TileWalker walker, Turtle up, ref const Run!Turtle run, Materia
         Span arm = at(VINE_RISE);
         Span side = at(VINE_LANDING - 1);
         top.fill(walker.rule.lattice.materials.vine, woundBox(column, column, Span(0, VINE_RISE - 1), flight.winding));
-        top.paint(walker.rule.lattice.materials.tie, woundBox(column, column, arm, flight.winding));
-        top.paint(floor, woundBox(post, side, Span(1, VINE_RISE), flight.winding));
-        top.paint(floor, woundBox(Span(-VINE_LANDING + 1, VINE_LANDING), side, arm, flight.winding));
+        if (!isVineGoingOn(ends.above, top, flight.winding)) {
+            top.paint(walker.rule.lattice.materials.tie, woundBox(column, column, arm, flight.winding));
+            top.paint(floor, woundBox(post, side, Span(1, VINE_RISE), flight.winding));
+            top.paint(floor, woundBox(Span(-VINE_LANDING + 1, VINE_LANDING), side, arm, flight.winding));
+        }
     }
 }
 
@@ -260,7 +285,7 @@ void layLanding(ref TileWalker walker, Turtle up, ref Rule rule) {
             Span whole = centered(half);
             up.paint(floor, boxOf(whole, whole, layer));
             if (isHungVine(ends.below.climb)) {
-                vineTop(walker, up, ends.below, floor);
+                vineTop(walker, up, ends, floor);
             }
         }
     }
@@ -313,6 +338,21 @@ void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cel
     }
 }
 
+struct StairFoot {
+    Flight flight;
+    int turned;
+}
+
+StairFoot stairFootOf(ref TileWalker walker, Turtle bottom) {
+    Run!Turtle below = runThrough(walker, walker.reversedOf(bottom));
+    if (isHungVine(below.climb)) {
+        Flight vine = flightAt(below.bottom);
+        return StairFoot(Flight(vine.frame.forward(gapOf(walker.ways)), vine.winding), VINE_TURN);
+    } else {
+        return StairFoot(flightAt(bottom), 0);
+    }
+}
+
 void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
     Flight flight = flightAt(run.bottom);
     Turtle frame = flight.frame.forward(cast(int) run.index);
@@ -321,10 +361,12 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
         case Climb.none:
             break;
         case Climb.stair:
+            StairFoot foot = stairFootOf(walker, run.bottom);
+            frame = foot.flight.frame.forward(cast(int) run.index);
             Span whole = Span(0, length - 1);
             foreach (index; 0 .. WELL_TREADS) {
-                Tread tread = wound(wellTreadAt(index), flight.winding);
-                frame.fill(floor, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, cast(int) run.index * length));
+                Tread tread = wound(wellTreadAt(index), foot.flight.winding);
+                frame.fill(floor, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, foot.turned + cast(int) run.index * length));
             }
             frame.fill(floor, boxOf(NEWEL, NEWEL, whole));
             break;
@@ -358,7 +400,9 @@ void layWays(Turtle start, ref Rule rule, Pass pass) {
         layTendrils(walker, chunk, edge, *placeAt(chunk, rule).kind, rule.lattice.materials, pass);
     }
     foreach (end; bothEnds(start)) {
-        eachPaintedQuarter!layLand(end, edge);
+        if (hasWalkways(walker, end, 1)) {
+            eachPaintedQuarter!layLand(end, edge);
+        }
     }
     if (pass == Pass.paint) {
         Run!Turtle run = runThrough(walker, start);

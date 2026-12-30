@@ -2,20 +2,16 @@ module plugins.pharmacology.player;
 
 import core.stdc.math : expf;
 import core.stdc.stdlib : free, malloc;
-import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.units : Ratio, Time;
 import base.vector3 : Vec3, magnitude, scaled;
-import common.content.graph : ContentGraph;
 import common.edits : BlockRecord;
-import common.material : MATERIAL_KIND, hiddenFamilyOf;
+import common.material : Material, hiddenFamilyOf;
 import common.node : cellIndex;
 import common.perception : Perception;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import geometry.cube : Cell;
 import geometry.lorentz : Motion;
 import plugins.game.air : Air, PLAIN_AIR, airAround;
@@ -40,7 +36,6 @@ import plugins.pharmacology.machines : Machines;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.panels : buildBench, buildBody, buildCatalog, buildCollector;
-import plugins.pharmacology.plugin : NAME;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.sowing : quicken, spreadLife;
 import plugins.pharmacology.state : Bite, Eating, LivingReading, Pharma, ReceptorsShown, Sight, hasAssay, organism, pharma, pharmacy;
@@ -195,14 +190,6 @@ bool use(ref Game game, Material target) {
     }
 }
 
-void buildFumes(ref ContentGraph graph, ref Array!float fumes) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            fumes.append(cast(float) graph.number(ContentRef(node, Holder.node), "fumes"));
-        }
-    }
-}
-
 float fumesUnderfoot(ref const Game game) {
     if (!game.characterState.isOnGround()) {
         return 0;
@@ -231,7 +218,7 @@ void breatheVapor(ref Game game, float carried, Time dt) {
     }
 }
 
-immutable Extension EXTENSION = Extension(NAME, &attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing, &offer, &consume, &combine);
+immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing, &offer, &consume, &combine);
 
 void toggleBody(ref Game game) {
     toggleLinked(game, &buildBody);

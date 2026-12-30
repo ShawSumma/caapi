@@ -1,9 +1,9 @@
 module plugins.canopy.plan;
 
 import core.stdc.math : acosh, atanh, cosh, tan;
-import contract.binding : List;
-import contract.material : Material;
-import contract.trees : GreatTree;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.greattree : GreatTree;
 import plugins.tree.tree : Growth, endSegment, isEnding, segmentAbove;
 import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, lowerOf, mixed, roll;
 
@@ -73,8 +73,8 @@ struct Materials {
 }
 
 struct Tuning {
-    double faceOdds;
-    double wayOdds;
+    double faceOdds = 0.7;
+    double wayOdds = 0.6;
 }
 
 struct Canopy {

@@ -1,8 +1,8 @@
 module plugins.backrooms.levels;
 
-import contract.binding : List, Named, Weighted, onEdge;
-import contract.material : Material;
-import plugins.connector.settings : Ground;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.tags : RoomTag;
 
 enum size_t MOST_ROOM_FLOORS = 8;
 enum size_t MOST_BIOMES = 8;
@@ -37,8 +37,8 @@ enum Field : ubyte {
 enum uint FIELD_COUNT = Field.max + 1;
 
 struct Bounds {
-    double above;
-    double below;
+    double above = 0;
+    double below = 1;
 }
 
 enum Opening : ubyte {
@@ -50,13 +50,14 @@ enum Opening : ubyte {
 
 struct PlanRow {
     Opening plan;
-    int pillarEvery;
+    double weight = 0;
+    int pillarEvery = 4;
 }
 
 struct Use {
     Material material;
-    double odds;
-    int height;
+    double odds = 0;
+    int height = 1;
 }
 
 struct Biome {
@@ -71,35 +72,31 @@ struct Biome {
     Material boxes;
     List!(Material, MOST_ROOM_FLOORS) roomFloors;
     List!(Use, MOST_USES) uses;
-    List!(Weighted!PlanRow, MOST_PLANS) plans;
-    double big;
-    double open;
-    double hallDoors;
-    double boxOdds;
-    double nowhere;
-    double well;
-    double grandeurAbove;
-    double grandeurBelow;
-    double wetnessAbove;
-    double wetnessBelow;
-    double ageAbove;
-    double ageBelow;
-    double darknessAbove;
-    double darknessBelow;
-    @onEdge double weight = 1;
+    List!(PlanRow, MOST_PLANS) plans;
+    double big = 0.25;
+    double open = 0;
+    double hallDoors = 0.35;
+    double boxOdds = 0;
+    double nowhere = 0;
+    double well = 0;
+    Bounds grandeur;
+    Bounds wetness;
+    Bounds age;
+    Bounds darkness;
+    double weight = 1;
     int boxHeight;
     Vents vents;
 
     Bounds boundsOf(Field field) const {
         final switch (field) {
             case Field.grandeur:
-                return Bounds(grandeurAbove, grandeurBelow);
+                return grandeur;
             case Field.wetness:
-                return Bounds(wetnessAbove, wetnessBelow);
+                return wetness;
             case Field.age:
-                return Bounds(ageAbove, ageBelow);
+                return age;
             case Field.darkness:
-                return Bounds(darknessAbove, darknessBelow);
+                return darkness;
         }
     }
 }
@@ -114,7 +111,7 @@ enum Rarity : ubyte {
 
 struct Rare {
     Rarity plan;
-    int oneIn;
+    int oneIn = 27;
 }
 
 struct Hall {
@@ -126,17 +123,17 @@ struct Hall {
 struct Level {
     HallLayout halls;
     int hallWidth;
-    int room;
+    int room = 4;
     LevelKind kind;
-    double solid;
-    double missing;
-    double rings;
-    double chapel;
-    double stairs;
+    double solid = 0;
+    double missing = 0;
+    double rings = 0;
+    double chapel = 0;
+    double stairs = 0;
     Hall hall;
     List!(Biome, MOST_BIOMES) biomes;
     List!(Rare, MOST_RARE) rare;
-    Named area;
+    RoomTag area;
 
     bool isMaze() const {
         return kind == LevelKind.maze;
@@ -144,7 +141,7 @@ struct Level {
 }
 
 struct Rooms {
-    Ground ground;
+    int groundLevel;
     Material vent;
     Material roof;
     Material window;
@@ -160,14 +157,14 @@ struct Rooms {
 }
 
 struct Tuning {
-    double ventOdds;
-    double dampOdds;
-    double skirtingOdds;
-    double mazeLoopOdds;
-    double mazeRoomOdds;
-    double mazeLightOdds;
-    double gridDropped;
-    double secondPassageOdds;
-    double droppedStreet;
-    double island;
+    double ventOdds = 0.15;
+    double dampOdds = 0.3;
+    double skirtingOdds = 0.5;
+    double mazeLoopOdds = 0.1;
+    double mazeRoomOdds = 0.25;
+    double mazeLightOdds = 0.15;
+    double gridDropped = 0.12;
+    double secondPassageOdds = 0.5;
+    double droppedStreet = 0.5;
+    double island = 0.05;
 }

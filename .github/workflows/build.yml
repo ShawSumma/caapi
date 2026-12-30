@@ -76,24 +76,23 @@ jobs:
       - run: sudo apt-get update
       - run: sudo apt-get install --yes --no-install-recommends ldc dub glslc libvulkan-dev libx11-dev libxi-dev
       - run: dub build -q -b release --compiler=ldc2
-      - run: dub build -q -b release --compiler=ldc2 -c headless
-      - run: tar -czf caapi-linux-x86_64.tar.gz -C build caapi caapi-headless lib -C .. README.md LICENSE
+      - run: dub build -q -b release --compiler=ldc2 :check
+      - run: tar -czf caapi-linux-x86_64.tar.gz -C build caapi check -C .. README.md LICENSE
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-linux-x86_64
           path: caapi-linux-x86_64.tar.gz
           if-no-files-found: error
-      - run: ./build/caapi-headless content-check
-      - run: ./build/caapi-headless --out wiki.md wiki
+      - run: ./build/check --tool content
+      - run: ./build/check --tool wiki --out wiki.md
       - uses: actions/upload-artifact@v7
         with:
           name: wiki
           path: wiki.md
           if-no-files-found: error
-      - run: ./build/caapi-headless views
-      - run: ./build/caapi-headless films
-      - run: ./build/caapi-headless --worldgen world worlds check-repaint
-      - run: ./build/caapi-headless --worldgen world lattice check-forget
+      - run: ./build/check view/ film/
+      - run: ./build/check --tool repaint
+      - run: ./build/check --worldgen world lattice --tool forget
 
   windows:
     runs-on: windows-2025
@@ -110,20 +109,19 @@ jobs:
           "INCLUDE=$env:VULKAN_SDK\Include;$env:INCLUDE" >> $env:GITHUB_ENV
           "LIB=$env:VULKAN_SDK\Lib;$env:LIB" >> $env:GITHUB_ENV
           "$env:VULKAN_SDK\Bin" >> $env:GITHUB_PATH
-      - run: dub build -b release --compiler=ldc2 -c headless
       - run: dub build -b release --compiler=ldc2
+      - run: dub build -b release --compiler=ldc2 :check
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-windows-x86_64
           path: |
             build/caapi.exe
-            build/caapi-headless.exe
-            build/lib/*.dll
+            build/check.exe
             README.md
             LICENSE
           if-no-files-found: error
-      - run: .\build\caapi-headless.exe content-check
-      - run: .\build\caapi-headless.exe tests flat/ structure/straight signals/ pipes/ gene/ ui/
+      - run: .\build\check.exe --tool content
+      - run: .\build\check.exe flat/ structure/straight signals/ pipes/ gene/ ui/
 
   macos-arm64:
     runs-on: macos-26
@@ -132,12 +130,12 @@ jobs:
       - uses: actions/checkout@v7
       - run: brew install ldc dub shaderc vulkan-headers vulkan-loader molten-vk
       - run: dub build -q -b release --compiler=ldc2
-      - run: dub build -q -b release --compiler=ldc2 -c headless
-      - run: tar -czf caapi-macos-arm64.tar.gz -C build caapi caapi-headless lib -C .. README.md LICENSE
+      - run: dub build -q -b release --compiler=ldc2 :check
+      - run: tar -czf caapi-macos-arm64.tar.gz -C build caapi check -C .. README.md LICENSE
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-macos-arm64
           path: caapi-macos-arm64.tar.gz
           if-no-files-found: error
-      - run: ./build/caapi-headless content-check
-      - run: ./build/caapi-headless tests flat/ structure/straight signals/ pipes/ gene/ ui/
+      - run: ./build/check --tool content
+      - run: ./build/check flat/ structure/straight signals/ pipes/ gene/ ui/

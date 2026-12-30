@@ -24,11 +24,11 @@ import common.worldgen.measure : RiseMeasure, ensureBalanceAlong, ensureMeasure,
 import common.worldgen.store : TileKey;
 import common.worldgen.strokes : StrokeForm, placedBox, placedStroke;
 import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, siteOf, sitePlacement, siteToNode, turnSite;
-import contract.api : Api, Structure;
-import contract.grounds : Risen, RoomRule, Traced;
-import contract.material : Material;
-import contract.site : Box, ContractRhythm = Rhythm, Cover, Pen, Profile, Pull, Repeat, Section, Site, SitePart, Span, Spin, Spot, Turn;
-import contract.tags : KindTag, RoomTag;
+import common.material : Material;
+import common.worldgen.api : Api, Structure;
+import common.worldgen.grounds : Risen, RoomRule, Traced;
+import common.worldgen.site : Box, Cover, Pen, Profile, Pull, Repeat, Section, Site, SitePart, SiteRhythm = Rhythm, Span, Spin, Spot, Turn;
+import common.worldgen.tags : KindTag, RoomTag;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -252,7 +252,7 @@ struct TileHost {
         }
     }
 
-    void emit(Site site, Material material, Box area, ContractRhythm rhythm) {
+    void emit(Site site, Material material, Box area, SiteRhythm rhythm) {
         const(char)[] wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
@@ -317,7 +317,7 @@ struct TileHost {
         return end;
     }
 
-    void paint(Site site, Material material, Box area, ContractRhythm rhythm, Cover cover) {
+    void paint(Site site, Material material, Box area, SiteRhythm rhythm, Cover cover) {
         const(char)[] wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
@@ -344,7 +344,7 @@ struct TileHost {
     }
 
     void zone(Site site, Box area, Pull pull) {
-        const(char)[] wrong = boxRefusal(area, ContractRhythm(0, 0, 0, Repeat.always), column());
+        const(char)[] wrong = boxRefusal(area, SiteRhythm(0, 0, 0, Repeat.always), column());
         if (wrong !is null) {
             refuse(wrong);
         } else if (pull.spin == Spin.spinning) {
@@ -575,7 +575,7 @@ struct TileHost {
     }
 
     double probed(alias probe)(Site site, Probe kind) {
-        ProbeKey key = ProbeKey(site, horosphere, kind);
+        ProbeKey key = ProbeKey.of(frameOf(site), horosphere, kind);
         const(double)* known = painter.probes.find(key);
         if (known !is null) {
             return *known;

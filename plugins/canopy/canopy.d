@@ -1,25 +1,28 @@
 module plugins.canopy.canopy;
 
 import core.stdc.math : atan2, atanh, ceil, sqrt;
-import contract.api : Api, Declare;
-import contract.binding : bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Risen, typedTile;
-import contract.material : Material;
-import contract.sights : Sighting;
-import contract.site : Limb, Site, SitePart, Spot;
-import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
-import contract.trees : GreatTree;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.greattree : GreatTree;
+import common.worldgen.grounds : GroundKind, HorosphereForm, Risen, typedTile;
+import common.worldgen.sighting : Sighting;
+import common.worldgen.site : Limb, Site, SitePart, Spot;
+import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
 import plugins.canopy.islets : Ground, groundOf, layIslet, layVertexIslet;
 import plugins.canopy.limbs : limb;
-import plugins.canopy.plan : Canopy, Islet, Materials, Tuning, cellOf, deckIslet, faceIslet, faceSeat, firstTier, heightOf, isBearing, isTier, isletJoint, lastTier, trunkJoint, vertexIslet;
+import plugins.canopy.plan : Canopy, Islet, Materials, cellOf, deckIslet, faceIslet, faceSeat, firstTier, heightOf, isBearing, isTier, isletJoint, lastTier, trunkJoint, vertexIslet;
 import plugins.canopy.ways : End, way;
-import plugins.tree.tree : Growth, TREE_HEIGHTS, Trunk, growthOf, segment, segmentAbove, treeOf;
+import plugins.tree.tree : Growth, TREE_HEIGHTS, Trunk, growthOf, segment, segmentAbove;
 import plugins.turtle.turtle : CORNER_WAYS, DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, FULL_TURN, QUARTER_TURN, Turtle, aroundCorner, cornersOf, higherOf, laidFlat, roll, upright;
 
-enum string CANOPY_KIND = "canopy:tree";
-enum KindTag CANOPY_TAG = kindNamed(CANOPY_KIND);
-enum uint CANOPY_AREA = tagNamed("canopy:canopy-area");
+struct IslandTree {
+}
+
+struct AmongIslands {
+}
+
+enum KindTag CANOPY = kindTag!IslandTree;
+enum RoomTag CANOPY_AREA = roomTag!AmongIslands;
 enum double CROWN_EDGES = 1.13;
 enum int ROOM_UNDER = 16;
 enum int ROOM_OVER = 8;
@@ -38,16 +41,10 @@ enum float ARRIVAL_OUT = 7.5f;
 enum float ARRIVAL_TOWARD = 12;
 enum int ARRIVAL_OVER = 4;
 
-void resolveCanopy(const(Content)* content, ref Canopy canopy) {
-    canopy.materials = content.bound!Materials("canopy:materials");
-    canopy.tuning = content.settingsOf!Tuning("canopy");
-    canopy.tree = treeOf(content);
-}
-
 void declareCanopyTree(const(Declare)* declare, double odds, const(Canopy)* canopy) {
-    GroundKind kind = {tag: CANOPY_TAG, form: HorosphereForm.upright, odds: odds, tile: &typedTile!(canopyTile, const(Canopy)*), data: &canopy, size: canopy.sizeof, crownEdges: CROWN_EDGES};
+    GroundKind kind = {tag: CANOPY, form: HorosphereForm.upright, odds: odds, tile: &typedTile!(canopyTile, const(Canopy)*), data: &canopy, size: canopy.sizeof, crownEdges: CROWN_EDGES};
     declare.horosphere(declare, &kind);
-    declare.heights(declare, CANOPY_TAG, TREE_HEIGHTS);
+    declare.heights(declare, CANOPY, TREE_HEIGHTS);
 }
 
 void canopyTile(const(Api)* api, Site base, ref const Risen risen, ref const(Canopy*) canopy) {
@@ -186,6 +183,7 @@ void climbingVine(Turtle trunk, Turtle flat, ref const Islet deck, double from, 
     if (from > 0) {
         start = from - VINE_BURIED;
     }
+    beside.column(Material.none, from, end, OPEN_RADIUS, 0);
     beside.column(materials.vine, start, end, VINE_GIRTH, VINE_OVERLAP);
 }
 
@@ -198,12 +196,12 @@ Sighting arrivalOver(Turtle vertex, ref const Canopy canopy) {
 }
 
 RoomTag canopyRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
-    const(Canopy)* canopy = &stateOf!Canopy(state);
+    const(Canopy)* canopy = &dataOf!Canopy(state);
     double edge = Turtle(api, site).edgeCells();
     Growth growth = growthOf(api, *risen, &canopy.tree);
     int tier = risen.segment;
     if (isTier(growth, tier, edge) || (isTier(growth, tier + 1, edge) && at.z > edge - ROOM_UNDER) || (isTier(growth, tier - 1, edge) && at.z < ROOM_OVER)) {
-        return RoomTag.of(CANOPY_AREA);
+        return CANOPY_AREA;
     } else {
         return RoomTag.init;
     }

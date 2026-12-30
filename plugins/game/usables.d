@@ -1,7 +1,7 @@
 module plugins.game.usables;
 
 import base.maybe : Maybe, MaybeIndex;
-import contract.material : Material;
+import common.material : Material;
 import plugins.crafting.crafting : stationOf;
 import plugins.game.altars : isAltar, offerAtAltar;
 import plugins.game.beacons : Beacon;

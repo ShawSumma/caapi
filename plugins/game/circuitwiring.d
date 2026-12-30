@@ -117,12 +117,11 @@ struct Wirer {
             lettersUsed += 1;
             return Label.of(letter[]);
         } else {
-            char[NAME_CAPACITY] buffer;
             Label found;
             while (found.length == 0 && itemsUsed + 1 < game.crafting.items.itemCount()) {
                 itemsUsed += 1;
                 Item item = game.crafting.items.itemAt(itemsUsed);
-                const(char)[] name = (*game).itemName(item, buffer[]);
+                const(char)[] name = (*game).itemName(item);
                 if (isSignalName(item, name)) {
                     found = Label.of(name);
                 }

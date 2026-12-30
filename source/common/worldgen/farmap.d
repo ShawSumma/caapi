@@ -17,7 +17,7 @@ import common.worldgen.horospheres : Crust, HorosphereId, ROOT, UndersideSpread,
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
 import common.worldgen.plane : Plane, footOn;
 import common.worldgen.structure : GROUND_RING, ensureGroundRing, isBeyond, preciseNodeToNode;
-import contract.material : MOST_MATERIALS, Material;
+import common.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Vec4;
 

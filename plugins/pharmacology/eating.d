@@ -1,13 +1,9 @@
 module plugins.pharmacology.eating;
 
-import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Ratio, Time;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND;
-import contract.content : ContentRef, Holder;
 import plugins.crafting.inventory : Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.game : Game;
@@ -24,14 +20,6 @@ import plugins.pharmacology.state : Bite, Eating, Knowledge, NAME_CAPACITY, Phar
 import plugins.pharmacology.wild : Mixture;
 
 enum Time EAT_TIME = Time(1.5f);
-
-void buildDrinks(ref ContentGraph graph, ref Array!float quenching) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            quenching.append(cast(float) graph.number(ContentRef(node, Holder.node), "quench"));
-        }
-    }
-}
 
 void bite(ref Game game) {
     pharma(game).bite = Bite.fresh;
@@ -93,11 +81,9 @@ void swallow(ref Game game, Stack food) {
 
 void digest(ref Game game, Stack food) {
     char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
     Mixture eaten = game.pharmacy.habits.mixtureOf(food.item.block, food.genes.value);
     Molecule product = eaten.molecules[0];
-    const(char)[] item = game.itemName(food.item, itemStorage[]);
+    const(char)[] item = game.itemName(food.item);
     if (isKnownProduct(game, product)) {
         char[NOTE_CAPACITY] mixed;
         const(char)[] made = mixtureText(game, eaten, mixed[]);

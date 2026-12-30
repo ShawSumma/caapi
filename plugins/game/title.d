@@ -4,7 +4,7 @@ import base.clock : FrameClock, MILLISECONDS_PER_SECOND;
 import base.stdio : snprintf;
 import plugins.game.bindings : RULES_TITLES;
 import plugins.game.game : Game;
-import plugins.game.names : NAME_CAPACITY, shownName, worldNameOf;
+import plugins.game.names : NAME_CAPACITY, savedTitle, worldNameOf;
 
 enum double STATUS_INTERVAL_SECONDS = 1.0;
 enum size_t STATUS_CAPACITY = 256;
@@ -43,7 +43,7 @@ struct FrameMeter {
 char[STATUS_CAPACITY] statusLine(ref const Game game, MouseCapture mouse, ref const FrameMeter meter) {
     char[STATUS_CAPACITY] text;
     char[NAME_CAPACITY] named;
-    const(char)[] world = shownName(worldNameOf(game.world.graph.worldgen, game.loaded.palette), named[]);
+    const(char)[] world = savedTitle(worldNameOf(game.world.graph.worldgen), named[]);
     string rules = RULES_TITLES[game.rules];
     final switch (mouse) {
         case MouseCapture.captured:

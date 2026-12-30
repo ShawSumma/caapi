@@ -12,7 +12,7 @@ import common.graph : Graph;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.structure : nodeToNode;
-import contract.material : Material;
+import common.material : Material;
 import geometry.honeycomb : FACE_COUNT, Face;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.items : itemOf;

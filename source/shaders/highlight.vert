@@ -4,6 +4,7 @@
 #include "common.h"
 #include "clip.h"
 #include "warp.h"
+#include "scene.h"
 
 const int EDGES[24] = int[](
     0, 1, 1, 3, 3, 2, 2, 0,
@@ -19,5 +20,5 @@ PUSH_END
 
 void main() {
     vec4 center = (corners[0] + corners[1] + corners[2] + corners[3] + corners[4] + corners[5] + corners[6] + corners[7]) / 8.0;
-    place_clip(projection * warped(camera_inverse * mix(center, corners[EDGES[VERTEX_INDEX]], OUTLINE_SCALE)));
+    place_clip(projection * warped(flattened(camera_inverse * mix(center, corners[EDGES[VERTEX_INDEX]], OUTLINE_SCALE))));
 }

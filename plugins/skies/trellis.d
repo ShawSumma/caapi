@@ -1,16 +1,24 @@
 module plugins.skies.trellis;
 
-import contract.api : Api;
-import contract.binding : List;
-import contract.grounds : Heights, Risen;
-import contract.material : Material;
-import contract.site : Box, Site, SitePart, Span;
-import contract.tags : KindTag, kindNamed;
+import base.list : List;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : Heights, Risen;
+import common.worldgen.site : Box, Site, SitePart, Span;
+import common.worldgen.tags : KindTag, kindTag;
 import plugins.skies.skies : FLOOR, MOST_PALETTES, Palette, Root, Tuning, probeKept;
 import plugins.turtle.turtle : Along, Turtle, at, boxOf, cornersOf, line, mixed, roll, strongestAround, upright;
 
-enum KindTag TRELLIS_TAG = kindNamed("skies:trellis");
-enum string TRELLIS_LOOK = "skies:trellis";
+struct Trellis {
+}
+
+Look trellisLook() {
+    Sky sky = {glow: ByteColor.hex(0xbfe8dc), strength: 1.375f};
+    return sky.look();
+}
+
+enum KindTag TRELLIS = kindTag!Trellis;
 enum Heights TRELLIS_HEIGHTS = Heights(-double.infinity, 0.1, 1.0);
 enum int DECK = 8;
 enum int STAIR_START = 2;

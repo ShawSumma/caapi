@@ -42,6 +42,12 @@ kind ship-materials {
     car: one -> material
     launch-car: one -> material
     spin-controls: 2..2 -> material "the control of a cabin that turns in 43 seconds, then of one that turns in 45"
+    down-signs: 4..4 -> material "the way down to Ochre, to the toxic moon, to Monu and to the ground of the world"
+    hinge-sign: one -> material
+    ship-sign: one -> material
+    deck-signs: 4..4 -> material "what a deck is for: meeting, housing, working and storing"
+    moon-altar: one -> material "stands where a moon hides one"
+    moon-offering: one -> material "the chest beside it"
     haze: one -> material
     temple-stone: one -> material
     temple-flame: one -> material

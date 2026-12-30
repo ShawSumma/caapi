@@ -6,7 +6,7 @@ import base.numbers : clamped;
 import base.stdio : printed;
 import plugins.crafting.items : Item, itemAt, itemCount;
 import plugins.game.game : Game;
-import plugins.game.names : NAME_CAPACITY, itemName;
+import plugins.game.names : itemName;
 import plugins.game.naming : LABEL_CAPACITY;
 
 enum uint LETTERS = 26;
@@ -176,7 +176,7 @@ const(char)[] signalName(ref const Game game, Signal signal, char[] buffer) {
         buffer[0] = cast(char)('a' + signal.code - 1);
         return buffer[0 .. 1];
     } else {
-        return game.itemName(Item(cast(ushort)(signal.code - FIRST_ITEM_SIGNAL)), buffer);
+        return game.itemName(Item(cast(ushort)(signal.code - FIRST_ITEM_SIGNAL)));
     }
 }
 
@@ -197,8 +197,7 @@ bool isSameName(const(char)[] name, const(char)[] other) {
 }
 
 bool isItemCalled(ref const Game game, Item item, const(char)[] name) {
-    char[NAME_CAPACITY] buffer;
-    return isSameName(game.itemName(item, buffer[]), name);
+    return isSameName(game.itemName(item), name);
 }
 
 Maybe!Item itemCalled(ref const Game game, const(char)[] name) {

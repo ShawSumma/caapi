@@ -167,7 +167,7 @@ bool probeDeep(ref Graph graph, uint slot) {
     const(Palette)* palette = &graph.palette();
     Climate climate = state.climate.climate(*palette);
     float lowestSurface = lowerOf((*palette).lowestBy(graph.horospheres.dressOf(ROOT), higherOf(climate.relief - (*palette).reliefSlack(), -(*palette).reliefBound()), climate.strata - (*palette).strataSlack(), climate.strata + (*palette).strataSlack()), 0.0f);
-    return graph.worldgen.groundTiltRadians() == 0 && graph.horospheres.isBurying(ROOT, state.surface, lowestSurface);
+    return graph.worldgen.groundTiltRadians == 0 && graph.horospheres.isBurying(ROOT, state.surface, lowestSurface);
 }
 
 struct ReliefSpan {
@@ -224,7 +224,7 @@ bool probeBuriedBy(ref GraphView view, uint slot, HorosphereId id, Plane plane) 
 
 bool probeBuried(ref GraphView view, uint slot) {
     NodeState state = view.ensureState(slot);
-    if (view.worldgen.groundTiltRadians() != 0) {
+    if (view.worldgen.groundTiltRadians != 0) {
         return false;
     } else if (view.probeBuriedBy(slot, ROOT, state.surface)) {
         return true;
@@ -283,7 +283,7 @@ bool probeClear(ref GraphView view, uint slot) {
     Grounds grounds = view.ensureGrounds(slot);
     if (view.isNearShell(slot)) {
         return false;
-    } else if (view.worldgen.groundTiltRadians() != 0 || !isOverAll(view.palette(), grounds, ReliefSpan.init, view.cellOf())) {
+    } else if (view.worldgen.groundTiltRadians != 0 || !isOverAll(view.palette(), grounds, ReliefSpan.init, view.cellOf())) {
         return false;
     } else if (!hasTerrain(grounds)) {
         return true;

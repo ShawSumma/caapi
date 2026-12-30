@@ -1,15 +1,15 @@
 module plugins.turtle.turtle;
 
 import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
-import contract.api : Api, Structure;
-import contract.grounds : Risen;
-import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Profile, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
-import contract.tags : KindTag, RoomTag, TAG_MIX;
+import base.hashmap : FIBONACCI_MULTIPLIER;
+import common.material : Material, Surface;
+import common.worldgen.api : Api, Structure;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Profile, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
+import common.worldgen.tags : KindTag, RoomTag;
 import plugins.turtle.lorentz : minkowski;
 
 enum double PI = 3.14159265358979323846;
-enum string SKY_LOOK = "base:sky";
 enum double GOLDEN_ANGLE = 137.5;
 enum double QUARTER_TURN = 90;
 enum double HALF_TURN = 180;
@@ -27,7 +27,7 @@ enum uint FACE_CORNERS = 5;
 enum uint EDGE_FACES = 4;
 enum uint QUARTERS = 4;
 enum int PORT = 4;
-enum ulong MIX = TAG_MIX;
+enum ulong MIX = FIBONACCI_MULTIPLIER;
 enum uint UNIT_STEPS = 1 << 24;
 enum uint UNIT_SHIFT = 40;
 enum uint FOLD_SHIFT = 31;
@@ -991,10 +991,17 @@ bool isPainter(Turtle chunk, ulong edge) {
 
 void eachPaintedQuarter(alias work)(Turtle end, ulong edge) {
     Turtle chunk = end;
+    ulong last = end.pitchUp().probeHash(SitePart.edge);
+    ulong before = last;
     foreach (quarter; 0 .. QUARTERS) {
-        if (isPainter(chunk, edge)) {
+        ulong beside = last;
+        if (quarter + 1 < QUARTERS) {
+            beside = chunk.right().probeHash(SitePart.edge);
+        }
+        if (edge < beside && edge < before) {
             work(chunk);
         }
+        before = beside;
         chunk = chunk.rollRight();
     }
 }

@@ -1,7 +1,7 @@
 module plugins.worlds.templesites;
 
 import core.stdc.math : asinh, atan, cosh, fabs, floor, sin, sinh, sqrt, tan;
-import contract.site : SitePart;
+import common.worldgen.site : SitePart;
 import plugins.turtle.turtle : DEGREES_PER_RADIAN, Depth, Found, Turtle, UPRIGHT_ELEVATION, WAYS, WAY_COUNT, Way, along, laidFlat, lowerOf, roll, signedKleinOf, wholeDepthOf;
 import plugins.worlds.relay : Relay, rolledRelay, wayRelay;
 import plugins.worlds.templedesign : APPROACH_HEADROOM, Approach, Layout, MOST_APPROACH, STEPS, TREAD, Temple, TempleMaterials, TempleStone, layoutOf;

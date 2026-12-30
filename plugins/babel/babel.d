@@ -1,13 +1,11 @@
 module plugins.babel.babel;
 
-import contract.api : Api, Declare, dataOf;
-import contract.binding : bound;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Risen, typedTile;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Rhythm, Site, Span, Spot;
-import contract.tags : KindTag, kindNamed;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : GroundKind, HorosphereForm, Risen, typedTile;
+import common.worldgen.site : Rhythm, Site, Span, Spot;
+import common.worldgen.tags : KindTag, kindTag;
+import common.worldgen.world : Entered;
 import plugins.turtle.turtle : Tread, Turtle, at, boxOf, centered, floorMod, higherOf, lawn, middle, treadAround;
 
 enum int CORE = 3;
@@ -23,7 +21,10 @@ enum int ROUTE_TURNS = 2;
 enum int FOOTING = 12;
 immutable Spot SPAWN = Spot(-PLAZA, 0, 1);
 enum uint COLUMN_EDGES = 2;
-enum KindTag COLUMN_TAG = kindNamed("babel:column");
+enum KindTag COLUMN = kindTag!Column;
+
+struct Column {
+}
 
 struct Materials {
     Material wall;
@@ -33,10 +34,6 @@ struct Materials {
     Material plaza;
     Material lawn;
     Material reading;
-}
-
-void resolve(const(Content)* content, void* state) {
-    stateOf!Materials(state) = content.bound!Materials("babel:materials");
 }
 
 Rhythm fromFloor(int above, int span, int lifted) {
@@ -88,15 +85,11 @@ void column(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) 
     }
 }
 
-const(Materials)* babelIn(const(void)* data) {
-    return cast(const(Materials)*) dataOf!Entered(data).state;
-}
-
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Materials)* materials = babelIn(data);
-    GroundKind kind = {tag: COLUMN_TAG, form: HorosphereForm.upright, tile: &column, data: &materials, size: materials.sizeof};
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Materials)* materials = cast(const(Materials)*) entered.state;
+    GroundKind kind = {tag: COLUMN, form: HorosphereForm.upright, tile: &column, data: &materials, size: materials.sizeof};
     declare.horosphere(declare, &kind);
-    declare.openHorosphere(declare, site, COLUMN_TAG, COLUMN_EDGES);
+    declare.openHorosphere(declare, site, COLUMN, COLUMN_EDGES);
     declare.tile(declare, &typedTile!(lawn, Material), &materials.lawn, Material.sizeof);
     Turtle tower = Turtle(&declare.api, declare.columnSite(declare, site));
     route(tower);

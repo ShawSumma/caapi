@@ -16,9 +16,9 @@ import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.store : TileKey, holdsTouch;
 import common.worldgen.strokes : PlacedStroke, Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, seedTouch, sideAxis, siteOf, turnSite, walkTouch;
-import contract.grounds : Risen, Rising;
-import contract.material : Material;
-import contract.site : Cover, Pull, Site, SitePart, Span, Turn;
+import common.material : Material;
+import common.worldgen.grounds : Risen, Rising;
+import common.worldgen.site : Cover, Pull, Site, SitePart, Span, Turn;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, cornerToNode;
 import geometry.lorentz : Point;
 
@@ -145,13 +145,27 @@ enum Probe : ubyte {
 enum uint LEVEL_HASH_SHIFT = 16;
 
 struct ProbeKey {
-    Site site;
+    uint node;
+    int level;
     HorosphereId over;
+    ubyte corner;
+    ubyte along;
+    byte sign;
     Probe probe;
 
+    static ProbeKey of(SiteFrame site, HorosphereId over, Probe probe) {
+        ProbeKey key = ProbeKey(site.node, site.level, over, site.corner);
+        key.probe = probe;
+        if (site.level != 0) {
+            key.along = site.zSide();
+            key.sign = site.zSign;
+        }
+        return key;
+    }
+
     size_t toHash() const {
-        size_t place = ((cast(size_t) site.node * CORNER_COUNT + site.corner) * FACE_COUNT + site.xSide) * FACE_COUNT + site.ySide;
-        return place ^ (cast(size_t) cast(uint) site.level << LEVEL_HASH_SHIFT) ^ (cast(size_t) over.bits * (Probe.max + 1) + probe);
+        size_t place = ((cast(size_t) node * CORNER_COUNT + corner) * FACE_COUNT + along) * 2 + (sign < 0);
+        return place ^ (cast(size_t) cast(uint) level << LEVEL_HASH_SHIFT) ^ (cast(size_t) over.bits * (Probe.max + 1) + probe);
     }
 }
 

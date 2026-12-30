@@ -8,8 +8,8 @@ import common.view : GraphView;
 import common.worldgen.horospheres : Fill, GROUND_EDGES, HorosphereId, HorosphereRef, ROOT, ensureAirSideNode, ensureNeighbors, ensureReliefAt;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : ClaimKey, SiteFrame, ensureSiteHash, frameOf, groundSite, moveToLevel, rootedCorner, sideAxis, siteOf;
-import contract.api : Api;
-import contract.site : Site, SitePart;
+import common.worldgen.api : Api;
+import common.worldgen.site : Site, SitePart;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 
 enum Face ROOT_GROUND = Face.first;

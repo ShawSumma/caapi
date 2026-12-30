@@ -1,9 +1,9 @@
 module plugins.blocks.parks;
 
 import core.stdc.math : fabs, floor, sin, sqrt;
-import contract.material : Material;
-import contract.site : SitePart, Span;
-import contract.trees : grownTree;
+import common.material : Material;
+import common.worldgen.greattree : grownTree;
+import common.worldgen.site : SitePart, Span;
 import plugins.blocks.blocks : District, Materials, Root, SIDEWALK_WIDTH, Streets, districtAt, isOnRiver, probeRootVertex;
 import plugins.blocks.subway : Five;
 import plugins.tree.tree : Painter, Rooting;

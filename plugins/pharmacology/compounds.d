@@ -1,13 +1,13 @@
 module plugins.pharmacology.compounds;
 
 import base.array : Array;
+import base.flags : Flags;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Ratio, Time;
-import contract.flags : Flags;
 import plugins.crafting.crafting : IdSet, Station, Step, Taken;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind;
@@ -40,7 +40,6 @@ enum uint NAME_SYLLABLES = 3;
 enum string CONSONANTS = "bdfgklmnprstvz";
 enum string VOWELS = "aeiou";
 enum ulong MOLECULE_NAME_SALT = 0x4E_A3E5;
-enum string DOSED = "dosed";
 enum Ratio TAPED_LEVEL = Ratio(0.5f);
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
@@ -234,10 +233,6 @@ MaybeIndex!uint extractionAt(ref const Game game, Station station) {
     }
 }
 
-const(char)[] synthesisName(ref const Game game, ref const Crafting crafting) {
-    return game.ruleOf(crafting.index).name;
-}
-
 Station synthesisStation(ref const Game game, ref const Crafting crafting) {
     return game.ruleOf(crafting.index).station;
 }
@@ -251,7 +246,7 @@ const(char)[] synthesisLabel(ref const Game game, ref const Crafting crafting, c
     const(char)[] label = game.ruleOf(crafting.index).title;
     const(char)[] subject = moleculeName(moleculeOf(crafting), storage[]);
     if (!crafting.held.isEmpty) {
-        subject = game.itemName(crafting.held.item, storage[]);
+        subject = game.itemName(crafting.held.item);
     }
     return printed(buffer, "%.*s: %.*s", cast(int) label.length, label.ptr, cast(int) subject.length, subject.ptr);
 }
@@ -259,7 +254,6 @@ const(char)[] synthesisLabel(ref const Game game, ref const Crafting crafting, c
 void finishSynthesis(ref Game game, ref const Crafting crafting) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
     if (game.isExtracting(crafting.index)) {
         float gained = game.ruleOf(crafting.index).extract;
         Mixture pressed = game.pharmacy.habits.mixtureOf(crafting.held.item.block, crafting.held.genes.value);
@@ -267,7 +261,7 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
         if (isRipened(game, crafting.held.genes.value)) {
             grown.set(CompoundMark.grown);
         }
-        const(char)[] item = game.itemName(crafting.held.item, itemStorage[]);
+        const(char)[] item = game.itemName(crafting.held.item);
         size_t length = printed(buffer[], "Extract from the %.*s:", cast(int) item.length, item.ptr).length;
         foreach (index; 0 .. pressed.count) {
             uint drops = dropsFor(gained * game.shareGained(crafting.index, pressed.shares[index]));
@@ -318,7 +312,7 @@ void refundSynthesis(ref Game game, ref const Crafting crafting) {
     }
 }
 
-immutable Work SYNTHESIS = Work(&synthesisName, &synthesisStation, &synthesisTime, &finishSynthesis, &refundSynthesis, &synthesisLabel);
+immutable Work SYNTHESIS = Work(&synthesisStation, &synthesisTime, &finishSynthesis, &refundSynthesis, &synthesisLabel);
 
 Crafting synthesisOf(ref const Game game, uint synthesis, Molecule molecule, Stack pressed) {
     return Crafting(Taken.init, game.ruleOf(synthesis).time, synthesis, CraftKind.work, Readiness.pending, 0, Step.last, &SYNTHESIS, molecule.packed, pressed);
@@ -346,8 +340,7 @@ bool pressLiving(ref Game game, uint slot) {
 
 void tellNoGenes(ref Game game, Item item) {
     char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    const(char)[] name = game.itemName(item, storage[]);
+    const(char)[] name = game.itemName(item);
     game.write(Told.noGenes, printed(buffer[], "Place this %.*s first. It gets its genes from the place where it grows.", cast(int) name.length, name.ptr));
 }
 
@@ -377,7 +370,6 @@ void pay(ref Game game, ref const Crafting crafting) {
 bool synthesize(ref Game game, Synthesis synthesis) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
     if (!game.chosenCompound.exists) {
         return false;
     } else {
@@ -396,7 +388,7 @@ bool synthesize(ref Game game, Synthesis synthesis) {
             game.write(Told.cannotPay, printed(buffer[], "You do not have enough %.*s extract.", cast(int) name.length, name.ptr));
             return false;
         } else if (!canPay(game, made)) {
-            const(char)[] item = game.itemName(reagent, itemStorage[]);
+            const(char)[] item = game.itemName(reagent);
             game.write(Told.cannotPay, printed(buffer[], "You need 1 %.*s and 1 dose of %.*s.", cast(int) item.length, item.ptr, cast(int) name.length, name.ptr));
             return false;
         } else {

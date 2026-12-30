@@ -23,11 +23,11 @@ import common.worldgen.climate : AROUND, Climate, UNDERSIDE_SWING, ensureNodesAr
 import common.worldgen.climatestats : ClimateSpread, SURFACE_DRAWS, drawnClimate;
 import common.worldgen.palette : Palette;
 import common.worldgen.plane : Plane, PlaneMeasure, footOn, logCosh;
-import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
-import contract.grounds : Heights, HorosphereForm, Thickness;
-import contract.material : MOST_MATERIALS, Material;
-import contract.site : SitePart, Turn;
-import contract.tags : KindTag;
+import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteOrigin, forwarded, groundSite, mixedSeed, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
+import common.material : MOST_MATERIALS, Material;
+import common.worldgen.grounds : Heights, HorosphereForm, Thickness;
+import common.worldgen.site : SitePart, Turn;
+import common.worldgen.tags : KindTag;
 import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faceNormals, faces, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 
@@ -1182,11 +1182,12 @@ void addWideRising(ref GraphView view, ref const uint[GROUND_RING] ring, Horosph
 }
 
 void addRisingAt(ref GraphView view, ref const uint[GROUND_RING] ring, uint face, Corner corner, HorosphereId horosphere, ref RisingFound found) {
-    Rise rise = view.ensureRise(face, corner, horosphere);
+    ClaimKey rooted = view.rootedCorner(face, corner).key;
+    Rise rise = view.ensureRiseAt(rooted, face, corner, horosphere);
     if (rise.kind.exists) {
         foreach (each, ref list; found.lists) {
             if (view.isRisingWithin(ring[], face, cast(ubyte) rise.kind.value, cast(RisingReach) each)) {
-                Maybe!HorosphereId made = view.ensureHorosphereOver(face, corner, horosphere);
+                Maybe!HorosphereId made = view.ensureHorosphere(rooted, face, corner, horosphere, rise);
                 if (made.exists && !list.slice().isListed(made.value)) {
                     list.append(made.value);
                 }
@@ -1196,7 +1197,10 @@ void addRisingAt(ref GraphView view, ref const uint[GROUND_RING] ring, uint face
 }
 
 Rise ensureRise(ref GraphView view, uint face, Corner corner, HorosphereId horosphere) {
-    ClaimKey rooted = view.rootedCorner(face, corner).key;
+    return view.ensureRiseAt(view.rootedCorner(face, corner).key, face, corner, horosphere);
+}
+
+Rise ensureRiseAt(ref GraphView view, ClaimKey rooted, uint face, Corner corner, HorosphereId horosphere) {
     SlotCorner at = SlotCorner(rooted.slot, corner);
     if (view.hasChoice(at)) {
         return view.choiceAt(at);
@@ -1208,9 +1212,10 @@ Rise ensureRise(ref GraphView view, uint face, Corner corner, HorosphereId horos
 }
 
 Maybe!HorosphereId ensureHorosphereOver(ref GraphView view, uint face, Corner corner, HorosphereId horosphere) {
-    Rise rise = view.ensureRise(face, corner, horosphere);
+    ClaimKey rooted = view.rootedCorner(face, corner).key;
+    Rise rise = view.ensureRiseAt(rooted, face, corner, horosphere);
     if (rise.kind.exists) {
-        return view.ensureHorosphere(view.rootedCorner(face, corner).key, face, corner, horosphere, rise);
+        return view.ensureHorosphere(rooted, face, corner, horosphere, rise);
     } else {
         return Maybe!HorosphereId.init;
     }
@@ -1226,9 +1231,13 @@ SiteFrame[GROUND_EDGES] ensureNeighbors(ref GraphView view, SiteFrame site) {
     return neighbors;
 }
 
+ulong vertexHashOf(CornerKey key) {
+    return SplitMix(mixedSeed(key.node.spice(), key.corner, SitePart.vertex)).next();
+}
+
 bool probeOutranked(ref GraphView view, SiteFrame neighbor, ulong mine) {
-    ulong theirs = view.ensureSiteHash(neighbor, SitePart.vertex);
     CornerKey key = view.cornerKeyOf(view.ensureSiteOrigin(neighbor).key);
+    ulong theirs = vertexHashOf(key);
     return view.horospheres.forced.find(key) !is null || (view.horospheres.rolled(theirs).kind.exists && theirs > mine);
 }
 
@@ -1238,7 +1247,7 @@ Rise ensureChosenRise(ref GraphView view, uint face, Corner corner, HorosphereId
         return *forcedRise;
     } else {
         SiteFrame site = groundSite(face, corner, view.horospheres.labelOf(horosphere));
-        ulong mine = view.ensureSiteHash(site, SitePart.vertex);
+        ulong mine = vertexHashOf(key);
         Rise rise = view.horospheres.rolled(mine);
         if (!rise.kind.exists || !view.horospheres.canRiseFrom(horosphere, rise.kind.value) || !(SplitMix(mine ^ BEARS_SALT).unit() < view.horospheres.bearsOf(horosphere))) {
             return Rise.init;

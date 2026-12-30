@@ -26,7 +26,7 @@ import plugins.game.game : Game, MOST_NOTES;
 import plugins.game.guide : GuideShown, buildQuestPanel;
 import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
 import plugins.game.input : CAP_CLOSES, CAP_OPENS, Controls, keyCap;
-import plugins.game.marks : START_TITLE, isStartMark;
+import plugins.game.marks : START_TITLE, isStartMark, route;
 import plugins.game.names : NAME_CAPACITY, itemName, rewardTitle;
 import plugins.game.overlays : buildCarried, buildCold, buildCompass, buildCrafting, buildEffects, buildHotbar, buildMiningRing, buildMode, buildNotes, buildRecording, buildTarget, buildToast, buildUnseen;
 import plugins.game.screens : ScreenBuild, buildScreen;
@@ -145,10 +145,9 @@ void geneStrip(ref Hud hud, float x, float y, float cell, Lineage genes) {
 }
 
 const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
-    char[NAME_CAPACITY] storage;
     char[NAME_CAPACITY] strainStorage;
     char[FINISHED_CAPACITY] finished;
-    const(char)[] name = finishedName(game.loaded.materials, itemName(game, stack.item, storage[]), stack.finish, finished[]);
+    const(char)[] name = finishedName(game.loaded.materials, itemName(game, stack.item), stack.finish, finished[]);
     const(char)[] strain;
     foreach (ref display; game.linkage.displays) {
         if (stack.strainCount > 0 && strain.length == 0) {
@@ -181,11 +180,10 @@ const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
 }
 
 const(char)[] craftLabel(ref const Game game, ref const Crafting crafting, char[] buffer) {
-    char[NAME_CAPACITY] storage;
     final switch (crafting.kind) {
         case CraftKind.recipe:
             const(Recipe)* recipe = &game.crafting.recipes.ptr[crafting.index];
-            const(char)[] name = rewardTitle(game, recipe.made, storage[]);
+            const(char)[] name = rewardTitle(game, recipe.made);
             final switch (recipe.made.product) {
                 case Product.item:
                     return printed(buffer, "%u %.*s", recipe.yield, cast(int) name.length, name.ptr);
@@ -910,7 +908,7 @@ struct Hud {
         float band = 0;
         if (!game.isOutsideWorld()) {
             band = buildHotbar(this, game);
-            if (config.compass == Showing.shown) {
+            if (config.compass == Showing.shown || game.route().exists) {
                 buildCompass(this, game, band);
             }
             if (config.roundMap == Showing.shown) {

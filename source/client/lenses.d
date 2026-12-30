@@ -3,9 +3,9 @@ module client.lenses;
 import base.array : Array;
 import base.maybe : Maybe;
 import common.edits : ChunkEdits, EditStore;
+import common.material : Material;
 import common.node : ChunkId;
 import common.perception : Lenses, isLens;
-import contract.material : Material;
 
 struct PlacedLens {
     ChunkId chunk;

@@ -10,7 +10,7 @@ import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, IN
 import client.meshing : Quad;
 import common.detail : FaceDetail;
 import common.traversal : NearbyScratch;
-import contract.flags : Flags;
+import base.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT;
 import geometry.lorentz : MATRIX_FLOATS, Vec4;
 

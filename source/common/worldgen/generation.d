@@ -1,7 +1,6 @@
 module common.worldgen.generation;
 
 import core.stdc.math : acosh, asinh, asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, tanf;
-import core.stdc.string : memcpy;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : murmurHash3;
@@ -21,14 +20,14 @@ import common.worldgen.climatehere : footPositionOf;
 import common.worldgen.grown : grownNear;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, MOST_GROUNDS, bottomAt, chunkPointOf, crustAt, ensureGrounds, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
-import common.worldgen.palette : GroundDress, Palette, Shape, highestBy, lowestBy, Tree, hasTrees, isFooted, isGroundFor, isGroundForPlant, laidBy, oreFor, shapedBy, treeAt, treeOf;
+import common.worldgen.palette : GroundDress, Palette, Part, Shape, highestBy, lowestBy, Tree, hasTrees, isFooted, isGroundFor, isGroundForPlant, laidBy, oreFor, shapedBy, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.shell : SHELL_SALT, WorldShell;
 import common.worldgen.store : Membership, isCleared;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, isIntoAir, layerOf;
 import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, pathBetween, ringFaces;
-import contract.material : Material;
-import contract.registry : Choices, Part;
+import common.material : Material;
+import common.worldgen.world : Choices, World;
 import geometry.cube : AXIS_COUNT, CELL_STEPS;
 import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, across, axisMaps, cubeCenter, cubeScale, cubeToNode, mirror, nodeToCorner;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
@@ -48,7 +47,6 @@ enum WorldgenKind : ubyte {
     structure,
 }
 
-enum size_t STRUCTURE_NAME_CAPACITY = 256;
 enum ubyte LEAST_TREE_DIMENSION = 4;
 enum uint CHUNK_ROLL_SHIFT = 32;
 enum float RISER_MARGIN = 1.2f;
@@ -61,85 +59,31 @@ enum uint STROKE_BLOCK = 3;
 enum uint LAND_BLOCK = 4;
 immutable int[2] BESIDE_STEPS = [-1, 1];
 
-struct PlaneWorld {
-    float tiltRadians;
-}
-
-struct StructureWorld {
-    char[STRUCTURE_NAME_CAPACITY] text;
-    size_t length;
-    Choices choices;
-
-    static StructureWorld fromName(const(char)[] name) {
-        assert(name.length <= STRUCTURE_NAME_CAPACITY);
-        StructureWorld world = StructureWorld(' ', name.length);
-        memcpy(world.text.ptr, name.ptr, name.length);
-        return world;
-    }
-
-    const(char)[] name() const return {
-        return text[0 .. length];
-    }
-}
-
 struct Worldgen {
-    union {
-        PlaneWorld plane;
-        StructureWorld structure;
-    }
+    const(World)* world;
+    Choices choices;
+    float groundTiltRadians = 0;
     WorldgenKind kind;
     BlockShape shape;
 
-    static Worldgen makeDefault(ref const Palette palette) {
-        return Worldgen.fromStructure(StructureWorld.fromName(palette.world));
-    }
-
-    static Worldgen fromPlane(PlaneWorld plane) {
+    static Worldgen fromPlane(const(World)* world, float tiltRadians) {
         Worldgen worldgen;
-        worldgen.plane = plane;
+        worldgen.world = world;
+        worldgen.groundTiltRadians = tiltRadians;
         worldgen.kind = WorldgenKind.plane;
         return worldgen;
     }
 
-    static Worldgen fromStructure(StructureWorld structure) {
+    static Worldgen fromWorld(const(World)* world, Choices choices = Choices.init) {
         Worldgen worldgen;
-        worldgen.structure = structure;
+        worldgen.world = world;
+        worldgen.choices = choices;
         worldgen.kind = WorldgenKind.structure;
         return worldgen;
     }
 
     bool hasStructure() const {
         return kind == WorldgenKind.structure;
-    }
-
-    const(char)[] structureName(ref const Palette palette) const return {
-        final switch (kind) {
-            case WorldgenKind.plane:
-                return palette.world;
-            case WorldgenKind.structure:
-                return structure.name();
-        }
-    }
-
-    Choices choices() const {
-        final switch (kind) {
-            case WorldgenKind.plane:
-                return Choices.init;
-            case WorldgenKind.structure:
-                return structure.choices;
-        }
-    }
-
-    float groundTiltRadians() const {
-        float tilt = 0;
-        final switch (kind) {
-            case WorldgenKind.structure:
-                break;
-            case WorldgenKind.plane:
-                tilt = plane.tiltRadians;
-                break;
-        }
-        return tilt;
     }
 }
 
@@ -162,9 +106,9 @@ struct NodeState {
     static NodeState uncalmed(ref GraphView view, uint slot) {
         ParentList parents = view.parents(slot);
         if (parents.count == 0) {
-            const(char)[] name = view.worldgen.structureName(view.palette);
+            const(char)[] name = view.worldgen.world.saveName;
             Maybe!Plane reference;
-            if (view.worldgen.groundTiltRadians() != 0) {
+            if (view.worldgen.groundTiltRadians != 0) {
                 reference = Maybe!Plane.of(Plane.ofFace(firstSideAmong(ringFaces(Face.first))));
             }
             return NodeState(Plane.ofFace(Face.first), reference, NodeClimate.init, Lineage.ofRoot(murmurHash3(cast(const(ubyte)[]) name).first));
@@ -402,8 +346,8 @@ struct ChunkParams {
         params.reference = view.ensureState(slot).reference;
         params.climate = view.ensureCubeClimate(slot, chunk);
         params.grounds = view.ensureGrounds(slot);
-        params.slopeTangent = tanf(view.worldgen.groundTiltRadians());
-        params.slopeSecant = 1.0f / cosf(view.worldgen.groundTiltRadians());
+        params.slopeTangent = tanf(view.worldgen.groundTiltRadians);
+        params.slopeSecant = 1.0f / cosf(view.worldgen.groundTiltRadians);
         params.layout = view.layout;
         params.chunk = chunk;
         params.standing = structure.standing;

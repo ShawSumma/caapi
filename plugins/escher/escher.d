@@ -1,19 +1,27 @@
 module plugins.escher.escher;
 
-import contract.api : Api, dataOf;
-import contract.binding : List, bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Box, Down, Site, SitePart, Span, Spot, Weight;
-import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
+import base.list : List;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Box, Down, Site, SitePart, Span, Spot, Weight;
+import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
 import plugins.escher.halls : BALCONY_BACK, BALCONY_SIDE, MOST_RINGS, Piece, Setting, ceilingPiece, floorPiece, floorPieceOf, stoneworkOf;
 import plugins.turtle.turtle : Axis, CROSS, Depth, Flight, Found, Tread, Turtle, Way, Winding, along, at, backOf, boxOf, centered, flightAt, higherOf, lowerOf, near, nearEndOf, negated, probeFootHash, riseOf, roll, upwardFrom, verticalOf, wayOf, wholeDepthOf, wound;
 
-enum string LOOK = "escher:look";
-enum KindTag ESCHER_TAG = kindNamed("escher:escher");
-enum uint ROOM_AREA = tagNamed("escher:hall-area");
-enum uint BOX_AREA = tagNamed("escher:hanging-hall-area");
+struct EscherGround {
+}
+
+struct EscherHall {
+}
+
+struct HangingHall {
+}
+
+enum KindTag ESCHER = kindTag!EscherGround;
+enum RoomTag ROOM_AREA = roomTag!EscherHall;
+enum RoomTag BOX_AREA = roomTag!HangingHall;
 immutable Spot ARRIVAL = Spot(4.5, 0.5, -3);
 immutable Spot ARRIVAL_TOWARD = Spot(8, 0.5, -3);
 enum double UPRIGHT_RISE = 0.999;
@@ -62,16 +70,17 @@ struct Materials {
     Material soil;
     Material wood;
     Material leaves;
+    Material chest;
     List!(Stonework, MOST_STONEWORKS) stoneworks;
 }
 
 struct Tuning {
-    int rockEdges;
-    int voidEdges;
-    double roomOdds;
-    double passageOdds;
-    double shaftOdds;
-    double boxOdds;
+    int rockEdges = 5;
+    int voidEdges = 3;
+    double roomOdds = 0.8;
+    double passageOdds = 0.75;
+    double shaftOdds = 0.6;
+    double boxOdds = 0.5;
 }
 
 struct Escher {
@@ -79,12 +88,9 @@ struct Escher {
     Tuning tuning;
 }
 
-Escher escherOf(const(Content)* content) {
-    return Escher(content.bound!Materials("escher:materials"), content.settingsOf!Tuning("escher"));
-}
-
-void resolveEscher(const(Content)* content, void* state) {
-    stateOf!Escher(state) = escherOf(content);
+Look escherLook() {
+    Sky sky = {glow: ByteColor.hex(0xf4ecdc), strength: 1.2f, glowsFrom: -8, glowsTo: 6};
+    return sky.look();
 }
 
 struct Root {
@@ -428,9 +434,9 @@ bool isInHall(Spot at, double height) {
 
 RoomTag hallRoomAt(Cube cube) {
     if (cube == Cube.room) {
-        return RoomTag.of(ROOM_AREA);
+        return ROOM_AREA;
     } else if (cube == Cube.box) {
-        return RoomTag.of(BOX_AREA);
+        return BOX_AREA;
     } else {
         return RoomTag.init;
     }
@@ -445,7 +451,7 @@ double risenHeight(Turtle frame, double along) {
 }
 
 RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
-    if (risen.tag != ESCHER_TAG) {
+    if (risen.tag != ESCHER) {
         return RoomTag.init;
     } else {
         Root root = given;
@@ -463,7 +469,7 @@ RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
 }
 
 void edge(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    if (risen.tag == ESCHER_TAG) {
+    if (risen.tag == ESCHER) {
         Turtle start = Turtle(api, site);
         Root root = dataOf!Root(data);
         if (risen.hasRisen) {

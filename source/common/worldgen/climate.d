@@ -13,7 +13,7 @@ import common.view : GraphView;
 import common.worldgen.horospheres : CornerKey;
 import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette, highestBy, laidBy, lowestBy, shapedBy;
 import common.worldgen.shell : latticeHash;
-import contract.material : Material;
+import common.material : Material;
 import geometry.cube : AXIS_COUNT;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face, HONEYCOMB, cornerToNode, cubeScale, cubeToNode, direction, faceBit, faces, nodeToCorner;
 import geometry.lorentz : Mat4, Vec4;

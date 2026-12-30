@@ -1,17 +1,16 @@
 module plugins.hollow.hollow;
 
 import core.stdc.math : cos, sin, sqrt;
-import contract.api : Declare, dataOf;
-import contract.binding : List, bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Shell, ShellMaze, ShellRegion;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Site, Spot;
-import contract.tags : KindTag, kindNamed;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.api : Declare;
+import common.worldgen.grounds : GroundKind, HorosphereForm, Shell, ShellMaze, ShellRegion;
+import common.worldgen.site : Site, Spot;
+import common.worldgen.tags : KindTag, kindTag;
+import common.worldgen.world : Entered;
 import plugins.turtle.turtle : PI, Turtle, upright;
 
-enum KindTag HOLLOW_TAG = kindNamed("hollow:hollow");
+enum KindTag HOLLOW = kindTag!Hollow;
 enum size_t MOST_HEDGES = 16;
 enum uint REGION_COUNT = 12;
 immutable Spot SPAWN = Spot(6, 6, 0);
@@ -32,27 +31,21 @@ struct Materials {
 }
 
 struct Tuning {
-    double radius;
-    double thickness;
-    double[REGION_COUNT] shares;
-    double warp;
-    double warpFrequency;
-    double warpGain;
-    double hedgeHeight;
-    double mazePitch;
-    double slope;
-    double slopeLength;
+    double radius = 10;
+    double thickness = 0.5;
+    double[REGION_COUNT] shares = [0.92, 0.95, 0.94, 0.9, 0.93, 0.95, 0.92, 0.9, 0.94, 0.93, 0.95, 0.91];
+    double warp = 0.3;
+    double warpFrequency = 2;
+    double warpGain = 0.6;
+    double hedgeHeight = 6;
+    double mazePitch = 6;
+    double slope = 4;
+    double slopeLength = 160;
 }
 
 struct Hollow {
     Materials materials;
     Tuning tuning;
-}
-
-void resolve(const(Content)* content, void* state) {
-    Hollow* hollow = &stateOf!Hollow(state);
-    hollow.materials = content.bound!Materials("hollow:materials");
-    hollow.tuning = content.settingsOf!Tuning("hollow");
 }
 
 double goldenAngle() {
@@ -67,13 +60,13 @@ ShellRegion regionAt(uint index, ref const Materials materials, ref const Tuning
     return ShellRegion([across * cos(turn), height, across * sin(turn)], hedge.leaves, hedge.feature, tuning.shares[index]);
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Hollow)* hollow = cast(const(Hollow)*) dataOf!Entered(data).state;
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Hollow)* hollow = cast(const(Hollow)*) entered.state;
     const(Materials)* materials = &hollow.materials;
     const(Tuning)* tuning = &hollow.tuning;
-    GroundKind kind = {tag: HOLLOW_TAG, form: HorosphereForm.bare};
+    GroundKind kind = {tag: HOLLOW, form: HorosphereForm.bare};
     declare.horosphere(declare, &kind);
-    declare.rooted(declare, HOLLOW_TAG);
+    declare.rooted(declare, HOLLOW);
     ShellRegion[REGION_COUNT] regions;
     foreach (index; 0 .. REGION_COUNT) {
         regions[index] = regionAt(index, *materials, *tuning);

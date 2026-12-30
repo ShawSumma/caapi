@@ -6,12 +6,11 @@ import base.stdio : printed;
 import base.units : Ratio, Time;
 import client.world : Placement;
 import common.edits : BlockRecord, RecordTag;
-import common.material : nameHashOf;
+import common.material : Material;
 import common.node : ChunkId, cellIndex;
 import common.position : Position;
 import common.worldgen.grown : grownPlantAt;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
-import contract.material : Material;
 import geometry.lorentz : Point;
 import plugins.branching.branching : Tissue;
 import plugins.crafting.inventory : Inventory, Stack;
@@ -32,7 +31,7 @@ import plugins.pharmacology.life : generatedMaterialAt, keepMending;
 import plugins.pharmacology.lifecells : NodeGrounds, downOfRising, risingAt;
 import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt, heftAt, isGroundAt, placeHashOf;
 import plugins.pharmacology.organism : Organism;
-import plugins.pharmacology.state : LivingReading, NAME_CAPACITY, Ripeness, Told, hasAssay, isRipened, organism, pharma, pharmacy;
+import plugins.pharmacology.state : LivingReading, Ripeness, Told, hasAssay, isRipened, organism, pharma, pharmacy;
 import plugins.pharmacology.strands : Hung, StrandRoot, hungAt, layStrand, relay;
 import plugins.pharmacology.taps : keepTap;
 import plugins.pharmacology.wild : cellGenes, irradiated, speciesGenes;
@@ -141,8 +140,7 @@ bool isFittedTo(Heft bred, Heft here) {
 
 void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk, uint cell) {
     char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    const(char)[] name = game.materialName(genes.species, storage[]);
+    const(char)[] name = game.materialName(genes.species);
     uint slot = game.world.graph.slotOf(chunk.node).value;
     uint count = 1;
     final switch (genes.growth) {
@@ -205,7 +203,7 @@ Lineage wildGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
     if (plant.exists) {
         place = plant.value;
     }
-    Lineage genes = irradiated(speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, game.loaded.materials.nameHashOf(species)), place, airAt(game, at).radiation);
+    Lineage genes = irradiated(speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, species.id), place, airAt(game, at).radiation);
     if (game.pharmacy.habits.isPlant(species)) {
         return cellGenes(genes, place);
     } else {
@@ -251,9 +249,8 @@ void placed(ref Game game, ChunkId chunk, uint cell, Stack stack) {
 
 void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
     Material block = stack.item.block;
-    const(char)[] name = game.materialName(block, storage[]);
+    const(char)[] name = game.materialName(block);
     Lineage genes = wildGenesAt(game, chunk, cell, block);
     Heft bred = heftAt(game, chunk, cell);
     if (stack.genes.exists) {

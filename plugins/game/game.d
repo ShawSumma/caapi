@@ -21,12 +21,11 @@ import common.character.controller : CharacterInput, CharacterState, Footing, Gr
 import common.character.features : CellOverlap, Features, MaterialOverlap, RequiredChunks, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
 import common.chunks : Cause;
-import common.content.content : contentApi, fire, keptText;
-import common.content.load : Loaded;
 import common.edits : BlockRecord;
 import common.finish : Finish;
 import common.graph : NodeId;
-import common.material : MaterialSet, has, joined, without;
+import common.loaded : Loaded;
+import common.material : Material, MaterialSet, has, joined, without;
 import common.neighbors : CellHop, hopCell, indexIn, isInside;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.perception : CHANNEL_COUNT, Perception, Reveal, effectiveFor, viewOf;
@@ -40,16 +39,14 @@ import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.spawn : collectChunksNear, findSpawnPosition;
 import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
-import contract.binding : settingsOf;
-import contract.content : Content, Happening, Play;
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : Spin, Turn;
+import base.flags : Flags;
+import common.worldgen.site : Spin, Turn;
+import common.worldgen.tags : KindTag;
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack, isAmong;
-import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
+import plugins.crafting.items : Item, ItemKind, itemOf, placedBlock;
 import plugins.game.altars : Offering, offerInHand;
 import plugins.game.areas : Areas, Travel, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
@@ -79,8 +76,6 @@ import plugins.game.naming : Label, NameOwner, Naming;
 import plugins.game.needle : needleOf;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.pipes : PipeWork;
-import plugins.game.play : BROKE, PLACED;
-import plugins.game.plugin : NAME;
 import plugins.game.ranging : takeRange;
 import plugins.game.records : SPOOL_RECORD;
 import plugins.game.restart : listStarts;
@@ -99,6 +94,7 @@ import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPl
 import plugins.game.turning : isTurnable, restingForm;
 import plugins.game.ui : Click, Screen, UiAction, UiKind, craftsFor;
 import plugins.game.usables : USABLES, isUsable, usableOf;
+import plugins.game.widgets : Folding;
 import plugins.game.worldmenu : DEFAULT_WORLD, Deleting, MOST_CHOICES, MenuStage, PickKind, Unfolded, WorldMenu, WorldPick;
 
 enum uint MOST_BODY_SECTIONS = 64;
@@ -112,23 +108,23 @@ enum Time HAND_BREAK = Time(1.5f);
 enum size_t MOST_GUESTS = 4;
 
 struct BodySettings {
-    float noclipSpeed;
-    float flySpeed;
-    float walkSpeed;
-    float walkResponse;
-    float steering;
-    float gravity;
-    float upTurnRate;
-    float leastTurningGravity;
-    float floatingBelow;
-    float gripReach;
-    float jumpHeight;
-    float stepHeight;
-    float footFriction;
-    float skin;
-    float radius;
-    float height;
-    float eyeHeight;
+    float noclipSpeed = 0.6f;
+    float flySpeed = 0.4f;
+    float walkSpeed = 0.225f;
+    float walkResponse = 12.1f;
+    float steering = 0.4f;
+    float gravity = 1.6f;
+    float upTurnRate = 4;
+    float leastTurningGravity = 0.1f;
+    float floatingBelow = 0.1f;
+    float gripReach = 0.02f;
+    float jumpHeight = 0.085f;
+    float stepHeight = 1;
+    float footFriction = 2.75f;
+    float skin = 0.0005f;
+    float radius = 0.0125f;
+    float height = 0.09f;
+    float eyeHeight = 0.075f;
 }
 
 CharacterConfig characterOf(BodySettings body) {
@@ -156,32 +152,6 @@ enum float SPUN_FROM_WEIGHT = 0.5f;
 enum float MINING_SPEEDUP = 0.4f;
 
 enum size_t MOST_STATIONS = 32;
-
-void playGive(const(Play)* play, const(char)[] item, uint count) {
-    Game* game = cast(Game*) play.host;
-    Maybe!Item found = game.crafting.items.itemNamed(item);
-    if (found.exists) {
-        game.store(Stack(found.value, count));
-    }
-}
-
-void playLearn(const(Play)* play, const(char)[] insight) {
-    Game* game = cast(Game*) play.host;
-    const(InsightRule)[] insights = game.crafting.insights.slice();
-    size_t index = 0;
-    while (index < insights.length && insights[index].name != insight) {
-        index += 1;
-    }
-    if (index < insights.length) {
-        game.learn(Insight(cast(ubyte) index));
-    }
-}
-
-void playNote(const(Play)* play, const(char)[] text) {
-    Game* game = cast(Game*) play.host;
-    Note made = {kind: NoteKind.told, label: keptText(game.loaded.graph, text)};
-    game.post(made);
-}
 
 void leaveGame(ref Game game) {
 }
@@ -215,7 +185,6 @@ bool allowDosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
 }
 
 struct Extension {
-    string plugin;
     void function(ref Game game) attach = &leaveGame;
     void function(ref Game game) detach = &leaveGame;
     void function(ref Game game) startOver = &leaveGame;
@@ -269,8 +238,10 @@ void empty(size_t field)(ref Game game) {
 }
 
 struct Linkage {
+    const(GameTables)* tables;
     const(System)[] systems;
     const(Extension*)[] extensions;
+    const(void*)[] guestTables;
     const(Section)[] sections;
     const(Cheat)[] cheats;
     const(Extra)[] extras;
@@ -381,7 +352,7 @@ struct Game {
     @(Lasts.world) Array!Beacon beacons;
     @(Lasts.run) Array!Note notes;
     @(Lasts.run) Array!Note chat;
-    @(Lasts.run) Array!uint reached;
+    @(Lasts.run) Array!KindTag reached;
     Areas areas;
     @(Lasts.run) Journal journal;
     @(Lasts.run) Array!Crafting crafts;
@@ -444,6 +415,7 @@ struct Game {
     IdSet seeing;
     Ratio[CHANNEL_COUNT] dialed;
     Flags!CheatSection cheatsShown;
+    Folding neverMade;
     Screen screen;
     WorldMenu worlds;
     Station workstation;
@@ -462,15 +434,14 @@ struct Game {
         Loaded* loaded = &plugins.loaded;
         game.plugins = plugins;
         game.loaded = loaded;
-        game.tables = cast(const(GameTables)*) loaded.stateNamed(NAME);
+        game.tables = linkage.tables;
         game.linkage = linkage;
-        foreach (index, extension; linkage.extensions) {
-            game.guestTables[index] = loaded.stateNamed(extension.plugin);
+        foreach (index, tables; linkage.guestTables) {
+            game.guestTables[index] = tables;
         }
         game.world = LocalWorld.make(CHUNK_DIMENSION, worldgen, tanhf(reach.value), loaded, workers);
         game.world.graph.bindView();
-        Content api = contentApi(loaded);
-        game.character = characterOf((&api).settingsOf!BodySettings(NAME));
+        game.character = characterOf(BodySettings.init);
         game.camera = Camera.make(game.character.eyeOffset);
         game.character.solid = loaded.materials.plainSolid.without(loaded.materials.passable);
         game.character.climbable = loaded.materials.climbable;
@@ -562,7 +533,7 @@ struct Game {
         resetView();
         if (world.graph.structures.blueprint.entrance.exists) {
             camera.turn(yawToward(directionToDoor()), Angle(0));
-        } else if (world.graph.worldgen.groundTiltRadians() != 0) {
+        } else if (world.graph.worldgen.groundTiltRadians != 0) {
             camera.turn(yawToward(uphillDirection()), Angle(0));
         }
         updateView();
@@ -1069,12 +1040,6 @@ struct Game {
         return Length(edgeLength(world.graph.layout).value / edgeCells(world.graph.layout.dimension));
     }
 
-    void happen(const(char)[] event, const(char)[] subject) {
-        Content api = contentApi(loaded);
-        Play play = Play(&this, &api, &playGive, &playLearn, &playNote);
-        fire(loaded.hooks.slice(), &play, Happening(subject, event));
-    }
-
     void noticeBreaking(Material material) {
         foreach (index, ref rule; crafting.insights.slice()) {
             if (rule.trigger == Trigger.broke && itemOf(material).isAmong(rule.noticed)) {
@@ -1129,7 +1094,6 @@ struct Game {
             system.broke(this, into, BlockSpot(chunk, cell), broken);
         }
         noticeBreaking(broken);
-        happen(BROKE, loaded.materials.names.ptr[broken.id]);
     }
 
     bool readTag(BlockSpot at) {
@@ -1159,7 +1123,6 @@ struct Game {
         foreach (extension; linkage.extensions) {
             extension.placed(this, spot.chunk, cell, kind);
         }
-        happen(PLACED, loaded.materials.names.ptr[held.id]);
     }
 
     bool breakBlock() {

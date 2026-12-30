@@ -16,17 +16,17 @@ enum ulong HEIGHT_SALT = 0x57484754;
 enum double UPRIGHT_SHARE = 0.96;
 
 struct WaySettings {
-    double wayOdds = 0;
-    double wayFade = 0;
-    double wayLeast = 0;
-    double[STOREYS] wayStoreys = 0;
-    double wayBand = 0;
-    double wayLean = 0;
-    double climbOdds = 0;
-    double climbEdges = 0;
-    double vineShare = 0;
-    double dropOdds = 0;
-    double brokenTop = 0;
+    double wayOdds = 1;
+    double wayFade = 0.85;
+    double wayLeast = 0.9;
+    double[STOREYS] wayStoreys = [3.25, 5.75];
+    double wayBand = 0.9;
+    double wayLean = 14;
+    double climbOdds = 1;
+    double climbEdges = 1;
+    double vineShare = 0.5;
+    double dropOdds = 0.15;
+    double brokenTop = 5;
 }
 
 struct Storey {

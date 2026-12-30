@@ -6,8 +6,7 @@ import core.stdc.stdlib : free, malloc;
 import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import common.graph : NodeId;
-import common.material : MaterialTable = Materials, isGlowing, isSeeThrough;
-import contract.material : MOST_MATERIALS, Material;
+import common.material : MOST_MATERIALS, Material, MaterialTable = Materials, isGlowing, isSeeThrough;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cubeScale;
 
 enum ubyte GROUND_PART = CORNER_COUNT + FACE_COUNT;

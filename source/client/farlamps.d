@@ -19,7 +19,7 @@ import client.tiles : TileHost, TileMode, makeTileHost;
 import client.world : LocalWorld, Rider;
 import common.color : SRGB_LINEAR_SLOPE;
 import common.graph : Graph, NodeId;
-import common.material : Materials, isGlowing, materialCount;
+import common.material : Material, Materials, isGlowing, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyScratch;
@@ -27,7 +27,6 @@ import common.view : Foresight, GraphView, ViewSet;
 import common.worldgen.gravity : underAt;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.store : TileKey;
-import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, mirror;
 import geometry.lorentz : Mat4, Motion, Point;
 

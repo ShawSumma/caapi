@@ -5,27 +5,24 @@ import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.splitmix : SplitMix;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : Material, MaterialSet, has, including;
 import common.node : ChunkSlot;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
-import plugins.crafting.items : Item, itemOfNode;
+import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot;
+import plugins.game.facts : Fact, Facts;
 import plugins.game.found : FOUND_CORNER_SHIFT;
 import plugins.game.game : Game, System;
 import plugins.game.hud : Box, DIM, GOLD, Hud, LINE_CAPACITY, Panel;
 import plugins.game.input : CLOSE_LABEL;
 import plugins.game.itemscreen : SORT_COLUMNS;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.signalscreen : openSignals;
 import plugins.game.slots : clickStack, moveStack, sortOf;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.game.widgets : HINT_ROWS, WIDE_COLUMNS, acrossHint, actOn, slotGrid, stackTooltip, titledIn, windowOf;
 
 enum uint SIGNALS_COLUMNS = 9;
-enum string CHESTS_SECTION = "game:chests";
 
 struct Chest {
     BlockSpot at;
@@ -36,8 +33,8 @@ enum ulong CHEST_SALT = 0x43_4845_5354;
 
 struct Find {
     Item item;
-    uint count;
-    float share = 0;
+    uint count = 1;
+    float share = 1;
 }
 
 struct ChestFinds {
@@ -55,34 +52,18 @@ bool isContainer(ref const Storage storage, Material material) {
     return storage.containers.has(material);
 }
 
-void buildStorage(ref ContentGraph graph, ref Storage made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "container") != 0) {
-            made.containers = made.containers.including(graph.materialOfNode(node));
-            ChestFinds listed = ChestFinds(graph.materialOfNode(node), cast(uint) graph.number(ContentRef(node, Holder.node), "draws"));
-            foreach (edge; graph.edgesFrom(node)) {
-                if (graph.isEdgeKind(edge, "finds")) {
-                    listed.finds.append(findOf(graph, graph.edges.ptr[edge].to));
-                }
-            }
-            if (listed.draws > 0 && listed.finds.length > 0) {
+void buildStorage(ref const Facts facts, ref Storage made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.container)) {
+            Material material = Material(cast(ubyte) index);
+            made.containers = made.containers.including(material);
+            if (block.draws > 0 && block.finds.length > 0) {
+                ChestFinds listed = ChestFinds(material, block.draws);
+                listed.finds.appendAll(block.finds);
                 made.chestFinds.append(listed);
-            } else {
-                listed.finds.release();
             }
         }
     }
-}
-
-Find findOf(ref ContentGraph graph, uint node) {
-    ContentRef at = ContentRef(node, Holder.node);
-    Find made = Find(Item.init, cast(uint) graph.number(at, "count"), cast(float) graph.number(at, "share"));
-    foreach (edge; graph.edgesFrom(node)) {
-        if (graph.isEdgeKind(edge, "item")) {
-            made.item = itemOfNode(graph, graph.edges.ptr[edge].to).value;
-        }
-    }
-    return made;
 }
 
 Material blockAt(ref const Game game, BlockSpot spot) {
@@ -239,7 +220,7 @@ void writeChests(ref const Game game, ref Writer writer) {
     }
 }
 
-void readChests(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readChests(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
@@ -254,7 +235,7 @@ void readChests(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             Stack stack;
             whole = reader.take(at) && reader.take(stack) && at < SLOT_COUNT;
             if (whole) {
-                chest.held.slots[at] = remap.stack(stack);
+                chest.held.slots[at] = stack;
             }
             read += 1;
         }
@@ -273,4 +254,4 @@ void chestBroke(ref Game game, ref Inventory into, BlockSpot at, Material broken
 }
 
 immutable System CHESTS_SYSTEM = {broke: &chestBroke};
-immutable Section CHESTS = Section(CHESTS_SECTION, &writeChests, &readChests);
+immutable Section CHESTS = Section(&writeChests, &readChests);

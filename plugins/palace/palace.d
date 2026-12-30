@@ -1,10 +1,8 @@
 module plugins.palace.palace;
 
-import contract.binding : bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Box, SitePart, Span;
-import plugins.turtle.turtle : Along, FACES_AROUND, Rows, Turtle, at, boxOf, cornersOf, facesAround, line, lowerOf, middle, roll, upright;
+import common.material : Material;
+import common.worldgen.site : Box, SitePart, Span;
+import plugins.turtle.turtle : Along, FACES_AROUND, FACE_CORNERS,Rows, Turtle, at, boxOf, cornersOf, facesAround, line, lowerOf, middle, roll, upright;
 
 enum size_t MOST_FACES = FACES_AROUND;
 enum int FLOOR = -11;
@@ -45,10 +43,6 @@ struct Materials {
     Material carpet;
     Material water;
     Material lawn;
-}
-
-Materials palaceOf(const(Content)* content) {
-    return content.bound!Materials("palace:materials");
 }
 
 struct FaceHashes {
@@ -309,6 +303,19 @@ struct Halls {
     Footprint footprint;
 }
 
+struct FlightsLaid {
+    uint edges;
+
+    void add(size_t edge) {
+        edges |= 1u << edge;
+    }
+
+    bool isBeside(size_t edge) const {
+        uint beside = (1u << (edge + 1) % FACE_CORNERS) | (1u << (edge + FACE_CORNERS - 1) % FACE_CORNERS);
+        return (edges & beside) != 0;
+    }
+}
+
 Halls halls(Turtle root, ref const Materials materials) {
     Footprint footprint = footprintOf(root);
     Run entranceRun;
@@ -324,11 +331,13 @@ Halls halls(Turtle root, ref const Materials materials) {
         }
     }
     foreach (face; footprint.slice()) {
-        foreach (corner; cornersOf(face)) {
+        FlightsLaid laid;
+        foreach (edge, corner; cornersOf(face)) {
             bool exterior = probeExterior(footprint, corner.left());
-            if (exterior) {
+            if (exterior && !laid.isBeside(edge)) {
                 double rolled = roll(corner.probeHash(SitePart.edge), STAIR_SALT);
                 if (stairs == 0 || rolled < STAIR_ODDS) {
+                    laid.add(edge);
                     Run run = Run(upright(corner), upright(corner.forward(1)));
                     grandStair(run, materials.tread);
                     if (stairs == 0) {

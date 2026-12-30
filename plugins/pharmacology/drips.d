@@ -1,14 +1,10 @@
 module plugins.pharmacology.drips;
 
-import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Ratio, Time;
-import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
-import common.material : MATERIAL_KIND;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
+import common.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.game.around : BlockSpot;
 import plugins.game.beacons : Beacon, sightingOf;
@@ -37,21 +33,6 @@ struct Drip {
     Molecule molecule;
     float doses = 0;
     Feeding feeding;
-}
-
-void buildDrips(ref ContentGraph graph, ref Array!DripRule dripRules) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            ContentRef at = ContentRef(node, Holder.node);
-            DripRule rule = DripRule(cast(float) graph.number(at, "drip-rate"), cast(float) graph.number(at, "drip-low"), cast(float) graph.number(at, "drip-high"));
-            if (rule.rate > 0 && !(rule.low < rule.high)) {
-                char[PROBLEM_CAPACITY] buffer;
-                const(char)[] name = graph.nameOf(node);
-                graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Drip '%.*s': the low level must be below the high level.", cast(int) name.length, name.ptr));
-            }
-            dripRules.append(rule);
-        }
-    }
 }
 
 DripRule ruleOf(ref const Game game, Material material) {

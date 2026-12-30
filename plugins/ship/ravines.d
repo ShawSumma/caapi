@@ -1,8 +1,8 @@
 module plugins.ship.ravines;
 
 import core.stdc.math : ceil, round, sin;
-import contract.material : Material;
-import contract.site : SitePart, Span;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span;
 import plugins.turtle.turtle : PI, Turtle, at, boxOf, higherOf, mixed, roll;
 
 enum ulong RAVINE_SALT = 0x5241_5649;

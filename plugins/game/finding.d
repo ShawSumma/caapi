@@ -7,9 +7,9 @@ import client.sights : Arrival, Arrived, Probed, arrivalsOf, ensureSpot, nearest
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.structure : frameOf;
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : Spot;
+import base.flags : Flags;
+import common.material : Material;
+import common.worldgen.site : Spot;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;

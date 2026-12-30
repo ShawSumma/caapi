@@ -1,8 +1,7 @@
 module plugins.worlds.templedesign;
 
-import contract.binding : List, bound;
-import contract.content : Content;
-import contract.material : Material;
+import base.list : List;
+import common.material : Material;
 import plugins.turtle.turtle : Found, floorDiv;
 import plugins.turtle.vectors : Vec;
 
@@ -46,11 +45,7 @@ struct TempleMaterials {
     Material altar;
     Material offering;
     Material flame;
-    double odds;
-}
-
-TempleMaterials templesOf(const(Content)* content) {
-    return content.bound!TempleMaterials("worlds:temples");
+    double odds = 0.9;
 }
 
 enum Part : ubyte {

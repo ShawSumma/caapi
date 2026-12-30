@@ -1,8 +1,8 @@
 module plugins.connector.dress;
 
-import contract.material : Material;
-import contract.site : Rhythm, Span;
-import contract.trees : GreatTree, Limbs, bough, forkedFrom, rootsOf;
+import common.material : Material;
+import common.worldgen.greattree : GreatTree, Limbs, bough, forkedFrom, rootsOf;
+import common.worldgen.site : Rhythm, Span;
 import plugins.connector.settings : DOOR, DOOR_TOP, HALF_WIDTH;
 import plugins.tree.tree : Painter;
 import plugins.turtle.turtle : Drawing, FULL_TURN, HALF_TURN, Rows, STORY, TURN_TREADS, Turtle, at, boxOf, floorMod, ringRows, wedgeRows;

@@ -1,7 +1,7 @@
 module plugins.canopy.limbs;
 
 import core.stdc.math : sin;
-import contract.trees : GreatTree, Limbs, bough, forkedFrom;
+import common.worldgen.greattree : GreatTree, Limbs, bough, forkedFrom;
 import plugins.canopy.plan : Joint, Materials, raised;
 import plugins.tree.tree : Painter;
 import plugins.turtle.patch : Aimed, aimedAt;

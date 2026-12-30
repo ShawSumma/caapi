@@ -11,12 +11,11 @@ import client.marks : MARK_SIDES, columnOfJoins;
 import common.finish : Finish;
 import common.graph : Graph;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
-import common.material : MOST_CLEAR_MATERIALS, Materials, NOT_CLEAR, clearSlotOf, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
+import common.material : MOST_CLEAR_MATERIALS, Material, Materials, NOT_CLEAR, clearSlotOf, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
 import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, neighborAxisMap, outsideAxes;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
 import common.signs : SIGN_SLOTS;
-import common.worldgen.gravity : stepUpIn;
-import contract.material : Material;
+import common.worldgen.gravity : stepUpAt, stepUpIn;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, HONEYCOMB, faces;
 
@@ -658,13 +657,26 @@ struct ChunkCells {
         }
     }
 
-    uint letteringWindow(size_t axis, Facing facing) const {
-        size_t upward = riseAxis();
+    Vec3!int riseOf(Vec3!int solid) const {
+        if (level == Level.coarse) {
+            return rise;
+        } else {
+            Vec3!int within = solid;
+            foreach (each; 0 .. AXIS_COUNT) {
+                within[each] = lowerOf(higherOf(solid[each], 0), dimension - 1);
+            }
+            return (*graph).stepUpAt(chunk, within);
+        }
+    }
+
+    uint letteringWindow(Vec3!int solid, size_t axis, Facing facing) const {
+        Vec3!int lifted = riseOf(solid);
+        size_t upward = axisOf(lifted);
         if (upward == AXIS_COUNT || upward == axis) {
             return LETTERS_BLANK;
         } else {
             uint made = 0;
-            int rightward = rise[upward];
+            int rightward = lifted[upward];
             if (facing == Facing.outward) {
                 rightward = -rightward;
             }
@@ -677,7 +689,7 @@ struct ChunkCells {
             if (rightward < 0) {
                 made |= LETTERS_TURNED_ACROSS;
             }
-            if (rise[upward] > 0) {
+            if (lifted[upward] > 0) {
                 made |= LETTERS_TURNED_DOWN;
             }
             return made;
@@ -700,7 +712,9 @@ struct ChunkCells {
                 window = window & ~GROWN_MASK | grownAxis(solid, axis, material);
             }
             if (graph.materials.lettered.has(material)) {
-                window = letteringWindow(axis, facing);
+                Vec3!int solid = voxel;
+                solid[axis] -= 1 - solidSideStep(facing);
+                window = letteringWindow(solid, axis, facing);
             }
             seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
             uint water = graph.materials.waterOf(material, besideMaterial(index, step, facing));

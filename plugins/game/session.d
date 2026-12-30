@@ -14,9 +14,9 @@ import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : Game;
 import plugins.game.input : Request;
-import plugins.game.names : NAME_CAPACITY, shownName;
+import plugins.game.names : NAME_CAPACITY, savedTitle;
 import plugins.game.notes : NoteKind;
-import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
+import plugins.game.restart : pickedWorld, placeStructure, stepped, worldSavedAs, worldgenOf;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, isSnapshot, latestOf, readGame, snapshotName, sortByRecent, writeGame;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, Saving, WorldPick;
@@ -58,7 +58,7 @@ void leaveNote(void* host, NoteKind note) {
 StructureProblem unopened(SaveName name, const(char)* problem) {
     char[NAME_CAPACITY] named;
     char[MESSAGE_CAPACITY] buffer;
-    const(char)[] shown = shownName(name.slice(), named[]);
+    const(char)[] shown = savedTitle(name.slice(), named[]);
     return StructureProblem.toPlayer(printed(buffer[], "%.*s %s", cast(int) shown.length, shown.ptr, problem));
 }
 
@@ -190,7 +190,7 @@ struct WorldFlow {
     }
 
     void chooseSave(ref const Game game) {
-        const(char)[] world = (*game.plugins).pickWorldName(current);
+        const(char)[] world = (*game.plugins).pickedWorld(current).saveName;
         MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
         shape = newShape;
         if (current.kind == PickKind.scene) {
@@ -258,7 +258,7 @@ struct WorldFlow {
             return Saved.absent;
         } else {
             listSaves(game);
-            Saved kept = writeAs(game, snapshotName(game.worlds.saves.slice(), (*game.plugins).pickWorldName(current)));
+            Saved kept = writeAs(game, snapshotName(game.worlds.saves.slice(), (*game.plugins).pickedWorld(current).saveName));
             listSaves(game);
             return kept;
         }
@@ -324,7 +324,7 @@ struct WorldFlow {
 
     void enterSave(ref Game game, uint index) {
         SaveEntry entry = game.worlds.saves.ptr[index];
-        MaybeIndex!uint world = (*game.plugins).worldIndexNamed(entry.worldName());
+        MaybeIndex!uint world = (*game.plugins).worldSavedAs(entry.worldName());
         if (!world.exists) {
             hooks.noted(hooks.host, NoteKind.worldMissing);
             game.post(NoteKind.worldMissing);
@@ -344,7 +344,7 @@ struct WorldFlow {
         if (pick.kind == PickKind.scene) {
             saving = Saving.scene;
         } else {
-            useName(freshName(game.worlds.saves.slice(), (*game.plugins).pickWorldName(pick)));
+            useName(freshName(game.worlds.saves.slice(), (*game.plugins).pickedWorld(pick).saveName));
         }
         begin(game);
     }

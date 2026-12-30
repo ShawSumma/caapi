@@ -7,7 +7,7 @@ import base.units : Angle, Length, Speed, Time;
 import base.vector3 : Vec3;
 import client.drawing : OCCLUSION_BITS, OCCLUSION_LEVELS;
 import client.meshing : CORNERS_PER_FACE;
-import contract.flags : Flags;
+import base.flags : Flags;
 
 enum CornerCell : ubyte {
     edgeB,

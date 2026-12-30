@@ -5,12 +5,10 @@ import base.units : Length, Time;
 import base.vector3 : Vec3;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
-import common.material : MaterialSet, has, including, materialCount;
+import common.material : Material, MaterialSet, has, including, materialCount;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.palette : oreFor;
-import contract.material : Material;
-import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
 import plugins.game.around : cellPointIn;
 import plugins.game.game : Game, System;
@@ -22,9 +20,6 @@ enum Time SIGHT_REFRESH = Time(0.5f);
 struct SoughtCells {
     MaterialSet ores;
     Array!Position found;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame, ChunkSlot slot, CellRange range) {
         const(Chunk)* chunk = graph.chunks.at(slot);

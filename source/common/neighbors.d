@@ -4,9 +4,8 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
-import common.material : isOccluding, isSeeThrough, isShownAgainst;
+import common.material : Material, isOccluding, isSeeThrough, isShownAgainst;
 import common.node : Awaited, Chunk, ChunkId, ChunkSlot, ChunkState, Occupancy, cellIndex;
-import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, across, axisMaps, faces;
 

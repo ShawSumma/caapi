@@ -10,13 +10,11 @@ import client.world : Placement;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph;
-import common.material : has;
+import common.material : Material, has;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.lineage : Heft, Lineage;
-import contract.material : Material;
 import geometry.cube : DIRECTIONS, Direction;
-import geometry.honeycomb : Face;
 import plugins.game.air : airAt;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.game : Game, Held;
@@ -44,9 +42,6 @@ struct Planted {
 struct PlantedGatherer {
     Array!Planted* found;
     float block = 0;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         ChunkId chunk = ChunkId(graph.idAt(slot.slot), slot.corner);

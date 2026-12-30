@@ -1,27 +1,16 @@
 module plugins.footpath.footpath;
 
-import contract.api : Api, Declare, dataOf;
-import contract.binding : bound;
-import contract.content : Content, stateOf;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Site, SitePart, Span;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.site : Site, SitePart, Span;
+import common.worldgen.world : Entered;
+import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
-import plugins.turtle.turtle : SKY_LOOK, Turtle, at, boxOf, centered;
-
-struct Materials {
-    Material path;
-}
+import plugins.turtle.turtle : Turtle, at, boxOf, centered;
 
 struct Trail {
     box.Palettes palettes;
-    Materials materials;
-}
-
-void resolve(const(Content)* content, void* state) {
-    Trail* trail = &stateOf!Trail(state);
-    trail.palettes = box.palettesOf(content);
-    trail.materials = content.bound!Materials("footpath:materials");
+    Material path;
 }
 
 enum int HALF_WIDTH = 2;
@@ -78,7 +67,7 @@ void stretch(const(Api)* api, Site site, const(void)* data) {
     Turtle segment = Turtle(api, site);
     segment.claim(SitePart.vertex);
     segment.forward(1).claim(SitePart.vertex);
-    pave(segment, trail.materials.path);
+    pave(segment, trail.path);
     Turtle tip = segment.forward(1);
     ulong edge = segment.probeHash(SitePart.edge);
     if (edge % HUT_EVERY == 0) {
@@ -93,8 +82,8 @@ void stretch(const(Api)* api, Site site, const(void)* data) {
     }
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Trail)* trail = cast(const(Trail)*) dataOf!Entered(data).state;
-    declare.worldLook(declare, SKY_LOOK);
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Trail)* trail = cast(const(Trail)*) entered.state;
+    declare.worldLook(declare, skyLook());
     stretch(&declare.api, site, &trail);
 }

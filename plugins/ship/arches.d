@@ -1,7 +1,7 @@
 module plugins.ship.arches;
 
-import contract.site : SitePart;
-import contract.trees : GreatTree, Limbs, bough, forkedFrom;
+import common.worldgen.greattree : GreatTree, Limbs, bough, forkedFrom;
+import common.worldgen.site : SitePart;
 import plugins.tree.tree : Painter;
 import plugins.turtle.turtle : CORNER_WAYS, Drawing, FULL_TURN, GOLDEN_ANGLE, QUARTER_TURN, Turtle, aroundCorner, between, roll;
 

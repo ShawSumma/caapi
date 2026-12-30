@@ -4,147 +4,19 @@ import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import core.stdc.stdlib : calloc, free;
 import base.clock : Deadline, nowMilliseconds;
 import base.numbers : higherOf, lowerOf;
+import base.threads;
 
-enum uint MAIN_WORKER = 0;
+enum WorkerIndex : uint {
+    main,
+}
+
 enum size_t CACHE_LINE = 64;
 enum size_t GRAINS_PER_PARTICIPANT = 8;
+enum uint MOST_CORES = 16;
 enum uint MOST_OPEN_JOBS = 8;
 enum size_t CLOSED = size_t(1) << (size_t.sizeof * 8 - 1);
 
-version (WebAssembly) {
-    void waitWhile(ref shared uint word, uint expected) {
-    }
-
-    void wake(ref shared uint word) {
-    }
-
-    void wakeSome(ref shared uint word, uint count) {
-    }
-} else version (Windows) {
-    import core.sys.windows.winbase : CloseHandle, CreateThread, GetSystemInfo, INFINITE, SYSTEM_INFO, WaitForSingleObject;
-    import core.sys.windows.windef : HANDLE;
-
-    extern (Windows) nothrow @nogc {
-        int WaitOnAddress(shared(void)* address, void* compared, size_t size, uint milliseconds);
-        void WakeByAddressAll(shared(void)* address);
-        void WakeByAddressSingle(shared(void)* address);
-    }
-
-    void waitWhile(ref shared uint word, uint expected) {
-        WaitOnAddress(&word, &expected, uint.sizeof, INFINITE);
-    }
-
-    void wake(ref shared uint word) {
-        WakeByAddressAll(&word);
-    }
-
-    void wakeSome(ref shared uint word, uint count) {
-        foreach (_; 0 .. count) {
-            WakeByAddressSingle(&word);
-        }
-    }
-
-    void shareWorkerHeap() {
-    }
-
-    alias ThreadHandle = HANDLE;
-
-    long onlineCores() {
-        SYSTEM_INFO info;
-        GetSystemInfo(&info);
-        return info.dwNumberOfProcessors;
-    }
-
-    void startThread(ThreadHandle* thread, WorkerStart* start) {
-        *thread = CreateThread(null, 0, &workerMain, start, 0, null);
-    }
-
-    void joinThread(ThreadHandle thread) {
-        WaitForSingleObject(thread, INFINITE);
-        CloseHandle(thread);
-    }
-
-    extern (Windows) uint workerMain(void* argument) {
-        serveFrom(argument);
-        return 0;
-    }
-} else version (OSX) {
-    enum uint OS_SYNC_NONE = 0;
-
-    extern (C) int os_sync_wait_on_address(shared(void)* address, ulong value, size_t size, uint flags) nothrow @nogc;
-    extern (C) int os_sync_wake_by_address_all(shared(void)* address, size_t size, uint flags) nothrow @nogc;
-
-    void waitWhile(ref shared uint word, uint expected) {
-        os_sync_wait_on_address(&word, expected, uint.sizeof, OS_SYNC_NONE);
-    }
-
-    void wake(ref shared uint word) {
-        os_sync_wake_by_address_all(&word, uint.sizeof, OS_SYNC_NONE);
-    }
-
-    void wakeSome(ref shared uint word, uint count) {
-        os_sync_wake_by_address_all(&word, uint.sizeof, OS_SYNC_NONE);
-    }
-
-    void shareWorkerHeap() {
-    }
-} else {
-    import bindings.kernel : CALL_FUTEX, FUTEX_WAIT_HERE, FUTEX_WAKE_HERE;
-
-    enum int WAKE_ALL = int.max;
-
-    extern (C) long syscall(long number, ...) nothrow @nogc;
-
-    void waitWhile(ref shared uint word, uint expected) {
-        syscall(CALL_FUTEX, &word, FUTEX_WAIT_HERE, expected, null, null, 0);
-    }
-
-    void wake(ref shared uint word) {
-        syscall(CALL_FUTEX, &word, FUTEX_WAKE_HERE, WAKE_ALL, null, null, 0);
-    }
-
-    void wakeSome(ref shared uint word, uint count) {
-        syscall(CALL_FUTEX, &word, FUTEX_WAKE_HERE, cast(int) count, null, null, 0);
-    }
-
-    enum int M_ARENA_MAX = -8;
-
-    extern (C) int mallopt(int param, int value) nothrow @nogc;
-
-    void shareWorkerHeap() {
-        mallopt(M_ARENA_MAX, MOST_CORES);
-    }
-}
-
-version (Posix) {
-    import core.sys.posix.pthread : pthread_create, pthread_join, pthread_t;
-
-    import core.sys.posix.unistd : _SC_NPROCESSORS_ONLN, sysconf;
-
-    alias ThreadHandle = pthread_t;
-
-    long onlineCores() {
-        return sysconf(_SC_NPROCESSORS_ONLN);
-    }
-
-    void startThread(ThreadHandle* thread, WorkerStart* start) {
-        pthread_create(thread, null, &workerMain, start);
-    }
-
-    void joinThread(ThreadHandle thread) {
-        pthread_join(thread, null);
-    }
-
-    extern (C) void* workerMain(void* argument) {
-        serveFrom(argument);
-        return null;
-    }
-}
-
-enum uint MOST_CORES = 16;
-
-version (WebAssembly) {
-} else {
+static if (THREADED) {
     uint usableCores() {
         return cast(uint) lowerOf(onlineCores(), cast(long) MOST_CORES);
     }
@@ -228,9 +100,11 @@ struct ParallelJob {
             }
             atomicOp!"+="(done, end - first);
             atomicOp!"+="(progress, 1);
-            uint waiting = atomicLoad(watched);
-            if (waiting != 0) {
-                wake(progress);
+            static if (THREADED) {
+                uint waiting = atomicLoad(watched);
+                if (waiting != 0) {
+                    wake(progress);
+                }
             }
             return true;
         } else {
@@ -248,8 +122,7 @@ struct ParallelJob {
     }
 
     bool hasOpenWork() const {
-        size_t seen = atomicLoad(claimed);
-        return (seen & CLOSED) == 0 && seen < count;
+        return atomicLoad(claimed) < count;
     }
 
     bool isComplete() const {
@@ -259,17 +132,21 @@ struct ParallelJob {
     }
 
     void awaitComplete() {
-        atomicStore(watched, 1);
-        bool complete = isComplete();
-        while (!complete) {
-            uint seen = atomicLoad(progress);
-            complete = isComplete();
-            if (!complete) {
-                waitWhile(progress, seen);
+        static if (THREADED) {
+            atomicStore(watched, 1);
+            bool complete = isComplete();
+            while (!complete) {
+                uint seen = atomicLoad(progress);
                 complete = isComplete();
+                if (!complete) {
+                    waitWhile(progress, seen);
+                    complete = isComplete();
+                }
             }
+            atomicStore(watched, 0);
+        } else {
+            assert(isComplete());
         }
-        atomicStore(watched, 0);
     }
 
     void finish() {
@@ -295,8 +172,7 @@ struct WorkerStart {
 
 struct WorkerPool {
     TaskSource source;
-    version (WebAssembly) {
-    } else {
+    static if (THREADED) {
         ThreadHandle* threads;
         WorkerStart* starts;
     }
@@ -315,16 +191,18 @@ struct WorkerPool {
         pool.source = source;
         pool.workerCount = workers;
         pool.hazards = cast(Hazard*) calloc(workers + 1, Hazard.sizeof);
-        version (WebAssembly) {
-            assert(workers == 0);
-        } else {
+        static if (THREADED) {
             pool.threads = cast(ThreadHandle*) calloc(workers, ThreadHandle.sizeof);
             pool.starts = cast(WorkerStart*) calloc(workers, WorkerStart.sizeof);
-            shareWorkerHeap();
+            version (linux) {
+                limitMallocArenas(MOST_CORES);
+            }
             foreach (index; 0 .. workers) {
                 pool.starts[index] = WorkerStart(pool, index + 1);
-                startThread(&pool.threads[index], &pool.starts[index]);
+                pool.threads[index] = startThread!serveFrom(&pool.starts[index]);
             }
+        } else {
+            assert(workers == 0);
         }
         return pool;
     }
@@ -343,32 +221,36 @@ struct WorkerPool {
 
     void signal() {
         atomicOp!"+="(epoch, 1);
-        uint sleeping = atomicLoad(sleepers);
-        if (sleeping > 0) {
-            wake(epoch);
+        static if (THREADED) {
+            uint sleeping = atomicLoad(sleepers);
+            if (sleeping > 0) {
+                wake(epoch);
+            }
         }
     }
 
-    void serve(uint worker) {
-        PoolLife current = atomicLoad(life);
-        while (current == PoolLife.serving) {
-            uint seen = atomicLoad(epoch);
-            bool worked = joinJobs(worker, Joining.serving);
-            if (!worked) {
-                worked = source.take(source.context, worker);
-            }
-            if (!worked) {
-                atomicOp!"+="(sleepers, 1);
-                uint latest = atomicLoad(epoch);
-                PoolLife standing = atomicLoad(life);
-                if (latest == seen && standing == PoolLife.serving) {
-                    double start = nowMilliseconds();
-                    waitWhile(epoch, seen);
-                    hazards[worker].idleMs += nowMilliseconds() - start;
+    static if (THREADED) {
+        void serve(uint worker) {
+            PoolLife current = atomicLoad(life);
+            while (current == PoolLife.serving) {
+                uint seen = atomicLoad(epoch);
+                bool worked = joinJobs(worker, Joining.serving);
+                if (!worked) {
+                    worked = source.take(source.context, worker);
                 }
-                atomicOp!"-="(sleepers, 1);
+                if (!worked) {
+                    atomicOp!"+="(sleepers, 1);
+                    uint latest = atomicLoad(epoch);
+                    PoolLife standing = atomicLoad(life);
+                    if (latest == seen && standing == PoolLife.serving) {
+                        double start = nowMilliseconds();
+                        waitWhile(epoch, seen);
+                        hazards[worker].idleMs += nowMilliseconds() - start;
+                    }
+                    atomicOp!"-="(sleepers, 1);
+                }
+                current = atomicLoad(life);
             }
-            current = atomicLoad(life);
         }
     }
 
@@ -406,7 +288,7 @@ struct WorkerPool {
         while (index < MOST_OPEN_JOBS && !worked) {
             ParallelJob* parallel = cast(ParallelJob*) atomicLoad(open[index]);
             if (parallel !is null && atomicLoad(parallel.rank) == Rank.background) {
-                worked = parallel.workOnce(MAIN_WORKER);
+                worked = parallel.workOnce(WorkerIndex.main);
             }
             index += 1;
         }
@@ -437,15 +319,17 @@ struct WorkerPool {
 
     void call(size_t helpers) {
         atomicOp!"+="(epoch, 1);
-        uint sleeping = atomicLoad(sleepers);
-        if (sleeping > 0 && helpers > 0) {
-            wakeSome(epoch, cast(uint) lowerOf(helpers, cast(size_t) sleeping));
+        static if (THREADED) {
+            uint sleeping = atomicLoad(sleepers);
+            if (sleeping > 0 && helpers > 0) {
+                wakeSome(epoch, cast(uint) lowerOf(helpers, cast(size_t) sleeping));
+            }
         }
     }
 
     void run(ParallelJob* parallel) {
         if (parallel.count <= 1) {
-            parallel.work(MAIN_WORKER);
+            parallel.work(WorkerIndex.main);
             parallel.finish();
             runs += 1;
         } else {
@@ -487,7 +371,7 @@ struct WorkerPool {
     }
 
     void join(ParallelJob* parallel) {
-        parallel.work(MAIN_WORKER);
+        parallel.work(WorkerIndex.main);
         double start = nowMilliseconds();
         parallel.awaitComplete();
         retract(parallel);
@@ -498,7 +382,7 @@ struct WorkerPool {
 
     bool harvest(ParallelJob* parallel) {
         if (workerCount == 0) {
-            parallel.work(MAIN_WORKER);
+            parallel.work(WorkerIndex.main);
         }
         if (parallel.isComplete()) {
             retract(parallel);
@@ -513,9 +397,7 @@ struct WorkerPool {
     void release() {
         atomicStore(life, PoolLife.stopping);
         signal();
-        wake(epoch);
-        version (WebAssembly) {
-        } else {
+        static if (THREADED) {
             foreach (index; 0 .. workerCount) {
                 joinThread(threads[index]);
             }
@@ -531,9 +413,11 @@ size_t grainFor(size_t count, uint participants) {
     return higherOf(count / (cast(size_t) participants * GRAINS_PER_PARTICIPANT), size_t(1));
 }
 
-void serveFrom(void* argument) {
-    WorkerStart* start = cast(WorkerStart*) argument;
-    start.pool.serve(start.worker);
+static if (THREADED) {
+    void serveFrom(void* argument) {
+        WorkerStart* start = cast(WorkerStart*) argument;
+        start.pool.serve(start.worker);
+    }
 }
 
 struct Executor {
@@ -549,7 +433,7 @@ struct Executor {
 
     void run(ParallelJob* job) {
         if (pool is null) {
-            job.work(MAIN_WORKER);
+            job.work(WorkerIndex.main);
             job.finish();
         } else {
             pool.run(job);
@@ -564,7 +448,7 @@ struct Executor {
 
     void join(ParallelJob* job) {
         if (pool is null) {
-            job.work(MAIN_WORKER);
+            job.work(WorkerIndex.main);
             job.finish();
         } else {
             pool.join(job);
@@ -585,7 +469,7 @@ struct Executor {
 
     bool harvest(ParallelJob* job) {
         if (pool is null) {
-            job.work(MAIN_WORKER);
+            job.work(WorkerIndex.main);
             job.finish();
             return true;
         } else {

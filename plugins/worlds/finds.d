@@ -1,15 +1,14 @@
 module plugins.worlds.finds;
 
 import core.stdc.math : cos, fabs, floor, sin, sqrt;
-import contract.binding : bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Box, SitePart, Span, Spot;
-import contract.tags : RoomTag, tagNamed;
+import common.material : Material;
+import common.worldgen.site : Box, SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Mouth;
 import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, Winding, boxOf, eachPartRun, flightAt, floorDiv, higherOf, lowerOf, roll, upright, wound;
 import plugins.turtle.vectors : Vec, dot;
+import plugins.worlds.tags : BUNKER_AREA, GEODE_AREA, LAB_AREA;
 
 enum ulong FIND_SALT = 0x4649_4E44;
 enum ulong DEPTH_SALT = 0x4445_5054;
@@ -18,9 +17,6 @@ enum double LEAST_COVER = 1.0;
 enum double COVER_CHOICES = 0.5;
 enum double HIGHEST = 1.5;
 enum double ROCK_MARGIN = 0.5;
-enum uint GEODE_AREA = tagNamed("worlds:geode-area");
-enum uint BUNKER_AREA = tagNamed("worlds:bunker-area");
-enum uint LAB_AREA = tagNamed("worlds:lab-area");
 enum double WALL = 1;
 enum double GEODE_RADIUS = 4.5;
 enum double GEODE_HOLLOW = 3.5;
@@ -81,13 +77,9 @@ struct FindsMaterials {
     Material crate;
     Material water;
     Material press;
-    double bunkerOdds;
-    double labOdds;
-    double geodeOdds;
-}
-
-FindsMaterials findsOf(const(Content)* content) {
-    return content.bound!FindsMaterials("worlds:finds");
+    double bunkerOdds = 0.04;
+    double labOdds = 0.02;
+    double geodeOdds = 0.04;
 }
 
 enum Find : ubyte {
@@ -581,11 +573,11 @@ RoomTag areaOf(Find find) {
         case Find.none:
             return RoomTag.init;
         case Find.bunker:
-            return RoomTag.of(BUNKER_AREA);
+            return BUNKER_AREA;
         case Find.lab:
-            return RoomTag.of(LAB_AREA);
+            return LAB_AREA;
         case Find.geode:
-            return RoomTag.of(GEODE_AREA);
+            return GEODE_AREA;
     }
 }
 

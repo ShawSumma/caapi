@@ -6,7 +6,7 @@ import base.numbers : clamped;
 import client.drawing : sceneScaleFor;
 import client.graphics.core : SCENE_SAMPLES;
 import client.graphics.pipeline : GpuImage, SUBPASS_EXTERNAL, VULKAN_TRUE, createImageView, expectSuccess, framebufferOf, singleRange;
-import contract.flags : Flags;
+import base.flags : Flags;
 
 enum uint MOST_SWAPCHAIN_IMAGES = 8;
 enum uint MOST_SURFACE_FORMATS = 64;

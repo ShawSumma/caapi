@@ -1,12 +1,13 @@
 module plugins.lattice.maze;
 
 import core.stdc.math : asinh, floor, sqrt;
-import contract.api : Api, Declare, dataOf;
-import contract.grounds : Below, Risen;
-import contract.material : Material;
-import contract.site : Cover, Site, SitePart, Span;
-import contract.tags : KindTag;
-import plugins.lattice.weave : Lattice, Materials, Tuning;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : Below, Risen;
+import common.worldgen.site : Cover, Site, SitePart, Span;
+import common.worldgen.tags : KindTag;
+import plugins.lattice.weave : Lattice, Materials;
 import plugins.turtle.lorentz : minkowski;
 import plugins.turtle.patch : AHEAD_COLUMN, Aimed, Lifter, aimedAt;
 import plugins.turtle.turtle : Drawing, FACE_CORNERS, Found, Pass, QUARTER_TURN, TIME_COLUMN, Turtle, at, between, boxOf, cornersOf, higherOf, layLamp, lowerOf, mixed, quarterHash, roll, upright;
@@ -62,8 +63,12 @@ enum double SEEN_OVER_EDGES = 11;
 enum double SEEN_UNITS = 4.023;
 enum double ROOTS_ASIDE_EDGES = 2.5;
 enum uint FOOT_WAYS = 4;
-enum string MAZE_LOOK = "lattice:maze-look";
 immutable double[3] ONWARD = [0, QUARTER_TURN, -QUARTER_TURN];
+
+Look mazeLook() {
+    Sky sky = {glow: ByteColor.hex(0xe6dcb4), strength: 0.9f, glowsFrom: -12, glowsTo: 4};
+    return sky.look();
+}
 
 enum Gate : ubyte {
     farX,
@@ -452,5 +457,5 @@ double rootSpread(int edges) {
 void hangMaze(const(Declare)* declare, KindTag ground, double abyssEdges) {
     declare.tileReach(declare, ground, REACH_ABOVE, REACH_BELOW);
     declare.abyss(declare, ground, abyssEdges);
-    declare.under(declare, ground, MAZE_LOOK, Below.withinBottom, abyssEdges + SEEN_OVER_EDGES, SEEN_UNITS);
+    declare.under(declare, ground, mazeLook(), Below.withinBottom, abyssEdges + SEEN_OVER_EDGES, SEEN_UNITS);
 }

@@ -4,13 +4,14 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import base.units : Length;
-import client.sights : Arrival, Arrived, ensureSpot, searchArrivals, sightAt, sightCount, sightNamed;
+import client.sights : Arrival, Arrived, ensureSpot, searchArrivals, sightAt, sightCount, sightLeadingTo;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.gravity : ensureGravityKnown;
 import common.worldgen.structure : SiteFrame, frameOf;
-import contract.site : Spot;
+import common.worldgen.site : Spot;
+import common.worldgen.tags : KindTag;
 import plugins.game.areas : AreaId, AreaKind, Occurrence, areaPathAt, areaWithin;
 import plugins.game.bindings : Rules;
 import plugins.game.finding : arriveAtSight, firstArrivalOf, tellNotFound;
@@ -59,7 +60,7 @@ void keep(ref Array!Destination list, Destination made) {
 
 Maybe!AreaId groupedBy(const(AreaKind)[] kinds, AreaId area) {
     Maybe!AreaId at = Maybe!AreaId.of(area);
-    while (at.exists && !kinds[at.value.id].group.exists) {
+    while (at.exists && !kinds[at.value.id].listed.exists) {
         at = kinds.areaWithin(at.value);
     }
     return at;
@@ -70,18 +71,18 @@ MaybeIndex!uint sightAround(ref const Graph graph, const(AreaKind)[] kinds, Area
     Maybe!AreaId at = Maybe!AreaId.of(area);
     while (at.exists && !found.exists) {
         const(AreaKind)* kind = &kinds[at.value.id];
-        found = sightNamed(graph, kind.title);
-        if (!found.exists && kind.near.length > 0) {
-            found = sightNamed(graph, kind.near);
+        found = sightLeadingTo(graph, kind.sight);
+        if (!found.exists) {
+            found = sightLeadingTo(graph, kind.near);
         }
         at = kinds.areaWithin(at.value);
     }
     return found;
 }
 
-bool isAreaTitled(const(AreaKind)[] kinds, const(char)[] title) {
+bool isAreaReachedBy(const(AreaKind)[] kinds, KindTag sight) {
     size_t index = 0;
-    while (index < kinds.length && kinds[index].title != title) {
+    while (index < kinds.length && !(sight.exists && kinds[index].sight == sight)) {
         index += 1;
     }
     return index < kinds.length;
@@ -93,15 +94,15 @@ void listDestinations(ref const Graph graph, const(AreaKind)[] kinds, ref Array!
         Maybe!AreaId grouped = kinds.groupedBy(area);
         MaybeIndex!uint sight = sightAround(graph, kinds, area);
         if (kind.occurs == Occurrence.anywhere && grouped.exists && sight.exists) {
-            Destination made = Destination(kind.title, kinds[grouped.value.id].groupTitle, kinds[grouped.value.id].group.value, sight.value);
-            if (sightAt(graph, sight.value).title != kind.title) {
+            Destination made = Destination(kind.title, kinds[grouped.value.id].listed.value.title, kinds[grouped.value.id].listed.value.id, sight.value);
+            if (sightAt(graph, sight.value).leads != kind.sight) {
                 made.searched = Maybe!AreaId.of(area);
             }
             list.keep(made);
         }
     }
     foreach (index; 0 .. sightCount(graph)) {
-        if (!isAreaTitled(kinds, sightAt(graph, index).title)) {
+        if (!isAreaReachedBy(kinds, sightAt(graph, index).leads)) {
             list.keep(Destination(sightAt(graph, index).title, UNGROUPED_TITLE, UNGROUPED, index));
         }
     }

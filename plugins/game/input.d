@@ -3,7 +3,7 @@ module plugins.game.input;
 import base.maybe : Maybe;
 import base.stdio : printed;
 import common.character.controller : MovementMode;
-import contract.flags : Flags;
+import base.flags : Flags;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, KEY_NAME_CAPACITY, extraOf, isExtra, isSameKey;
 import plugins.game.clones : toggleRecording;

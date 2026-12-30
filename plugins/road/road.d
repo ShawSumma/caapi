@@ -1,13 +1,12 @@
 module plugins.road.road;
 
 import core.stdc.math : fabs, floor, sqrt;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : bound;
-import contract.content : Content, stateOf;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Rhythm, Site, Span;
-import plugins.turtle.turtle : SKY_LOOK, Turtle, alongLine, at, boxOf, centered, higherOf;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.site : Rhythm, Site, Span;
+import common.worldgen.world : Entered;
+import plugins.base.terrain : skyLook;
+import plugins.turtle.turtle : Turtle, alongLine, at, boxOf, centered, higherOf;
 
 enum int HALF_WIDTH = 6;
 enum int DECK = 2;
@@ -29,10 +28,6 @@ struct Materials {
     Material parapet;
     Material masonry;
     Material ring;
-}
-
-void resolve(const(Content)* content, void* state) {
-    stateOf!Materials(state) = content.bound!Materials("road:materials");
 }
 
 struct ArchRow {
@@ -101,9 +96,10 @@ void pier(const(Api)* api, Site at, const(void)* data) {
     }
 }
 
-void world(const(Api)* api, Site start, const(void)* data) {
-    const(Materials)* materials = cast(const(Materials)*) dataOf!Entered(data).state;
-    Turtle road = Turtle(api, start);
+void world(const(Declare)* declare, Site start, const(Entered)* entered) {
+    const(Materials)* materials = cast(const(Materials)*) entered.state;
+    declare.worldLook(declare, skyLook());
+    Turtle road = Turtle(&declare.api, start);
     Span column = road.column();
     Span width = centered(HALF_WIDTH);
     Span lanes = centered(INNER_HALF_WIDTH);
@@ -119,9 +115,4 @@ void world(const(Api)* api, Site start, const(void)* data) {
     foreach (stop; 0 .. ROUTE_STOPS) {
         road.stop(ROUTE_LANE, DECK, 0.5f + stop * ROUTE_STOP_CELLS);
     }
-}
-
-void lookedWorld(const(Declare)* declare, Site at, const(void)* data) {
-    declare.worldLook(declare, SKY_LOOK);
-    world(&declare.api, at, data);
 }

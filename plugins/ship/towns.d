@@ -1,8 +1,8 @@
 module plugins.ship.towns;
 
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : SitePart, Span;
+import common.material : Material;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : SitePart, Span;
 import plugins.ship.materials : Materials;
 import plugins.turtle.patch : Patch, patchOf;
 import plugins.turtle.turtle : FACE_CORNERS, Facing, SIDES, Side, Turtle, at, boxOf, cornersOf, facingOf, lowerOf, middleCell, mixed, probeFoot, quarterHash, rimBoxes, roll, upright, width;

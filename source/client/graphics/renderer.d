@@ -31,7 +31,7 @@ import client.text : GlyphAtlas;
 import client.world : Ahead, Arrival, LocalWorld, Rider;
 import common.material : MaterialSet, Materials, without;
 import common.node : ChunkLayout;
-import contract.flags : Flags;
+import base.flags : Flags;
 
 enum float CLEAR_DEPTH = 0.0f;
 enum float CLEAR_GLOW = 0.0f;
@@ -299,9 +299,13 @@ struct Renderer {
         frameTimes.acquireMs = nowMilliseconds() - acquireStart;
     }
 
+    bool hasImage() const {
+        return swapchain.isOffscreen || acquiredImage.exists;
+    }
+
     void render(ref LocalWorld world, Speed walkSpeed, Time elapsed) {
         captureMarks.clear(CaptureMark.ready);
-        if (!swapchain.isMinimized()) {
+        if (hasImage()) {
             renderFrame(world, walkSpeed, elapsed);
         }
         acquiredImage = MaybeIndex!uint.init;
@@ -309,7 +313,7 @@ struct Renderer {
 
     void renderHudOnly() {
         captureMarks.clear(CaptureMark.ready);
-        if (!swapchain.isMinimized()) {
+        if (hasImage()) {
             frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
             if (captureMarks.has(CaptureMark.copying)) {
                 takeCopy();
@@ -382,7 +386,7 @@ struct Renderer {
             expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
             recordCommands(OFFSCREEN_IMAGE, target, settings, scene);
             submit(SubmitKind.offscreen, OFFSCREEN_IMAGE);
-        } else if (acquiredImage.exists) {
+        } else {
             double presentStart = nowMilliseconds();
             expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
             recordCommands(acquiredImage.value, target, settings, scene);

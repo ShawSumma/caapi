@@ -4,7 +4,8 @@ import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import core.stdc.stdlib : calloc;
 import base.heap : WorkHeap;
 import base.numbers : higherOf;
-import base.parallel : ConcurrentQueue, MAIN_WORKER, WorkerPool, waitWhile, wake;
+import base.parallel : ConcurrentQueue, WorkerIndex, WorkerPool;
+import base.threads;
 import common.node : ChunkSlot;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, Yield;
@@ -76,22 +77,25 @@ struct TaskQueues {
 
     void announce() {
         atomicOp!"+="(completed, 1);
-        uint waiting = atomicLoad(awaiting);
-        if (waiting != 0) {
-            wake(completed);
+        static if (THREADED) {
+            uint waiting = atomicLoad(awaiting);
+            if (waiting != 0) {
+                wake(completed);
+            }
         }
     }
 
     void await(uint seen) {
-        version (WebAssembly) {
-            takeTask(&this, MAIN_WORKER);
+        static if (THREADED) {
+            atomicStore(awaiting, 1);
+            uint latest = atomicLoad(completed);
+            if (latest == seen) {
+                waitWhile(completed, seen);
+            }
+            atomicStore(awaiting, 0);
+        } else {
+            takeTask(&this, WorkerIndex.main);
         }
-        atomicStore(awaiting, 1);
-        uint latest = atomicLoad(completed);
-        if (latest == seen) {
-            waitWhile(completed, seen);
-        }
-        atomicStore(awaiting, 0);
     }
 
     void release() {
@@ -209,8 +213,7 @@ void generate(TaskQueues* queues, GenRequest request, uint worker) {
     request.params.release();
 }
 
-version (WebAssembly) {
-} else {
+static if (THREADED) {
     import base.parallel : usableCores;
 
     uint usableWorkers() {

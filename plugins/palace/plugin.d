@@ -1,27 +1,27 @@
 module plugins.palace.plugin;
 
-import contract.api : Api, Declare, dataOf, entryOf;
-import contract.content : Content, FIRST_VERSION, Manifest, ON_BASE, stateOf;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.registry : Entered, Registry;
-import contract.site : Site, SitePart, Turn;
-import plugins.palace.palace : DOOR_X, FaceHashes, GROUND, Halls, Materials, halls, palaceOf;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Site, SitePart, Turn;
+import common.worldgen.world : Entered, World;
+import plugins.base.blocks : BaseBlocks;
+import plugins.base.terrain : skyLook;
+import plugins.palace.palace : DOOR_X, FaceHashes, GROUND, Halls, Materials, halls;
 import plugins.turtle.turtle : Turtle, grass, middle;
-
-enum string LOOK = "base:sky";
 
 struct Lawn {
     FaceHashes hashes;
     Material lawn;
 }
 
-void resolve(const(Content)* content, void* state) {
-    stateOf!Materials(state) = palaceOf(content);
+Materials palaceMaterials(ref const BaseBlocks base) {
+    Materials made = {stone: base.limestone, floor: base.marble, tread: base.limeBrick, window: base.glass, ceiling: base.plaster, rod: base.steel, lamp: base.lightPanel, carpet: base.dyedCarpet, water: base.water, lawn: base.grass};
+    return made;
 }
 
-const(Materials)* palaceIn(const(void)* data) {
-    return cast(const(Materials)*) dataOf!Entered(data).state;
+World palaceScene(const(Materials)* materials) {
+    return World("palace", "Palace", &world, materials);
 }
 
 void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
@@ -33,18 +33,11 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     }
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Materials)* materials = palaceIn(data);
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Materials)* materials = cast(const(Materials)*) entered.state;
     Halls built = halls(Turtle(&declare.api, site), *materials);
     built.entranceRun.near.turn(Turn.rollLeft).entrance(0, -middle(DOOR_X), GROUND);
     Lawn around = Lawn(built.footprint.hashes, materials.lawn);
     declare.tile(declare, &lawn, &around, Lawn.sizeof);
-    declare.worldLook(declare, LOOK);
-}
-
-immutable Manifest MANIFEST = Manifest("palace", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/palace/palace.decl"), import("plugins/palace/palace.content"), Materials.sizeof);
-
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "palace", "Palace", &world);
+    declare.worldLook(declare, skyLook());
 }

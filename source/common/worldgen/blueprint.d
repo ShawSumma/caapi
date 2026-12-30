@@ -15,10 +15,10 @@ import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
 import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
-import contract.grounds : Below;
-import contract.material : MOST_MATERIALS, Material;
-import contract.site : Cover, Down, Extent, Pull, Repeat, Span, Spin, Turning, ZoneTurn;
-import contract.tags : KindTag, RoomTag;
+import common.material : MOST_MATERIALS, Material;
+import common.worldgen.grounds : Below;
+import common.worldgen.site : Cover, Down, Extent, Pull, Repeat, Span, Spin, Turning, ZoneTurn;
+import common.worldgen.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
 
 enum ulong PLACED_RANK = ulong.max;

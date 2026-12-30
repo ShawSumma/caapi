@@ -16,7 +16,7 @@ import common.worldgen.building : Building;
 import common.worldgen.horospheres : HorosphereId, ROOT;
 import common.worldgen.strokes : Stroke, StrokeReached, Strokes;
 import common.worldgen.structure : LineTouch;
-import contract.flags : Flags;
+import base.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT;
 
 enum uint TILE_IDLE_SWEEPS = 60;

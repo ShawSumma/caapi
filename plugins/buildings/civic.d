@@ -1,8 +1,8 @@
 module plugins.buildings.civic;
 
 import core.stdc.math : floor, sqrt;
-import contract.material : Material;
-import contract.site : Box, Span;
+import common.material : Material;
+import common.worldgen.site : Box, Span;
 import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, enter, faceOf, footprint, masonry, movedOut, narrowestOf, partOf, pickCrown, pyramid, roof, setbacks, shell, strips, tiers, withAlong;
 import plugins.turtle.turtle : SIDES, Turtle, floorDiv;
 

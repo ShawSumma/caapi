@@ -8,7 +8,7 @@ import plugins.crafting.crafting : Step, Taken;
 import plugins.crafting.inventory : Stack;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
 import plugins.game.game : Game;
-import plugins.game.save : Reader, Remap, Section, Writer, putName, takeAll, takeName;
+import plugins.game.save : Reader, Section, Writer, takeAll;
 import plugins.pharmacology.compounds : SYNTHESIS, assayAll;
 import plugins.pharmacology.drips : Drip;
 import plugins.pharmacology.genome : Genome;
@@ -17,14 +17,12 @@ import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Organism;
 import plugins.pharmacology.signaling : Signaling;
 import plugins.pharmacology.state : Compound, Pharma, pharma, pharmacy;
-import plugins.pharmacology.synthesis : SynthesisRule;
-
-enum string SECTION_NAME = "pharmacology";
 
 struct SavedSynthesis {
     Stack held;
     ulong[2] payload;
     Time left;
+    uint rule;
     uint order;
     Readiness started;
 }
@@ -53,9 +51,8 @@ void write(ref const Game game, ref Writer writer) {
     writer.put(queued);
     foreach (ref crafting; game.crafts.slice()) {
         if (crafting.work is &SYNTHESIS) {
-            SavedSynthesis saved = SavedSynthesis(crafting.held, crafting.payload, crafting.left, crafting.order, crafting.started);
+            SavedSynthesis saved = SavedSynthesis(crafting.held, crafting.payload, crafting.left, crafting.index, crafting.order, crafting.started);
             writer.put(saved);
-            writer.putName(game.pharmacy.syntheses.rules.ptr[crafting.index].name);
         }
     }
     writer.put(own.catalog.molecule);
@@ -71,7 +68,7 @@ void write(ref const Game game, ref Writer writer) {
     writer.putAll(own.ripened.slice());
 }
 
-void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void read(ref Game game, const(ubyte)[] bytes) {
     Pharma* own = &pharma(game);
     Reader reader = Reader(bytes);
     Array!Compound held;
@@ -110,7 +107,7 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         own.compounds.appendAll(held.slice());
         assayAll(game);
         Molecule desk;
-        if (readQueued(game, reader, remap) && reader.take(desk)) {
+        if (readQueued(game, reader) && reader.take(desk)) {
             own.catalog.molecule = desk;
             readLasting(*own, reader);
         }
@@ -162,34 +159,19 @@ void readLasting(ref Pharma own, ref Reader reader) {
     }
 }
 
-bool readQueued(ref Game game, ref Reader reader, ref const Remap remap) {
+bool readQueued(ref Game game, ref Reader reader) {
     uint count;
     bool whole = reader.take(count);
     uint taken = 0;
     while (whole && taken < count) {
         SavedSynthesis saved;
-        const(char)[] name;
-        whole = reader.take(saved) && reader.takeName(name);
+        whole = reader.take(saved) && saved.rule < game.pharmacy.syntheses.rules.length;
         if (whole) {
-            restoreSynthesis(game, saved, name, remap);
+            game.requeue(Crafting(Taken.init, saved.left, saved.rule, CraftKind.work, saved.started, 0, Step.last, &SYNTHESIS, saved.payload, saved.held, saved.order));
         }
         taken += 1;
     }
     return whole;
 }
 
-void restoreSynthesis(ref Game game, ref const SavedSynthesis saved, const(char)[] name, ref const Remap remap) {
-    Stack held = remap.stack(saved.held);
-    const(SynthesisRule)[] rules = game.pharmacy.syntheses.rules.slice();
-    uint index = 0;
-    while (index < rules.length && rules[index].name != name) {
-        index += 1;
-    }
-    if (index < rules.length) {
-        game.requeue(Crafting(Taken.init, saved.left, index, CraftKind.work, saved.started, 0, Step.last, &SYNTHESIS, saved.payload, held, saved.order));
-    } else if (!held.isEmpty) {
-        game.store(held);
-    }
-}
-
-immutable Section SECTION = Section(SECTION_NAME, &write, &read);
+immutable Section SECTION = Section(&write, &read);

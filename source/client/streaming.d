@@ -9,7 +9,7 @@ import base.clock : COUNTED_PAINT_TASKS, Deadline, nowMilliseconds;
 import base.heap : rekeyed;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
-import base.parallel : Executor, MAIN_WORKER, ParallelJob, TaskSource, WorkerPool;
+import base.parallel : Executor, ParallelJob, TaskSource, WorkerIndex, WorkerPool;
 import base.units : Length;
 import client.arrivals : Integrator, Resolving;
 import client.lightpass : MissingNode, findMissing;
@@ -27,7 +27,7 @@ import common.worldgen.burial : probeBuried, probeClear;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, MaterialPass, anchorMotionOf;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.store : NodeMark, NodeStructure, unpin;
-import contract.material : Material;
+import common.material : Material;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, NODE_RADIUS, cubeCenter;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -610,7 +610,7 @@ struct Streamer {
         bool took = true;
         double now = nowMilliseconds();
         while (took && now < deadline) {
-            took = takeTask(queues, MAIN_WORKER);
+            took = takeTask(queues, WorkerIndex.main);
             now = nowMilliseconds();
         }
     }

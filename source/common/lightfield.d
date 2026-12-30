@@ -1,7 +1,7 @@
 module common.lightfield;
 
 import core.stdc.stdlib : free;
-import contract.flags : Flags;
+import base.flags : Flags;
 
 enum uint ROOM_BITS = 4;
 enum uint ROOM_MASK = (1 << ROOM_BITS) - 1;

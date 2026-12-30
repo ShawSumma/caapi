@@ -520,7 +520,7 @@ struct NearbyScratch {
             foreach (index; 0 .. FACE_COUNT) {
                 Face face = cast(Face) index;
                 Motion!float transform = current.transform * face.mirror;
-                if (head == 0 || !(-camera.minkowski(transform * Vec4!float.origin()) > coshReach)) {
+                if (head == 0 || -camera.minkowski(transform * Vec4!float.origin()) <= coshReach) {
                     uint neighbor = graph.ensureNeighborSlot(current.slot, face);
                     MaybeIndex!uint found = indexOf(neighbor);
                     uint position = cast(uint) nodes.length;

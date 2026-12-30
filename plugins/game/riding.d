@@ -7,19 +7,16 @@ import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude, minus, plus, scaled;
 import client.camera : CAMERA_FORWARD;
 import client.world : Placement;
 import common.character.controller : Footing;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND;
+import base.flags : Flags;
+import common.material : Material;
 import common.position : Position;
-import contract.content : ContentRef, Holder;
-import contract.flags : Flags;
-import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Motion;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
 import plugins.game.beacons : Beacon, sightingOf;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game, Held;
 import plugins.game.keys : Key;
-import plugins.game.turning : targetedBy;
 
 enum uint LAUNCH_STEPS = 2;
 
@@ -42,12 +39,10 @@ struct Cars {
     Array!Material rails;
 }
 
-void buildRiding(ref ContentGraph graph, ref Cars made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            made.speeds.append(cast(float) graph.number(ContentRef(node, Holder.node), "car-speed"));
-            made.rails.append(targetedBy(graph, node, "rides"));
-        }
+void buildRiding(ref const Facts facts, ref Cars made) {
+    foreach (ref block; facts.blocks.slice()) {
+        made.speeds.append(block.carSpeed);
+        made.rails.append(block.rail);
     }
 }
 

@@ -1,9 +1,9 @@
 module plugins.worlds.temples;
 
 import core.stdc.math : fabs, floor;
-import contract.site : Box, Down, SitePart, Span, Spot, Turn, Weight;
+import common.worldgen.site : Box, Down, SitePart, Span, Spot, Turn, Weight;
 import plugins.turtle.lorentz : inverted, product;
-import plugins.turtle.turtle : Found, Pass, QUARTERS, Turtle, WAYS, WAY_COUNT, Way, along, boxOf, eachPartRun, higherOf, isPainter, lowerOf, upright;
+import plugins.turtle.turtle : Found, Pass, QUARTERS, Turtle, WAYS, WAY_COUNT, Way, along, backOf, boxOf, eachPartRun, higherOf, isPainter, lowerOf, upright;
 import plugins.turtle.vectors : Vec;
 import plugins.worlds.relay : Relay, backRelay, forwarded, frameIn, relayFrom, turned, wayRelay;
 import plugins.worlds.templedesign : Layout, Part, STEPS, Temple, materialOf, partAt;
@@ -244,12 +244,14 @@ void templesAt(Relay end, ulong edge, Pass pass, ref const Worlds worlds) {
 }
 
 void temples(Turtle start, Pass pass, ref const Worlds worlds) {
-    ulong edge = start.probeHash(SitePart.edge);
-    Relay first = relayFrom(start);
-    Relay[2] ends = [first, backRelay(first)];
-    foreach (end; ends) {
-        if (isNearBottom(end.at)) {
-            templesAt(end, edge, pass, worlds);
+    if (isNearBottom(start) || isNearBottom(backOf(start))) {
+        ulong edge = start.probeHash(SitePart.edge);
+        Relay first = relayFrom(start);
+        Relay[2] ends = [first, backRelay(first)];
+        foreach (end; ends) {
+            if (isNearBottom(end.at)) {
+                templesAt(end, edge, pass, worlds);
+            }
         }
     }
 }

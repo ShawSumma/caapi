@@ -1,9 +1,8 @@
 module plugins.ship.materials;
 
-import contract.binding : List, bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.trees : GreatTree;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.greattree : GreatTree;
 
 struct Materials {
     Material door;
@@ -43,6 +42,12 @@ struct Materials {
     Material car;
     Material launchCar;
     List!(Material, SPINS) spinControls;
+    List!(Material, WAYS_DOWN) downSigns;
+    Material hingeSign;
+    Material shipSign;
+    List!(Material, DECK_SIGNS) deckSigns;
+    Material moonAltar;
+    Material moonOffering;
     Material haze;
     Material templeStone;
     Material templeFlame;
@@ -74,6 +79,8 @@ enum size_t MAST_PLACES = 3;
 
 enum size_t CABIN_TRIMS = 3;
 enum size_t SPINS = 2;
+enum size_t WAYS_DOWN = 4;
+enum size_t DECK_SIGNS = 4;
 enum size_t AURORA_COLORS = 7;
 
 struct Trim {
@@ -90,7 +97,3 @@ Trim trimOf(uint cabin, ref const Materials materials) {
 
 enum size_t MOST_CROPS = 8;
 enum size_t MOST_SHOP_PIECES = 4;
-
-Materials shipOf(const(Content)* content) {
-    return content.bound!Materials("ship:materials");
-}

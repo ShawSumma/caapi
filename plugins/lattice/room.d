@@ -1,7 +1,7 @@
 module plugins.lattice.room;
 
 import core.stdc.math : asinh, atanh, fabs;
-import contract.site : Pen;
+import common.worldgen.site : Pen;
 import plugins.turtle.lorentz : applied, boostTo, inverted, minkowski, pointAt;
 import plugins.turtle.turtle : Drawing, Turtle;
 import plugins.turtle.vectors : Vec, normalized;

@@ -4,27 +4,23 @@ import core.stdc.math : roundf;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : enumNamed;
 import base.numbers : higherOf, lowerOf;
 import base.units : Time;
 import client.world : Placement;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
+import common.material : Material;
 import geometry.cube : DIRECTIONS;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt, isWantedAt;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game, Held, System;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.signallang : Line, LineState, signalOfItem;
 import plugins.game.signals : GIVES_LINE, ONLY_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
 import plugins.game.storage : blockAt, ensureChest, isContainer;
 import plugins.game.turning : restingForm;
 
-enum string PIPES_SECTION = "game:pipes";
 enum Time PIPE_STEP = Time(0.05f);
 enum uint MOST_PARCELS = 1 << 14;
 enum uint MOST_PIPE_REACH = 4096;
@@ -73,17 +69,10 @@ struct Pipes {
     Array!uint carryTicks;
 }
 
-void buildPipes(ref ContentGraph graph, ref Pipes made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            Maybe!Conveys found = enumNamed!Conveys(graph.textAt(ContentRef(node, Holder.node), "conveys"));
-            if (found.exists) {
-                made.conveysOf.append(found.value);
-            } else {
-                made.conveysOf.append(Conveys.none);
-            }
-            made.carryTicks.append(higherOf(cast(uint) roundf(cast(float) graph.number(ContentRef(node, Holder.node), "carry-seconds") / PIPE_STEP.value), 1u));
-        }
+void buildPipes(ref const Facts facts, ref Pipes made) {
+    foreach (ref block; facts.blocks.slice()) {
+        made.conveysOf.append(block.conveys);
+        made.carryTicks.append(higherOf(cast(uint) roundf(block.carrySeconds / PIPE_STEP.value), 1u));
     }
 }
 
@@ -404,7 +393,7 @@ void writePipes(ref const Game game, ref Writer writer) {
     writer.putAll(game.pipes.inlets.slice());
 }
 
-void readPipes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readPipes(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint parcels;
     bool whole = reader.take(parcels) && parcels <= MOST_PARCELS;
@@ -412,8 +401,7 @@ void readPipes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     while (whole && taken < parcels) {
         Parcel parcel;
         whole = reader.take(parcel.at) && reader.take(parcel.stack);
-        parcel.stack = remap.stack(parcel.stack);
-        if (whole && !parcel.stack.isEmpty) {
+        if (whole) {
             game.pipes.parcels.append(parcel);
         }
         taken += 1;
@@ -432,4 +420,4 @@ void readPipes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 }
 
 immutable System PIPES_SYSTEM = {step: &stepPipes, broke: &breakPipe, placed: &keepPipe};
-immutable Section PIPES = Section(PIPES_SECTION, &writePipes, &readPipes);
+immutable Section PIPES = Section(&writePipes, &readPipes);

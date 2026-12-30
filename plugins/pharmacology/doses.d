@@ -3,7 +3,7 @@ module plugins.pharmacology.doses;
 import base.maybe : MaybeIndex;
 import base.numbers : higherOf;
 import base.stdio : printed;
-import contract.material : Material;
+import common.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.around : BlockSpot;
@@ -11,7 +11,7 @@ import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, screeningOf, turnsOn;
-import plugins.pharmacology.compounds : DOSED, doseBy, knownCompound, moleculeName, tellDosed;
+import plugins.pharmacology.compounds : doseBy, knownCompound, moleculeName, tellDosed;
 import plugins.pharmacology.drips : isDrip, loadDrip;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
@@ -92,7 +92,6 @@ void take(ref Game game, ref const DoseRoute route, Molecule molecule) {
     knownCompound(game, molecule).knowledge = Knowledge.taken;
     knownCompound(game, taken.molecule).knowledge = Knowledge.taken;
     tellDosed(game, taken.molecule, route.route);
-    game.happen(DOSED, route.name);
 }
 
 bool offer(ref Game game, Material target) {
@@ -136,10 +135,9 @@ bool combineDose(ref Game game, ref Stack dose, ref Stack other) {
 void readTest(ref Game game, Molecule molecule, uint index) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
     const(ReagentTest)* test = &game.pharmacy.tests.ptr[index];
     Compound* compound = &knownCompound(game, molecule);
-    const(char)[] reagent = game.itemName(test.reagent, itemStorage[]);
+    const(char)[] reagent = game.itemName(test.reagent);
     const(char)[] name = moleculeName(molecule, storage[]);
     compound.tested |= 1u << index;
     string result = "stayed clear";

@@ -1,7 +1,7 @@
 module plugins.base.forms;
 
 import core.stdc.stdlib : abs;
-import contract.registry : Form, Part;
+import common.worldgen.palette : Form, Part;
 
 enum int CANOPY_RADIUS = 2;
 enum int SPRUCE_LOWEST_LEAVES = 2;
@@ -32,24 +32,17 @@ enum int BLOOM_SPREAD = 5;
 enum int BLOOM_CUP = 2;
 enum int BLOOM_TIPS = 4;
 
-struct NamedForm {
-    string name;
-    Form form;
-}
-
-immutable NamedForm[11] FORMS = [
-    NamedForm("round", Form(&roundAt, 1)),
-    NamedForm("cone", Form(&coneAt, 0)),
-    NamedForm("broad", Form(&broadAt, 1)),
-    NamedForm("weeping", Form(&weepingAt, 0)),
-    NamedForm("tall", Form(&tallAt, 0)),
-    NamedForm("flat", Form(&flatAt, 1)),
-    NamedForm("bush", Form(&bushAt, 1)),
-    NamedForm("bare", Form(&bareAt, 0)),
-    NamedForm("column", Form(&columnAt, -1)),
-    NamedForm("cap", Form(&capAt, 1)),
-    NamedForm("bloom", Form(&bloomAt, 1)),
-];
+enum Form ROUND = Form(&roundAt, 1);
+enum Form CONE = Form(&coneAt, 0);
+enum Form BROAD = Form(&broadAt, 1);
+enum Form WEEPING = Form(&weepingAt, 0);
+enum Form TALL = Form(&tallAt, 0);
+enum Form FLAT = Form(&flatAt, 1);
+enum Form BUSH = Form(&bushAt, 1);
+enum Form BARE = Form(&bareAt, 0);
+enum Form COLUMN = Form(&columnAt, -1);
+enum Form CAP = Form(&capAt, 1);
+enum Form BLOOM = Form(&bloomAt, 1);
 
 Part grownAs(bool wood, bool leaf) {
     if (wood) {

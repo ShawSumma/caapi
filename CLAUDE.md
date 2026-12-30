@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Caapi is a voxel game in hyperbolic 3-space, written in D with `-betterC` and built with dub and LDC. One engine serves the Vulkan application (`caapi`), headless behavior scripts (`caapi-headless`) and the browser build (wasm and WebGL). Worlds and game content come from plugins. The default world is named **Worlds**.
+Caapi is a voxel game in hyperbolic 3-space, written in D with `-betterC` and built with dub and LDC. One engine serves the Vulkan application (`caapi`), the behavior checks (`check`) and the browser build (wasm and WebGL). Worlds and game content come from plugins. The default world is named **Worlds**.
 
 The game is about exploring, building and discovering relationships between places, materials, bodies, perception, living things and information. Its geometry and voxels are the model of its world. Design each mechanic from that model.
 
@@ -120,11 +120,9 @@ Use `--compiler=ldc2` with dub.
 
 ```
 dub build -q -b release --compiler=ldc2
-dub build -q -b release --compiler=ldc2 -c headless
-./build/caapi-headless --brief tests flat/walk gene/
-./build/caapi-headless --brief tests
+dub run -q -b release --compiler=ldc2 :check
 dub build -q -b release --compiler=ldc2 :web
-./build/caapi --screenshot <png> <view>
+./build/caapi --worldgen world worlds --screenshot <png>
 ```
 
-`tests` takes name prefixes. Both native executables load the plugin libraries in `build/lib/`, so build and test one at a time.
+Each program is one executable with every plugin compiled in.

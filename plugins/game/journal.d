@@ -6,8 +6,8 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import client.sights : sightAt, sightCount;
-import contract.sights : SightKind;
-import contract.tags : KindTag;
+import common.worldgen.sighting : SightKind;
+import common.worldgen.tags : KindTag;
 import plugins.crafting.crafting : IdSet, Insight, InsightRule, Reward;
 import plugins.game.game : Game;
 import plugins.game.guide : GuideTables, Quest, TEXT_CAPACITY, currentQuest, followQuest, isQuestOpen, space, withKeys;
@@ -160,13 +160,13 @@ void countedHeading(ref Hud hud, ref Panel panel, const(char)[] title, uint done
 void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel, uint first, MaybeIndex!uint current) {
     const(GuideTables)* guide = &game.tables.guide;
     TopicCount count = topicCountOf(game, first);
-    countedHeading(hud, panel, guide.quests.ptr[first].topic, count.done, count.total);
+    countedHeading(hud, panel, guide.topics.ptr[guide.quests.ptr[first].topic.id], count.done, count.total);
     if (current.exists && (*guide).topicStart(current.value) == first) {
         char[TEXT_CAPACITY] buffer;
         char[LINE_CAPACITY] line;
         const(Quest)* quest = &guide.quests.ptr[current.value];
         hud.row(panel, printed(line[], "Current quest: %.*s", cast(int) quest.title.length, quest.title.ptr), CYAN);
-        hud.row(panel, withKeys(quest.text, controls, game.linkage.extras, buffer[]), WHITE);
+        hud.row(panel, withKeys(quest.text, controls, buffer[]), WHITE);
         space(panel);
     }
     foreach (index; first .. cast(uint) guide.quests.length) {
@@ -185,7 +185,7 @@ void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls
 void foldedTopicRows(ref Hud hud, ref const Game game, ref Panel panel, uint first) {
     char[LINE_CAPACITY] buffer;
     TopicCount count = topicCountOf(game, first);
-    const(char)[] topic = game.tables.guide.quests.ptr[first].topic;
+    const(char)[] topic = game.tables.guide.topics.ptr[game.tables.guide.quests.ptr[first].topic.id];
     string sign = FOLDED_SIGN;
     if (game.journal.unfolded.has(first)) {
         sign = UNFOLDED_SIGN;
@@ -285,15 +285,13 @@ void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     if (rewards > 0) {
         countedHeading(hud, panel, "Upgrades from noticing things", cast(uint) earned.length, rewards);
         foreach (ref one; earned.slice()) {
-            char[NAME_CAPACITY] named;
-            markedRow(hud, panel, rewardTitle(game, one.reward, named[]), GOLD, freshnessOf(one.at >= game.journal.fresh.noticed));
+            markedRow(hud, panel, rewardTitle(game, one.reward), GOLD, freshnessOf(one.at >= game.journal.fresh.noticed));
         }
         foreach (index, ref rule; game.crafting.insights.slice()) {
             if (rule.earns.exists && game.isFirstEarning(cast(uint) index) && !earnedAt(game, rule.earns.value).exists) {
-                char[NAME_CAPACITY] named;
                 char[LINE_CAPACITY] buffer;
                 Earning earning = earningOf(game, rule.earns.value);
-                const(char)[] title = rewardTitle(game, rule.earns.value, named[]);
+                const(char)[] title = rewardTitle(game, rule.earns.value);
                 hud.row(panel, printed(buffer[], "%.*s: noticed %u of %u", cast(int) title.length, title.ptr, earning.done, earning.needed), WHITE);
             }
         }
@@ -301,9 +299,9 @@ void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     earned.release();
 }
 
-MaybeIndex!uint sightOfGround(ref const Game game, uint tag) {
+MaybeIndex!uint sightOfGround(ref const Game game, KindTag tag) {
     uint index = 0;
-    while (index < sightCount(game.world.graph) && !(sightAt(game.world.graph, index).kind == SightKind.ground && sightAt(game.world.graph, index).ground == KindTag.of(tag))) {
+    while (index < sightCount(game.world.graph) && !(sightAt(game.world.graph, index).kind == SightKind.ground && sightAt(game.world.graph, index).ground == tag)) {
         index += 1;
     }
     return MaybeIndex!uint.within(index, sightCount(game.world.graph));

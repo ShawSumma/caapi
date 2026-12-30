@@ -1,13 +1,13 @@
 module plugins.ship.settlements;
 
 import core.stdc.math : ceil, cosh;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Section, SitePart, Span;
+import common.material : Material;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Section, SitePart, Span;
 import plugins.ship.materials : Materials;
 import plugins.ship.ravines : isRavineThrough;
 import plugins.turtle.patch : Lifter;
-import plugins.turtle.turtle : Drawing, FULL_TURN, Turtle, at, between, boxOf, lowerOf, mixed, probeFoot, quarterHash, roll, upright;
+import plugins.turtle.turtle : Drawing, FULL_TURN, Turtle, at, between, boxOf, centered, lowerOf, mixed, probeFoot, quarterHash, roll, upright;
 
 enum ulong PLOT_SALT = 0x504C_4F54;
 enum ulong PLACE_SALT = 0x504C_4143;
@@ -46,6 +46,13 @@ enum int MAST_TALL = 17;
 enum int MAST_TIE = 4;
 enum int MAST_WIRED = 10;
 enum int MAST_DIGITS = 3;
+enum ulong SHRINE_SALT = 0x5348_524E;
+enum double SHRINE_ODDS = 0.35;
+enum int SHRINE_FROM = 3;
+enum int SHRINE_TO = 7;
+enum int SHRINE_HALF = 3;
+enum int SHRINE_OPEN = 4;
+enum int SHRINE_DEEP = 7;
 
 enum Settled : ubyte {
     none,
@@ -227,10 +234,36 @@ void mast(Turtle corner, double relief, ref const Materials materials) {
     tower.paint(materials.metal, boxOf(at(0), at(0), Span(foot + MAST_WIRED + 2, foot + MAST_TALL + MAST_TIE)));
 }
 
+bool isShrineRolled()(ulong vertex, double relief) {
+    return !(relief < HILLS_FROM) && roll(vertex, SHRINE_SALT) < SHRINE_ODDS;
+}
+
+bool isShrineAt(Turtle corner, double relief) {
+    return corner.probeOwns(SitePart.vertex) && isShrineRolled(corner.probeHash(SitePart.vertex), relief) && !isRavineThrough(corner);
+}
+
+void shrine(Turtle corner, double relief, ref const Materials materials) {
+    Turtle tower = upright(corner);
+    int foot = cast(int) ceil(relief);
+    Span across = Span(SHRINE_FROM, SHRINE_TO);
+    Span aside = centered(SHRINE_HALF);
+    tower.paint(Material.none, boxOf(across, aside, Span(foot, foot + SHRINE_OPEN)));
+    tower.paint(materials.mastStone, boxOf(across, aside, at(foot - 1)));
+    tower.fill(materials.mastStone, boxOf(across, aside, Span(foot - SHRINE_DEEP, foot - 2)));
+    tower.paint(materials.moonAltar, boxOf(at(SHRINE_TO), at(1), at(foot)));
+    tower.paint(materials.moonOffering, boxOf(at(SHRINE_TO), at(-2), at(foot)));
+    tower.paint(materials.lamp, boxOf(at(SHRINE_TO), Span(-1, 0), at(foot - 1)));
+}
+
 void settlements(Turtle corner, ref const Risen risen, ref const Materials materials) {
     settle(corner, risen, materials);
     double relief = corner.probeRelief();
-    if (isMastAt(corner, relief) && !(risen.hasRisen && probeFoot(corner, risen))) {
-        mast(corner, relief, materials);
+    if (!(risen.hasRisen && probeFoot(corner, risen))) {
+        if (isMastAt(corner, relief)) {
+            mast(corner, relief, materials);
+        }
+        if (isShrineAt(corner, relief)) {
+            shrine(corner, relief, materials);
+        }
     }
 }

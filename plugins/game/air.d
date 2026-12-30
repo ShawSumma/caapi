@@ -4,34 +4,28 @@ import core.stdc.math : cosf, expf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf;
-import base.stdio : printed;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR;
 import client.world : Placement;
 import common.character.features : CellRange, LocalFrame, visitCells;
-import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.graph : Graph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, isEmpty, materialOfNode;
+import common.material : Material, MaterialSet, has, including, isEmpty;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import geometry.cube : DIRECTIONS, Direction;
-import geometry.honeycomb : Face;
 import common.worldgen.gravity : NearGround, isGravityKnown, nearestGround;
-import common.worldgen.palette : Palette, dressNamed;
 import common.worldgen.structure : edgeLength;
 import common.worldgen.zones : zoneAt;
 import geometry.lorentz : Motion, Point;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import plugins.crafting.crafting : Station;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
+import plugins.game.facts : Fact, Facts;
 import plugins.game.game : Game, Held;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
 enum float VAPOR_REACH_BLOCKS = 8;
 enum uint SHIELD_REACH_BLOCKS = 4;
-enum string GROUND_DRESS_KIND = "ground-dress";
 
 struct Air {
     float pressure = 1;
@@ -83,41 +77,31 @@ CellReading cellReadingOf(Air air) {
     return CellReading(air.pressure, air.oxygen, 1 - air.oxygen);
 }
 
-AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
-    ContentRef at = ContentRef(node, Holder.node);
-    Air air = Air(cast(float) graph.number(at, "pressure"), cast(float) graph.number(at, "oxygen"), cast(float) graph.number(at, "helium"), cast(float) graph.number(at, "burn"), cast(float) graph.number(at, "radiation"),cast(float) graph.number(at, "vapor"), cast(float) graph.number(at, "catalysis"));
-    if (air.oxygen + air.helium > 1) {
-        char[PROBLEM_CAPACITY] buffer;
-        const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Air '%.*s': oxygen and helium add up to more than 1.", cast(int) name.length, name.ptr));
-    }
-    return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress, cast(float) graph.number(at, "thins"));
-}
-
-void buildAir(ref ContentGraph graph, ref const Palette palette, ref Atmosphere made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            ContentRef at = ContentRef(node, Holder.node);
-            made.fires.append(cast(Fire) cast(ubyte) graph.number(at, "burns"));
-            float vents = cast(float) graph.number(at, "vents");
-            made.ventings.append(vents);
-            if (vents > 0) {
-                made.venting = made.venting.including(graph.materialOfNode(node));
-            }
-            if (graph.number(at, "shields") != 0) {
-                made.shielding = made.shielding.including(graph.materialOfNode(node));
-            }
-        } else if (graph.isKind(node, GROUND_DRESS_KIND)) {
-            ubyte dress = palette.dressNamed(graph.nameOf(node)).value;
-            ContentRef ground = ContentRef(node, Holder.node);
-            made.tides.append(Tide(cast(float) graph.number(ground, "tide-height"), cast(float) graph.number(ground, "tide-seconds"), dress));
-            foreach (edge; graph.edgesFrom(node)) {
-                if (graph.isEdgeKind(edge, "air")) {
-                    made.layers.append(airLayerOf(graph, graph.edges.ptr[edge].to, dress));
-                }
-            }
+void buildAir(ref const Facts facts, ref Atmosphere made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        Material material = Material(cast(ubyte) index);
+        if (block.facts.has(Fact.burns)) {
+            made.fires.append(Fire.burns);
+        } else {
+            made.fires.append(Fire.none);
+        }
+        made.ventings.append(block.vents);
+        if (block.vents > 0) {
+            made.venting = made.venting.including(material);
+        }
+        if (block.facts.has(Fact.shields)) {
+            made.shielding = made.shielding.including(material);
         }
     }
+}
+
+void addAir(ref Atmosphere atmosphere, MaybeIndex!ubyte dress, Air air, float from = -float.infinity, float thins = 0) {
+    assert(air.oxygen + air.helium <= 1);
+    atmosphere.layers.append(AirLayer(air, from, dress.value, thins));
+}
+
+void addTide(ref Atmosphere atmosphere, MaybeIndex!ubyte dress, float height, float seconds) {
+    atmosphere.tides.append(Tide(height, seconds, dress.value));
 }
 
 Maybe!AirLayer layerOver(ref const Atmosphere atmosphere, ubyte dress, float edges) {
@@ -318,9 +302,6 @@ struct VaporGatherer {
     const(Atmosphere)* atmosphere;
     float block = 0;
     float vapor = 0;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         if (graph.chunks.at(slot).state == ChunkState.populated) {

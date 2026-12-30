@@ -4,7 +4,7 @@ import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe;
 import base.splitmix : SplitMix;
 import common.node : ChunkId;
-import contract.material : Material;
+import common.material : Material;
 import plugins.crafting.crafting : Insight, InsightRule, Trigger;
 import plugins.crafting.inventory : isAmong;
 import plugins.crafting.items : Item, itemOf;

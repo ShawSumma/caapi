@@ -17,13 +17,13 @@ import common.worldgen.climate : Climate, smoothRamp;
 import common.worldgen.climatehere : ensureClimateOver, loadedClimateOver;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : EdgeLine, Fill, GROUND_CLEARANCE, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, bottomOf, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
-import common.worldgen.plane : Plane;
+import common.worldgen.plane : Plane, cellFrame, neighborToward;
 import common.worldgen.store : NodeMark;
 import common.worldgen.structure : edgeLength;
-import common.worldgen.zones : zonedOr;
-import contract.grounds : Below;
-import contract.site : Spin;
-import contract.tags : KindTag;
+import common.worldgen.zones : zoneGravity, zonedOr;
+import common.worldgen.grounds : Below;
+import common.worldgen.site : Spin;
+import common.worldgen.tags : KindTag;
 import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : NODE_RADIUS, cubeCenter;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -41,6 +41,8 @@ enum float COLUMN_GRAVITY_FULL = 0.55f;
 enum float COLUMN_GRAVITY_RISE = 0.3f;
 enum float CROWN_GRAVITY_FROM = 2.5f;
 enum float CROWN_GRAVITY_WHOLE = 2.8f;
+enum float DROP_GRAVITY_FULL = 0.7f;
+enum float DROP_GRAVITY_REACH = 1.0f;
 enum float HANGING_HOLD = 1.5f;
 enum float HANGING_RELEASE = 0.5f;
 enum float HANGING_FADE = 0.1f;
@@ -88,7 +90,7 @@ Gravity ensureGravityAt(ref Graph graph, Position position) {
 
 const(Look)* lookOfGround(ref const Graph graph, HorosphereId horosphere) {
     MaybeIndex!ubyte kind = graph.horospheres.kindOf(horosphere);
-    if (kind.exists && graph.horospheres.kinds.ptr[kind.value].look.name !is null) {
+    if (kind.exists && graph.horospheres.kinds.ptr[kind.value].look.isGiven) {
         return &graph.horospheres.kinds.ptr[kind.value].look;
     } else {
         return &graph.structures.blueprint.look;
@@ -123,6 +125,16 @@ Vec3!int stepUpIn(ref const Graph graph, ChunkSlot chunk) {
             surface = -surface;
         }
         return CELL_STEPS[surface.risingNeighbor(chunk.corner, graph.layout, Vec3!int(middle, middle, middle))];
+    }
+}
+
+Vec3!int stepUpAt(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
+    Motion!float local = cellFrame(chunk.corner, graph.layout, cell);
+    Maybe!Gravity zoned = graph.zoneGravity(Position(graph.idAt(chunk.slot), local), local * Point!float.origin());
+    if (zoned.exists) {
+        return CELL_STEPS[neighborToward(chunk.corner, graph.layout, local, zoned.value.up)];
+    } else {
+        return graph.stepUpIn(chunk);
     }
 }
 
@@ -283,7 +295,40 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
         }
         field.strength *= surface;
     }
-    return graph.bentAlongColumns(graph.heldByHanging(field, grounds, position, point), grounds, weights, position, point);
+    return graph.bentAlongColumns(graph.heldByHanging(graph.drawnToDropped(field, grounds, position, point), grounds, position, point), grounds, weights, position, point);
+}
+
+float nearestOther(ref const Grounds grounds, HorosphereId skipped, Point!float point) {
+    float nearest = float.infinity;
+    foreach (ref ground; grounds.items[0 .. grounds.count]) {
+        if (ground.horosphere != skipped) {
+            nearest = lowerOf(nearest, fabsf(ground.surface.distanceTo(point)));
+        }
+    }
+    return nearest;
+}
+
+Gravity drawnToDropped(ref const Graph graph, Gravity field, ref const Grounds grounds, Position position, Point!float point) {
+    float held = 0;
+    HorosphereId holder;
+    Vec3!float up = field.up;
+    foreach (ref near; graph.horospheres.horospheresAt(graph.slotOf(position.node).value)) {
+        if (graph.horospheres.isDropped(near.horosphere)) {
+            float nearer = nearestOther(grounds, near.horosphere, point) - near.plane.distanceTo(point);
+            float share = (1 - smoothRamp(columnDistanceOf(near, point), DROP_GRAVITY_FULL, DROP_GRAVITY_REACH)) * smoothRamp(nearer, 0, GRAVITY_FADE);
+            if (share > held) {
+                held = share;
+                holder = near.horosphere;
+                up = near.plane.upAt(position.local).scaled(graph.horospheres.gravitySign());
+            }
+        }
+    }
+    if (!(held > 0)) {
+        return field;
+    } else {
+        Vec3!float pull = field.up.scaled(field.strength * (1 - held)).plus(up.scaled(graph.horospheres.weightOf(holder) * held));
+        return gravityOfPull(pull, up, pull.magnitude);
+    }
 }
 
 float holdOf(float altitude) {

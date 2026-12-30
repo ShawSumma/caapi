@@ -7,10 +7,10 @@ import client.growing : WorldStep, growthProblem, placeWorldStructure, worldgenA
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
+import common.worldgen.generation : Worldgen;
+import common.worldgen.world : World;
 import plugins.game.destinations : Destination, listDestinations, startAtDestination;
 import plugins.game.game : Game;
-import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : PickKind, StartTitle, WorldPick;
 
 StructureProblem placeStructure(ref Game game) {
@@ -39,15 +39,17 @@ StructureProblem restartGame(ref Game game, Worldgen worldgen) {
     return placeStructure(game);
 }
 
-Worldgen worldgenOf(ref const Worlds worlds, WorldPick pick) {
+const(World)* pickedWorld(ref const Worlds worlds, WorldPick pick) {
     final switch (pick.kind) {
         case PickKind.world:
-            return worlds.worldgenAt(pick.index);
+            return &worlds.worlds.ptr[pick.index];
         case PickKind.scene:
-            StructureWorld scene = StructureWorld.fromName(worlds.sceneNameAt(pick.index));
-            scene.choices = pick.choices;
-            return Worldgen.fromStructure(scene);
+            return &worlds.scenes.ptr[pick.index];
     }
+}
+
+Worldgen worldgenOf(ref const Worlds worlds, WorldPick pick) {
+    return Worldgen.fromWorld(worlds.pickedWorld(pick), pick.choices);
 }
 
 void listStarts(ref Game game, uint world) {
@@ -85,42 +87,29 @@ WorldPick stepped(ref const Worlds worlds, WorldPick pick, WorldStep direction) 
     return WorldPick((pick.index + step) % count, pick.kind);
 }
 
-MaybeIndex!uint worldIndexNamed(ref const Worlds worlds, const(char)[] name) {
+MaybeIndex!uint worldSavedAs(ref const Worlds worlds, const(char)[] saveName) {
     uint index = 0;
-    while (index < worlds.worldCount() && !worlds.isWorldNamed(index, name)) {
+    while (index < worlds.worldCount() && worlds.worlds.ptr[index].saveName != saveName) {
         index += 1;
     }
     return MaybeIndex!uint.within(index, worlds.worldCount());
 }
 
-bool isWorldNamed(ref const Worlds worlds, uint index, const(char)[] name) {
-    Worldgen worldgen = worlds.worldgenAt(index);
-    return worldNameOf(worldgen, worlds.loaded.palette) == name;
-}
-
-const(char)[] pickWorldName(ref const Worlds worlds, WorldPick pick) {
-    Worldgen worldgen = worlds.worldgenOf(pick);
-    return worldNameOf(worldgen, worlds.loaded.palette);
-}
-
-uint indexAmong(const(string)[] names, const(char)[] name) {
+MaybeIndex!uint placeAmong(const(World)[] listed, const(World)* world) {
     uint index = 0;
-    while (index < names.length && names[index] != name) {
+    while (index < listed.length && &listed[index] !is world) {
         index += 1;
     }
-    return index;
+    return MaybeIndex!uint.within(index, listed.length);
 }
 
 WorldPick pickOf(ref const Worlds worlds, Worldgen worldgen) {
-    const(string)[] listed = worlds.allNames();
-    const(string)[] scenes = worlds.allDebugNames();
-    const(char)[] name = worldgen.structureName(worlds.loaded.palette);
-    if (worldgen.kind != WorldgenKind.structure) {
-        return WorldPick(0, PickKind.world);
-    } else if (indexAmong(listed, name) < listed.length) {
-        return WorldPick(indexAmong(listed, name), PickKind.world);
-    } else if (indexAmong(scenes, name) < scenes.length) {
-        return WorldPick(indexAmong(scenes, name), PickKind.scene, worldgen.choices());
+    MaybeIndex!uint world = worlds.worlds.slice().placeAmong(worldgen.world);
+    MaybeIndex!uint scene = worlds.scenes.slice().placeAmong(worldgen.world);
+    if (world.exists) {
+        return WorldPick(world.value, PickKind.world);
+    } else if (scene.exists) {
+        return WorldPick(scene.value, PickKind.scene, worldgen.choices);
     } else {
         return WorldPick(0, PickKind.world);
     }

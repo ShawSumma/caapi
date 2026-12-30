@@ -2,20 +2,18 @@ module plugins.game.signs;
 
 import base.maybe : Maybe;
 import base.stdio : printed;
-import common.material : has;
+import common.material : MOST_MATERIALS, Material, has;
 import common.signs : SIGN_LETTERS, Sign, SignText;
-import contract.material : Material;
 import plugins.crafting.inventory : Inventory;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game, System;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : CLOSE_LABEL;
 import plugins.game.naming : LABEL_CAPACITY, Label, NameOwner;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.ui : UiAction, UiKind;
 import plugins.game.widgets : actOn, buttonRow, isNaming, titled, typedName;
 
-enum string SIGNS_SECTION = "game:signs";
 enum uint MOST_SIGNS = 1 << 16;
 static assert(LABEL_CAPACITY <= SIGN_LETTERS);
 
@@ -32,8 +30,18 @@ const(char)[] writtenAt(ref const Game game, BlockSpot at) {
     }
 }
 
+const(char)[] shownOn(ref const Game game, BlockSpot at) {
+    const(char)[] written = writtenAt(game, at);
+    Maybe!Material held = game.materialAt(at.chunk, at.cell);
+    if (written.length > 0 || !held.exists) {
+        return written;
+    } else {
+        return game.loaded.materials.letterings.ptr[held.value.id];
+    }
+}
+
 void startWriting(ref Game game, uint) {
-    game.startNaming(NameOwner.sign, 0, Label.of(writtenAt(game, BlockSpot(game.machine, game.machineCell))));
+    game.startNaming(NameOwner.sign, 0, Label.of(shownOn(game, BlockSpot(game.machine, game.machineCell))));
 }
 
 void openSign(ref Game game) {
@@ -57,7 +65,7 @@ void buildSign(ref Hud hud, ref const Game game, Box area) {
     if (isNaming(game, NameOwner.sign, 0)) {
         hud.row(panel, typedName(game, buffer[]), WHITE);
     } else {
-        const(char)[] written = writtenAt(game, BlockSpot(game.machine, game.machineCell));
+        const(char)[] written = shownOn(game, BlockSpot(game.machine, game.machineCell));
         if (written.length > 0) {
             hud.row(panel, printed(buffer[], "It says: %.*s", cast(int) written.length, written.ptr), WHITE);
         } else {
@@ -85,7 +93,7 @@ void writeSigns(ref const Game game, ref Writer writer) {
     }
 }
 
-void readSigns(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readSigns(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_SIGNS;
@@ -93,9 +101,8 @@ void readSigns(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     while (whole && taken < count) {
         BlockSpot at;
         SignText written;
-        whole = reader.take(at) && reader.take(written) && written.length <= SIGN_LETTERS;
-        if (whole && remap.material(written.material) != Material.none) {
-            written.material = remap.material(written.material);
+        whole = reader.take(at) && reader.take(written) && written.length <= SIGN_LETTERS && written.material.id < MOST_MATERIALS;
+        if (whole) {
             game.world.writeSign(at.chunk, at.cell, written);
         }
         taken += 1;
@@ -103,4 +110,4 @@ void readSigns(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 }
 
 immutable System SIGNS_SYSTEM = {broke: &signBroke};
-immutable Section SIGNS = Section(SIGNS_SECTION, &writeSigns, &readSigns);
+immutable Section SIGNS = Section(&writeSigns, &readSigns);

@@ -5,12 +5,25 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import client.font : FULL_COVERAGE, Font, GlyphBounds, Outline, PLEX_MONO, PixelBox, PixelFrame, Raster, Segment, Transform, addGlyph, advanceOf, boundsOf, flatten, glyphOf, pixelBoxOf;
-import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_SIZE;
-import common.material : ByteColor;
+import client.texels : PLATE_TALL, PLATE_TOP, RGB_CHANNELS, TEXEL_BYTES, TEXTURE_SIZE;
+import common.material : ByteColor, Material, Materials, has;
 
 enum uint LETTERING_MARGIN = 16;
 enum uint LETTERING_ROOM = TEXTURE_SIZE - 2 * LETTERING_MARGIN;
 enum uint LEAST_LETTER_PIXELS = 12;
+
+struct LetterRoom {
+    uint top = LETTERING_MARGIN;
+    uint tall = LETTERING_ROOM;
+
+    static LetterRoom on(ref const Materials materials, Material material) {
+        if (materials.hung.has(material)) {
+            return LetterRoom(PLATE_TOP, PLATE_TALL);
+        } else {
+            return LetterRoom.init;
+        }
+    }
+}
 
 size_t wordEnd(const(char)[] words, size_t start) {
     size_t end = start;
@@ -53,12 +66,12 @@ struct LetterSize {
         return lines;
     }
 
-    bool holds(const(char)[] words) const {
+    bool holds(const(char)[] words, uint tall) const {
         size_t start = 0;
         while (start < words.length && wordEnd(words, start) - start <= perLine) {
             start = wordEnd(words, start) + 1;
         }
-        return start >= words.length && linesOf(words) * lineHeight <= LETTERING_ROOM;
+        return start >= words.length && linesOf(words) * lineHeight <= tall;
     }
 }
 
@@ -73,14 +86,14 @@ struct Lettering {
     Array!Segment segments;
     Array!ubyte coverage;
 
-    void write(const(char)[] words, ByteColor ink, ubyte[] pixels) {
+    void write(const(char)[] words, ByteColor ink, LetterRoom room, ubyte[] pixels) {
         font = Font.make(PLEX_MONO);
-        uint emPixels = LETTERING_ROOM;
-        while (emPixels > LEAST_LETTER_PIXELS && !LetterSize.of(font, emPixels).holds(words)) {
+        uint emPixels = room.tall;
+        while (emPixels > LEAST_LETTER_PIXELS && !LetterSize.of(font, emPixels).holds(words, room.tall)) {
             emPixels -= 1;
         }
         LetterSize size = LetterSize.of(font, emPixels);
-        float top = (TEXTURE_SIZE - size.linesOf(words) * size.lineHeight) / 2;
+        float top = room.top + (room.tall - size.linesOf(words) * size.lineHeight) / 2;
         size_t start = 0;
         while (start < words.length) {
             size_t end = lettersEnd(words, start, size.perLine);

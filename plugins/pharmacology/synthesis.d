@@ -2,18 +2,12 @@ module plugins.pharmacology.synthesis;
 
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : enumNamed;
 import base.units : Time;
-import common.content.graph : ContentGraph, targetOf;
-import contract.content : ContentRef;
-import plugins.crafting.crafting : HAND, Station, edgeRef, nodeRef;
-import plugins.crafting.items : Item, itemOfNode;
+import plugins.crafting.crafting : Station;
+import plugins.crafting.items : Item;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, productOf;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, fragmentAt, propertyBit;
-
-enum string SYNTHESIS_KIND = "synthesis";
-enum string ROUTE_KIND = "dose-route";
 
 struct Synthesis {
     ubyte id;
@@ -30,18 +24,16 @@ enum Reaction : ubyte {
 }
 
 struct SynthesisRule {
+    string title;
+    Reaction reaction;
+    Station station;
     Time time;
-    const(char)[] name;
-    const(char)[] title;
+    float extract = 1;
     Item reagent;
     Fragment attached;
-    Station station;
-    Reaction reaction;
-    float extract;
 }
 
 struct DoseRoute {
-    const(char)[] name;
     Item filled;
     Item device;
     uint uses;
@@ -51,49 +43,10 @@ struct DoseRoute {
 struct Syntheses {
     Array!SynthesisRule rules;
     Array!DoseRoute routes;
-}
 
-Fragment fragmentNamed(const(char)[] name) {
-    Maybe!Property property = enumNamed!Property(name);
-    if (property.exists) {
-        return Fragment.of(propertyBit(property.value));
-    } else {
-        return Fragment.init;
-    }
-}
-
-void buildSyntheses(ref ContentGraph graph, ref Syntheses made) {
-    foreach (node, ref record; graph.nodes.slice()) {
-        if (graph.isKind(cast(uint) node, SYNTHESIS_KIND)) {
-            ContentRef at = nodeRef(cast(uint) node);
-            Reaction reaction = enumNamed!Reaction(graph.textAt(at, "operation")).value;
-            SynthesisRule rule = SynthesisRule(Time(cast(float) graph.number(at, "seconds")), graph.nameOf(cast(uint) node), graph.textAt(at, "title"), Item.init, fragmentNamed(graph.textAt(at, "fragment")), HAND, reaction, cast(float) graph.number(at, "extract"));
-            MaybeIndex!uint station = targetOf(graph, cast(uint) node, "at");
-            MaybeIndex!uint reagent = targetOf(graph, cast(uint) node, "reagent");
-            if (station.exists) {
-                rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
-            }
-            if (reagent.exists) {
-                rule.reagent = itemOfNode(graph, reagent.value).value;
-            }
-            made.rules.append(rule);
-        }
-    }
-}
-
-void buildRoutes(ref ContentGraph graph, ref Syntheses made) {
-    foreach (node, ref record; graph.nodes.slice()) {
-        if (graph.isKind(cast(uint) node, ROUTE_KIND)) {
-            ContentRef at = nodeRef(cast(uint) node);
-            DoseRoute route = DoseRoute(graph.nameOf(cast(uint) node), itemOfNode(graph, targetOf(graph, cast(uint) node, "filled").value).value, Item.init, 0, enumNamed!Route(graph.textAt(at, "route")).value);
-            foreach (edge; graph.edgesFrom(cast(uint) node)) {
-                if (graph.isEdgeKind(edge, "needs-device")) {
-                    route.device = itemOfNode(graph, graph.edges.ptr[edge].to).value;
-                    route.uses = cast(uint) graph.number(edgeRef(edge), "uses");
-                }
-            }
-            made.routes.append(route);
-        }
+    void release() {
+        rules.release();
+        routes.release();
     }
 }
 

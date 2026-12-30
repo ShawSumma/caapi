@@ -63,8 +63,7 @@ version (OSX) {
     import core.sys.posix.signal : sigevent;
     import core.sys.posix.sys.time : ITIMER_PROF;
     import core.sys.posix.time : CLOCK_THREAD_CPUTIME_ID, itimerspec, timer_create, timer_delete, timer_settime, timer_t, timespec;
-    import base.parallel : syscall;
-    import bindings.kernel : CALL_GETTID, SIGNAL_ONE_THREAD;
+    import bindings.kernel : CALL_GETTID, SIGNAL_ONE_THREAD, syscall;
 
     enum long MAIN_SAMPLE_NANOSECONDS = 500_000;
 

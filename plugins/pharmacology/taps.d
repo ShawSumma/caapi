@@ -5,13 +5,10 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.world : Placement;
-import common.content.graph : ContentGraph;
 import common.edits : BlockRecord;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : has;
 import common.node : ChunkId;
 import common.worldgen.lineage : Lineage;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.game : Game, Held;
@@ -30,14 +27,6 @@ enum Time TAP_DROP_SECONDS = Time(9);
 struct Tapped {
     Molecule molecule;
     uint drops;
-}
-
-void buildTapped(ref ContentGraph graph, ref MaterialSet tapped) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "tapped") != 0) {
-            tapped = tapped.including(graph.materialOfNode(node));
-        }
-    }
 }
 
 void keepTap(ref Game game, ChunkId chunk, uint cell) {

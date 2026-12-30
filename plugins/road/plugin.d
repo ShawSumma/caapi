@@ -1,13 +1,14 @@
 module plugins.road.plugin;
 
-import contract.api : entryOf;
-import contract.content : FIRST_VERSION, Manifest, ON_BASE;
-import contract.registry : Registry;
-import plugins.road.road : Materials, lookedWorld, resolve;
+import common.worldgen.world : World;
+import plugins.base.blocks : BaseBlocks;
+import plugins.road.road : Materials, world;
 
-immutable Manifest MANIFEST = Manifest("road", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/road/road.decl"), import("plugins/road/road.content"), Materials.sizeof);
+Materials roadMaterials(ref const BaseBlocks base) {
+    Materials materials = {surface: base.basalt, stripe: base.limeBrick, deck: base.firedBrick, parapet: base.concrete, masonry: base.firedBrick, ring: base.limestone};
+    return materials;
+}
 
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "road", "Road", &lookedWorld);
+World roadScene(const(Materials)* materials) {
+    return World("road", "Road", &world, materials);
 }

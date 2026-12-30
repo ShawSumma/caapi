@@ -1,7 +1,7 @@
 module plugins.lattice.crust;
 
 import core.stdc.math : fabs;
-import contract.site : Box, Cover, SitePart, Span;
+import common.worldgen.site : Box, Cover, SitePart, Span;
 import plugins.lattice.boulders : isBoulderAt;
 import plugins.lattice.room : Rising, Room, groundIn, heightOf, risingAt, roomOf, undersideAt;
 import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_STRAND, Rule, isFruitAt;

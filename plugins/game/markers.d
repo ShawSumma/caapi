@@ -15,7 +15,7 @@ import common.traversal : NearbyScratch;
 import client.camera : CAMERA_FORWARD;
 import client.drawing : Marker, MarkerLook, OPEN_CORNERS;
 import client.world : LocalWorld;
-import contract.material : Material;
+import common.material : Material;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.clones : Clone, figureTurn;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;

@@ -1,9 +1,9 @@
 module plugins.connector.flight;
 
 import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, sin, sinh, sqrt, tanh;
-import contract.material : Material;
-import contract.site : Section;
-import plugins.connector.settings : Materials, Palette, Routing, Sea;
+import common.material : Material;
+import common.worldgen.site : Section;
+import plugins.connector.settings : Materials, Palette, RAINBOW_BANDS, Routing, Sea;
 import plugins.turtle.turtle : DEGREES_PER_RADIAN, Drawing, HALF_TURN, QUARTER_TURN, TIME_COLUMN, TIME_ROW, TREAD_DEPTH, Turtle, clamped, higherOf, lorentzOf, lowerOf, smoothed;
 
 enum double FLIGHT_STEP = 2;
@@ -100,6 +100,7 @@ struct Marker {
     Material light;
     Material rock;
     Gaps* gaps;
+    const(Material)[] bands;
 
     void built(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
         final switch (marking) {
@@ -215,6 +216,18 @@ void floorBetween(Drawing from, Drawing to, Material floor, Material edge, doubl
     boxBetween(from, to, floor, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
     boxBetween(from, to, edge, sectionOf(-INSIDE_HALF, -EDGE_LANE, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
     boxBetween(from, to, edge, sectionOf(EDGE_LANE, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+}
+
+enum double BAND_WIDTH = 2 * INSIDE_HALF / RAINBOW_BANDS;
+
+void bandsBetween(Drawing from, Drawing to, double cell, double outward, ref Marker marker) {
+    foreach (index, band; marker.bands) {
+        double low = index * BAND_WIDTH - INSIDE_HALF;
+        if (outward < 0) {
+            low = -low - BAND_WIDTH;
+        }
+        boxBetween(from, to, band, sectionOf(low, low + BAND_WIDTH, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, Overlap.init, marker);
+    }
 }
 
 void troughBetween(Drawing from, Drawing to, Material wall, double cell, ref Marker marker) {
@@ -666,6 +679,7 @@ void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, do
                 floorBetween(piece.at, next, marker.landing, palette.trim, cell, overlap, marker);
             } else {
                 floorBetween(piece.at, next, palette.floor, palette.trim, cell, overlap, marker);
+                bandsBetween(piece.at, next, cell, sweep.ground.outward, marker);
             }
             break;
         case Pass.lamps:
@@ -722,8 +736,8 @@ bool isKnownThrough(Palette palette, ref const Sweeps sweeps, ref Gaps gaps) {
     return probing.knowing == Knowing.known;
 }
 
-void sweep(Palette palette, ref const Sweeps sweeps, ref Gaps gaps, Routing routing, ref const Materials materials) {
-    Marker drawing = Marker(Marking.drawn, Knowing.known, materials.landing, materials.light, materials.rock, &gaps);
+void sweep(Palette palette, const(Material)[] bands, ref const Sweeps sweeps, ref Gaps gaps, Routing routing, ref const Materials materials) {
+    Marker drawing = Marker(Marking.drawn, Knowing.known, materials.landing, materials.light, materials.rock, &gaps, bands);
     mark(palette, sweeps, drawing);
     if (routing != Routing.unrouted) {
         routeSweeps(sweeps.lower, sweeps.upper);

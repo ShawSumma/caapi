@@ -4,31 +4,26 @@ import base.array : Array;
 import base.bits : Bits;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : enumNamed;
 import base.numbers : clamped, lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.world : Placement;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, Materials, has, including, isEmpty, materialOfNode;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
+import common.material : Material, MaterialSet, Materials, has, including, isEmpty;
 import geometry.cube : DIRECTIONS;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf, placedBlock;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game, Held, System;
 import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : Label;
 import plugins.game.pipes : parcelAt;
-import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signallang : FIRST_ITEM_SIGNAL, Line, LineState, Reading, Readings, Signal, conditionOf, firstEqualsIn, itemLineOf, resultOf, ruleOf, signalName, signalOfItem, trimmed;
+import plugins.game.save : Reader, Section, Writer;
+import plugins.game.signallang : Line, LineState, Reading, Readings, Signal, conditionOf, firstEqualsIn, itemLineOf, resultOf, ruleOf, signalName, signalOfItem, trimmed;
 import plugins.game.storage : chestAt;
-import plugins.game.turning : restingForm, targetedBy;
+import plugins.game.turning : restingForm;
 
-enum string SIGNALS_SECTION = "game:signals";
-enum string SETTINGS_SECTION = "game:signal-settings";
 enum Time SIGNAL_TICK = Time(1.0f / 60);
 enum uint PROGRAM_LINES = 6;
 enum uint SIDES = 6;
@@ -163,8 +158,6 @@ enum CircuitBlock : ubyte {
     lamp,
 }
 
-immutable string[CircuitBlock.max + 1] CIRCUIT_BLOCKS = ["game:thin-wire", "game:logic-block", "game:lever", "game:signal-display", "game:signal-lamp"];
-
 struct Signals {
     Material[CircuitBlock.max + 1] circuitBlocks;
     Array!RuleText rules;
@@ -175,49 +168,25 @@ struct Signals {
     Material[MINUS_DIGIT + 1] digitBlocks;
 }
 
-void buildSignals(ref ContentGraph graph, ref Materials materials, ref Signals made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            Maybe!SignalPart part = enumNamed!SignalPart(graph.textAt(ContentRef(node, Holder.node), "signal"));
-            if (part.exists) {
-                made.partOfMaterial.append(part.value);
-                if (part.value == SignalPart.conductor) {
-                    made.wires.append(graph.materialOfNode(node));
-                } else if (part.value != SignalPart.none) {
-                    materials.meetingMarks = materials.meetingMarks.including(graph.materialOfNode(node));
-                }
-            } else {
-                made.partOfMaterial.append(SignalPart.none);
-            }
-            double shows = graph.number(ContentRef(node, Holder.node), "shows");
-            if (shows >= 0) {
-                made.digitBlocks[cast(uint) shows] = graph.materialOfNode(node);
-            }
-            made.signaledInto.append(targetedBy(graph, node, "signaled"));
-            made.programs.append(programOf(graph, node, made.rules));
+void buildSignals(ref const Facts facts, ref Materials materials, ref Signals made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        Material material = Material(cast(ubyte) index);
+        made.partOfMaterial.append(block.signal);
+        if (block.signal == SignalPart.conductor) {
+            made.wires.append(material);
+        } else if (block.signal != SignalPart.none) {
+            materials.meetingMarks = materials.meetingMarks.including(material);
+        }
+        if (block.shows >= 0) {
+            made.digitBlocks[block.shows] = material;
+        }
+        made.signaledInto.append(block.lights);
+        made.programs.append(Program(cast(uint) made.rules.length, cast(uint) block.program.length));
+        assert(block.program.length <= PROGRAM_LINES);
+        foreach (ref line; block.program) {
+            made.rules.append(RuleText(Label.of(line.send), Label.of(line.worth), Label.of(line.when)));
         }
     }
-    foreach (block, name; CIRCUIT_BLOCKS) {
-        MaybeIndex!uint node = graph.nodeNamed(name);
-        if (node.exists) {
-            made.circuitBlocks[block] = graph.materialOfNode(node.value);
-        }
-    }
-}
-
-Program programOf(ref ContentGraph graph, uint node, ref Array!RuleText rules) {
-    Program made = Program(cast(uint) rules.length, 0);
-    foreach (edge; graph.edgesFrom(node)) {
-        if (graph.isEdgeKind(edge, "programmed") && made.count < PROGRAM_LINES) {
-            ContentRef rule = ContentRef(graph.edges.ptr[edge].to, Holder.node);
-            rules.append(RuleText(Label.of(graph.textAt(rule, "send")), Label.of(graph.textAt(rule, "worth")), Label.of(graph.textAt(rule, "when"))));
-            made.count += 1;
-        } else if (graph.isEdgeKind(edge, "programmed")) {
-            char[NAME_CAPACITY] buffer;
-            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "a material is programmed with more than %u lines", PROGRAM_LINES));
-        }
-    }
-    return made;
 }
 
 SignalPart partOf(ref const Signals signals, Material material) {
@@ -989,15 +958,7 @@ void writeSignals(ref const Game game, ref Writer writer) {
     }
 }
 
-Reading remapped(Reading saved, ref const Remap remap) {
-    if (saved.signal.code < FIRST_ITEM_SIGNAL) {
-        return saved;
-    } else {
-        return Reading(signalOfItem(remap.item(Item(cast(ushort)(saved.signal.code - FIRST_ITEM_SIGNAL)))), saved.value);
-    }
-}
-
-void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readSignals(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_SIGNAL_BLOCKS;
@@ -1015,8 +976,7 @@ void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             Reading reading;
             whole = reader.take(reading);
             if (whole) {
-                Reading kept = remapped(reading, remap);
-                block.output.set(kept.signal, kept.value);
+                block.output.set(reading.signal, reading.value);
             }
             read += 1;
         }
@@ -1054,14 +1014,14 @@ void putWires(ref Writer writer, const(Material)[] wires, MaterialSet set) {
     }
 }
 
-bool takeWires(ref Reader reader, ref const Remap remap, ref MaterialSet set) {
+bool takeWires(ref Reader reader, ref MaterialSet set) {
     uint count;
     bool whole = reader.take(count);
     uint taken = 0;
     while (whole && taken < count) {
         Item item;
         whole = reader.take(item);
-        Material material = placedBlock(remap.item(item));
+        Material material = placedBlock(item);
         if (whole && material != Material.none) {
             set = set.including(material);
         }
@@ -1088,7 +1048,7 @@ void writeSettings(ref const Game game, ref Writer writer) {
     }
 }
 
-void readSettings(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readSettings(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
@@ -1098,7 +1058,7 @@ void readSettings(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         Reads reads;
         MaterialSet unheard;
         MaterialSet unsent;
-        whole = reader.take(at) && reader.take(reads) && reads <= Reads.max && takeWires(reader, remap, unheard) && takeWires(reader, remap, unsent);
+        whole = reader.take(at) && reader.take(reads) && reads <= Reads.max && takeWires(reader, unheard) && takeWires(reader, unsent);
         uint* found = game.signals.blockAt.find(at);
         if (whole && found !is null) {
             SignalBlock* block = &game.signals.blocks.ptr[*found];
@@ -1121,5 +1081,5 @@ void signalPlaced(ref Game game, BlockSpot at, Material placed) {
 }
 
 immutable System SIGNALS_SYSTEM = {step: &stepSignals, broke: &signalBroke, placed: &signalPlaced};
-immutable Section SETTINGS = Section(SETTINGS_SECTION, &writeSettings, &readSettings);
-immutable Section SIGNALS = Section(SIGNALS_SECTION, &writeSignals, &readSignals);
+immutable Section SETTINGS = Section(&writeSettings, &readSettings);
+immutable Section SIGNALS = Section(&writeSignals, &readSignals);

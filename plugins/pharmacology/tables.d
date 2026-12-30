@@ -23,4 +23,25 @@ struct PharmacologyTables {
     Array!ReagentTest tests;
     Array!DripRule dripRules;
     MaterialSet tapped;
+
+    void cover(uint materials) {
+        habits.cover(materials);
+        foreach (_; 0 .. materials) {
+            fumes.append(0);
+            quenching.append(0);
+            dripRules.append(DripRule.init);
+        }
+    }
+
+    void release() {
+        habits.release();
+        drives.release();
+        syntheses.release();
+        machines.assayItems.release();
+        fumes.release();
+        quenching.release();
+        grounds.release();
+        tests.release();
+        dripRules.release();
+    }
 }

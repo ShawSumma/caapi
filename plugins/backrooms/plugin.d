@@ -1,37 +1,71 @@
 module plugins.backrooms.plugin;
 
-import contract.api : Declare, dataOf, entryOf;
-import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
-import contract.grounds : typedTile;
-import contract.registry : Entered, Registry;
-import contract.site : Site, SitePart, Spot;
+import base.array : Array;
+import common.worldgen.api : Declare;
+import common.worldgen.grounds : GroundRooms, typedTile;
+import common.worldgen.site : Site, SitePart, Spot;
+import common.worldgen.world : Entered, World;
+import plugins.backrooms.biomes : HOUSES_AREA, MAZES_AREA, OFFICES_AREA, WORKS_AREA, backroomsRooms;
 import layout = plugins.backrooms.layout;
 import plugins.backrooms.rooms : Backrooms;
-import plugins.grounds.grounds : BACKROOMS_KIND, BACKROOMS_LOOK, BACKROOMS_TAG, declareBackrooms;
+import plugins.base.blocks : BaseBlocks;
+import plugins.caves.plugin : undergroundWorld;
+import plugins.caves.tables : Caves;
+import plugins.connector.settings : Bridge, Dress, Ground;
+import plugins.game.areas : AreaId, AreaKind, addArea;
+import plugins.grounds.grounds : backroomsLook, declareBackrooms;
+import plugins.grounds.tags : BACKROOMS;
 import plugins.turtle.turtle : Turtle, upright;
 
-void resolve(const(Content)* content, void* state) {
-    layout.resolveRooms(content, stateOf!Backrooms(state));
+enum int BACKROOMS_LEVEL = -1;
+
+struct BackroomsWorld {
+    const(Backrooms)* tables;
+    World under;
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Backrooms)* tables = cast(const(Backrooms)*) dataOf!Entered(data).state;
+Ground backroomsGround() {
+    return Ground(BACKROOMS, BACKROOMS_LEVEL, Bridge.built, Dress.stairwell);
+}
+
+void backroomsFrom(ref Backrooms into, ref const BaseBlocks base) {
+    into.rooms = backroomsRooms(base);
+    layout.stackFloors(into);
+}
+
+void addBackroomsAreas(ref Array!AreaKind kinds, AreaId backrooms) {
+    AreaKind offices = {title: "Endless offices", within: backrooms.around, room: OFFICES_AREA};
+    addArea(kinds, offices);
+    AreaKind houses = {title: "Endless houses", within: backrooms.around, room: HOUSES_AREA};
+    addArea(kinds, houses);
+    AreaKind mazes = {title: "Mazes", within: backrooms.around, room: MAZES_AREA};
+    addArea(kinds, mazes);
+    AreaKind works = {title: "Machine rooms", within: backrooms.around, room: WORKS_AREA};
+    addArea(kinds, works);
+}
+
+BackroomsWorld backroomsOver(const(Backrooms)* tables, const(Caves)* caves) {
+    return BackroomsWorld(tables, undergroundWorld(caves));
+}
+
+World backroomsWorld(const(BackroomsWorld)* state) {
+    return World("backrooms", "Backrooms", &world, state);
+}
+
+GroundRooms backroomsAreaRooms(const(Backrooms)* tables) {
+    return GroundRooms(BACKROOMS, &layout.roomOf, 0, tables);
+}
+
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(BackroomsWorld)* state = cast(const(BackroomsWorld)*) entered.state;
+    const(Backrooms)* tables = state.tables;
     Turtle at = Turtle(&declare.api, site);
     layout.Root root = layout.Root(at.probeHash(SitePart.vertex));
     root.tables = tables;
     declareBackrooms(declare, 0, &typedTile!(layout.tile, layout.Root), root, tables);
-    declare.rooted(declare, BACKROOMS_TAG);
-    declare.worldLook(declare, BACKROOMS_LOOK);
-    declare.build(declare, "underground", site);
+    declare.rooted(declare, BACKROOMS);
+    declare.worldLook(declare, backroomsLook());
+    declare.build(declare, &state.under, site);
     Spot door = layout.onFloor(layout.DOOR, *tables);
     upright(at).entrance(door.x, door.y, door.z);
-}
-
-immutable Dependency[5] NEEDS = [dependencyOn(BASE), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("grounds"), dependencyOn("caves")];
-immutable Manifest MANIFEST = Manifest("backrooms", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/backrooms/settings.conf"), import("plugins/backrooms/backrooms.decl"), import("plugins/backrooms/backrooms.content"), Backrooms.sizeof);
-
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.add(registry, "backrooms", "Backrooms", &world);
-    registry.addRooms(registry, BACKROOMS_KIND, &layout.roomOf, 0);
 }

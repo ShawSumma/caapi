@@ -2,8 +2,8 @@ module common.signs;
 
 import base.maybe : MaybeIndex;
 import common.cells : CellStore;
+import common.material : Material;
 import common.node : ChunkId;
-import contract.material : Material;
 
 enum uint SIGN_SLOTS = 64;
 enum uint NO_SIGN = 0;

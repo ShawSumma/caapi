@@ -10,7 +10,6 @@ import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf;
 import base.splitmix : SplitMix, unitOf;
 import base.vector3 : Vec3;
 import client.calls : PortCall, TileCalls;
-import client.plugins : NamedVoid;
 import common.node : ChunkLayout;
 import common.position : Position;
 import common.view : GraphView;
@@ -23,10 +22,11 @@ import common.worldgen.palette : GroundDress, Palette, isFooted, seaLevelBy, sha
 import common.worldgen.plane : Plane;
 import common.worldgen.strokes : BoxSection, StrokeForm;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, pathBetween, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
-import contract.api : Api;
-import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, ContractRhythm = Rhythm, Limb, Pen, Profile, Repeat, Section, Site, SitePart, Span, Turn;
-import contract.tags : KindTag;
+import common.material : Material, Surface;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : VoidWorld;
+import common.worldgen.site : Box, ColumnCell, Limb, Pen, Profile, Repeat, Section, Site, SitePart, SiteRhythm = Rhythm, Span, Turn;
+import common.worldgen.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -235,7 +235,7 @@ CellBox cellBoxOf(Box area) {
     return CellBox(cellOf(area.low), cellOf(area.high), area.extent);
 }
 
-const(char)[] boxRefusal(Box area, ContractRhythm rhythm, Span column) {
+const(char)[] boxRefusal(Box area, SiteRhythm rhythm, Span column) {
     if (!isOrdered(area)) {
         return "a box runs from high to low";
     } else if (!area.isWithin(column)) {
@@ -247,7 +247,7 @@ const(char)[] boxRefusal(Box area, ContractRhythm rhythm, Span column) {
     }
 }
 
-Rhythm engineRhythm(ContractRhythm rhythm) {
+Rhythm engineRhythm(SiteRhythm rhythm) {
     return Rhythm(rhythm.every, rhythm.from, rhythm.span, rhythm.repeat);
 }
 
@@ -499,25 +499,13 @@ bool apiOwns(alias hostOf)(const(Api)* api, Site site, SitePart part) {
     }
 }
 
-bool apiVoid(alias hostOf)(const(Api)* api, uint world, Site edge, double near, double far, double abyss) {
-    NamedVoid found = hostOf(api).worlds.findVoid(world);
-    if (found.edge is null) {
-        return false;
-    } else {
-        found.edge(api, edge, near, far, abyss, hostOf(api).groundSeed(), found.state, hostOf(api).memos.of(world, found.memoBytes, hostOf(api).hostView.graph.climateEra));
-        return true;
-    }
+void apiVoid(alias hostOf)(const(Api)* api, const(VoidWorld)* world, Site edge, double near, double far, double abyss) {
+    world.edge(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memoBytes, hostOf(api).hostView.graph.climateEra));
 }
 
-bool apiEmitVoid(alias hostOf)(const(Api)* api, uint world, Site edge, double near, double far, double abyss) {
-    NamedVoid found = hostOf(api).worlds.findVoid(world);
-    if (found.edge is null) {
-        return false;
-    } else if (found.lamps is null) {
-        return true;
-    } else {
-        found.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), found.state, hostOf(api).memos.of(world, found.memoBytes, hostOf(api).hostView.graph.climateEra));
-        return true;
+void apiEmitVoid(alias hostOf)(const(Api)* api, const(VoidWorld)* world, Site edge, double near, double far, double abyss) {
+    if (world.lamps !is null) {
+        world.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memoBytes, hostOf(api).hostView.graph.climateEra));
     }
 }
 

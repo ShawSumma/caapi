@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "depth.h"
 #include "srgb.h"
+#include "hash.h"
 #include "lens.h"
 #include "dither.h"
 #include "air.h"
@@ -14,8 +15,7 @@ const float CLEAR_ALPHA = 0.5;
 const float GRAIN_ALPHA_SPAN = 127.0;
 const float BYTE_MOST = 255.0;
 const int LAST_MIP = 8;
-const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
-const float HASH_SCALE = 43758.5453;
+const float SEED_STEPS = 256.0;
 const float CELL_SEED = 7.0;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const float HAZE_CLEAR = 0.5;
@@ -109,7 +109,7 @@ BOUND(1, 1) uniform sampler2DArray textures;
 BOUND(1, 4) uniform sampler2DArray grain_noise;
 
 float hashed(vec3 seed) {
-    return fract(sin(dot(seed, HASH_DIRECTION)) * HASH_SCALE);
+    return lattice_roll(ivec3(round(seed * SEED_STEPS)), 0u);
 }
 
 uint layer_here() {
@@ -419,14 +419,14 @@ vec4 toward_eye(vec4 at) {
     return toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
 }
 
-vec4 noise_beside(vec2 texels) {
-    return texture(grain_noise, vec3(grain_spot(face_uv) + texels * GRAIN_TEXEL, grain_tile.z)) * 2.0 - 1.0;
+vec4 noise_beside(vec2 texels, Slopes slopes) {
+    return grain_at(grain_spot(face_uv) + texels * GRAIN_TEXEL, 1.0, 1.0, slopes) * 2.0 - 1.0;
 }
 
-vec2 ripple_slope() {
-    vec4 across = (noise_beside(vec2(1.0, 0.0)) - noise_beside(vec2(-1.0, 0.0))) * 0.5 * TEXELS_PER_BLOCK;
-    vec4 along = (noise_beside(vec2(0.0, 1.0)) - noise_beside(vec2(0.0, -1.0))) * 0.5 * TEXELS_PER_BLOCK;
-    vec4 swing = RIPPLE_HEIGHTS * RIPPLE_PHASES * cos(RIPPLE_RATES * warp_seconds + RIPPLE_PHASES * noise_beside(vec2(0.0)));
+vec2 ripple_slope(Slopes slopes) {
+    vec4 across = (noise_beside(vec2(1.0, 0.0), slopes) - noise_beside(vec2(-1.0, 0.0), slopes)) * 0.5 * TEXELS_PER_BLOCK;
+    vec4 along = (noise_beside(vec2(0.0, 1.0), slopes) - noise_beside(vec2(0.0, -1.0), slopes)) * 0.5 * TEXELS_PER_BLOCK;
+    vec4 swing = RIPPLE_HEIGHTS * RIPPLE_PHASES * cos(RIPPLE_RATES * warp_seconds + RIPPLE_PHASES * noise_beside(vec2(0.0), slopes));
     return vec2(dot(swing, across), dot(swing, along));
 }
 
@@ -444,13 +444,13 @@ float summed(vec3 waves) {
     return waves.x + waves.y + waves.z;
 }
 
-float wavering() {
+float wavering(Slopes slopes) {
     vec3 at = PI / CHUNK_CELLS * grid_here();
     vec2 bent = vec2(
         1.9 * paired(cos(3.0 * at)) + 1.3 * summed(cos(2.0 * at)) + 0.8 * paired(cos(5.0 * at)),
         1.7 * paired(cos(4.0 * at)) + 1.5 * summed(cos(3.0 * at)) + 0.9 * summed(cos(6.0 * at))
     );
-    vec2 waves = sin(bent + WAVER_NOISE * noise_beside(vec2(0.0)).w + WAVER_RATES * warp_seconds);
+    vec2 waves = sin(bent + WAVER_NOISE * noise_beside(vec2(0.0), slopes).w + WAVER_RATES * warp_seconds);
     vec2 lines = 1.0 - sqrt(waves * waves + WAVER_ROUND * WAVER_ROUND);
     float bright = 0.5 * (lines.x + lines.y);
     return 1.0 + WAVER_STRENGTH * (bright * bright - WAVER_MEAN);
@@ -504,7 +504,7 @@ vec4 water_sheen() {
     vec4 at = on_hyperboloid(world_point);
     vec4 toward = toward_eye(at);
     vec4 still = sea_normal(at, face_normal);
-    vec2 slope = ripple_slope();
+    vec2 slope = ripple_slope(slopes_here());
     vec4 normal = (still - slope.x * across_face - slope.y * along_face) / sqrt(1.0 + dot(slope, slope));
     float facing = minkowski(toward, normal);
     float reflected = reflected_share(water, facing, water_side);
@@ -530,21 +530,14 @@ vec4 water_passed() {
 void draw_solid() {
     vec4 texel = textureGrad(textures, drawn_from(sharp_spot()), dFdx(texcoords.xy), dFdy(texcoords.xy));
 #if defined(GL_ES)
-    if (texel.a < CLEAR_ALPHA) {
-        discard;
-    }
-    if (is_hazy() && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR) {
-        discard;
-    }
+    bool is_dropped = texel.a < CLEAR_ALPHA || (is_hazy() && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR);
 #else
     float covered = clamp((texel.a - CLEAR_ALPHA) / max(fwidth(texel.a), 1e-4) + 0.5, 0.0, 1.0);
     if (is_hazy()) {
         covered *= 1.0 - HAZE_CLEAR;
     }
     int kept = int(round(covered * float(SCENE_SAMPLES)));
-    if (kept == 0) {
-        discard;
-    }
+    bool is_dropped = kept == 0;
     gl_SampleMask[0] = gl_SampleMaskIn[0] & ((1 << kept) - 1);
 #endif
     float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(layer_here())), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
@@ -572,8 +565,9 @@ void draw_solid() {
         surface = cut_color(surface);
     }
     vec3 falling = light;
+    Slopes slopes = slopes_here();
     if (is_submerged()) {
-        falling *= wavering();
+        falling *= wavering(slopes);
     }
     vec3 arriving = mix(falling, vec3(1.0), glow_here());
     vec3 leaving = drawn_in_dark(surface * arriving, arriving);
@@ -586,6 +580,9 @@ void draw_solid() {
         } else {
             through.rgb = absorption_of(water).rgb * crossed;
         }
+    }
+    if (is_dropped) {
+        discard;
     }
     vec3 lit = seen_color(leaving);
     if (lens_count > 0u) {

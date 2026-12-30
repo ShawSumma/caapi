@@ -1,9 +1,9 @@
 module plugins.blocks.lots;
 
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : SitePart, Span, Spot;
-import contract.tags : RoomTag, tagNamed;
+import base.flags : Flags;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag, roomTag;
 import plugins.blocks.blocks : District, FRONT, Materials, Root, Streets, Zoning, isOnRiver, probeOwner, probeRootVertex;
 import plugins.blocks.parks : districtBeside, isParkland, streetTree;
 import plugins.blocks.river : UNDER_DECK;
@@ -540,13 +540,34 @@ void planTile(Planning planning)(ref const Turtle[FACE_CORNERS] corners, ref con
     }
 }
 
-enum uint HOUSE_AREA = tagNamed("blocks:house-area");
-enum uint APARTMENTS_AREA = tagNamed("blocks:apartments-area");
-enum uint SHOP_AREA = tagNamed("blocks:shop-area");
-enum uint OFFICES_AREA = tagNamed("blocks:offices-area");
-enum uint HALL_AREA = tagNamed("blocks:hall-area");
-enum uint WAREHOUSE_AREA = tagNamed("blocks:warehouse-area");
-enum uint PARK_AREA = tagNamed("blocks:park-area");
+struct House {
+}
+
+struct Apartments {
+}
+
+struct ShopRoom {
+}
+
+struct Offices {
+}
+
+struct CityHall {
+}
+
+struct Warehouse {
+}
+
+struct CityPark {
+}
+
+enum RoomTag HOUSE_AREA = roomTag!House;
+enum RoomTag APARTMENTS_AREA = roomTag!Apartments;
+enum RoomTag SHOP_AREA = roomTag!ShopRoom;
+enum RoomTag OFFICES_AREA = roomTag!Offices;
+enum RoomTag HALL_AREA = roomTag!CityHall;
+enum RoomTag WAREHOUSE_AREA = roomTag!Warehouse;
+enum RoomTag PARK_AREA = roomTag!CityPark;
 enum int PARK_LOWEST = -6;
 
 struct HeldPiece {
@@ -637,13 +658,13 @@ RoomTag useOf(ref const HeldLot lot, float z) {
     final switch (lot.form) {
         case Form.brownstone:
         case Form.rowhouse:
-            return RoomTag.of(HOUSE_AREA);
+            return HOUSE_AREA;
         case Form.civic:
-            return RoomTag.of(HALL_AREA);
+            return HALL_AREA;
         case Form.glass:
-            return RoomTag.of(OFFICES_AREA);
+            return OFFICES_AREA;
         case Form.warehouse:
-            return RoomTag.of(WAREHOUSE_AREA);
+            return WAREHOUSE_AREA;
         case Form.deco:
             return shopUnder(z, lot.story, OFFICES_AREA);
         case Form.modern:
@@ -652,11 +673,11 @@ RoomTag useOf(ref const HeldLot lot, float z) {
     }
 }
 
-RoomTag shopUnder(float z, int story, uint above) {
+RoomTag shopUnder(float z, int story, RoomTag above) {
     if (z < story) {
-        return RoomTag.of(SHOP_AREA);
+        return SHOP_AREA;
     } else {
-        return RoomTag.of(above);
+        return above;
     }
 }
 
@@ -669,7 +690,7 @@ RoomTag buildingRoomAt(ref const HeldLot lot, Turtle quarter, Spot spot) {
     if (index < lot.count) {
         return useOf(lot, at.z);
     } else if (lot.holding == Holding.parkland && at.z >= PARK_LOWEST) {
-        return RoomTag.of(PARK_AREA);
+        return PARK_AREA;
     } else {
         return RoomTag.init;
     }

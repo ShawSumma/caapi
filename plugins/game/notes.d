@@ -2,11 +2,11 @@ module plugins.game.notes;
 
 import base.stdio : printed;
 import base.units : Time;
-import contract.material : Material;
+import common.material : Material;
 import plugins.crafting.items : Item;
 import plugins.game.game : Game;
 import plugins.game.hud : LINE_CAPACITY;
-import plugins.game.names : NAME_CAPACITY, displayName, itemName, materialName, toolName, withArticle;
+import plugins.game.names : itemName, materialName, toolName, withArticle;
 
 enum size_t NOTE_CAPACITY = 128;
 
@@ -54,21 +54,18 @@ struct Note {
 }
 
 const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) {
-    char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
-    const(char)[] name = game.materialName(note.material, storage[]);
-    const(char)[] item = game.itemName(note.item, itemStorage[]);
+    const(char)[] name = game.materialName(note.material);
+    const(char)[] item = game.itemName(note.item);
     int length = cast(int) name.length;
     int itemLength = cast(int) item.length;
     int labelLength = cast(int) note.label.length;
-    char[NAME_CAPACITY] familyStorage;
     char[LINE_CAPACITY] articled;
     final switch (note.kind) {
         case NoteKind.revealed:
-            const(char)[] appearing = displayName(game.loaded.materials.families.ptr[note.family].name, familyStorage[]);
+            const(char)[] appearing = game.loaded.materials.families.ptr[note.family].title;
             return printed(buffer, "You can now see %.*s blocks.", cast(int) appearing.length, appearing.ptr);
         case NoteKind.faded:
-            const(char)[] fading = displayName(game.loaded.materials.families.ptr[note.family].name, familyStorage[]);
+            const(char)[] fading = game.loaded.materials.families.ptr[note.family].title;
             return printed(buffer, "You can no longer see %.*s blocks.", cast(int) fading.length, fading.ptr);
         case NoteKind.inventoryFull:
             return printed(buffer, "Your inventory is full. Lost: %.0f %.*s.", cast(double) note.amount, itemLength, item.ptr);
@@ -78,10 +75,9 @@ const(char)[] describe(ref const Game game, ref const Note note, char[] buffer) 
             const(char)[] upgrade = withArticle(note.label, articled[]);
             return printed(buffer, "You now have %.*s.", cast(int) upgrade.length, upgrade.ptr);
         case NoteKind.missingIngredients:
-            const(char)[] missing = displayName(note.label, familyStorage[]);
-            return printed(buffer, "Missing: %.0f %.*s.", cast(double) note.amount, cast(int) missing.length, missing.ptr);
+            return printed(buffer, "Missing: %.0f %.*s.", cast(double) note.amount, labelLength, note.label.ptr);
         case NoteKind.needsTier:
-            const(char)[] tool = game.toolName(note.item, itemStorage[]);
+            const(char)[] tool = game.toolName(note.item, articled[]);
             return printed(buffer, "To break %.*s you need %.*s or better.", length, name.ptr, cast(int) tool.length, tool.ptr);
         case NoteKind.upgradeQueued:
             const(char)[] repeated = withArticle(note.label, articled[]);

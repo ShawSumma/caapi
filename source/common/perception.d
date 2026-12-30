@@ -2,18 +2,12 @@ module common.perception;
 
 import core.stdc.math : cosf, expf, fabsf, log2f, powf;
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Blocks, Length, Ratio, Time;
 import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum, SpectrumMap, directionOf, dotOf, spectrumOf;
-import common.content.declarations : declare;
-import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
-import common.material : MATERIAL_KIND, MOST_FAMILIES, MaterialSet, Materials, familyNamed, has, including, joined, materialCount, materialOfNode, within, without;
+import common.material : MOST_FAMILIES, Material, MaterialSet, Materials, has, including, joined, within, without;
 import common.settings : CharacterConfig;
-import contract.binding : kebabOf;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
@@ -354,19 +348,17 @@ struct Sense {
 
 enum uint MOST_SENSES = CHANNEL_COUNT + MOST_FAMILIES;
 
-string[CHANNEL_COUNT] channelNames() {
-    string[CHANNEL_COUNT] names;
-    static foreach (index, member; __traits(allMembers, Channel)) {
-        names[index] = "engine:" ~ kebabOf!member;
-    }
-    return names;
-}
-
-immutable string[CHANNEL_COUNT] CHANNEL_NAMES = channelNames();
-
 struct Perception {
     Ratio[CHANNEL_COUNT] level;
     Ratio[MOST_FAMILIES] reveal;
+
+    Perception with_(Channel channel, float wanted) const {
+        return leveled(this, Sense.of(channel), Ratio(wanted));
+    }
+
+    Perception revealing(uint family) const {
+        return leveled(this, Sense.ofFamily(family), Ratio(1));
+    }
 }
 
 struct Warp {
@@ -520,35 +512,26 @@ struct Reveal {
     }
 }
 
-struct NamedPreset {
-    const(char)[] name;
-    Perception perception;
-}
-
-enum string PLAIN_PRESET = "plain";
-enum string PRESET_KIND = "perception-preset";
-enum string PERCEPTION_SOURCE = "common/perception.d";
-enum string PERCEPTION_DECLARATIONS = `
-kind perception-preset {
-    sets: many -> channel | hidden-family {
-        level: number
-    }
-}
-
-extend material {
-    lens: optional -> perception-preset
-}
-`;
-
 struct Lens {
     SpectrumMap map;
     MaterialSet reveals;
 }
 
 struct Lenses {
-    Array!NamedPreset presets;
     Array!Lens lenses;
     MaterialSet materials;
+
+    void add(Material material, ref const Perception seen, ref const Materials all) {
+        if (lenses.length <= material.id) {
+            lenses.resize(material.id + 1);
+        }
+        lenses.ptr[material.id] = lensOf(seen, all);
+        materials = materials.including(material);
+    }
+
+    void release() {
+        lenses.release();
+    }
 }
 
 Lens lensOf(ref const Perception perception, ref const Materials materials) {
@@ -564,92 +547,8 @@ Lens lensOf(ref const Perception perception, ref const Materials materials) {
     return made;
 }
 
-void buildLenses(ref ContentGraph graph, ref const Materials materials, ref Lenses made) {
-    made.lenses.clear();
-    made.lenses.resize(materials.materialCount());
-    made.materials = MaterialSet.init;
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            foreach (edge; graph.edgesFrom(node)) {
-                if (graph.isEdgeKind(edge, "lens")) {
-                    MaybeIndex!uint preset = made.presetNamed(graph.nameOf(graph.edges.ptr[edge].to));
-                    Material material = materialOfNode(graph, node);
-                    made.lenses.ptr[material.id] = lensOf(made.presets.ptr[preset.value].perception, materials);
-                    made.materials = made.materials.including(material);
-                }
-            }
-        }
-    }
-}
-
 bool isLens(ref const Lenses lenses, Material material) {
     return lenses.materials.has(material);
-}
-
-void declarePerception(ref ContentGraph graph) {
-    declare(graph, PERCEPTION_DECLARATIONS, PERCEPTION_SOURCE);
-}
-
-Maybe!Sense senseNamed(const(char)[] name, ref const Materials materials) {
-    uint index = 0;
-    while (index < CHANNEL_COUNT && CHANNEL_NAMES[index] != name) {
-        index += 1;
-    }
-    MaybeIndex!uint family = materials.familyNamed(name);
-    if (index < CHANNEL_COUNT) {
-        return Maybe!Sense.of(Sense.of(cast(Channel) index));
-    } else if (family.exists) {
-        return Maybe!Sense.of(Sense.ofFamily(family.value));
-    } else {
-        return Maybe!Sense.init;
-    }
-}
-
-const(char)[] nameOf(Sense sense, ref const Materials materials) {
-    final switch (sense.kind) {
-        case SenseKind.channel:
-            return CHANNEL_NAMES[sense.index];
-        case SenseKind.family:
-            return materials.families.ptr[sense.index].name;
-    }
-}
-
-void reportUnread(ref ContentGraph graph, uint owner, const(char)[] sense) {
-    char[PROBLEM_CAPACITY] buffer;
-    graph.report(owner, printed(buffer[], "names an unknown sense, '%.*s'", cast(int) sense.length, sense.ptr));
-}
-
-void buildPerception(ref ContentGraph graph, ref const Materials materials, ref Lenses lenses) {
-    lenses.presets.clear();
-    lenses.presets.append(NamedPreset(PLAIN_PRESET, Perception.init));
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, PRESET_KIND)) {
-            Perception made;
-            foreach (edge; graph.edgesFrom(node)) {
-                Maybe!Sense sense = senseNamed(graph.nameOf(graph.edges.ptr[edge].to), materials);
-                if (!sense.exists) {
-                    reportUnread(graph, graph.edges.ptr[edge].owner, graph.nameOf(graph.edges.ptr[edge].to));
-                } else {
-                    made = made.leveled(sense.value, Ratio(graph.number(ContentRef(edge, Holder.edge), "level")));
-                }
-            }
-            lenses.presets.append(NamedPreset(graph.nameOf(node), made));
-        }
-    }
-    buildLenses(graph, materials, lenses);
-}
-
-MaybeIndex!uint presetNamed(ref const Lenses lenses, const(char)[] name) {
-    const(NamedPreset)[] presets = lenses.presets.slice();
-    uint index = 0;
-    while (index < presets.length && presets[index].name != name) {
-        index += 1;
-    }
-    if (index < presets.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
 }
 
 Ratio levelOf(ref const Perception perception, Sense sense) {

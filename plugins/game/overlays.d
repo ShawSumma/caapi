@@ -9,14 +9,13 @@ import base.units : Time;
 import base.vector3 : dot, magnitude;
 import client.drawing : ScreenPoint;
 import common.character.controller : MovementMode;
-import common.material : has;
+import common.material : Material, has;
 import common.perception : CHANNEL_COUNT, DIALS, MOST_SENSES;
-import contract.material : Material;
 import plugins.crafting.crafting : Station;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory;
 import plugins.crafting.items : Item, ItemKind;
 import plugins.game.air : airAround, isUnlit;
-import plugins.game.areas : AREA_TOAST, Finding, Toast, hasUnseen, pathText;
+import plugins.game.areas : AREA_TOAST, Finding, Toast, areaLedTo, areaTitle, hasUnseen, pathText;
 import plugins.game.beacons : BeaconSighting, sightingOf;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.cheats : MODE_TITLES;
@@ -30,7 +29,7 @@ import plugins.game.input : CAP_CAPACITY, Controls, keyCap;
 import plugins.game.journal : hasJournalNews;
 import plugins.game.marks : MARK_REACH, route;
 import plugins.game.mining : requiredTierOf, toolFor;
-import plugins.game.names : NAME_CAPACITY, displayName, materialName, stationName, toolName, withArticle;
+import plugins.game.names : NAME_CAPACITY, materialName, stationName, toolName, withArticle;
 import plugins.game.notes : Note, describe;
 import plugins.game.senses : isSeeing;
 import plugins.game.signals : isSignalBlock, signalText;
@@ -53,15 +52,14 @@ enum uint COLD_BANDS = 24;
 
 const(char)[] craftWait(ref const Game game, ref const Crafting crafting, const(char)[] name, char[] buffer) {
     Station station = game.craftStationOf(crafting);
-    char[NAME_CAPACITY] place;
     char[NAME_CAPACITY] named;
-    const(char)[] where = withArticle(game.stationName(station, place[]), named[]);
+    const(char)[] where = withArticle(game.stationName(station), named[]);
     if (!game.isStationReady(station)) {
         return printed(buffer, "Go to %.*s to make %.*s", cast(int) where.length, where.ptr, cast(int) name.length, name.ptr);
     } else if (isUnlit(game, station)) {
         return printed(buffer, "%.*s: the air here cannot feed the fire of %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
     } else if (!game.isPlaceReady(crafting)) {
-        const(char)[] within = withArticle(displayName(game.crafting.recipes.ptr[crafting.index].withinLabel, place[]), named[]);
+        const(char)[] within = withArticle(game.crafting.recipes.ptr[crafting.index].withinLabel, named[]);
         return printed(buffer, "Stand inside %.*s to make %.*s", cast(int) within.length, within.ptr, cast(int) name.length, name.ptr);
     } else {
         return printed(buffer, "%.*s: waiting for its ingredients", cast(int) name.length, name.ptr);
@@ -111,8 +109,7 @@ uint effectsOf(ref const Game game, Effect[] effects) {
 
 const(char)[] effectLabel(ref const Game game, ref const Effect effect, char[] buffer) {
     if (effect.family.exists) {
-        char[NAME_CAPACITY] storage;
-        const(char)[] sensed = displayName(game.loaded.materials.families.ptr[effect.family.value].name, storage[]);
+        const(char)[] sensed = game.loaded.materials.families.ptr[effect.family.value].title;
         return printed(buffer, "%.*s %.*s", cast(int) sensed.length, sensed.ptr, cast(int) effect.label.length, effect.label.ptr);
     } else {
         return effect.label;
@@ -202,14 +199,12 @@ void buildMode(ref Hud hud, ref const Game game) {
             string mode = MODE_TITLES[game.mode];
             length = printed(buffer[], "%.*s", cast(int) mode.length, mode.ptr).length;
         }
-        foreach (index, ref preset; game.loaded.lenses.presets.slice()) {
+        foreach (index, ref way; game.tables.waysOfSeeing.slice()) {
             if (index > 0 && game.isSeeing(cast(uint) index)) {
-                char[NAME_CAPACITY] named;
-                const(char)[] name = displayName(preset.name, named[]);
                 if (length > 0) {
                     length += printed(buffer[length .. $], ", ").length;
                 }
-                length += printed(buffer[length .. $], "%.*s", cast(int) name.length, name.ptr).length;
+                length += printed(buffer[length .. $], "%.*s", cast(int) way.title.length, way.title.ptr).length;
             }
         }
         if (length > 0) {
@@ -250,11 +245,10 @@ void buildRecording(ref Hud hud, ref const Game game, ref const Controls control
 }
 
 void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) {
-    char[NAME_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
     char[2 * LINE_CAPACITY] titled;
     char[FINISHED_CAPACITY] finished;
-    const(char)[] name = game.materialName(game.aim.material, storage[]);
+    const(char)[] name = game.materialName(game.aim.material);
     if (game.aim.spot.exists) {
         name = finishedName(game.loaded.materials, name, finishAt(game, game.aim.spot.value, game.aim.material), finished[]);
     }
@@ -475,6 +469,14 @@ float buildHotbar(ref Hud hud, ref const Game game) {
     return band;
 }
 
+const(char)[] routeTitle(ref const Game game, char[] buffer) {
+    if (game.leading.exists) {
+        return markTitle(game, game.leading.value, buffer);
+    } else {
+        return game.tables.areaKinds.slice().areaTitle(areaLedTo(game).value);
+    }
+}
+
 void buildCompass(ref Hud hud, ref const Game game, float band) {
     float radius = COMPASS_SHARE * hud.height;
     float hotbarRight = (hud.width + hud.hotbarWidth()) / 2;
@@ -497,7 +499,7 @@ void buildCompass(ref Hud hud, ref const Game game, float band) {
         char[LINE_CAPACITY] buffer;
         float rise = riseOf(game, route.value);
         char[NAME_CAPACITY] named;
-        const(char)[] title = markTitle(game, game.leading.value, named[]);
+        const(char)[] title = routeTitle(game, named[]);
         const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, %.0f %s", cast(int) title.length, title.ptr, game.inBlocks(route.value.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down"));
         float wide = hud.textWidth(label) + 2 * hud.padding();
         ScreenPoint at = hud.place(Anchor.bottomRight, wide, hud.atlas.lineHeight);

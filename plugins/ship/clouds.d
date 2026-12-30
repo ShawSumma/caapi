@@ -1,8 +1,8 @@
 module plugins.ship.clouds;
 
 import core.stdc.math : floor;
-import contract.material : Material;
-import contract.site : Limb, SitePart;
+import common.material : Material;
+import common.worldgen.site : Limb, SitePart;
 import plugins.turtle.patch : Aimed, Crossing, Lifter, Patch, aimedAt, eachContour, patchOf;
 import plugins.turtle.turtle : FACE_CORNERS, Turtle, between, cornersOf, mixed, quarterHash, roll, strongestNear;
 

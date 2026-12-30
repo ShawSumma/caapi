@@ -1,19 +1,30 @@
 module plugins.arbor.arbor;
 
 import core.stdc.math : atanh, cosh, floor, sinh, sqrt;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : bound;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Risen, Traced, typedTile;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Site, Span, Spot;
-import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
-import contract.trees : GreatTree, bough;
-import plugins.tree.tree : Bough, Growth, MOST_TRACED, Painter, Plan, Reach, Trunk, growthOf, isGrownAt, planned, segment, siteDistance, treeOf;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.greattree : GreatTree, bough;
+import common.worldgen.grounds : GroundKind, HorosphereForm, Risen, Traced, typedTile;
+import common.worldgen.site : Site, Span, Spot;
+import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
+import common.worldgen.world : Entered;
+import plugins.grounds.tags : GREAT_TREE_AREA, TREETOP_AREA;
+import plugins.tree.tree : Bough, Growth, MOST_TRACED, Painter, Plan, Reach, Trunk, growthOf, isGrownAt, planned, segment, siteDistance;
 import plugins.turtle.lorentz : minkowski;
 import plugins.turtle.turtle : Drawing, Offset, QUARTER_TURN, Recent, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, at, boxOf, floorMod, higherOf, lawn, mixed, onWedge, recentIn, ringRows, roll, signedKleinOf, treadSpan, wedgeRows;
 
+struct ClimbedTree {
+}
+
+struct TreeDeck {
+}
+
+struct TreeStairs {
+}
+
+enum KindTag ARBOR = kindTag!ClimbedTree;
+enum RoomTag DECK_AREA = roomTag!TreeDeck;
+enum RoomTag STAIR_AREA = roomTag!TreeStairs;
 enum double TREAD_INTO_TRUNK = 1;
 enum double ROOM_OFF_TRUNK = 1.5;
 enum double TREAD_OUT = 8.5;
@@ -28,8 +39,6 @@ enum int LANTERN_HEIGHT = 2;
 enum int BENCH_TREAD = LANTERN_EVERY / 2;
 enum uint TREE_EDGES = 2;
 enum double ROOT_SHARE = 0.1;
-enum string ARBOR_KIND = "arbor:tree";
-enum KindTag ARBOR_TAG = kindNamed(ARBOR_KIND);
 immutable Spot SPAWN = Spot(6, 0, 0);
 
 struct Materials {
@@ -48,12 +57,6 @@ struct Materials {
 struct Arbor {
     Materials materials;
     GreatTree tree;
-}
-
-void resolve(const(Content)* content, void* state) {
-    Arbor* arbor = &stateOf!Arbor(state);
-    arbor.tree = treeOf(content);
-    arbor.materials = content.bound!Materials("arbor:materials");
 }
 
 const(Arbor)* arborIn(const(void)* data) {
@@ -317,10 +320,6 @@ double clearedFor(ref const GreatTree tree) {
     return DECK_OUT + tree.leafReach();
 }
 
-enum uint GREAT_TREE_AREA = tagNamed("grounds:great-tree-area");
-enum uint CROWN_AREA = tagNamed("grounds:tree-crown-area");
-enum uint DECK_AREA = tagNamed("arbor:deck-area");
-enum uint STAIR_AREA = tagNamed("arbor:stair-area");
 enum int DECK_HEADROOM = HUT_WALLS + 1;
 enum double ON_LIMB_CELLS = 2.5;
 enum uint KEPT_PLANS = 4;
@@ -462,16 +461,16 @@ RoomTag builtRoomAt(Growth growth, int segment, int cells, Trunk trunk, Spot at)
     if (trunk != Trunk.climbed || !isClimbedAt(growth, segment, cells) || across < growth.shape.girth - TREAD_INTO_TRUNK) {
         return RoomTag.init;
     } else if (isDeckAt(growth, segment, cells) && across < DECK_OUT && !(at.z < 1) && at.z < 1 + DECK_HEADROOM) {
-        return RoomTag.of(DECK_AREA);
+        return DECK_AREA;
     } else if (across < TREAD_OUT && segment * cells + at.z > growth.ground && isLeadingToDeck(growth, segment, cells)) {
-        return RoomTag.of(STAIR_AREA);
+        return STAIR_AREA;
     } else {
         return RoomTag.init;
     }
 }
 
 RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
-    const(Arbor)* arbor = &stateOf!Arbor(state);
+    const(Arbor)* arbor = &dataOf!Arbor(state);
     KeptPlans* kept = cast(KeptPlans*) memo;
     Traced here = api.retrace(api, site);
     Turtle tower = Turtle(api, here.site);
@@ -493,18 +492,14 @@ RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at, const
             case Among.none:
                 break;
             case Among.limb:
-                found = RoomTag.of(GREAT_TREE_AREA);
+                found = GREAT_TREE_AREA;
                 break;
             case Among.crown:
-                found = RoomTag.of(CROWN_AREA);
+                found = TREETOP_AREA;
                 break;
         }
     }
     return found;
-}
-
-const(Arbor)* enteredArbor(const(void)* data) {
-    return cast(const(Arbor)*) dataOf!Entered(data).state;
 }
 
 void route(Turtle tower) {
@@ -516,11 +511,11 @@ void route(Turtle tower) {
     }
 }
 
-void world(const(Declare)* declare, Site at, const(void)* data) {
-    const(Arbor)* arbor = enteredArbor(data);
-    GroundKind kind = {tag: ARBOR_TAG, form: HorosphereForm.upright, tile: &tile, data: &arbor, size: arbor.sizeof};
+void world(const(Declare)* declare, Site at, const(Entered)* entered) {
+    const(Arbor)* arbor = cast(const(Arbor)*) entered.state;
+    GroundKind kind = {tag: ARBOR, form: HorosphereForm.upright, tile: &tile, data: &arbor, size: arbor.sizeof};
     declare.horosphere(declare, &kind);
-    declare.openHorosphere(declare, at, ARBOR_TAG, TREE_EDGES);
+    declare.openHorosphere(declare, at, ARBOR, TREE_EDGES);
     declare.tile(declare, &typedTile!(lawn, Material), &arbor.materials.lawn, Material.sizeof);
     Turtle tower = Turtle(&declare.api, declare.columnSite(declare, at));
     route(tower);

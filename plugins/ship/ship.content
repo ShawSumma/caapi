@@ -4,7 +4,7 @@ area ochre-area { title: "Ochre", listed -> game:ship-places, ground: ship:ochre
 area monu-area { title: "Monu", listed -> game:ship-places, ground: ship:monu }
 area toxic-area { title: "Toxic moon", listed -> game:ship-places, ground: ship:toxic }
 area ship-area { title: "Ship", listed -> game:ship-places }
-area cabin-area { title: "Ship cabin", within -> ship-area }
+area cabin-area { title: "Ship module", within -> ship-area }
 area hinge-area { title: "Ship hinge", within -> ship-area }
 area cable-area { title: "Ship cable", within -> ship-area }
 area trunk-area { title: "Ship trunk", within -> ship-area }
@@ -12,7 +12,7 @@ area trunk-area { title: "Ship trunk", within -> ship-area }
 material hull { color: #606870, grain: 0.03, unbreakable }
 
 template landfall {
-    notice: "This is one of the moons under the Ship. Ochre hangs under a cabin with low gravity and Monu under one with high gravity. Walk on both to earn a glider. It carries you to what you zoom in on, and each glide uses 1 lens. You can make more of them from a kick-frame and 3 carpet."
+    notice: "This is one of the moons under the Ship. Ochre hangs under a module with low gravity and Monu under one with high gravity. Walk on both to earn a glider. It carries you to what you zoom in on, and each glide uses 1 lens. You can make more of them from a kick-frame and 3 carpet."
     noticed: landing
     earns -> game:glider
 }
@@ -537,7 +537,32 @@ material car-rail { title: "guide rail", color: #9aa0a8, see-through, passable, 
 material car { title: "car", color: #d6a11e, unbreakable, car-speed: 12, rides -> car-rail, about: "Stand on it and hold use. It moves along its rail, the way you look." }
 material launch-car { title: "launch car", color: #c23a2a, unbreakable, car-speed: 60, rides -> car-rail, about: "Stand on it, look along the rail and hold use. At the end of the rail you fly on at the speed of the car." }
 
-template spin-dial { title: "spin control", color: #2a3240, unbreakable, about: "Changes how fast the cabin spins. The faster it spins, the heavier you are." }
+template way-sign { title: "little sign", color: #d6c48c, ink: #2c1c10, glows, break-seconds: 0.3, see-through, passable, hung, writable, unsignaled -> game:little-sign, about: "Shows the way through the Ship. Use it to write something else on it." }
+
+material sign-ochre like way-sign { lettering: "Down to Ochre" }
+material sign-toxic like way-sign { lettering: "Down to toxic moon" }
+material sign-monu like way-sign { lettering: "Down to Monu" }
+material sign-ground like way-sign { lettering: "Down to the ground" }
+material sign-hinge like way-sign { lettering: "Up to a hinge" }
+material sign-ship like way-sign { lettering: "Up to the Ship" }
+material sign-meeting like way-sign { lettering: "Common rooms" }
+material sign-housing like way-sign { lettering: "Homes" }
+material sign-working like way-sign { lettering: "Workshops" }
+material sign-storing like way-sign { lettering: "Stores" }
+
+material moon-altar {
+    title: "altar"
+    color: #c9b7d8
+    grain: 0.05
+    break-seconds: 8
+    mining-tier: 4
+    about: "Use a votive on it to travel to one of your marks or to the start. Needs an iron pickaxe to mine. It works wherever you place it."
+    fills -> game:altar-role
+}
+
+material moon-offering { title: "chest", color: #8c6236, grain: 0.1, container, draws: 1, finds -> { item -> game:votive }, unsignaled -> game:chest }
+
+template spin-dial { title: "spin control", color: #2a3240, unbreakable, about: "Changes how fast this module of the Ship spins. The faster it spins, the heavier you are." }
 
 material spin-control like spin-dial { turn-seconds: 43 }
 material spin-control-slow like spin-dial { turn-seconds: 45 }
@@ -588,6 +613,12 @@ ship-materials materials {
     car -> car
     launch-car -> launch-car
     spin-controls -> [spin-control spin-control-slow]
+    down-signs -> [sign-ochre sign-toxic sign-monu sign-ground]
+    hinge-sign -> sign-hinge
+    ship-sign -> sign-ship
+    deck-signs -> [sign-meeting sign-housing sign-working sign-storing]
+    moon-altar -> moon-altar
+    moon-offering -> moon-offering
     haze -> haze
     temple-stone -> base:marble
     temple-flame -> base:sunlight

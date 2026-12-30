@@ -1,16 +1,15 @@
 module plugins.blocks.blocks;
 
-import contract.api : Api, dataOf;
-import contract.binding : List, bound, settingsOf;
-import contract.content : Content;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Site, SitePart, Span;
-import contract.trees : GreatTree;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.greattree : GreatTree;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Site, SitePart, Span;
+import common.worldgen.tags : KindTag;
 import plugins.buildings.building : BuildingMaterials = Materials, Traits;
-import plugins.buildings.types : buildingsOf;
 import plugins.connector.connector : Connection;
-import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
+import plugins.connector.settings : ConnectorMaterials = Materials;
 import plugins.turtle.turtle : CORNER_WAYS, Turtle, boxOf, higherOf, mixed, ownerAround, roll, strongestNear;
 
 enum ulong DISTRICT_SALT = 0x7B1D0F29;
@@ -34,12 +33,12 @@ enum Streets : ubyte {
 
 struct District {
     Streets streets;
-    double streetTrees;
-    double ports;
-    uint parkPercent;
-    uint plazaPercent;
-    uint parkingPercent;
-    int mostStories;
+    double streetTrees = 0.5;
+    double ports = 0;
+    uint parkPercent = 6;
+    uint plazaPercent = 5;
+    uint parkingPercent = 3;
+    int mostStories = 1;
     List!(Traits, MOST_TYPES) types;
 }
 
@@ -49,19 +48,19 @@ struct Zoning {
 }
 
 struct Tuning {
-    uint fountainPercent;
-    double riverOdds;
-    double lampOdds;
-    double lineOdds;
-    double arcadeOdds;
-    double plantOdds;
-    double stationOdds;
-    double abandonedOdds;
-    double nicheOdds;
-    double floodOdds;
-    double serviceDoorOdds;
-    double serviceWayOdds;
-    double breachOdds;
+    uint fountainPercent = 60;
+    double riverOdds = 0.05;
+    double lampOdds = 0.5;
+    double lineOdds = 0.12;
+    double arcadeOdds = 0.15;
+    double plantOdds = 0.15;
+    double stationOdds = 0.45;
+    double abandonedOdds = 0.15;
+    double nicheOdds = 0.3;
+    double floodOdds = 0.04;
+    double serviceDoorOdds = 0.35;
+    double serviceWayOdds = 0.6;
+    double breachOdds = 0.12;
 }
 
 const(District)* districtAt(Turtle face, ref const Zoning zoning) {
@@ -150,20 +149,12 @@ struct Blocks {
     ConnectorMaterials connector;
 }
 
-void resolveBlocks(const(Content)* content, ref Blocks blocks) {
-    blocks.buildings = buildingsOf(content);
-    blocks.connector = connectorOf(content);
-    blocks.materials = content.bound!Materials("blocks:materials");
-    blocks.zoning = content.bound!Zoning("blocks:zoning");
-    blocks.tuning = content.settingsOf!Tuning("blocks");
-}
-
 struct Root {
     ulong vertex;
     ulong face;
     Risen risen;
     Connection connection;
-    uint tag;
+    KindTag tag;
     const(Blocks)* blocks;
 
     bool isRisen() const {
@@ -219,13 +210,13 @@ Span inward(Turtle tower, int from, int to) {
 }
 
 Root rootAt(Turtle site, const(Blocks)* blocks) {
-    return Root(site.probeHash(SitePart.vertex), site.probeHash(SitePart.face), Risen.init, Connection.rolled(&blocks.connector), 0, blocks);
+    return Root(site.probeHash(SitePart.vertex), site.probeHash(SitePart.face), Risen.init, Connection.rolled(&blocks.connector), KindTag.init, blocks);
 }
 
-Root risenRootAt(Turtle foot, ref const Risen risen, uint tag, Connection how, const(Blocks)* blocks) {
+Root risenRootAt(Turtle foot, ref const Risen risen, KindTag tag, Connection how, const(Blocks)* blocks) {
     return Root(foot.probeHash(SitePart.vertex), foot.probeHash(SitePart.face), risen, how, tag, blocks);
 }
 
 Root rootless(Connection how, const(Blocks)* blocks) {
-    return Root(0, 0, Risen.init, how, 0, blocks);
+    return Root(0, 0, Risen.init, how, KindTag.init, blocks);
 }

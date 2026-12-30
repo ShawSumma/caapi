@@ -1,10 +1,10 @@
 module plugins.backrooms.rooms;
 
 import core.stdc.stdlib : free, realloc;
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : Box, Span, Spot;
-import contract.tags : MaybeIndex;
+import base.flags : Flags;
+import base.maybe : MaybeIndex;
+import common.material : Material;
+import common.worldgen.site : Box, Span, Spot;
 import plugins.backrooms.levels : Biome, Hall, Level, MOST_LEVELS, Rooms, Tuning, Vents;
 import plugins.carve.carve : Choice;
 import plugins.connector.settings : Routing;
@@ -44,7 +44,7 @@ enum size_t MOST_ROOMS = 64;
 enum size_t MOST_STOPS = 32;
 enum size_t LEAST_STROKES = 64;
 
-alias MaybeLayer = MaybeIndex!Level;
+alias MaybeLayer = MaybeIndex!uint;
 
 enum Axis : ubyte {
     x,
@@ -893,7 +893,7 @@ void maze(ref Frame f, ref const Doors[4] lines) {
             if (lit) {
                 light(f, f.biome.light, x.low, y.low);
             }
-            if (carved.exits[mazeKey(i, j)] == 1) {
+            if (carved.exits[mazeKey(i, j)] == 1 && !isShaft(f, x.low, y.low)) {
                 bool nowhere = rollChance(f, f.biome.nowhere);
                 if (nowhere) {
                     foreach (step; 1 .. NOWHERE_STEPS + 1) {

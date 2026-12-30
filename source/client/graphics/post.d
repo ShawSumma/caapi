@@ -328,6 +328,8 @@ VkRenderPass createCompositePass(VkDevice device, ref const SwapchainState swapc
     subpasses[1].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpasses[1].colorAttachmentCount = 1;
     subpasses[1].pColorAttachments = postColors.ptr;
+    subpasses[1].preserveAttachmentCount = 1;
+    subpasses[1].pPreserveAttachments = &postColors[1].attachment;
     VkSubpassDependency overlay;
     overlay.srcSubpass = 0;
     overlay.dstSubpass = 1;

@@ -1,20 +1,16 @@
 module plugins.tower.tower;
 
-import contract.api : Declare, dataOf;
-import contract.content : Content, stateOf;
-import contract.registry : Entered;
-import contract.site : Site;
+import common.worldgen.api : Declare;
+import common.worldgen.site : Site;
+import common.worldgen.world : Entered;
+import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
-import plugins.turtle.turtle : SKY_LOOK, Turtle;
+import plugins.turtle.turtle : Turtle;
 
 enum int HEIGHT_EDGES = 3;
 
-void resolve(const(Content)* content, void* state) {
-    stateOf!(box.Palettes)(state) = box.palettesOf(content);
-}
-
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(box.Palettes)* palettes = cast(const(box.Palettes)*) dataOf!Entered(data).state;
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(box.Palettes)* palettes = cast(const(box.Palettes)*) entered.state;
     Turtle tower = Turtle(&declare.api, site).pitchUp();
     box.Palette palette = box.palette(tower, *palettes);
     int top = box.top(tower, HEIGHT_EDGES);
@@ -22,6 +18,6 @@ void world(const(Declare)* declare, Site site, const(void)* data) {
     box.buttresses(tower, top, palette);
     box.door(tower);
     box.stairRoute(tower, 0, top);
-    declare.worldLook(declare, SKY_LOOK);
+    declare.worldLook(declare, skyLook());
     tower.entrance(-box.HALF_WIDTH, 0, 1);
 }

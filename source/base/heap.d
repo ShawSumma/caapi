@@ -3,30 +3,38 @@ module base.heap;
 import core.atomic : atomicExchange, cas;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.parallel : waitWhile, wakeSome;
+import base.threads;
 
-enum uint LOCK_FREE = 0;
-enum uint LOCK_HELD = 1;
-enum uint LOCK_AWAITED = 2;
+enum LockState : uint {
+    free,
+    held,
+    awaited,
+}
 
 struct Lock {
     shared uint state;
 
     void take() {
-        bool free = cas(&state, LOCK_FREE, LOCK_HELD);
-        if (!free) {
-            uint before = atomicExchange(&state, LOCK_AWAITED);
-            while (before != LOCK_FREE) {
-                waitWhile(state, LOCK_AWAITED);
-                before = atomicExchange(&state, LOCK_AWAITED);
+        bool free = cas(&state, cast(uint) LockState.free, cast(uint) LockState.held);
+        static if (THREADED) {
+            if (!free) {
+                uint before = atomicExchange(&state, cast(uint) LockState.awaited);
+                while (before != LockState.free) {
+                    waitWhile(state, LockState.awaited);
+                    before = atomicExchange(&state, cast(uint) LockState.awaited);
+                }
             }
+        } else {
+            assert(free);
         }
     }
 
     void give() {
-        uint before = atomicExchange(&state, LOCK_FREE);
-        if (before == LOCK_AWAITED) {
-            wakeSome(state, 1);
+        uint before = atomicExchange(&state, cast(uint) LockState.free);
+        static if (THREADED) {
+            if (before == LockState.awaited) {
+                wakeSome(state, 1);
+            }
         }
     }
 }

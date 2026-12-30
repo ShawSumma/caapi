@@ -1,29 +1,84 @@
 module plugins.escher.plugin;
 
-import contract.api : Declare, dataOf, entryOf;
-import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
-import contract.grounds : GroundKind, HorosphereForm;
-import contract.registry : Entered, Registry;
-import contract.site : Site, SitePart;
-import plugins.escher.escher : ARRIVAL, CEILING_CELLS, ESCHER_TAG, Escher, LOOK, Root, edge, resolveEscher;
+import base.array : Array;
+import common.material : Material, Materials;
+import common.worldgen.api : Declare;
+import common.worldgen.grounds : GroundKind, HorosphereForm;
+import common.worldgen.site : Site, SitePart;
+import common.worldgen.world : Entered, World;
+import plugins.base.blocks : BaseBlocks, solid;
+import plugins.crafting.items : Item, itemOf;
+import plugins.escher.escher : ARRIVAL, BOX_AREA, CEILING_CELLS, ESCHER, Escher, ROOM_AREA, Root, Stonework, edge, escherLook;
+import plugins.game.areas : AreaId, AreaKind, addArea;
+import plugins.game.facts : Fact, Facts;
+import plugins.game.icons : Icon;
+import plugins.game.plugin : GameContent, PlaceGroups;
+import plugins.game.storage : Find;
 import plugins.turtle.turtle : Turtle, upright;
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
+struct EscherBlocks {
+    Material balconyChest;
+}
+
+EscherBlocks layEscherBlocks(ref Materials materials) {
+    return EscherBlocks(materials.solid("chest", 0x8a8478, 0.08f));
+}
+
+void addEscher(ref Facts known, ref const GameContent game, ref const EscherBlocks blocks, Item plumb) {
+    with (known.of(blocks.balconyChest)) {
+        facts.set(Fact.container);
+        icon = Icon.storage;
+        rests = game.blocks.chest;
+    }
+    known.stocks(blocks.balconyChest, 2,
+        Find(game.wares.lens, 3, 3),
+        Find(itemOf(game.base.steel), 3, 2),
+        Find(plumb, 1, 2),
+        Find(itemOf(game.blocks.spool), 1, 1));
+}
+
+Escher escherFrom(ref const BaseBlocks base, ref const EscherBlocks blocks) {
+    Escher made;
+    made.materials.chest = blocks.balconyChest;
+    made.materials.light = base.lightPanel;
+    made.materials.walk = base.diorite;
+    made.materials.tube = base.glass;
+    made.materials.tread = base.sandstone;
+    made.materials.beam = base.limestone;
+    made.materials.water = base.water;
+    made.materials.soil = base.silt;
+    made.materials.wood = base.birchLog;
+    made.materials.leaves = base.willowLeaves;
+    made.materials.stoneworks.add(Stonework(base.limestone, base.diorite, base.diorite, base.sandstone));
+    made.materials.stoneworks.add(Stonework(base.marble, base.limestone, base.andesite, base.slate));
+    made.materials.stoneworks.add(Stonework(base.plaster, base.dolomite, base.granite, base.andesite));
+    made.materials.stoneworks.add(Stonework(base.andesite, base.plaster, base.limestone, base.marble));
+    made.materials.stoneworks.add(Stonework(base.dolomite, base.andesite, base.diorite, base.granite));
+    return made;
+}
+
+AreaId addEscherAreas(ref Array!AreaKind kinds, ref const PlaceGroups places) {
+    AreaKind escher = {title: "Escher", listed: places.rooms.listed, ground: ESCHER, sight: ESCHER};
+    AreaId whole = addArea(kinds, escher);
+    AreaKind hall = {title: "Escher hall", within: whole.around, room: ROOM_AREA};
+    addArea(kinds, hall);
+    AreaKind hanging = {title: "Hanging hall", within: whole.around, room: BOX_AREA};
+    addArea(kinds, hanging);
+    return whole;
+}
+
+World escherWorld(const(Escher)* escher) {
+    return World("escher", "Escher", &world, escher);
+}
+
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
     Turtle at = Turtle(&declare.api, site);
-    Root root = Root(at.probeHash(SitePart.vertex), cast(const(Escher)*) dataOf!Entered(data).state);
-    GroundKind kind = {tag: ESCHER_TAG, form: HorosphereForm.solid};
+    Root root = Root(at.probeHash(SitePart.vertex), cast(const(Escher)*) entered.state);
+    GroundKind kind = {tag: ESCHER, form: HorosphereForm.solid};
     declare.horosphere(declare, &kind);
-    declare.rooted(declare, ESCHER_TAG);
-    declare.worldLook(declare, LOOK);
+    declare.rooted(declare, ESCHER);
+    declare.worldLook(declare, escherLook());
     declare.tileEdges(declare, &edge, &root, Root.sizeof);
     declare.edgeCeiling(declare, CEILING_CELLS);
     upright(at).entrance(ARRIVAL.x, ARRIVAL.y, ARRIVAL.z);
-}
-
-immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("tilt")];
-immutable Manifest MANIFEST = Manifest("escher", FIRST_VERSION, NEEDS[], null, &resolveEscher, null, import("plugins/escher/settings.conf"), import("plugins/escher/escher.decl"), import("plugins/escher/escher.content"), Escher.sizeof);
-
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.add(registry, "escher", "Escher", &world);
 }

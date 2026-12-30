@@ -8,10 +8,9 @@ import common.position : Position;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
 import plugins.game.beacons : sightingOfPosition;
 import plugins.game.game : Game, System;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.thrown : ThrownMotion, flown;
 
-enum string DROPPED_SECTION = "game:dropped";
 enum Speed DROP_SPEED = Speed(0.6f);
 enum Speed DROP_LIFT = Speed(0.3f);
 enum Time PICKUP_DELAY = Time(1.5f);
@@ -91,7 +90,7 @@ void writeDropped(ref const Game game, ref Writer writer) {
     }
 }
 
-void readDropped(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readDropped(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_DROPPED;
@@ -100,13 +99,12 @@ void readDropped(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         Position at;
         Stack stack;
         whole = reader.take(at) && reader.take(stack);
-        Stack kept = remap.stack(stack);
-        if (whole && !kept.isEmpty) {
-            game.dropped.append(Dropped(at, Vec3!float(0, 0, 0), kept, PICKUP_DELAY, ThrownMotion.resting));
+        if (whole) {
+            game.dropped.append(Dropped(at, Vec3!float(0, 0, 0), stack, PICKUP_DELAY, ThrownMotion.resting));
         }
         taken += 1;
     }
 }
 
 immutable System DROPPED_SYSTEM = {step: &stepDropped};
-immutable Section DROPPED = Section(DROPPED_SECTION, &writeDropped, &readDropped);
+immutable Section DROPPED = Section(&writeDropped, &readDropped);

@@ -1,19 +1,18 @@
 module plugins.lattice.lattice;
 
 import core.stdc.math : sqrt;
-import contract.api : Api, Declare;
-import contract.binding : bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : Below, Risen;
-import contract.material : Material;
-import contract.site : Box, Cover, Rhythm, Site, SitePart, Span;
-import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Box, Cover, Rhythm, Site, SitePart, Span;
+import common.worldgen.tags : RoomTag;
 import plugins.lattice.boulders : boulders, isBoulderAt, isInBoulder;
 import plugins.lattice.crust : crustStrands;
 import plugins.lattice.regions : Memo;
-import plugins.lattice.storeys : WaySettings;
+import plugins.lattice.tags : LATTICE, WAYS_AREA;
 import plugins.lattice.ways : isByStoreys, layWays;
-import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_STRAND, Materials, Place, Region, Regions, Root, Rule, Sides, Stair, Strut, Tuning, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
+import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_STRAND, Materials, Place, Region, Root, Rule, Sides, Stair, Strut, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
 import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Pass, Tread, Turtle, WELL_TREADS, along, aroundCorner, at, backOf, boxAcross, boxOf, centered, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, layLamp, lowerOf, mixed, near, reversed, rimBoxes, riseOf, roll, steeperAxisOf, treadAround, treadRhythm, upright, verticalOf, wayOf, waysFrom, wound;
 
 enum int BEAM = 1;
@@ -37,7 +36,6 @@ enum int ISLAND_SOIL = 3;
 enum int ISLAND_TRUNK = 5;
 enum int ISLAND_TOP = ISLAND_TRUNK + 5;
 enum int BRIDGE_HALF = 1;
-enum string LOOK = "lattice:look";
 enum Span HUT = Span(-5, 4);
 enum Span HUT_DOOR = Span(-1, 0);
 enum int COLLAR = 4;
@@ -50,11 +48,6 @@ enum ulong TWIN_SALT = 0x5457494E;
 enum ulong SUPPORT_SALT = 0x53555050;
 enum int WALK_HALF = 2;
 enum int RAFTER_EVERY = 6;
-enum string REGIONS = "lattice:regions";
-enum uint REGIONS_TAG = tagNamed(REGIONS);
-enum KindTag MAZE_TAG = kindNamed("lattice:maze");
-enum uint NO_AREA = tagNamed("");
-enum uint WAYS_AREA = tagNamed("lattice:ways-area");
 enum ulong STAR_SPACING_SALT = 0x53544153;
 enum ulong STRAND_SALT = 0x5354524E;
 enum ulong STRAND_COUNT_SALT = 0x5354434E;
@@ -80,12 +73,9 @@ enum Blocked : ubyte {
     both,
 }
 
-Lattice latticeOf(const(Content)* content) {
-    return Lattice(content.bound!Materials("lattice:materials"), content.bound!Regions("lattice:regions"), content.settingsOf!Tuning("lattice"), content.settingsOf!WaySettings("lattice"));
-}
-
-void resolveLattice(const(Content)* content, void* state) {
-    stateOf!Lattice(state) = latticeOf(content);
+Look latticeLook() {
+    Sky sky = {glow: ByteColor.hex(0x8ea2c8), strength: 0.9f, glowsFrom: -12, glowsTo: 4};
+    return sky.look().over(LATTICE);
 }
 
 struct End {
@@ -105,11 +95,9 @@ struct Lamp {
 RoomTag regionRoomAt(Turtle vertex, ref Rule rule) {
     Place place = placeOf(vertex, vertex.probeHash(SitePart.vertex), rule);
     if (!(vertex.openPen().height() < -(vertex.probeCrust() + rule.lattice.wayRules.brokenTop) * vertex.edgeCells())) {
-        return RoomTag.of(WAYS_AREA);
-    } else if (place.kind.area.tag == NO_AREA) {
-        return RoomTag.init;
+        return WAYS_AREA;
     } else {
-        return RoomTag.of(place.kind.area.tag);
+        return place.kind.area;
     }
 }
 
@@ -884,8 +872,4 @@ void regional(Turtle start, Lie placed, double abyss, ulong ground, const(Lattic
         boulders(start, rule, sides, pass);
     }
     crustStrands(start, rule, pass);
-}
-
-void deepen(const(Declare)* declare, KindTag ground, ref const Lattice lattice) {
-    declare.under(declare, ground, LOOK, Below.crust, 0, lattice.tuning.loadRadius);
 }

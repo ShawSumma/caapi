@@ -1,13 +1,12 @@
 module plugins.game.equipment;
 
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
-import base.names : enumNamed;
-import common.content.graph : ContentGraph;
-import contract.content : ContentRef, Holder;
-import contract.flags : Flags;
+import base.flags : Flags;
+import base.maybe : MaybeIndex;
+import common.material : MOST_MATERIALS;
 import plugins.crafting.inventory : ALL_SLOTS, EQUIPMENT, Inventory, SLOT_COUNT, Wears;
-import plugins.crafting.items : Item, itemOfNode;
+import plugins.crafting.items : Item;
+import plugins.game.facts : Facts;
 
 enum Power : ubyte {
     kicks,
@@ -19,26 +18,15 @@ struct Equipment {
     Array!(Flags!Power) powers;
 }
 
-void buildEquipment(ref ContentGraph graph, ref Equipment made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        Maybe!Item item = itemOfNode(graph, node);
-        if (item.exists) {
-            while (made.worn.length <= item.value.id) {
-                made.worn.append(Wears.nothing);
-                made.powers.append(Flags!Power.init);
-            }
-            ContentRef at = ContentRef(node, Holder.node);
-            Maybe!Wears worn = enumNamed!Wears(graph.textAt(at, "equips"));
-            if (worn.exists) {
-                made.worn.ptr[item.value.id] = worn.value;
-            }
-            if (graph.numberOr(at, "kicks", 0) != 0) {
-                made.powers.ptr[item.value.id].set(Power.kicks);
-            }
-            if (graph.numberOr(at, "glides", 0) != 0) {
-                made.powers.ptr[item.value.id].set(Power.glides);
-            }
-        }
+void buildEquipment(ref const Facts facts, ref Equipment made) {
+    made.worn.resize(MOST_MATERIALS + facts.wares.length);
+    made.powers.resize(MOST_MATERIALS + facts.wares.length);
+    foreach (index, ref block; facts.blocks.slice()) {
+        made.worn.ptr[index] = block.wears;
+    }
+    foreach (index, ref ware; facts.wares.slice()) {
+        made.worn.ptr[MOST_MATERIALS + index] = ware.wears;
+        made.powers.ptr[MOST_MATERIALS + index] = ware.powers;
     }
 }
 

@@ -1,9 +1,9 @@
 module plugins.worlds.trails;
 
 import core.stdc.math : fabs, floor;
-import contract.site : Box, SitePart, Span, Turn;
+import common.worldgen.site : Box, SitePart, Span, Turn;
 import caves = plugins.caves.graph;
-import plugins.turtle.turtle : CORNER_WAYS, Found, Lie, Turtle, at, boxOf, centered, mixed, negated, reversed;
+import plugins.turtle.turtle : CORNER_WAYS, Drawing, Found, Lie, QUARTER_TURN, Turtle, at, boxOf, centered, mixed, negated, reversed;
 import plugins.worlds.homesteads : isKeptClear, isLevel, isPalaceFace;
 import plugins.worlds.tuning : Land;
 
@@ -16,6 +16,8 @@ enum int TRAIL_DEEP = 2;
 enum int TRAIL_OVER = 1;
 enum double TRAIL_SPAN = 6;
 enum int CAIRN_HEIGHT = 3;
+enum int CAIRN_WIDE = 2;
+enum uint LAND_PASSES = 3;
 
 Box roadBox(Span across, Span height, Span along, Turn up, int sign) {
     Span z = height;
@@ -140,39 +142,96 @@ bool isTrailGround(double relief) {
     return relief > -TRAIL_SPAN && relief < TRAIL_SPAN;
 }
 
+bool canCarryTrail(Turtle from, ref const Land land) {
+    return isTrailGround(from.probeRelief()) && isTrailGround(from.forward(1).probeRelief()) && !isBesidePalace(from, land);
+}
+
 void layTrail(Turtle from, ref const Land land) {
-    if (isTrailGround(from.probeRelief()) && isTrailGround(from.forward(1).probeRelief()) && !isBesidePalace(from, land)) {
+    if (canCarryTrail(from, land)) {
         paintTrail(from, land);
     }
+}
+
+bool isBare(Turtle at, ulong vertex, ref const Land land) {
+    if (caves.isRolledMouth(vertex, land.root)) {
+        return !isMouthAt(at, vertex, land.root);
+    } else {
+        return !isKeptClear(groundAlong(at), land);
+    }
+}
+
+bool isTrailOnward(Turtle at, ulong vertex, ref const Land land) {
+    Pointer onward = parentOf(at, vertex);
+    return onward.found == Found.some && canCarryTrail(onward.toward, land) && probeMouthBehind(at, vertex, land.root, TRAIL_STEPS);
+}
+
+bool isTrailInto(Turtle way, ulong vertex, ref const Land land) {
+    Turtle child = way.forward(1);
+    ulong childVertex = child.probeHash(SitePart.vertex);
+    return parentOf(child, childVertex).vertex == vertex && isTrailOnward(child, childVertex, land);
+}
+
+bool isTrailBegun(Turtle at, ulong vertex, ref const Land land) {
+    Turtle[CORNER_WAYS] ways = groundWaysOf(at);
+    uint index = 0;
+    while (index < CORNER_WAYS && !isTrailInto(ways[index], vertex, land)) {
+        index += 1;
+    }
+    return index == CORNER_WAYS;
+}
+
+Drawing skywardFrom(Drawing pen, Skyward sky) {
+    if (sky.up == Turn.pitchUp) {
+        return pen.turn(0, sky.sign * QUARTER_TURN);
+    } else {
+        return pen.turn(sky.sign * QUARTER_TURN, 0);
+    }
+}
+
+int landAlong(Turtle from, Skyward sky, int cell) {
+    Drawing rising = skywardFrom(from.openPen().forward(cell + 0.5), sky);
+    double height = 0;
+    foreach (_; 0 .. LAND_PASSES) {
+        height -= rising.forward(height).overLand();
+    }
+    return cast(int) floor(height);
+}
+
+void layCairn(Turtle from, Skyward sky, int cell, ref const Land land) {
+    int foot = landAlong(from, sky, cell);
+    from.paint(land.worlds.fixtures.cairn, roadBox(centered(1), Span(foot, foot + CAIRN_HEIGHT - 1), Span(cell, cell + 1), sky.up, sky.sign));
 }
 
 void paintTrail(Turtle from, ref const Land land) {
     int length = from.edgeCells();
     Turtle to = from.forward(1);
+    ulong first = from.probeHash(SitePart.vertex);
+    ulong last = to.probeHash(SitePart.vertex);
+    bool bare = isBare(from, first, land);
+    bool begun = bare && isTrailBegun(from, first, land);
     int low = TRAIL_SHORT;
-    if (isMouthAt(from, from.probeHash(SitePart.vertex), land.root)) {
+    if (isMouthAt(from, first, land.root)) {
         low = TRAIL_MOUTH;
+    } else if (bare && !begun) {
+        low = 0;
     }
     int high = length - 1;
-    if (isMouthAt(to, to.probeHash(SitePart.vertex), land.root)) {
+    if (isMouthAt(to, last, land.root)) {
         high = length - 1 - TRAIL_MOUTH;
-    } else if (isKeptClear(to, land)) {
+    } else if (isKeptClear(groundAlong(to), land)) {
         high = length - 1 - TRAIL_SHORT;
     }
-    double rising = to.probeRelief() - from.probeRelief();
-    double base = from.probeRelief();
     Skyward sky = skywardOf(from);
-    Turn up = sky.up;
-    int sign = sky.sign;
     Span wide = centered(TRAIL_HALF);
     foreach (cell; low .. high + 1) {
-        int ground = cast(int) floor(base + rising * cell / length);
-        from.replace(land.worlds.fixtures.trail, roadBox(wide, Span(ground - TRAIL_DEEP, ground + TRAIL_OVER), at(cell), up, sign));
+        int ground = landAlong(from, sky, cell);
+        from.replace(land.worlds.fixtures.trail, roadBox(wide, Span(ground - TRAIL_DEEP, ground + TRAIL_OVER), at(cell), sky.up, sky.sign));
     }
-    Pointer onward = parentOf(to, to.probeHash(SitePart.vertex));
-    if (onward.found == Found.none) {
-        int top = cast(int) floor(base + rising);
-        from.paint(land.worlds.fixtures.cairn, roadBox(centered(1), Span(top, top + CAIRN_HEIGHT - 1), Span(length - 3, length - 2), up, sign));
+    if (begun) {
+        layCairn(from, sky, TRAIL_SHORT - CAIRN_WIDE, land);
+    }
+    if (isBare(to, last, land) && !isTrailOnward(to, last, land)) {
+        layCairn(from, sky, length - 1 - CAIRN_WIDE, land);
     }
 }
 

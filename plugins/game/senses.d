@@ -10,6 +10,11 @@ import plugins.game.game : Game;
 import plugins.game.notes : Note, NoteKind;
 import plugins.game.ui : DialTurn;
 
+struct WayOfSeeing {
+    string title;
+    Perception seen;
+}
+
 void settleReveal(ref Game game) {
     MaterialSet before = game.reveal.revealed;
     game.reveal.update(game.perception, game.loaded.materials);
@@ -34,9 +39,9 @@ void settleReveal(ref Game game) {
 
 Perception sensed(ref const Game game) {
     Perception felt;
-    foreach (index, ref preset; game.loaded.lenses.presets.slice()) {
+    foreach (index, ref way; game.tables.waysOfSeeing.slice()) {
         if (game.seeing.has(cast(uint) index)) {
-            felt = felt.joinedWith(preset.perception);
+            felt = felt.joinedWith(way.seen);
         }
     }
     foreach (extension; game.linkage.extensions) {
@@ -106,7 +111,7 @@ bool isSeeing(ref const Game game, uint chosen) {
 }
 
 void nextPreset(ref Game game) {
-    uint count = cast(uint) game.loaded.lenses.presets.length;
+    uint count = cast(uint) game.tables.waysOfSeeing.length;
     uint last = count - 1;
     while (last > 0 && !game.seeing.has(last)) {
         last -= 1;

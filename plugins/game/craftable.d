@@ -1,14 +1,17 @@
 module plugins.game.craftable;
 
 import base.array : Array;
+import base.maybe : MaybeIndex;
 import base.units : Time;
-import plugins.crafting.crafting : Recipe, Station, canCraft;
-import plugins.crafting.inventory : Inventory;
-import plugins.game.crafts : canQueue, canQueueFrom, isRepeatedUpgrade, stockOf;
+import common.material : Material;
+import plugins.crafting.crafting : Product, Recipe, Station, canCraft, isConsumedBy;
+import plugins.crafting.inventory : Inventory, isAmong;
+import plugins.crafting.items : Item, itemOf;
+import plugins.game.bindings : Rules;
+import plugins.game.crafts : PlanOutcome, RecipePlan, atHand, canQueue, isRepeatedUpgrade, planFrom, planOf, stockOf;
 import plugins.game.game : Game, System;
-import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
-
-enum string CRAFTABLE_SECTION = "game:craftable";
+import plugins.game.guide : Quest, currentQuest, isQuestOpen;
+import plugins.game.save : Reader, Section, Writer;
 
 enum Craftable : ubyte {
     now,
@@ -19,9 +22,17 @@ enum Craftable : ubyte {
 
 enum uint CRAFTABLE_COUNT = Craftable.max + 1;
 
+enum QuestUse : ubyte {
+    current,
+    ingredient,
+    open,
+    none,
+}
+
 struct Listing {
     uint recipe;
     Craftable standing;
+    QuestUse use;
 }
 
 bool hasBeenCraftable(ref const Game game, uint recipe) {
@@ -29,13 +40,13 @@ bool hasBeenCraftable(ref const Game game, uint recipe) {
 }
 
 Craftable standingOf(ref const Game game, uint recipe) {
-    Inventory stock = stockOf(game);
-    return standingFrom(game, recipe, stock);
+    return standingFrom(game, recipe, planOf(game, recipe));
 }
 
-Craftable standingFrom(ref const Game game, uint recipe, ref const Inventory stock) {
-    bool queueable = game.canQueueFrom(recipe, stock);
-    if (queueable && game.inventory.canCraft(game.crafting.recipes.ptr[recipe])) {
+Craftable standingFrom(ref const Game game, uint recipe, RecipePlan plan) {
+    bool queueable = plan.outcome == PlanOutcome.possible && !game.isRepeatedUpgrade(recipe);
+    Inventory held = atHand(game);
+    if (queueable && held.canCraft(game.crafting.recipes.ptr[recipe])) {
         return Craftable.now;
     } else if (queueable) {
         return Craftable.through;
@@ -46,15 +57,73 @@ Craftable standingFrom(ref const Game game, uint recipe, ref const Inventory sto
     }
 }
 
+bool isQuestItem(ref const Game game, uint quest, Item item) {
+    const(Quest)* asked = &game.tables.guide.quests.ptr[quest];
+    return item == asked.made || (asked.placed != Material.none && item == itemOf(asked.placed)) || (asked.used != Material.none && item == itemOf(asked.used)) || item.isAmong(asked.broke.items);
+}
+
+bool isMadeFor(ref const Game game, uint quest, ref const Recipe recipe) {
+    return recipe.made.product == Product.item && isQuestItem(game, quest, recipe.made.item);
+}
+
+bool isFeeding(ref const Game game, uint quest, ref const Recipe recipe) {
+    const(Recipe)[] recipes = game.crafting.recipes.slice();
+    size_t index = 0;
+    while (index < recipes.length && !(recipe.made.product == Product.item && isMadeFor(game, quest, recipes[index]) && recipe.made.item.isConsumedBy(recipes[index]))) {
+        index += 1;
+    }
+    return index < recipes.length;
+}
+
+bool isForOpenQuest(ref const Game game, ref const Recipe recipe) {
+    uint quest = 0;
+    while (quest < game.tables.guide.quests.length && !(isQuestOpen(game, quest) && isMadeFor(game, quest, recipe))) {
+        quest += 1;
+    }
+    return quest < game.tables.guide.quests.length;
+}
+
+QuestUse questUseOf(ref const Game game, ref const Recipe recipe) {
+    MaybeIndex!uint current = currentQuest(game);
+    if (game.rules != Rules.survival || !current.exists) {
+        return QuestUse.none;
+    } else if (isMadeFor(game, current.value, recipe)) {
+        return QuestUse.current;
+    } else if (isFeeding(game, current.value, recipe)) {
+        return QuestUse.ingredient;
+    } else if (isForOpenQuest(game, recipe)) {
+        return QuestUse.open;
+    } else {
+        return QuestUse.none;
+    }
+}
+
+bool isFiltering(ref const Game game) {
+    return !game.carried.isEmpty && !game.carried.tape.exists;
+}
+
 Array!Listing listingsAt(ref const Game game, Station station) {
     Array!Listing found;
     Inventory stock = stockOf(game);
     foreach (index, ref recipe; game.crafting.recipes.slice()) {
-        if (recipe.station == station) {
-            found.append(Listing(cast(uint) index, standingFrom(game, cast(uint) index, stock)));
+        if (recipe.station == station && (!isFiltering(game) || game.carried.item.isConsumedBy(recipe))) {
+            RecipePlan plan = planFrom(game, cast(uint) index, stock);
+            if (plan.outcome != PlanOutcome.roundabout) {
+                insertByUse(found, Listing(cast(uint) index, standingFrom(game, cast(uint) index, plan), questUseOf(game, recipe)));
+            }
         }
     }
     return found;
+}
+
+void insertByUse(ref Array!Listing listings, Listing made) {
+    size_t at = listings.length;
+    listings.append(made);
+    while (at > 0 && made.use < listings.ptr[at - 1].use) {
+        listings.ptr[at] = listings.ptr[at - 1];
+        at -= 1;
+    }
+    listings.ptr[at] = made;
 }
 
 string headingOf(Craftable standing) {
@@ -66,7 +135,7 @@ string headingOf(Craftable standing) {
         case Craftable.lacking:
             return "Missing something";
         case Craftable.never:
-            return "Ingredients not found yet";
+            return "Not possible yet";
     }
 }
 
@@ -90,31 +159,28 @@ void writeCraftable(ref const Game game, ref Writer writer) {
         }
     }
     writer.put(count);
-    foreach (index, ref recipe; recipes) {
-        if (hasBeenCraftable(game, cast(uint) index)) {
-            writer.putName(recipe.name);
+    foreach (index; 0 .. cast(uint) recipes.length) {
+        if (hasBeenCraftable(game, index)) {
+            writer.put(index);
         }
     }
 }
 
-void readCraftable(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readCraftable(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
     uint taken = 0;
-    const(Recipe)[] recipes = game.crafting.recipes.slice();
-    game.beenCraftable.cover(recipes.length);
+    game.beenCraftable.cover(game.crafting.recipes.length);
     while (whole && taken < count) {
-        const(char)[] name;
-        whole = reader.takeName(name);
-        foreach (index, ref recipe; recipes) {
-            if (whole && recipe.name == name) {
-                game.beenCraftable.set(index);
-            }
+        uint index;
+        whole = reader.take(index) && index < game.crafting.recipes.length;
+        if (whole) {
+            game.beenCraftable.set(index);
         }
         taken += 1;
     }
 }
 
 immutable System CRAFTABLE_SYSTEM = {step: &noticeCraftable};
-immutable Section CRAFTABLE = Section(CRAFTABLE_SECTION, &writeCraftable, &readCraftable);
+immutable Section CRAFTABLE = Section(&writeCraftable, &readCraftable);

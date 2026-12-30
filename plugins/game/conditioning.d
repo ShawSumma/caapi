@@ -4,13 +4,10 @@ import core.stdc.math : expf, roundf;
 import base.array : Array;
 import base.numbers : clamped;
 import base.units : Time;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND;
-import contract.content : ContentRef, Holder;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 
-enum string CONDITIONING_SECTION = "game:conditioning";
 enum uint WEIGHT_BANDS = 6;
 enum float FIRST_BAND_WEIGHT = 0.2f;
 enum float BAND_WIDTH = 0.4f;
@@ -20,11 +17,9 @@ enum float HEAVY_FROM = 1.0f;
 enum float HEAVIEST = 1.8f;
 enum float HEAVY_MINING_SLOWING = 0.5f;
 
-void buildConditioning(ref ContentGraph graph, ref Array!float paces) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            paces.append(cast(float) graph.number(ContentRef(node, Holder.node), "conditions"));
-        }
+void buildConditioning(ref const Facts facts, ref Array!float paces) {
+    foreach (ref block; facts.blocks.slice()) {
+        paces.append(block.conditions);
     }
 }
 
@@ -62,7 +57,7 @@ void writeConditioning(ref const Game game, ref Writer writer) {
     writer.put(game.conditioning);
 }
 
-void readConditioning(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readConditioning(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     Conditioning saved;
     if (reader.take(saved)) {
@@ -70,4 +65,4 @@ void readConditioning(ref Game game, const(ubyte)[] bytes, ref const Remap remap
     }
 }
 
-immutable Section CONDITIONING = Section(CONDITIONING_SECTION, &writeConditioning, &readConditioning);
+immutable Section CONDITIONING = Section(&writeConditioning, &readConditioning);

@@ -1,6 +1,6 @@
 module plugins.library.flights;
 
-import contract.material : Material;
+import common.material : Material;
 import plugins.turtle.turtle : Offset, Rows, STAIR_HEADROOM, TURN_TREADS, Turtle, floorMod, onWedge, treadSpan, wedgeRows;
 
 enum int LIBRARY_STORY = 6;

@@ -1,15 +1,14 @@
 module plugins.connector.connector;
 
-import contract.api : Api, dataOf;
-import contract.binding : Named;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Box, Cover, Rhythm, Site, SitePart, Span;
-import contract.tags : KindTag;
+import common.material : Material;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Box, Cover, Rhythm, Site, SitePart, Span;
+import common.worldgen.tags : KindTag;
 import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
 import plugins.connector.dress : End, Half, band, boughs, lamp, lampsInside, roomsOf, trunk;
 import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
-import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
+import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style, isArched;
 import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, Offset, QUARTERS, QUARTER_TURN, STORY, Turtle, apart, aroundCorner, at, besideDoor, boxOf, cellFrom, centered, clamped, floorMod, higherOf, laidFlat, layDoorstep, lowerOf, mixed, probeBuilt, reversed, rimBoxes, riseBeside, riseUnder, risenSpan, surfaceCell, upright;
 
 enum int BROAD_HALF = 10;
@@ -72,10 +71,10 @@ struct Connection {
     }
 }
 
-Style styleOf(KindTag lower, uint upper, ulong vertex, ref const Materials materials) {
+Style styleOf(KindTag lower, KindTag upper, ulong vertex, ref const Materials materials) {
     const(Pair)[] pairs = materials.pairs.slice();
     size_t index = 0;
-    while (index < pairs.length && !(lower.exists && pairs[index].lower.tag == lower.value && pairs[index].upper.tag == upper)) {
+    while (index < pairs.length && !(lower.exists && pairs[index].lower == lower && pairs[index].upper == upper)) {
         index += 1;
     }
     if (index == pairs.length || pairs[index].total == 0) {
@@ -84,8 +83,8 @@ Style styleOf(KindTag lower, uint upper, ulong vertex, ref const Materials mater
         uint roll = cast(uint)(mixed(vertex, STYLE_SALT) % pairs[index].total);
         uint below = 0;
         uint style = 0;
-        while (style < Style.max && roll >= below + pairs[index].shareOf(cast(Style) style)) {
-            below += pairs[index].shareOf(cast(Style) style);
+        while (style < Style.max && roll >= below + pairs[index].shares[style]) {
+            below += pairs[index].shares[style];
             style += 1;
         }
         return cast(Style) style;
@@ -259,7 +258,7 @@ void post(Turtle tower, Palette palette, int x, int y, Layout layout, ref const 
 }
 
 double spreadFor(ref const Connection how) {
-    if (how.pick == StylePick.forced && how.style == Style.straight) {
+    if (how.pick == StylePick.forced && how.style.isArched()) {
         return FLIGHT_SPREAD;
     } else {
         return 0;
@@ -559,17 +558,17 @@ void routeBack(Turtle tower, Stair stair, Layout layout, Lands outside) {
 Ground groundOf(KindTag tag, ref const Materials materials) {
     const(Ground)[] grounds = materials.grounds.slice();
     size_t index = 0;
-    while (index < grounds.length && !(tag.exists && grounds[index].tag.tag == tag.value)) {
+    while (index < grounds.length && !(tag.exists && grounds[index].tag == tag)) {
         index += 1;
     }
     if (index < grounds.length) {
         return grounds[index];
     } else {
-        return Ground(Named.init, OPEN_GROUND, Bridge.built);
+        return Ground(KindTag.init, OPEN_GROUND, Bridge.built);
     }
 }
 
-Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection how) {
+Style chosenStyle(Turtle site, ref const Risen risen, KindTag upperTag, Connection how) {
     if (how.pick == StylePick.forced) {
         return how.style;
     } else {
@@ -577,9 +576,9 @@ Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection 
     }
 }
 
-Style rolledStyle(Turtle site, ref const Risen risen, uint upperTag, ref const Materials materials) {
+Style rolledStyle(Turtle site, ref const Risen risen, KindTag upperTag, ref const Materials materials) {
     Style rolled = styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex), materials);
-    if (rolled == Style.straight && risen.edges > MOST_FLIGHT_EDGES) {
+    if (rolled.isArched() && risen.edges > MOST_FLIGHT_EDGES) {
         return Style.spiral;
     } else {
         return rolled;
@@ -591,7 +590,7 @@ bool probeUnderFlight(Turtle corner, ref const Risen risen, ref const Materials 
         return false;
     } else {
         Turtle foot = Turtle(corner.api, risen.foot);
-        if (rolledStyle(foot, risen, risen.tag.value, materials) != Style.straight) {
+        if (!rolledStyle(foot, risen, risen.tag, materials).isArched()) {
             return false;
         } else {
             ulong vertex = corner.probeHash(SitePart.vertex);
@@ -624,8 +623,8 @@ bool hasRoomToClimb(Layout layout) {
     return layout.flip >= 1 && layout.flip <= layout.top - 2;
 }
 
-void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) {
-    Ground upper = groundOf(KindTag.of(upperTag), *how.materials);
+void connect(Turtle site, ref const Risen risen, KindTag upperTag, Connection how) {
+    Ground upper = groundOf(upperTag, *how.materials);
     Ground lower = groundOf(risen.lower, *how.materials);
     Connection chosen = how;
     if (upper.bridge == Bridge.hidden) {
@@ -640,7 +639,7 @@ void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) 
 }
 
 void footTile(const(Api)* api, Site foot, const(Risen)* risen, const(void)* data) {
-    connect(Turtle(api, foot), *risen, risen.tag.value, dataOf!Connection(data));
+    connect(Turtle(api, foot), *risen, risen.tag, dataOf!Connection(data));
 }
 
 Turtle towerOf(Turtle site, ref const Risen risen) {
@@ -667,7 +666,7 @@ bool probeSweeps(Turtle site, ref const Risen risen, StylePick pick, Palette pal
     return index < CORNER_WAYS;
 }
 
-void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, Layout layout, Ends ends) {
+void bridge(Turtle site, ref const Risen risen, KindTag upperTag, Connection how, Layout layout, Ends ends) {
     Style style = chosenStyle(site, risen, upperTag, how);
     const(Materials)* materials = how.materials;
     Palette palette = materials.palettes.items[site.pick(materials.palettes.count)];
@@ -688,14 +687,21 @@ void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, L
             climbingBridge(site, risen, Shell.paired, palette, how, layout, ends);
             break;
         case Style.straight:
-            Sweeps sweeps;
-            Gaps gaps;
-            if (probeSweeps(site, risen, how.pick, palette, *materials, sweeps, gaps)) {
-                sweep(palette, sweeps, gaps, how.routing, *materials);
-            } else {
-                climbingBridge(site, risen, Shell.spiral, palette, how, layout, ends);
-            }
+            archedBridge(site, risen, palette, null, how, layout, ends);
             break;
+        case Style.rainbow:
+            archedBridge(site, risen, materials.rainbow, materials.bands[], how, layout, ends);
+            break;
+    }
+}
+
+void archedBridge(Turtle site, ref const Risen risen, Palette palette, const(Material)[] bands, Connection how, Layout layout, Ends ends) {
+    Sweeps sweeps;
+    Gaps gaps;
+    if (probeSweeps(site, risen, how.pick, palette, *how.materials, sweeps, gaps)) {
+        sweep(palette, bands, sweeps, gaps, how.routing, *how.materials);
+    } else {
+        climbingBridge(site, risen, Shell.spiral, how.materials.palettes.items[site.pick(how.materials.palettes.count)], how, layout, ends);
     }
 }
 

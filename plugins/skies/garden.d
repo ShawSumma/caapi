@@ -1,18 +1,26 @@
 module plugins.skies.garden;
 
-import contract.api : Api;
-import contract.grounds : Heights, Risen;
-import contract.material : Material;
-import contract.site : Limb, Section, Site, SitePart;
-import contract.tags : KindTag, kindNamed;
-import contract.trees : grownTree;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api;
+import common.worldgen.greattree : grownTree;
+import common.worldgen.grounds : Heights, Risen;
+import common.worldgen.site : Section, Site, SitePart;
+import common.worldgen.tags : KindTag, kindTag;
 import plugins.skies.skies : Biome, FLOOR, Materials, Root, Tuning, probeHeld;
 import plugins.tree.tree : Painter;
 import plugins.turtle.patch : Lifter, Patch, patchOf;
 import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, QUARTER_TURN, Turtle, at, between, boxOf, cornersOf, mixed, quarterHash, roll, upright;
 
-enum KindTag GARDEN_TAG = kindNamed("skies:garden");
-enum string GARDEN_LOOK = "skies:garden";
+struct SculptureGarden {
+}
+
+Look gardenLook() {
+    Sky sky = {glow: ByteColor.hex(0xa09cd8), strength: 1};
+    return sky.look();
+}
+
+enum KindTag GARDEN = kindTag!SculptureGarden;
 enum Heights GARDEN_HEIGHTS = Heights(-double.infinity, 0.1, 1.2);
 enum double GARDEN_ABOVE = 26;
 enum double GARDEN_BELOW = 2;

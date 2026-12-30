@@ -1,17 +1,17 @@
 module plugins.city.city;
 
-import contract.api : Api, Declare, dataOf;
-import contract.content : Content, stateOf;
-import contract.grounds : Risen, Traced, typedTile;
-import contract.registry : Entered;
-import contract.site : Site, SitePart, Spot;
-import contract.tags : RoomTag;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : Risen, Traced, typedTile;
+import common.worldgen.site : Site, SitePart, Spot;
+import common.worldgen.tags : RoomTag;
+import common.worldgen.world : Entered, World;
 import blocks = plugins.blocks.blocks;
 import lots = plugins.blocks.lots;
 import plugins.blocks.service : belowRoomAt;
 import plugins.blocks.tiles : tile;
 import plugins.connector.connector : Connection;
-import plugins.grounds.grounds : CITY_LOOK, CITY_TAG, declareCity;
+import plugins.grounds.grounds : cityLook, declareCity;
+import plugins.grounds.tags : CITY;
 import plugins.turtle.turtle : FACE_CORNERS, Recent, Turtle, cornersOf, nearEndOf, recentIn;
 
 immutable Spot SPAWN = Spot(10.8, 0, 0);
@@ -25,23 +25,20 @@ struct KeptTile {
 alias KeptTiles = Recent!(KeptTile, KEPT_TILES);
 
 struct City {
-    blocks.Blocks tables;
+    const(blocks.Blocks)* tables;
+    World under;
 }
 
-void resolve(const(Content)* content, void* state) {
-    blocks.resolveBlocks(content, stateOf!City(state).tables);
-}
-
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(City)* city = cast(const(City)*) dataOf!Entered(data).state;
-    const(blocks.Blocks)* tables = &city.tables;
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(City)* city = cast(const(City)*) entered.state;
+    const(blocks.Blocks)* tables = city.tables;
     Turtle at = Turtle(&declare.api, site);
     blocks.Root root = blocks.rootAt(at, tables);
-    declareCity(declare, CITY_TAG, 0, &typedTile!(tile, blocks.Root), root, tables);
-    declare.rooted(declare, CITY_TAG);
-    declare.worldLook(declare, CITY_LOOK);
+    declareCity(declare, CITY, 0, &typedTile!(tile, blocks.Root), root, tables);
+    declare.rooted(declare, CITY);
+    declare.worldLook(declare, cityLook());
     declare.roomEdges(declare, &cityRoom, &root, blocks.Root.sizeof);
-    declare.build(declare, "underground", site);
+    declare.build(declare, &city.under, site);
     at.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
@@ -57,7 +54,7 @@ blocks.Root rootOf(const(Api)* api, ref const Traced traced, ref const Risen ris
     if (traced.tile is &typedTile!(tile, blocks.Root)) {
         return dataOf!(blocks.Root)(traced.data);
     } else if (risen.hasRisen) {
-        return blocks.risenRootAt(Turtle(api, risen.foot), risen, risen.tag.value, Connection.rolled(&tables.connector), tables);
+        return blocks.risenRootAt(Turtle(api, risen.foot), risen, risen.tag, Connection.rolled(&tables.connector), tables);
     } else {
         return blocks.rootless(Connection.rolled(&tables.connector), tables);
     }
@@ -86,7 +83,7 @@ const(lots.Holdings)* holdingsAt(const(Api)* api, Turtle face, ref const blocks.
 RoomTag buildingRoom(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
     Turtle quarter = Turtle(api, corner);
     Traced own = api.retrace(api, corner);
-    blocks.Root root = rootOf(api, own, *risen, &stateOf!City(state).tables);
+    blocks.Root root = rootOf(api, own, *risen, cast(const(blocks.Blocks)*) state);
     const(lots.HeldLot)* lot = holdingsAt(api, lots.ownerOf(quarter), root, *cast(KeptTiles*) memo).find(quarter.probeHash(SitePart.vertex));
     if (lot is null) {
         return RoomTag.init;

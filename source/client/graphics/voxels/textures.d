@@ -3,13 +3,12 @@ module client.graphics.voxels.textures;
 import core.stdc.stdlib : free, malloc;
 import base.maybe : MaybeIndex;
 import base.numbers : higherOf;
-import client.lettering : Lettering;
+import client.lettering : LetterRoom, Lettering;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
-import common.material : Materials, has, materialCount;
+import common.material : Material, Materials, has, materialCount;
 import common.signs : SIGN_SLOTS, SignStore, SignText;
-import contract.material : Material;
 
 static assert(MARK_JOINS == WINDOWS_PER_SIDE);
 enum uint TEXTURE_MIPS = 9;
@@ -57,7 +56,7 @@ void fillFirstMip(ref const Materials materials, ubyte[] pixels) {
         ubyte[] texels = pixels[layer * layerBytes .. (layer + 1) * layerBytes];
         materials.fillLayer(material, texels);
         if (materials.lettered.has(material)) {
-            lettering.write(materials.letterings.ptr[material.id], materials.inks.ptr[material.id], texels);
+            lettering.write(materials.letterings.ptr[material.id], materials.inks.ptr[material.id], LetterRoom.on(materials, material), texels);
         }
     }
     lettering.release();
@@ -120,7 +119,7 @@ struct SignPainter {
         const(SignText)* shown = &signs.slots[slot].shown;
         ubyte[] texels = pixels[0 .. mipBytes(ONE_LAYER, 0)];
         materials.fillLayer(shown.material, texels);
-        lettering.write((*shown).slice(), materials.inks.ptr[shown.material.id], texels);
+        lettering.write((*shown).slice(), materials.inks.ptr[shown.material.id], LetterRoom.on(materials, shown.material), texels);
         fillMips(ONE_LAYER, pixels);
         painted[slot] = signs.slots[slot].revision;
     }

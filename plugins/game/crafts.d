@@ -5,17 +5,16 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.units : Time;
-import common.material : MaterialSet, isEmpty;
-import contract.material : Material;
-import plugins.crafting.crafting : HAND, IdSet, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, madeBy, planRecipe, takeIngredients;
-import plugins.crafting.inventory : Inventory, Stack;
+import common.material : Material, MaterialSet, isEmpty;
+import plugins.crafting.crafting : HAND, IdSet, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, madeBy, planRecipe, shortOf, takeIngredients;
+import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
+import plugins.crafting.items : Item;
 import plugins.game.air : isUnlit, paceOf;
 import plugins.game.beacons : Beacon, sightingOf;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game, STATION_REACH;
 import plugins.game.guide : noticeMade;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.play : CRAFTED;
 import plugins.game.ui : Click, FEW_CRAFTS;
 
 enum uint MOST_CRAFTS_AT_ONCE = 81;
@@ -26,7 +25,6 @@ enum CraftKind : ubyte {
 }
 
 struct Work {
-    const(char)[] function(ref const Game game, ref const Crafting crafting) name;
     Station function(ref const Game game, ref const Crafting crafting) station;
     Time function(ref const Game game, ref const Crafting crafting) time;
     void function(ref Game game, ref const Crafting crafting) finish;
@@ -70,9 +68,16 @@ Time timeOf(ref const Game game, ref const Crafting crafting) {
     }
 }
 
+enum PlanOutcome : ubyte {
+    possible,
+    lacking,
+    roundabout,
+}
+
 struct RecipePlan {
     Shortfall shortfall;
     uint steps;
+    PlanOutcome outcome;
 }
 
 bool hasStation(ref const Game game, Station station) {
@@ -143,10 +148,27 @@ MaybeIndex!uint lackingJob(ref const Game game, ref Inventory spare) {
     }
 }
 
+MaybeIndex!uint freeSlot(ref const Inventory inventory) {
+    uint slot = 0;
+    while (slot < SLOT_COUNT && !inventory.slots[slot].isEmpty) {
+        slot += 1;
+    }
+    return MaybeIndex!uint.within(slot, SLOT_COUNT);
+}
+
+Inventory atHand(ref const Game game) {
+    Inventory all = game.inventory;
+    MaybeIndex!uint slot = freeSlot(all);
+    if (slot.exists) {
+        all.slots[slot.value] = game.carried;
+    }
+    return all;
+}
+
 Inventory stockOf(ref const Game game) {
     Inventory spare;
     lackingJob(game, spare);
-    Inventory stock = game.inventory;
+    Inventory stock = atHand(game);
     gainAll(stock, spare);
     return stock;
 }
@@ -156,11 +178,37 @@ RecipePlan planOf(ref const Game game, uint recipe) {
     return planFrom(game, recipe, stock);
 }
 
-RecipePlan planFrom(ref const Game game, uint recipe, Inventory stock) {
-    Array!uint plan;
+bool isMadeOnTheWay(const(Recipe)[] recipes, const(uint)[] feeding, Item item) {
+    size_t index = 0;
+    while (index < feeding.length && recipes[feeding[index]].made.item != item) {
+        index += 1;
+    }
+    return index < feeding.length;
+}
+
+bool isRoundabout(const(Recipe)[] recipes, const(uint)[] plan, ref const Inventory before, ref const Inventory left) {
+    const(Recipe)* last = &recipes[plan[$ - 1]];
+    Item item = last.made.item;
+    return last.made.product == Product.item && (left.countOf(item) + last.yield <= before.countOf(item) || isMadeOnTheWay(recipes, plan[0 .. $ - 1], item));
+}
+
+RecipePlan planOnce(ref const Game game, uint recipe, ref const Inventory stock, ref Array!uint plan) {
+    const(Recipe)[] recipes = game.crafting.recipes.slice();
     IdSet usable = game.usableStations();
-    Shortfall shortfall = game.crafting.planRecipe(stock, recipe, 1, plan, 0, usable, game.tables.worn());
-    RecipePlan made = RecipePlan(shortfall, cast(uint) plan.length);
+    Inventory left = stock;
+    Shortfall shortfall = game.crafting.planRecipe(left, recipe, 1, plan, 0, usable);
+    if (shortfall.count > 0) {
+        return RecipePlan(shortfall, 0, PlanOutcome.lacking);
+    } else if (plan.length > 1 && isRoundabout(recipes, plan.slice(), stock, left)) {
+        return RecipePlan(stock.shortOf(recipes[recipe]), 0, PlanOutcome.roundabout);
+    } else {
+        return RecipePlan(Shortfall.init, cast(uint) plan.length, PlanOutcome.possible);
+    }
+}
+
+RecipePlan planFrom(ref const Game game, uint recipe, ref const Inventory stock) {
+    Array!uint plan;
+    RecipePlan made = planOnce(game, recipe, stock, plan);
     plan.release();
     return made;
 }
@@ -182,29 +230,36 @@ bool isRepeatedUpgrade(ref const Game game, uint recipe) {
 bool craft(ref Game game, uint recipe) {
     Inventory stock = stockOf(game);
     Array!uint plan;
-    IdSet usable = game.usableStations();
-    Shortfall shortfall = game.crafting.planRecipe(stock, recipe, 1, plan, 0, usable, game.tables.worn());
-    bool queued = !game.isRepeatedUpgrade(recipe) && shortfall.count == 0;
+    RecipePlan planned = planOnce(game, recipe, stock, plan);
+    bool queued = !game.isRepeatedUpgrade(recipe) && planned.outcome == PlanOutcome.possible;
     if (game.isRepeatedUpgrade(recipe)) {
         Note made = {kind: NoteKind.upgradeQueued, label: game.crafting.upgrades.ptr[game.crafting.recipes.ptr[recipe].made.upgrade.id].title};
         game.post(made);
-    } else if (shortfall.count > 0) {
-        Note made = {kind: NoteKind.missingIngredients, label: shortfall.label, amount: shortfall.count};
+    } else if (planned.outcome != PlanOutcome.possible) {
+        Note made = {kind: NoteKind.missingIngredients, label: planned.shortfall.label, amount: planned.shortfall.count};
         game.post(made);
     } else {
-        game.enqueue(plan.slice());
+        game.enqueueAtHand(plan.slice());
     }
     plan.release();
     return queued;
 }
 
-bool canQueue(ref const Game game, uint recipe) {
-    Inventory stock = stockOf(game);
-    return canQueueFrom(game, recipe, stock);
+void enqueueAtHand(ref Game game, const(uint)[] plan) {
+    MaybeIndex!uint slot = freeSlot(game.inventory);
+    if (slot.exists) {
+        game.inventory.slots[slot.value] = game.carried;
+        game.carried = Stack.init;
+    }
+    game.enqueue(plan);
+    if (slot.exists) {
+        game.carried = game.inventory.slots[slot.value];
+        game.inventory.slots[slot.value] = Stack.init;
+    }
 }
 
-bool canQueueFrom(ref const Game game, uint recipe, ref const Inventory stock) {
-    return !game.isRepeatedUpgrade(recipe) && planFrom(game, recipe, stock).shortfall.count == 0;
+bool canQueue(ref const Game game, uint recipe) {
+    return !game.isRepeatedUpgrade(recipe) && planOf(game, recipe).outcome == PlanOutcome.possible;
 }
 
 uint craftSeveral(ref Game game, uint recipe, uint wanted) {
@@ -466,7 +521,6 @@ void finish(ref Game game, Crafting crafting) {
         case CraftKind.work:
             game.noticeWorking(game.craftStationOf(crafting));
             crafting.work.finish(game, crafting);
-            game.happen(CRAFTED, crafting.work.name(game, crafting));
             break;
     }
 }
@@ -474,7 +528,6 @@ void finish(ref Game game, Crafting crafting) {
 void noticeCrafted(ref Game game, ref const Recipe recipe) {
     game.noticeWorking(recipe.station);
     noticeMade(game, recipe.made.item);
-    game.happen(CRAFTED, recipe.name);
 }
 
 void grant(ref Game game, Reward reward, Stack stack) {

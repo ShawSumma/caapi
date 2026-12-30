@@ -1,15 +1,10 @@
 module plugins.crafting.items;
 
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
-import common.content.graph : ContentGraph;
-import common.material : ByteColor, MATERIAL_KIND, Materials, materialCount;
-import contract.material : MOST_MATERIALS, Material;
-
-enum string WARE_KIND = "ware";
+import common.material : ByteColor, MOST_MATERIALS, Material, Materials, materialCount;
 
 struct WareInfo {
-    const(char)[] name;
+    string title;
     ByteColor color;
 }
 
@@ -46,7 +41,11 @@ struct Item {
 struct Items {
     Array!WareInfo wares;
     const(Materials)* materials;
-    const(ContentGraph)* graph;
+
+    Item add(string title, ByteColor color) {
+        wares.append(WareInfo(title, color));
+        return wareItem(cast(uint) wares.length - 1);
+    }
 }
 
 Item itemOf(Material material) {
@@ -89,32 +88,13 @@ Material placedBlock(Item item) {
     }
 }
 
-const(char)[] contentNameOf(ref const Items items, Item item) {
+string titleOf(ref const Items items, Item item) {
     final switch (item.kind) {
         case ItemKind.nothing:
-            return null;
+            return "nothing";
         case ItemKind.block:
-            return items.materials.names.ptr[item.block.id];
+            return items.materials.titles.ptr[item.block.id];
         case ItemKind.ware:
-            return items.wares.ptr[item.ware].name;
-    }
-}
-
-Maybe!Item itemNamed(ref const Items items, const(char)[] name) {
-    MaybeIndex!uint node = items.graph.nodeNamed(name);
-    if (!node.exists) {
-        return Maybe!Item.init;
-    } else {
-        return itemOfNode(*items.graph, node.value);
-    }
-}
-
-Maybe!Item itemOfNode(ref const ContentGraph graph, uint node) {
-    if (graph.isKind(node, MATERIAL_KIND)) {
-        return Maybe!Item.of(Item(cast(ushort) graph.ordinalOf(node)));
-    } else if (graph.isKind(node, WARE_KIND)) {
-        return Maybe!Item.of(wareItem(graph.ordinalOf(node)));
-    } else {
-        return Maybe!Item.init;
+            return items.wares.ptr[item.ware].title;
     }
 }

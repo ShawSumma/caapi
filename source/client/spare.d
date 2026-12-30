@@ -1,7 +1,7 @@
 module client.spare;
 
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
-import base.parallel : MAIN_WORKER;
+import base.parallel : WorkerIndex;
 import client.system : pauseFor;
 import client.tasks : takeTask;
 import client.world : Arrival, LocalWorld;
@@ -20,7 +20,7 @@ void spendSpare(ref LocalWorld world, double frameMilliseconds) {
             worked = world.streamer.pool.workAhead();
         }
         if (!worked && nowMilliseconds() < end) {
-            worked = takeTask(world.streamer.queues, MAIN_WORKER);
+            worked = takeTask(world.streamer.queues, WorkerIndex.main);
         }
         if (!worked) {
             pauseFor(SPARE_PAUSE_MILLISECONDS / MILLISECONDS_PER_SECOND);

@@ -1,21 +1,31 @@
 module plugins.library.library;
 
 import core.stdc.math : ceil, sqrt;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : List, bound, onEdge, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, Heights, HorosphereForm, Risen, Thickness;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Box, Rhythm, Site, SitePart, Span, Spot;
-import contract.tags : KindTag, MaybeIndex, RoomTag, kindNamed, tagNamed;
+import base.list : List;
+import base.maybe : MaybeIndex;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : GroundKind, Heights, HorosphereForm, Risen, Thickness;
+import common.worldgen.site : Box, Rhythm, Site, SitePart, Span, Spot;
+import common.worldgen.tags : KindTag, RoomTag;
+import common.worldgen.world : Entered;
 import plugins.connector.connector : Connection, connect, footTile;
-import plugins.connector.settings : ConnectorMaterials = Materials, HALF_WIDTH, Routing, Style, connectorOf;
-import plugins.library.bookvoid : BookVoid, VoidMaterials, VoidTuning;
+import plugins.connector.settings : ConnectorMaterials = Materials, HALF_WIDTH, Routing, Style;
+import plugins.library.bookvoid : BookVoid;
 import plugins.library.flights : FlightStop, LIBRARY_STORY, eachFlightStop, stairDown;
+import plugins.library.tags : ATRIUM_AREA, COPY_ROOM_AREA, ENDLESS_LIBRARY, HALL_AREA, LIBRARY, STACKS, STACKS_AREA;
 import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, at, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, quarterHash, ringRows, roll, strongestNear, upright;
 
-enum string LOOK = "library:look";
+Look libraryLook() {
+    Sky sky = {glow: ByteColor.hex(0xf0dcb4), strength: 1.2f, glowsFrom: -3, glowsTo: 3};
+    return sky.look();
+}
+
+Look endlessLook() {
+    Sky sky = {glow: ByteColor.hex(0xc9b48c), strength: 0.35f, glowsFrom: -14, glowsTo: 2};
+    return sky.look().over(ENDLESS_LIBRARY);
+}
 
 enum int CEILING_AT = LIBRARY_STORY - 1;
 enum int HALL_STORY = 2 * LIBRARY_STORY;
@@ -57,12 +67,6 @@ enum Heights RISING_HEIGHTS = Heights(0.0, double.infinity, 1.2);
 enum ulong KIND_SALT = 0x3B9ACA07;
 enum ulong FLOOR_SALT = 0x7F4A7C15;
 enum ulong WALL_SALT = 0x1B873593;
-enum KindTag LIBRARY_TAG = kindNamed("library:library");
-enum KindTag STACKS_TAG = kindNamed("library:stacks");
-enum uint STACKS_AREA = tagNamed("library:stacks-area");
-enum uint COPY_ROOM_AREA = tagNamed("library:copy-room-area");
-enum uint HALL_AREA = tagNamed("library:hall-area");
-enum uint ATRIUM_AREA = tagNamed("library:atrium-area");
 enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * LIBRARY_STORY, 2, 2), Rhythm(2 * LIBRARY_STORY, LIBRARY_STORY + 2, 2)];
 
@@ -137,14 +141,14 @@ struct Piece {
     Material material;
     int x;
     int y;
-    int z;
-    int wide;
-    int deep;
-    int tall;
+    int z = 1;
+    int wide = 1;
+    int deep = 1;
+    int tall = 1;
 }
 
 struct Room {
-    @onEdge double weight = 1;
+    double weight = 1;
     Level level;
     Material wall;
     Material floor;
@@ -189,28 +193,28 @@ struct Materials {
 }
 
 struct Tuning {
-    double riseOdds;
-    double shaftOdds;
-    double hallOdds;
-    double stairOdds;
-    double atriumOdds;
-    double studyOdds;
-    double loungeOdds;
-    double staffOdds;
-    double loopOdds;
-    double arcadeOdds;
-    double solidOdds;
-    double stationLots;
-    double pressLots;
-    double labLots;
-    double benchLots;
-    int spiralBelow;
-    double roomOdds;
-    double basementRoomOdds;
-    double roomLoopOdds;
-    double regionShare;
-    double chandelierOdds;
-    double gardenOdds;
+    double riseOdds = 0.02;
+    double shaftOdds = 0.06;
+    double hallOdds = 0.15;
+    double stairOdds = 0.2;
+    double atriumOdds = 0.1;
+    double studyOdds = 0.15;
+    double loungeOdds = 0.12;
+    double staffOdds = 0.03;
+    double loopOdds = 0.4;
+    double arcadeOdds = 0.12;
+    double solidOdds = 0.2;
+    double stationLots = 27;
+    double pressLots = 3;
+    double labLots = 1;
+    double benchLots = 9;
+    int spiralBelow = 1;
+    double roomOdds = 0.4;
+    double basementRoomOdds = 0.6;
+    double roomLoopOdds = 0.35;
+    double regionShare = 0.55;
+    double chandelierOdds = 0.33;
+    double gardenOdds = 0.17;
 }
 
 struct Library {
@@ -220,20 +224,12 @@ struct Library {
     BookVoid books;
 }
 
-void resolveLibrary(const(Content)* content, void* state) {
-    Library* library = &stateOf!Library(state);
-    library.connector = connectorOf(content);
-    library.materials = content.bound!Materials("library:materials");
-    library.tuning = content.settingsOf!Tuning("library");
-    library.books = BookVoid(content.bound!VoidMaterials("library:void-materials"), content.settingsOf!VoidTuning("library"));
-}
-
 const(Library)* libraryIn(const(void)* data) {
     return dataOf!(const(Library)*)(data);
 }
 
-const(Library)* enteredLibrary(const(void)* data) {
-    return cast(const(Library)*) dataOf!Entered(data).state;
+const(Library)* enteredLibrary(const(Entered)* entered) {
+    return cast(const(Library)*) entered.state;
 }
 
 Material floorOf(ulong hash, ref const Materials materials) {
@@ -276,7 +272,7 @@ struct Quarter {
 }
 
 Clearing clearingAt(Turtle corner, ref const Risen risen) {
-    if (corner.probeRising() == STACKS_TAG) {
+    if (corner.probeRising() == STACKS) {
         return Clearing.stacks;
     } else if (probeTaken(corner, risen)) {
         return Clearing.clear;
@@ -478,7 +474,7 @@ double roomOddsOf(Level level, ref const Tuning tuning) {
     }
 }
 
-MaybeIndex!Room roomAt(ulong hash, int story, ref const Library library) {
+MaybeIndex!uint roomAt(ulong hash, int story, ref const Library library) {
     Level level = levelOf(story);
     const(Room)[] rooms = library.materials.rooms.slice();
     double total = 0;
@@ -488,7 +484,7 @@ MaybeIndex!Room roomAt(ulong hash, int story, ref const Library library) {
         }
     }
     if (!(roll(hash, ROOM_SALT) < roomOddsOf(level, library.tuning)) || !(total > 0)) {
-        return MaybeIndex!Room.init;
+        return MaybeIndex!uint.init;
     } else {
         double left = (mixed(hash, ROOM_PICK_SALT) % PICK_STEPS) / cast(double) PICK_STEPS * total;
         uint index = 0;
@@ -499,9 +495,9 @@ MaybeIndex!Room roomAt(ulong hash, int story, ref const Library library) {
             index += 1;
         }
         if (index < rooms.length) {
-            return MaybeIndex!Room.of(index);
+            return MaybeIndex!uint.of(index);
         } else {
-            return MaybeIndex!Room.init;
+            return MaybeIndex!uint.init;
         }
     }
 }
@@ -563,7 +559,7 @@ void divide(Turtle tower, Turtle corner, ref const Library library) {
     ulong edgeY = corner.right().probeHash(SitePart.edge);
     foreach (story; 0 .. STORIES) {
         ulong own = mixed(hash, ROOM_SALT + story);
-        MaybeIndex!Room chosen = roomAt(own, story, library);
+        MaybeIndex!uint chosen = roomAt(own, story, library);
         if (chosen.exists) {
             room(tower, library.materials.rooms.items[chosen.value], story, own, edgeX, edgeY, library);
         }
@@ -794,15 +790,15 @@ void galleryShelves(Turtle tower, ref const Materials materials) {
 
 void threads(ref const Turtle[FACE_CORNERS] corners, ref const Risen risen, Material thread) {
     foreach (index; 0 .. FACE_CORNERS) {
-        if (corners[index].probeRising() == STACKS_TAG) {
+        if (corners[index].probeRising() == STACKS) {
             Turtle before = corners[(index + FACE_CORNERS - 1) % FACE_CORNERS];
             Turtle after = corners[(index + 1) % FACE_CORNERS];
-            if (before.probeRising() != STACKS_TAG && !probeTaken(before, risen)) {
+            if (before.probeRising() != STACKS && !probeTaken(before, risen)) {
                 Turtle tower = upright(before);
                 int far = tower.column().high;
                 tower.paint(thread, boxOf(at(far), Span(0, far), at(0)));
             }
-            if (after.probeRising() != STACKS_TAG && !probeTaken(after, risen)) {
+            if (after.probeRising() != STACKS && !probeTaken(after, risen)) {
                 Turtle tower = upright(after);
                 int far = tower.column().high;
                 tower.paint(thread, boxOf(Span(0, far), at(far), at(0)));
@@ -831,7 +827,7 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
 }
 
 void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&libraryIn(data).connector));
+    connect(Turtle(api, site), *risen, risen.tag, Connection.rolled(&libraryIn(data).connector));
 }
 
 void stories(Turtle tower, double outer, Span z, Material floor, ref const Materials materials) {
@@ -939,16 +935,16 @@ void shaft(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
 }
 
 RoomTag hallOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
-    const(Library)* library = &stateOf!Library(state);
+    const(Library)* library = &dataOf!Library(state);
     Turtle quarter = Turtle(api, corner);
-    if (at.z < BOTTOM || !(at.z < ROOF + 1) || quarter.probeRising() == STACKS_TAG) {
+    if (at.z < BOTTOM || !(at.z < ROOF + 1) || quarter.probeRising() == STACKS) {
         return RoomTag.init;
     } else {
         final switch (kindAt(quarter, *risen, library.tuning)) {
             case Kind.hall:
-                return RoomTag.of(HALL_AREA);
+                return HALL_AREA;
             case Kind.atrium:
-                return RoomTag.of(ATRIUM_AREA);
+                return ATRIUM_AREA;
             case Kind.gallery:
             case Kind.stair:
             case Kind.studies:
@@ -961,13 +957,13 @@ RoomTag hallOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const
 
 RoomTag roomOf(const(Api)* api, Site segment, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
     int length = Turtle(api, segment).edgeCells();
-    Ends ends = endsOf(Turtle(api, risen.foot), length, stateOf!Library(state).tuning);
+    Ends ends = endsOf(Turtle(api, risen.foot), length, dataOf!Library(state).tuning);
     int bottom = risen.segment * length;
     double across = sqrt(at.x * at.x + at.y * at.y);
     if (bottom == ends.landing && at.z >= 1 && at.z < ROOM_ROOF && across < SHELF) {
-        return RoomTag.of(COPY_ROOM_AREA);
+        return COPY_ROOM_AREA;
     } else if (bottom + at.z >= ends.landing && bottom + at.z < BOTTOM && across < RIM) {
-        return RoomTag.of(STACKS_AREA);
+        return STACKS_AREA;
     } else {
         return RoomTag.init;
     }
@@ -1014,35 +1010,35 @@ void route(Turtle tower, int floors) {
 }
 
 void libraryGround(const(Declare)* declare, double odds, const(Library)* library) {
-    GroundKind kind = {tag: LIBRARY_TAG, form: HorosphereForm.solid, odds: odds, tile: &tile, data: &library, size: library.sizeof};
+    GroundKind kind = {tag: LIBRARY, form: HorosphereForm.solid, odds: odds, tile: &tile, data: &library, size: library.sizeof};
     declare.horosphere(declare, &kind);
-    declare.look(declare, LIBRARY_TAG, LOOK);
-    declare.tileReach(declare, LIBRARY_TAG, ROOF + 1, -BOTTOM);
+    declare.look(declare, LIBRARY, libraryLook());
+    declare.tileReach(declare, LIBRARY, ROOF + 1, -BOTTOM);
 }
 
 Turtle openStacks(const(Declare)* declare, Site site, double odds, const(Library)* library) {
-    GroundKind stacks = {tag: STACKS_TAG, form: HorosphereForm.sunken, odds: odds, tile: &shaft, data: &library, size: library.sizeof, under: LIBRARY_TAG};
+    GroundKind stacks = {tag: STACKS, form: HorosphereForm.sunken, odds: odds, tile: &shaft, data: &library, size: library.sizeof, under: LIBRARY};
     declare.horosphere(declare, &stacks);
-    declare.openHorosphere(declare, site, STACKS_TAG, 2);
+    declare.openHorosphere(declare, site, STACKS, 2);
     return Turtle(&declare.api, declare.columnSite(declare, site));
 }
 
-void world(const(Declare)* declare, Site site, const(void)* data) {
-    const(Library)* library = enteredLibrary(data);
+void world(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Library)* library = enteredLibrary(entered);
     libraryGround(declare, library.tuning.riseOdds, library);
-    declare.rooted(declare, LIBRARY_TAG);
+    declare.rooted(declare, LIBRARY);
     Turtle tower = openStacks(declare, site, library.tuning.shaftOdds, library);
     route(tower, ROUTE_EDGES * tower.edgeCells() / LIBRARY_STORY);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
-void copyRoomScene(const(Declare)* declare, Site site, const(void)* data) {
-    const(Library)* library = enteredLibrary(data);
+void copyRoomScene(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Library)* library = enteredLibrary(entered);
     libraryGround(declare, 0, library);
-    declare.rooted(declare, LIBRARY_TAG);
+    declare.rooted(declare, LIBRARY);
     declare.crust(declare, KindTag.init, Thickness.thick, SCENE_CRUST);
     Turtle tower = openStacks(declare, site, 0, library);
-    declare.crust(declare, STACKS_TAG, Thickness.thick, SCENE_CRUST);
+    declare.crust(declare, STACKS, Thickness.thick, SCENE_CRUST);
     int length = tower.edgeCells();
     int landing = endsOf(Turtle(&declare.api, site), length, library.tuning).landing;
     route(tower, -landing / LIBRARY_STORY);
@@ -1053,15 +1049,15 @@ void copyRoomScene(const(Declare)* declare, Site site, const(void)* data) {
 
 enum uint RIG_EDGES = 2;
 
-void risenLibrary(const(Declare)* declare, Site site, const(void)* data) {
-    const(Library)* library = enteredLibrary(data);
+void risenLibrary(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Library)* library = enteredLibrary(entered);
     Connection rig = Connection.forced(Style.paired, Routing.roundTrip, &library.connector);
     libraryGround(declare, 0, library);
-    declare.foot(declare, LIBRARY_TAG, &footTile, &rig, Connection.sizeof, 0);
-    declare.openHorosphere(declare, site, LIBRARY_TAG, RIG_EDGES);
+    declare.foot(declare, LIBRARY, &footTile, &rig, Connection.sizeof, 0);
+    declare.openHorosphere(declare, site, LIBRARY, RIG_EDGES);
 }
 
-void stackedLibraries(const(Declare)* declare, Site site, const(void)* data) {
-    risenLibrary(declare, site, data);
-    declare.rooted(declare, LIBRARY_TAG);
+void stackedLibraries(const(Declare)* declare, Site site, const(Entered)* entered) {
+    risenLibrary(declare, site, entered);
+    declare.rooted(declare, LIBRARY);
 }

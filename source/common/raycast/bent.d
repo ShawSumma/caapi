@@ -15,7 +15,7 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.structure : edgeCells, edgeLength;
 import geometry.cube : Axis, Cell, Sign;
-import geometry.honeycomb : Face, cubeToNode;
+import geometry.honeycomb : cubeToNode;
 import geometry.lorentz : Mat4, Vec4;
 import geometry.ray : MOST_TANH_DISTANCE, Ray;
 
@@ -27,9 +27,6 @@ struct BentCast {
     float aside;
     float best;
     Maybe!GraphCastHit hit;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         ChunkCellsNear cells = ChunkCellsNear(&graph, slot, graph.chunks.at(slot), hits);

@@ -1,13 +1,12 @@
 module plugins.backrooms.layout;
 
 import core.stdc.math : floor;
-import contract.api : Api, dataOf;
-import contract.binding : Weighted, bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : Risen;
-import contract.site : Site, SitePart, Span, Spot;
-import contract.tags : MaybeIndex, RoomTag, tagNamed;
-import plugins.backrooms.levels : Biome, Bounds, FIELD_COUNT, Field, HallLayout, Level, MOST_BIOMES, MOST_LEVELS, Opening, PlanRow, Rare, Rarity, Rooms, Tuning;
+import base.maybe : MaybeIndex;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Site, SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag;
+import plugins.backrooms.levels : Biome, Bounds, FIELD_COUNT, Field, HallLayout, Level, MOST_BIOMES, MOST_LEVELS, Opening, PlanRow, Rare, Rarity, Tuning;
 import plugins.backrooms.rooms : Axis, Backrooms, Canvas, Doors, Floor, Frame, Halls, Laid, MAZE_CELLS, MaybeLayer, Owns, Plan, Quarter, QuarterKind, ROOF, SEPARATION, Stair, WallForm, WellDoor, frameOf, origin, paintFloor, stairs;
 import plugins.backrooms.streets : Streets, probeStreet;
 import plugins.carve.carve : Cell3, Choice, Slab, emit;
@@ -44,7 +43,6 @@ enum ulong HALL_SALT = 0x7F4A7C15;
 enum ulong SOLID_SALT = 0x1B873593;
 enum ulong PLAN_SALT = 0x5BD1E995;
 enum ulong FORM_SALT = 0x243F6A88;
-enum uint NO_AREA = tagNamed("");
 enum uint WEDGE_SLABS = 3;
 enum int WEDGE_DEPTH = 2 * QUARTER;
 immutable Span[WEDGE_SLABS] WEDGE_X = [Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(-QUARTER, -1)];
@@ -55,7 +53,7 @@ immutable Spot ARRIVAL = Spot(10, 4.5, 0);
 immutable Spot ARRIVAL_TOWARD = Spot(0, 0, 0);
 
 Spot onFloor(Spot at, ref const Backrooms tables) {
-    return Spot(at.x, at.y, at.z + tables.rooms.ground.level);
+    return Spot(at.x, at.y, at.z + tables.rooms.groundLevel);
 }
 
 struct WedgePlace {
@@ -117,10 +115,8 @@ struct Line {
     ulong beyond;
 }
 
-void resolveRooms(const(Content)* content, ref Backrooms tables) {
-    tables.rooms = content.bound!Rooms("backrooms:materials");
-    tables.tuning = content.settingsOf!Tuning("backrooms");
-    int base = tables.rooms.ground.level - 1;
+void stackFloors(ref Backrooms tables) {
+    int base = tables.rooms.groundLevel - 1;
     foreach (index; 0 .. tables.rooms.levels.count) {
         if (index > 0) {
             base = base - tables.rooms.levels.items[index].room - SEPARATION - 2;
@@ -144,15 +140,15 @@ RoomTag levelRoomAt(Spot at, ref const Backrooms tables) {
     while (index < tables.floorCount() && at.z < tables.floors[index].base) {
         index += 1;
     }
-    if (index == tables.floorCount() || !(at.z < reachAbove(tables)) || tables.floors[index].level().area.tag == NO_AREA) {
+    if (index == tables.floorCount() || !(at.z < reachAbove(tables))) {
         return RoomTag.init;
     } else {
-        return RoomTag.of(tables.floors[index].level().area.tag);
+        return tables.floors[index].level().area;
     }
 }
 
 RoomTag roomOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
-    return levelRoomAt(at, stateOf!Backrooms(state));
+    return levelRoomAt(at, dataOf!Backrooms(state));
 }
 
 bool probeHall(Turtle turtle, ref const Root root, ref const Level level, size_t index) {
@@ -258,7 +254,7 @@ Laid laidOf(PlanRow row, ref const Floor floor) {
 }
 
 Laid openPlan(double chance, ref const Floor floor, ref const Biome biome) {
-    const(Weighted!PlanRow)[] rows = biome.plans.slice();
+    const(PlanRow)[] rows = biome.plans.slice();
     double total = 0;
     foreach (ref row; rows) {
         total += row.weight;
@@ -272,7 +268,7 @@ Laid openPlan(double chance, ref const Floor floor, ref const Biome biome) {
     if (index == rows.length) {
         return Laid.of(Plan.rooms);
     } else {
-        return laidOf(rows[index].target, floor);
+        return laidOf(rows[index], floor);
     }
 }
 
@@ -293,17 +289,13 @@ bool isRareHere(ulong face, ref const Rare rare, ref const Floor floor, size_t i
     }
 }
 
-MaybeIndex!Rare rareOn(ulong face, ref const Floor floor, size_t index, Halls halls) {
+MaybeIndex!uint rareOn(ulong face, ref const Floor floor, size_t index, Halls halls) {
     const(Level)* level = &floor.level();
     uint row = 0;
     while (row < level.rare.count && !isRareHere(face, level.rare.items[row], floor, index, row, halls)) {
         row += 1;
     }
-    if (row < level.rare.count) {
-        return MaybeIndex!Rare.of(row);
-    } else {
-        return MaybeIndex!Rare.init;
-    }
+    return MaybeIndex!uint.within(row, level.rare.count);
 }
 
 Plan planOfRare(Rarity rarity) {
@@ -326,7 +318,7 @@ Laid planOf(Turtle corner, ref const Quarter q, ref const Stair stair, ref const
     ulong hash = corner.probeHash(SitePart.vertex) ^ corner.probeHash(SitePart.face);
     double chance = roll(hash, PLAN_SALT + index);
     ulong face = corner.probeHash(SitePart.face);
-    MaybeIndex!Rare rare = rareOn(face, floor, index, halls);
+    MaybeIndex!uint rare = rareOn(face, floor, index, halls);
     if (level.isMaze()) {
         return Laid.of(Plan.maze);
     } else if (q.isLobby() && (floor.isTop() || q.hasShaft() || q.hasWell())) {

@@ -1,13 +1,22 @@
 module plugins.blocks.service;
 
-import contract.flags : Flags;
-import contract.material : Material;
-import contract.site : SitePart, Span, Spot;
-import contract.tags : RoomTag, tagNamed;
+import base.flags : Flags;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag, roomTag;
 import plugins.blocks.blocks : Materials, Root, districtAt;
 import plugins.blocks.subway : Arm, BED, Below, Stop, armsOf, belowOf, isBesideLine, isClosedCorner, stopOf, subwayRoomAt;
 import plugins.turtle.patch : Patch, patchOf;
 import plugins.turtle.turtle : CORNER_WAYS, Depth, Drawing, FACE_CORNERS, FULL_TURN, Found, HALF_TURN, QUARTER_TURN, Turtle, UPRIGHT_ELEVATION, WELL_SLACK, aroundCorner, at, between, boxOf, cornersOf, isOnPlane, isWithin, mixed, roll, upright, upwardFrom, wholeDepthOf;
+
+struct MaintenanceWay {
+}
+
+struct BreakRoom {
+}
+
+struct CrystalHollow {
+}
 
 enum ulong DOOR_SALT = 0x444F_4F52;
 enum ulong WAY_SALT = 0x5741_5953;
@@ -16,9 +25,9 @@ enum ulong BREACH_SALT = 0x4252_4541;
 enum ulong HOLLOW_SALT = 0x484F_4C4C;
 enum ulong CRYSTAL_SALT = 0x4352_5953;
 enum ulong SPEAR_SALT = 0x5350_4541;
-enum uint SERVICE_AREA = tagNamed("blocks:service-area");
-enum uint BREAK_ROOM_AREA = tagNamed("blocks:break-room-area");
-enum uint HOLLOW_AREA = tagNamed("blocks:crystal-hollow-area");
+enum RoomTag SERVICE_AREA = roomTag!MaintenanceWay;
+enum RoomTag BREAK_ROOM_AREA = roomTag!BreakRoom;
+enum RoomTag HOLLOW_AREA = roomTag!CrystalHollow;
 enum int ROOM_WALL = 6;
 enum Span ROOM_INSIDE = Span(0, ROOM_WALL - 1);
 enum Span ROOM_WHOLE = Span(0, ROOM_WALL);
@@ -444,9 +453,9 @@ RoomTag serviceRoomIn(Turtle corner, ref const Root root) {
         if (served.room == Service.none) {
             return RoomTag.init;
         } else if (roomed && served.room == Service.breakRoom) {
-            return RoomTag.of(BREAK_ROOM_AREA);
+            return BREAK_ROOM_AREA;
         } else if (roomed || walked) {
-            return RoomTag.of(SERVICE_AREA);
+            return SERVICE_AREA;
         } else {
             return RoomTag.init;
         }
@@ -479,7 +488,7 @@ RoomTag hollowRoomAt(Turtle vertex, ref const Root root) {
         Spot here = up.probeSpot();
         double away = here.x * here.x + here.y * here.y;
         if (up.openPen().rise() > UPRIGHT_ELEVATION && isWithin(here.z - depth.edges * edge, HOLLOW_HEIGHTS) && away < HOLLOW_WIDE * HOLLOW_WIDE && serviceAt(up.forward(depth.edges).pitchDown(), root) == Service.breach) {
-            return RoomTag.of(HOLLOW_AREA);
+            return HOLLOW_AREA;
         } else {
             return RoomTag.init;
         }

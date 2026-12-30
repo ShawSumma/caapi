@@ -7,7 +7,6 @@ import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import client.growing : worldHost;
 import client.hosting : Memos, textIn;
-import client.plugins : NamedRooms;
 import client.structures : StructureHost;
 import client.tilepaint : FACE_CORNERS;
 import client.tiles : TileHost, makeTileHost, spotIn;
@@ -19,19 +18,20 @@ import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef,
 import common.worldgen.measure : ensureSegmentSite;
 import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, turnSite;
 import common.worldgen.zones : eachColumnAt, gridSpotOf;
-import contract.site : Spot, Turn;
-import contract.tags : RoomTag;
+import common.worldgen.grounds : GroundRooms;
+import common.worldgen.site : Spot, Turn;
+import common.worldgen.tags : RoomTag;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Point;
 
 struct RuledColumn {
     HorosphereRef near;
-    NamedRooms rooms;
+    GroundRooms rooms;
 }
 
 struct RuledPlane {
     HorosphereId over;
-    NamedRooms rooms;
+    GroundRooms rooms;
 }
 
 struct Quarter {
@@ -79,7 +79,7 @@ struct Rooms {
         return found;
     }
 
-    void* memoOf(ref const NamedRooms rooms) {
+    void* memoOf(ref const GroundRooms rooms) {
         return memos.of(rooms.ground.bits, rooms.memoBytes, host.view.graph.climateEra);
     }
 
@@ -88,13 +88,13 @@ struct Rooms {
         Array!RuledColumn columns;
         Array!RuledPlane planes;
         if (graph.horospheres.tagOf(ROOT).exists) {
-            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(ROOT));
+            GroundRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(ROOT));
             if (rooms.rule !is null) {
                 planes.append(RuledPlane(ROOT, rooms));
             }
         }
         foreach (near; graph.horospheres.horospheresAt(slot)) {
-            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere));
+            GroundRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere));
             if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere)) {
                 columns.append(RuledColumn(near, rooms));
             } else if (rooms.rule !is null) {

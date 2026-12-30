@@ -1,8 +1,8 @@
 module plugins.canopy.islets;
 
-import contract.material : Material;
-import contract.site : Limb, Span;
-import contract.trees : grownTree;
+import common.material : Material;
+import common.worldgen.greattree : grownTree;
+import common.worldgen.site : Limb, Span;
 import plugins.canopy.houses : building;
 import plugins.canopy.plan : Islet, Materials, PLATEAU_SHARE, Use, cellOf, heightOf, isBuilt, raised, stretchAt;
 import plugins.tree.tree : Painter;

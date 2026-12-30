@@ -8,6 +8,7 @@ import client.world : Placement;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph;
+import common.material : Material;
 import common.neighbors : isInside;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
@@ -15,9 +16,7 @@ import common.worldgen.generation : GeneratedVoxels, MaterialPass, generatedAt;
 import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.palette : Palette, isGroundForPlant;
-import contract.material : Material;
 import geometry.cube : CELL_STEPS, Cell, DIRECTIONS, Direction;
-import geometry.honeycomb : Face;
 import plugins.game.air : airAt, paceAt;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.game : Game;
@@ -40,9 +39,6 @@ struct NearChunk {
 
 struct NearChunks {
     Array!NearChunk* found;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         if (graph.chunks.at(slot).state == ChunkState.populated) {

@@ -1,9 +1,9 @@
 module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, fabs, floor, sin, sqrt, tanh;
-import contract.material : Material, Surface;
-import contract.site : Pen, SitePart;
-import contract.tags : MaybeIndex;
+import base.maybe : MaybeIndex;
+import common.material : Material, Surface;
+import common.worldgen.site : Pen, SitePart;
 import plugins.carve.carve : Cell3, Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
 import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, neighborOf, placeOf, probeWell, themeOf;
 import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, Caves, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Materials, Mouth, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, Tuning, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn;
@@ -109,7 +109,7 @@ struct Scene {
     Skin skin;
     uint count;
     uint formationCount;
-    MaybeIndex!Tube landing;
+    MaybeIndex!uint landing;
     Place place;
     Entrance entrance;
     const(Rules)* rule;
@@ -451,7 +451,7 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
                 if (isWalking(tube.form) && tube.radius + tube.bulge > widest) {
                     widest = tube.radius + tube.bulge;
                 } else if (!isWalking(tube.form) && tube.top == Top.far) {
-                    scene.landing = MaybeIndex!Tube.of(scene.count);
+                    scene.landing = MaybeIndex!uint.of(scene.count);
                 }
                 scene.tubes[scene.count] = tube;
                 if (isWalking(tube.form)) {

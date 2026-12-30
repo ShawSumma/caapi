@@ -1,8 +1,8 @@
 module plugins.escher.halls;
 
 import core.stdc.math : cos, floor, sin, sqrt;
-import contract.material : Material;
-import contract.site : Span;
+import common.material : Material;
+import common.worldgen.site : Span;
 import plugins.escher.escher : CEILING, FLOOR, Half, Materials, SIDE, Stonework, layer;
 import plugins.turtle.turtle : PI, at, between, middle, middleCell, mixed, roll;
 
@@ -11,7 +11,9 @@ enum ulong CEILING_SALT = 0x4345494C;
 enum ulong COLUMN_SALT = 0x434F4C55;
 enum ulong SIZE_SALT = 0x53495A45;
 enum ulong STONE_SALT = 0x53544F4E;
+enum ulong CHEST_SALT = 0x43484553;
 enum double COLUMN_ODDS = 0.5;
+enum double CHEST_ODDS = 0.5;
 enum Span FIELD_X = Span(-4, 7);
 enum Span FIELD_Y = Span(-8, 3);
 enum int RING = 2;
@@ -241,6 +243,9 @@ void balcony(ref const Lay lay) {
     while (along < DESCENT_FROM) {
         lay.slab(lay.stone.trim, at(BALCONY_SIDE.low), at(along), BALCONY_HIGH + 1, BALCONY_HIGH + 1);
         along += RAIL_EVERY;
+    }
+    if (roll(lay.hash, CHEST_SALT) < CHEST_ODDS) {
+        lay.slab(lay.materials.chest, at(BALCONY_SIDE.high), at(BALCONY_BACK.low), BALCONY_HIGH + 1, BALCONY_HIGH + 1);
     }
 }
 

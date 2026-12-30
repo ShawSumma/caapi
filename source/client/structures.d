@@ -19,18 +19,17 @@ import client.tilework : Blocking, TileWork;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
 import common.worldgen.blueprint : BlueprintBuilder, BuilderPhase, PLACER, PaintOwner, PaintResult, SiteLine;
-import common.worldgen.generation : StructureWorld;
 import common.worldgen.horospheres : HorosphereId, LOWEST_RISE_EDGES, ROOT, dropGround;
 import common.worldgen.store : AheadPass, AheadStart, NodeMark, TileKey;
 import common.worldgen.strokes : PlacedStroke, StrokeForm, placedBox, placedStroke;
 import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, ensureClaimKey, ensureSiteOrigin, frameOf, isBeyond, moveToLevel, siteOf, sitePlacement;
-import contract.api : Api, Declare, Structure;
-import contract.grounds : HorosphereForm;
-import contract.material : Material;
-import contract.registry : Choices;
-import contract.sights : Sight;
-import contract.site : Box, ContractRhythm = Rhythm, Cover, Extent, Pen, Profile, Pull, Repeat, Section, Site, SitePart, Span, Spot;
-import contract.tags : KindTag, RoomTag;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, Structure;
+import common.worldgen.grounds : HorosphereForm;
+import common.worldgen.sighting : Sight;
+import common.worldgen.site : Box, Cover, Extent, Pen, Profile, Pull, Repeat, Section, Site, SitePart, SiteRhythm = Rhythm, Span, Spot;
+import common.worldgen.tags : KindTag, RoomTag;
+import common.worldgen.world : Choices, World;
 import geometry.honeycomb : Corner;
 
 enum string NOT_AN_EDGE_CLAIM = "a site claims its vertex or face, not its edge";
@@ -127,7 +126,7 @@ struct StructureHost {
     Executor executor;
     SplitMix random;
     Declare declare;
-    StructureWorld name;
+    const(World)* world;
     Choices choices;
     uint key;
     uint nextKey;
@@ -145,8 +144,8 @@ struct StructureHost {
         StructureHost host;
         host.builder = BlueprintBuilder.make(graph);
         host.random = SplitMix(graph.anchorBits(graph.anchorSlot));
-        host.name = StructureWorld.fromName(graph.worldgen.structureName(graph.palette));
-        host.choices = graph.worldgen.choices();
+        host.world = graph.worldgen.world;
+        host.choices = graph.worldgen.choices;
         host.worlds = worlds;
         host.tiles.worlds = worlds;
         return host;
@@ -162,7 +161,7 @@ struct StructureHost {
 
     void fail(const(char)[] message) {
         if (!problem.isPresent) {
-            problem = StructureProblem.fromMessage(name.name(), message);
+            problem = StructureProblem.fromMessage(world.saveName, message);
         }
     }
 
@@ -429,7 +428,7 @@ struct StructureHost {
         return cellLengthOf(builder.graph.layout);
     }
 
-    void paint(Site site, Material material, Box area, ContractRhythm rhythm, Cover cover) {
+    void paint(Site site, Material material, Box area, SiteRhythm rhythm, Cover cover) {
         const(char)[] wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
@@ -452,7 +451,7 @@ struct StructureHost {
     }
 
     void zone(Site site, Box area, Pull pull) {
-        const(char)[] wrong = boxRefusal(area, ContractRhythm(0, 0, 0, Repeat.always), column());
+        const(char)[] wrong = boxRefusal(area, SiteRhythm(0, 0, 0, Repeat.always), column());
         if (wrong !is null) {
             refuse(wrong);
         } else if (area.extent == Extent.endless) {
@@ -465,7 +464,7 @@ struct StructureHost {
     }
 
     void room(Site site, Box area, RoomTag named) {
-        const(char)[] wrong = boxRefusal(area, ContractRhythm(0, 0, 0, Repeat.always), column());
+        const(char)[] wrong = boxRefusal(area, SiteRhythm(0, 0, 0, Repeat.always), column());
         if (wrong !is null) {
             refuse(wrong);
         } else if (area.extent == Extent.endless) {

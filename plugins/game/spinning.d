@@ -4,22 +4,19 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped;
 import base.stdio : printed;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND;
+import common.material : Material;
 import common.worldgen.blueprint : Blueprint, LineKey, Spun, Zone;
 import common.worldgen.zones : ZoneAt, zoneAt;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import plugins.game.around : BlockSpot;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : CLOSE_LABEL;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.ui : UiAction, UiKind;
 import plugins.game.weighing : weightText;
 import plugins.game.widgets : actOn, buttonRow, titled;
 
-enum string SPINS_SECTION = "game:spins";
 enum uint MOST_SPINS = 1 << 10;
 enum float MOST_SPIN_CHANGE = 2;
 enum float COARSE_SECONDS = 1;
@@ -48,11 +45,9 @@ struct SpinSetting {
     }
 }
 
-void buildSpinning(ref ContentGraph graph, ref Array!float turnSeconds) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            turnSeconds.append(cast(float) graph.number(ContentRef(node, Holder.node), "turn-seconds"));
-        }
+void buildSpinning(ref const Facts facts, ref Array!float turnSeconds) {
+    foreach (ref block; facts.blocks.slice()) {
+        turnSeconds.append(block.turnSeconds);
     }
 }
 
@@ -171,7 +166,7 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
         Box content = titled(hud, area, "Spin control", CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         char[LINE_CAPACITY] buffer;
-        hud.row(panel, printed(buffer[], "This cabin turns once every %.1f s.", cast(double) secondsAt(game, control, there.value)), WHITE);
+        hud.row(panel, printed(buffer[], "This module of the Ship turns once every %.1f s.", cast(double) secondsAt(game, control, there.value)), WHITE);
         hud.row(panel, printed(buffer[], "The normal time is %.0f s. Turning faster makes you heavier.", cast(double) game.tables.turnSeconds.ptr[there.value.id]), DIM);
         hud.row(panel, weightText(game, control, buffer[]), WHITE);
         foreach (change; 0 .. cast(uint) CHANGE_TITLES.length) {
@@ -191,7 +186,7 @@ void writeSpins(ref const Game game, ref Writer writer) {
     writer.putAll(game.spins.slice());
 }
 
-void readSpins(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readSpins(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_SPINS;
@@ -206,4 +201,4 @@ void readSpins(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
-immutable Section SPINS = Section(SPINS_SECTION, &writeSpins, &readSpins);
+immutable Section SPINS = Section(&writeSpins, &readSpins);

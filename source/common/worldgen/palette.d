@@ -2,23 +2,12 @@ module common.worldgen.palette;
 
 import core.stdc.math : floorf;
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
-import base.names : enumNamed;
+import base.maybe : MaybeIndex;
 import base.numbers : higherOf, lowerOf;
-import base.stdio : printed;
-import common.content.declarations : declare;
-import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.look : Look, lookOf;
-import common.material : MaterialSet, Materials, has, including, materialCount, materialOfNode;
-import contract.binding : List, kebabOf;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
-import contract.registry : Form, Part;
-import contract.trees : GreatTree, Limbs;
+import common.look : Look;
+import common.material : Material, MaterialSet, Materials, has, materialCount;
+import common.worldgen.greattree : GreatTree;
 
-enum string MATERIAL = "material";
-enum string TREE = "tree";
-enum string GROUP = "group";
 enum uint ROCK_BANDS = 4;
 enum uint WETNESS_CLASSES = 3;
 enum uint WARMTH_CLASSES = 2;
@@ -27,6 +16,14 @@ enum ulong CHOICE_SHIFT = 8;
 struct Bounds {
     float low = -float.infinity;
     float high = float.infinity;
+
+    static Bounds above(float low) {
+        return Bounds(low);
+    }
+
+    static Bounds below(float high) {
+        return Bounds(-float.infinity, high);
+    }
 }
 
 bool holds(Bounds bounds, float value) {
@@ -34,11 +31,10 @@ bool holds(Bounds bounds, float value) {
 }
 
 struct ClimeRule {
+    Material material;
+    Bounds relief;
     Bounds warmth;
     Bounds wetness;
-    Bounds relief;
-    double order;
-    Material material;
 
     bool admits(float warmthHere, float wetnessHere, float reliefHere) const {
         return warmth.holds(warmthHere) && wetness.holds(wetnessHere) && relief.holds(reliefHere);
@@ -51,15 +47,19 @@ enum Draw : ubyte {
     choice,
 }
 
+struct TreePick {
+    uint tree;
+    uint weight = 1;
+}
+
 struct TreeRule {
+    Bounds relief;
     Bounds warmth;
     Bounds wetness;
-    Bounds relief;
-    double order;
+    Draw draw;
+    uint oneIn;
     uint firstPick;
     uint pickCount;
-    uint oneIn;
-    Draw draw;
 
     bool admits(float warmthHere, float wetnessHere, float reliefHere, ulong roll) const {
         return warmth.holds(warmthHere) && wetness.holds(wetnessHere) && relief.holds(reliefHere) && isDrawn(roll);
@@ -77,29 +77,27 @@ struct TreeRule {
     }
 }
 
+enum Part : ubyte {
+    none,
+    wood,
+    leaves,
+    heart,
+}
+
+struct Form {
+    Part function(int trunk, int level, int across, int along) shape;
+    int above;
+}
+
 struct Tree {
-    MaterialSet ground;
+    Form form;
+    ubyte minTrunk;
+    ubyte trunkChoices = 1;
+    ubyte reach = 1;
     Material wood;
     Material leaves;
     Material heart;
-    Form form;
-    ubyte minTrunk;
-    ubyte trunkChoices;
-    ubyte reach;
-}
-
-struct NamedForm {
-    const(char)[] name;
-    Form form;
-}
-
-Part shapeless(int trunk, int level, int across, int along) {
-    return Part.none;
-}
-
-enum Layer : ubyte {
-    missing,
-    laid,
+    MaterialSet ground;
 }
 
 enum Drift : ubyte {
@@ -113,7 +111,6 @@ enum Drift : ubyte {
 }
 
 enum uint DRIFT_COUNT = Drift.max + 1;
-immutable string[DRIFT_COUNT] DRIFT_NAMES = ["broad", "local", "heat", "wetness", "strata", "ruggedness", "shield"];
 
 struct Shape {
     float[DRIFT_COUNT] keep = 0;
@@ -129,14 +126,14 @@ struct Shape {
     float coverDepth = 0;
     float coverRoughness = 0;
     float groundRoughness = 0;
-    float roughnessSpacing = 0;
+    float roughnessSpacing = 1;
     float soilDepth = 0;
     float waterLevel = 0;
     float warmthClassLimit = 0;
     float[ROCK_BANDS - 1] rockBandDepths = 0;
     float[WETNESS_CLASSES - 1] wetnessClassLimits = 0;
     float baseTreeDensity = 0;
-    float wetnessPerTreeDensity = 0;
+    float wetnessPerTreeDensity = 1;
     float leastTreeDensity = 0;
     float mostTreeDensity = 0;
     float plantDensity = 0;
@@ -150,12 +147,13 @@ enum uint MOST_DRESS_COVERS = 8;
 enum uint MOST_GROWN_RULES = 8;
 enum uint MOST_DRESS_PLANTS = 8;
 enum float RAMP_SHOULDER = 0.25f;
+enum float USUAL_RISER = 0.25f;
 
 struct GrownRule {
+    uint tree;
+    uint weight = 1;
     Bounds wetness;
     Bounds relief;
-    uint tree;
-    uint weight;
 
     bool admits(float wetnessHere, float reliefHere) const {
         return wetness.holds(wetnessHere) && relief.holds(reliefHere);
@@ -168,7 +166,6 @@ struct Step {
 }
 
 struct GroundDress {
-    const(char)[] name;
     Material cover;
     Material soil;
     Material sea;
@@ -186,9 +183,39 @@ struct GroundDress {
     uint plantCount;
     float plantDensity = 0;
     float terrace = 0;
-    float riser = 0;
+    float riser = USUAL_RISER;
     Ramps ramps;
     LandFrom from;
+
+    void shape(const(Step)[] given...) {
+        foreach (index, step; given) {
+            steps[index] = step;
+        }
+        stepCount = cast(uint) given.length;
+    }
+
+    void lay(const(ClimeRule)[] given...) {
+        foreach (index, rule; given) {
+            covers[index] = rule;
+        }
+        coverCount = cast(uint) given.length;
+    }
+
+    void grow(uint tries, const(GrownRule)[] given...) {
+        grownTries = tries;
+        foreach (index, rule; given) {
+            grows[index] = rule;
+        }
+        growCount = cast(uint) given.length;
+    }
+
+    void sow(float density, const(ClimeRule)[] given...) {
+        plantDensity = density;
+        foreach (index, rule; given) {
+            plants[index] = rule;
+        }
+        plantCount = cast(uint) given.length;
+    }
 
     float lowestEver() const {
         return shapedAt(-float.infinity, 0);
@@ -432,15 +459,76 @@ struct Palette {
     Array!TreeRule treeRules;
     Array!uint picks;
     Array!Tree trees;
-    Array!MaterialSet plantGrounds;
-    Array!Material ores;
+    MaterialSet[ubyte.max + 1] plantGrounds;
+    Material[ubyte.max + 1] ores;
     Material[WARMTH_CLASSES][WETNESS_CLASSES][ROCK_BANDS] rocks;
-    Layer[WARMTH_CLASSES][WETNESS_CLASSES][ROCK_BANDS] layers;
     Material flatFill;
     Material standIn;
     Look sky;
-    const(char)[] world;
     Shape shape;
+
+    uint addTree(Tree tree) {
+        trees.append(tree);
+        return cast(uint) trees.length - 1;
+    }
+
+    void addTreeRule(TreeRule rule, const(TreePick)[] given...) {
+        TreeRule made = rule;
+        made.firstPick = cast(uint) picks.length;
+        foreach (pick; given) {
+            foreach (_; 0 .. pick.weight) {
+                picks.append(pick.tree);
+            }
+        }
+        made.pickCount = cast(uint) picks.length - made.firstPick;
+        treeRules.append(made);
+    }
+
+    uint addGreatTree(GreatTree tree) {
+        greatTrees.append(tree);
+        return cast(uint) greatTrees.length - 1;
+    }
+
+    MaybeIndex!ubyte addDress(GroundDress dress) {
+        assert(isClimbing(dress));
+        assert(!(dress.terrace > 0) || dress.riser > 0);
+        assert(dress.from == LandFrom.place || (dress.grownTries == 0 && dress.stepCount > 0));
+        GroundDress made = dress;
+        if (made.grownTries > 0) {
+            foreach (ref rule; made.grows[0 .. made.growCount]) {
+                made.canopy = higherOf(made.canopy, cast(float) greatTrees.ptr[rule.tree].reach());
+                made.spread = higherOf(made.spread, cast(float) greatTrees.ptr[rule.tree].spread());
+            }
+        }
+        dresses.append(made);
+        return MaybeIndex!ubyte.of(cast(ubyte)(dresses.length - 1));
+    }
+
+    void addVeins(Material ore, const(Material)[] rocksHolding...) {
+        foreach (rock; rocksHolding) {
+            ores[rock.id] = ore;
+        }
+    }
+
+    void release() {
+        dresses.release();
+        greatTrees.release();
+        cover.release();
+        soil.release();
+        fluids.release();
+        plants.release();
+        treeRules.release();
+        picks.release();
+        trees.release();
+    }
+}
+
+bool isClimbing(ref const GroundDress dress) {
+    uint index = 1;
+    while (index < dress.stepCount && dress.steps[index].at > dress.steps[index - 1].at && !(dress.steps[index].gives < dress.steps[index - 1].gives)) {
+        index += 1;
+    }
+    return index >= dress.stepCount;
 }
 
 Material laidBy(const(ClimeRule)[] rules, float warmth, float wetness, float relief) {
@@ -483,534 +571,9 @@ bool isGroundFor(ref const Palette palette, uint tree, Material material) {
 }
 
 bool isGroundForPlant(ref const Palette palette, Material plant, Material material) {
-    return palette.plantGrounds.ptr[plant.id].has(material);
-}
-
-MaybeIndex!ubyte dressNamed(ref const Palette palette, const(char)[] name) {
-    size_t index = 0;
-    while (index < palette.dresses.length && palette.dresses.ptr[index].name != name) {
-        index += 1;
-    }
-    if (index < palette.dresses.length) {
-        return MaybeIndex!ubyte.of(cast(ubyte) index);
-    } else {
-        return MaybeIndex!ubyte.init;
-    }
+    return palette.plantGrounds[plant.id].has(material);
 }
 
 Material oreFor(ref const Palette palette, Material rock) {
-    return palette.ores.ptr[rock.id];
-}
-
-enum string PALETTE_SOURCE = "common/worldgen/palette.d";
-enum string CLIME_FIELDS = `
-    warmth: range?
-    wetness: range?
-    relief: range?
-    lays: one -> material
-`;
-enum string PALETTE_DECLARATIONS = "kind cover-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind soil-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind fluid-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind plant-rule ordered {" ~ CLIME_FIELDS ~ "}\n" ~ `
-type share = number 0..1
-type spread = number 0..
-
-kind tree-rule ordered {
-    warmth: range?
-    wetness: range?
-    relief: range?
-    one-in: integer 1..?
-    draw: "roll" | "choice"?
-    picks: some -> tree {
-        weight: integer 1.. = 1
-    }
-}
-
-kind relief-step {
-    at: number "a relief the terrain would otherwise have"
-    gives: number "the relief this ground has there"
-}
-
-kind ground-dress {
-    sea-level: number ..0
-    cover: one -> material
-    soil: one -> material
-    sea: one -> material
-    step: many -> relief-step "the relief this ground has for the relief the terrain would have, straight between steps and level past the ends"
-    covers: many -> material {
-        warmth-above: number?
-        warmth-below: number?
-        wetness-above: number?
-        wetness-below: number?
-        relief-above: number?
-        relief-below: number?
-    } "the first whose bounds hold is laid in place of cover"
-    grown-tries: integer 0..8 = 0 "how many great trees a node may root on this ground"
-    grows: many -> great-tree {
-        weight: integer 1.. = 1
-        wetness-above: number?
-        wetness-below: number?
-        relief-above: number?
-        relief-below: number?
-    } "the great trees that root where their bounds hold"
-    sows: many -> material {
-        warmth-above: number?
-        warmth-below: number?
-        wetness-above: number?
-        wetness-below: number?
-        relief-above: number?
-        relief-below: number?
-    } "the first whose bounds hold is the small plant sown there"
-    plant-density: number 0..1 = 0 "the share of cells tried for a small plant"
-    terrace: number 0.. = 0 "the height of one level of a stepped ground, the most a cliff on it rises"
-    riser: number 0..1 = 0.25 "the share of each level's rise taken by its cliff"
-    ramp-share: number 0..1 = 0 "the share of a terraced ground whose cliffs are smooth slopes instead"
-    ramp-spacing: number 0.01.. = 1 "how far apart in strata those slopes are"
-    footed: flag "its land has one shape over each place of the plane, so nothing of it overhangs or floats"
-}
-
-kind great-limb {
-    count: integer 1..12 = 1 "how many grow from each limb of the order before"
-    from: number 0..1 = 0 "the share along that limb where they begin"
-    to: number 0..1 = 1 "and where they end"
-    around: number = 137.5 "degrees round that limb from one to the next"
-    angle: number 0..180 = 0 "degrees away from the way that limb points"
-    spread: number 0..90 = 0 "how far a limb's own angle may be from that"
-    length: number 0.. = 1 "a share of that limb's length"
-    shorter: number 0..1 = 0 "how much shorter the farthest one along is"
-    width: number 0.. = 1 "a share of that limb's radius where they fork"
-    tip: number 0.. = 1 "a share of their own radius at the end"
-    wander: number 0.. = 0 "degrees they may bend in 3 cells"
-    elevation: number -90..90 = 0 "degrees over level they bend toward"
-    steer: number 0.. = 0 "degrees they bend toward it in 3 cells"
-    leaf-from: number 0..1 = 0 "the share along them where leaves begin"
-    twig-leaves: number 0.. = 0 "the radius of the leaves along them, in cells"
-    tip-leaves: number 0.. = 0 "the radius of the leaves at their end, in cells"
-    made: "wood" | "leaves" = "wood"
-}
-
-kind great-tree {
-    wood: one -> material
-    leaves: one -> material
-    least-trunk: number 1.. = 1 "cells"
-    most-trunk: number 1.. = 1 "cells"
-    girth: number 0.5.. = 1.5 "the trunk's radius, in cells"
-    flare: number 0.. = 0 "how much wider it is at the ground, in cells"
-    flare-height: number 0.5.. = 4 "the height over which that is lost, in cells"
-    uneven: number 0..1 = 0 "how far the size of a ball of leaves may be from its own, as a share"
-    endless: number 0..1 = 0 "the share of these trees whose trunk has no end"
-    splits: number 0..1 = 0 "the share of the edges a long trunk passes in which it splits"
-    limbs: some -> great-limb "the trunk, then what grows from it, then what grows from that, and so on"
-    roots: many -> great-limb "their length and width are shares of the trunk's radius"
-}
-
-kind rock-layer {
-    band: integer 0..3
-    wetness-class: integer 0..2
-    warmth-class: integer 0..1
-    lays: one -> material
-}
-
-kind tree {
-    shape: text
-    trunk: integer 0..255 = 0
-    trunk-choices: integer 1..255 = 1
-    reach: integer 0..255 = 1
-    wood: one -> material
-    leaves: optional -> material
-    heart: optional -> material
-    grows-on: many -> material | group
-}
-
-kind terrain {
-    flat-fill: one -> material
-    stand-in: one -> material
-    sky: one -> look "the air over every ground that names none of its own"
-    world: text?
-    broad-keep: share
-    broad-spread: spread
-    local-keep: share
-    local-spread: spread
-    heat-keep: share
-    heat-spread: spread
-    wetness-keep: share
-    wetness-spread: spread
-    strata-keep: share
-    strata-spread: spread
-    ruggedness-keep: share
-    ruggedness-spread: spread
-    shield-keep: share
-    shield-spread: spread
-    rugged-threshold: number
-    mountain-height: number 0..
-    valley-depth: number 0..
-    plain-limit: number 0..
-    plain-hills: number 0..1
-    swell-rugged-threshold: number
-    swell-mountain-height: number 0..
-    lapse-rate: number
-    cover-depth: number 0..
-    cover-roughness: number 0.. = 0 "how far a cell's heat, wetness and relief may lie from its climate's when the cover laid on it is chosen, each a smooth noise of the place that changes over roughness-spacing; where two covers meet, the border wanders in patches across the band this spans, and 0 lays the climate's own cover"
-    ground-roughness: number 0.. = 0 "how far the ground's surface may lie above or below the land's smooth shape, a smooth noise of the place that changes over roughness-spacing, so contour lines wander; 0 leaves the smooth shape"
-    roughness-spacing: number 0.. "the distance over which the ground's roughness and the cover's patches change, between neighbouring points of their noise; above 0"
-    soil-depth: number 0..
-    water-level: number
-    warmth-class-limit: number
-    rock-band-1: number 0..
-    rock-band-2: number 0..
-    rock-band-3: number 0..
-    wetness-limit-1: number
-    wetness-limit-2: number
-    base-tree-density: number 0..1
-    wetness-per-tree-density: number
-    least-tree-density: number 0..1
-    most-tree-density: number 0..1
-    plant-density: number 0..1
-    vein-odds: number 0..1
-    vein-fill: number 0..1
-    vein-radius: integer 0..
-}
-
-extend material {
-    grows-on: many -> material | group
-    vein-in: many -> material
-}
-`;
-
-static assert(ROCK_BANDS == 4 && WETNESS_CLASSES == 3 && WARMTH_CLASSES == 2);
-
-void declarePalette(ref ContentGraph graph) {
-    declare(graph, PALETTE_DECLARATIONS, PALETTE_SOURCE);
-}
-
-Material materialAlong(ref const ContentGraph graph, uint node, const(char)[] kind) {
-    MaybeIndex!uint target = targetOf(graph, node, kind);
-    if (target.exists) {
-        return materialOfNode(graph, target.value);
-    } else {
-        return Material.none;
-    }
-}
-
-Material laidMaterial(ref const ContentGraph graph, uint node) {
-    return materialAlong(graph, node, "lays");
-}
-
-Bounds boundsOf(ref const ContentGraph graph, ContentRef at, string above, string below) {
-    return Bounds(cast(float) graph.numberOr(at, above, -float.infinity), cast(float) graph.numberOr(at, below, float.infinity));
-}
-
-ClimeRule climeRuleOf(ref ContentGraph graph, uint node) {
-    ContentRef at = ContentRef(node, Holder.node);
-    return ClimeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.number(at, "order"), laidMaterial(graph, node));
-}
-
-void sortByOrder(T)(T[] rules) {
-    foreach (index; 1 .. rules.length) {
-        T rule = rules[index];
-        size_t at = index;
-        while (at > 0 && rules[at - 1].order > rule.order) {
-            rules[at] = rules[at - 1];
-            at -= 1;
-        }
-        rules[at] = rule;
-    }
-}
-
-MaterialSet groundOf(ref const ContentGraph graph, uint node) {
-    MaterialSet ground;
-    foreach (edge; graph.edgesFrom(node)) {
-        uint target = graph.edges.ptr[edge].to;
-        if (graph.isEdgeKind(edge, "grows-on") && graph.isKind(target, MATERIAL)) {
-            ground = ground.including(materialOfNode(graph, target));
-        } else if (graph.isEdgeKind(edge, "grows-on") && graph.isKind(target, GROUP)) {
-            foreach (member; graph.edgesFrom(target)) {
-                uint inside = graph.edges.ptr[member].to;
-                if (graph.isEdgeKind(member, "member") && graph.isKind(inside, MATERIAL)) {
-                    ground = ground.including(materialOfNode(graph, inside));
-                }
-            }
-        }
-    }
-    return ground;
-}
-
-Form formOf(ref ContentGraph graph, uint node, const(NamedForm)[] forms) {
-    const(char)[] shape = graph.textAt(ContentRef(node, Holder.node), "shape");
-    uint index = 0;
-    while (index < forms.length && forms[index].name != shape) {
-        index += 1;
-    }
-    if (index < forms.length) {
-        return forms[index].form;
-    } else {
-        char[PROBLEM_CAPACITY] buffer;
-        const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the tree '%.*s' has the shape '%.*s', which no plugin registers", cast(int) name.length, name.ptr, cast(int) shape.length, shape.ptr));
-        return Form(&shapeless, 0);
-    }
-}
-
-Tree treeNodeOf(ref ContentGraph graph, uint node, const(NamedForm)[] forms) {
-    ContentRef at = ContentRef(node, Holder.node);
-    return Tree(groundOf(graph, node), materialAlong(graph, node, "wood"), materialAlong(graph, node, "leaves"), materialAlong(graph, node, "heart"), formOf(graph, node, forms),cast(ubyte) graph.number(at, "trunk"), cast(ubyte) graph.number(at, "trunk-choices"), cast(ubyte) graph.number(at, "reach"));
-}
-
-Draw drawOf(ref ContentGraph graph, uint node) {
-    ContentRef at = ContentRef(node, Holder.node);
-    const(char)[] text = graph.textAt(at, "draw");
-    bool drawn = graph.numberOf(at, "one-in").exists;
-    if (!drawn && text is null) {
-        return Draw.always;
-    } else if (drawn && text !is null) {
-        return enumNamed!Draw(text).value;
-    } else {
-        char[PROBLEM_CAPACITY] buffer;
-        const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the tree rule '%.*s' needs both one-in and draw, or neither", cast(int) name.length, name.ptr));
-        return Draw.always;
-    }
-}
-
-void addTreeRule(ref ContentGraph graph, uint node, ref Palette palette) {
-    ContentRef at = ContentRef(node, Holder.node);
-    uint first = cast(uint) palette.picks.length;
-    foreach (edge; graph.edgesFrom(node)) {
-        if (graph.isEdgeKind(edge, "picks")) {
-            foreach (_; 0 .. cast(uint) graph.number(ContentRef(edge, Holder.edge), "weight")) {
-                palette.picks.append(graph.ordinalOf(graph.edges.ptr[edge].to));
-            }
-        }
-    }
-    uint count = cast(uint) palette.picks.length - first;
-    palette.treeRules.append(TreeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.number(at, "order"),first, count, cast(uint) graph.numberOr(at, "one-in", 0), drawOf(graph, node)));
-}
-
-void addRockLayer(ref ContentGraph graph, uint node, ref Palette palette) {
-    ContentRef at = ContentRef(node, Holder.node);
-    uint band = cast(uint) graph.number(at, "band");
-    uint wetness = cast(uint) graph.number(at, "wetness-class");
-    uint warmth = cast(uint) graph.number(at, "warmth-class");
-    palette.rocks[band][wetness][warmth] = laidMaterial(graph, node);
-    palette.layers[band][wetness][warmth] = Layer.laid;
-}
-
-void addMaterialTerrain(ref ContentGraph graph, uint node, ref Palette palette) {
-    Material material = materialOfNode(graph, node);
-    palette.plantGrounds.ptr[material.id] = groundOf(graph, node);
-    foreach (edge; graph.edgesFrom(node)) {
-        if (graph.isEdgeKind(edge, "vein-in")) {
-            palette.ores.ptr[materialOfNode(graph, graph.edges.ptr[edge].to).id] = material;
-        }
-    }
-}
-
-float numberAt(ref const ContentGraph graph, ContentRef at, const(char)[] key) {
-    return cast(float) graph.number(at, key);
-}
-
-Shape shapeOf(ref const ContentGraph graph, ContentRef at) {
-    Shape shape;
-    foreach (drift, name; DRIFT_NAMES) {
-        char[PROBLEM_CAPACITY] buffer;
-        shape.keep[drift] = numberAt(graph, at, printed(buffer[], "%.*s-keep", cast(int) name.length, name.ptr));
-        shape.spread[drift] = numberAt(graph, at, printed(buffer[], "%.*s-spread", cast(int) name.length, name.ptr));
-    }
-    shape.ruggedThreshold = numberAt(graph, at, "rugged-threshold");
-    shape.mountainHeight = numberAt(graph, at, "mountain-height");
-    shape.valleyDepth = numberAt(graph, at, "valley-depth");
-    shape.plainLimit = numberAt(graph, at, "plain-limit");
-    shape.plainHills = numberAt(graph, at, "plain-hills");
-    shape.swellRuggedThreshold = numberAt(graph, at, "swell-rugged-threshold");
-    shape.swellMountainHeight = numberAt(graph, at, "swell-mountain-height");
-    shape.lapseRate = numberAt(graph, at, "lapse-rate");
-    shape.coverDepth = numberAt(graph, at, "cover-depth");
-    shape.coverRoughness = numberAt(graph, at, "cover-roughness");
-    shape.groundRoughness = numberAt(graph, at, "ground-roughness");
-    shape.roughnessSpacing = numberAt(graph, at, "roughness-spacing");
-    shape.soilDepth = numberAt(graph, at, "soil-depth");
-    shape.waterLevel = numberAt(graph, at, "water-level");
-    shape.warmthClassLimit = numberAt(graph, at, "warmth-class-limit");
-    shape.rockBandDepths = [numberAt(graph, at, "rock-band-1"), numberAt(graph, at, "rock-band-2"), numberAt(graph, at, "rock-band-3")];
-    shape.wetnessClassLimits = [numberAt(graph, at, "wetness-limit-1"), numberAt(graph, at, "wetness-limit-2")];
-    shape.baseTreeDensity = numberAt(graph, at, "base-tree-density");
-    shape.wetnessPerTreeDensity = numberAt(graph, at, "wetness-per-tree-density");
-    shape.leastTreeDensity = numberAt(graph, at, "least-tree-density");
-    shape.mostTreeDensity = numberAt(graph, at, "most-tree-density");
-    shape.plantDensity = numberAt(graph, at, "plant-density");
-    shape.veinOdds = numberAt(graph, at, "vein-odds");
-    shape.veinFill = numberAt(graph, at, "vein-fill");
-    shape.veinRadius = cast(int) graph.number(at, "vein-radius");
-    return shape;
-}
-
-bool isClimbing(ref const GroundDress dress) {
-    uint index = 1;
-    while (index < dress.stepCount && dress.steps[index].at > dress.steps[index - 1].at && !(dress.steps[index].gives < dress.steps[index - 1].gives)) {
-        index += 1;
-    }
-    return index >= dress.stepCount;
-}
-
-GroundDress dressOf(ref ContentGraph graph, uint node) {
-    GroundDress dress = GroundDress(graph.nameOf(node), materialAlong(graph, node, "cover"), materialAlong(graph, node, "soil"), materialAlong(graph, node, "sea"), numberAt(graph, ContentRef(node, Holder.node), "sea-level"));
-    char[PROBLEM_CAPACITY] buffer;
-    foreach (edge; graph.edgesFrom(node)) {
-        ContentRef at = ContentRef(edge, Holder.edge);
-        uint target = graph.edges.ptr[edge].to;
-        if (graph.isEdgeKind(edge, "step") && dress.stepCount < MOST_STEPS) {
-            ContentRef step = ContentRef(target, Holder.node);
-            dress.steps[dress.stepCount] = Step(numberAt(graph, step, "at"), numberAt(graph, step, "gives"));
-            dress.stepCount += 1;
-        } else if (graph.isEdgeKind(edge, "covers") && dress.coverCount < MOST_DRESS_COVERS) {
-            dress.covers[dress.coverCount] = ClimeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), 0, materialOfNode(graph, target));
-            dress.coverCount += 1;
-        } else if (graph.isEdgeKind(edge, "grows") && dress.growCount < MOST_GROWN_RULES) {
-            dress.grows[dress.growCount] = GrownRule(boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.ordinalOf(target), cast(uint) graph.number(at, "weight"));
-            dress.growCount += 1;
-        } else if (graph.isEdgeKind(edge, "sows") && dress.plantCount < MOST_DRESS_PLANTS) {
-            dress.plants[dress.plantCount] = ClimeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), 0, materialOfNode(graph, target));
-            dress.plantCount += 1;
-        } else if (graph.isEdgeKind(edge, "step") || graph.isEdgeKind(edge, "covers") || graph.isEdgeKind(edge, "grows") || graph.isEdgeKind(edge, "sows")) {
-            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has more than %u steps, %u covers, %u great trees or %u small plants", cast(int) dress.name.length, dress.name.ptr, MOST_STEPS, MOST_DRESS_COVERS, MOST_GROWN_RULES, MOST_DRESS_PLANTS));
-        }
-    }
-    ContentRef own = ContentRef(node, Holder.node);
-    dress.grownTries = cast(uint) graph.number(own, "grown-tries");
-    dress.plantDensity = numberAt(graph, own, "plant-density");
-    dress.terrace = numberAt(graph, own, "terrace");
-    dress.riser = numberAt(graph, own, "riser");
-    dress.ramps = Ramps(numberAt(graph, own, "ramp-spacing"), numberAt(graph, own, "ramp-share"));
-    dress.from = cast(LandFrom) cast(ubyte) graph.number(own, "footed");
-    if (!isClimbing(dress)) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the steps of the ground dress '%.*s' must go up in 'at' and never down in 'gives'", cast(int) dress.name.length, dress.name.ptr));
-    }
-    if (dress.terrace > 0 && !(dress.riser > 0)) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has terraces with no riser between them", cast(int) dress.name.length, dress.name.ptr));
-    }
-    if (dress.from == LandFrom.foot && dress.grownTries > 0) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' is footed and grows great trees, which root only on land shaped where they stand", cast(int) dress.name.length, dress.name.ptr));
-    }
-    if (dress.from == LandFrom.foot && dress.stepCount == 0) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' is footed and has no steps to bound its heights", cast(int) dress.name.length, dress.name.ptr));
-    }
-    return dress;
-}
-
-uint addTerrain(ref ContentGraph graph, uint node, uint terrains, ref Palette palette) {
-    ContentRef at = ContentRef(node, Holder.node);
-    palette.flatFill = materialAlong(graph, node, "flat-fill");
-    palette.standIn = materialAlong(graph, node, "stand-in");
-    MaybeIndex!uint sky = targetOf(graph, node, "sky");
-    if (sky.exists) {
-        palette.sky = lookOf(graph, sky.value);
-    }
-    palette.world = graph.textAt(at, "world");
-    palette.shape = shapeOf(graph, at);
-    if (!(palette.shape.roughnessSpacing > 0)) {
-        graph.report(graph.nodes.ptr[node].owner, "the terrain's roughness-spacing must be above 0");
-    }
-    return terrains + 1;
-}
-
-void readNumbers(T)(ref const ContentGraph graph, uint node, ref T into) {
-    ContentRef at = ContentRef(node, Holder.node);
-    static foreach (index; 0 .. T.tupleof.length) {
-        static if (is(typeof(T.tupleof[index]) == enum)) {
-            into.tupleof[index] = enumNamed!(typeof(T.tupleof[index]))(graph.textAt(at, kebabOf!(__traits(identifier, T.tupleof[index])))).value;
-        } else static if (__traits(isArithmetic, typeof(T.tupleof[index]))) {
-            into.tupleof[index] = cast(typeof(T.tupleof[index])) graph.number(at, kebabOf!(__traits(identifier, T.tupleof[index])));
-        }
-    }
-}
-
-void readLimbs(size_t capacity)(ref ContentGraph graph, uint node, const(char)[] kind, ref List!(Limbs, capacity) into) {
-    foreach (edge; graph.edgesFrom(node)) {
-        if (graph.isEdgeKind(edge, kind) && into.count < capacity) {
-            readNumbers(graph, graph.edges.ptr[edge].to, into.items[into.count]);
-            into.count += 1;
-        } else if (graph.isEdgeKind(edge, kind)) {
-            char[PROBLEM_CAPACITY] buffer;
-            const(char)[] name = graph.nameOf(node);
-            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the great tree '%.*s' has more than %u %.*s", cast(int) name.length, name.ptr, cast(uint) capacity, cast(int) kind.length, kind.ptr));
-        }
-    }
-}
-
-GreatTree greatTreeOf(ref ContentGraph graph, uint node) {
-    GreatTree tree;
-    readNumbers(graph, node, tree);
-    tree.wood = materialAlong(graph, node, "wood");
-    tree.leaves = materialAlong(graph, node, "leaves");
-    readLimbs(graph, node, "limbs", tree.limbs);
-    readLimbs(graph, node, "roots", tree.roots);
-    return tree;
-}
-
-void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms, ref const Materials materials, ref Palette palette) {
-    palette.plantGrounds.resize(materials.materialCount());
-    palette.ores.resize(materials.materialCount());
-    foreach (index; 0 .. materials.materialCount()) {
-        palette.plantGrounds.ptr[index] = MaterialSet.init;
-        palette.ores.ptr[index] = Material.none;
-    }
-    uint terrains = 0;
-    foreach (index; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(index, "cover-rule")) {
-            palette.cover.append(climeRuleOf(graph, index));
-        } else if (graph.isKind(index, "soil-rule")) {
-            palette.soil.append(climeRuleOf(graph, index));
-        } else if (graph.isKind(index, "fluid-rule")) {
-            palette.fluids.append(climeRuleOf(graph, index));
-        } else if (graph.isKind(index, "plant-rule")) {
-            palette.plants.append(climeRuleOf(graph, index));
-        } else if (graph.isKind(index, "tree-rule")) {
-            addTreeRule(graph, index, palette);
-        } else if (graph.isKind(index, "ground-dress")) {
-            palette.dresses.append(dressOf(graph, index));
-        } else if (graph.isKind(index, "great-tree")) {
-            palette.greatTrees.append(greatTreeOf(graph, index));
-        } else if (graph.isKind(index, "rock-layer")) {
-            addRockLayer(graph, index, palette);
-        } else if (graph.isKind(index, TREE)) {
-            palette.trees.append(treeNodeOf(graph, index, forms));
-        } else if (graph.isKind(index, MATERIAL)) {
-            addMaterialTerrain(graph, index, palette);
-        } else if (graph.isKind(index, "terrain")) {
-            terrains = addTerrain(graph, index, terrains, palette);
-        }
-    }
-    foreach (ref dress; palette.dresses.slice()) {
-        foreach (ref rule; dress.grows[0 .. dress.growCount]) {
-            if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].reach() > dress.canopy) {
-                dress.canopy = cast(float) palette.greatTrees.ptr[rule.tree].reach();
-            }
-            if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].spread() > dress.spread) {
-                dress.spread = cast(float) palette.greatTrees.ptr[rule.tree].spread();
-            }
-        }
-    }
-    sortByOrder(palette.cover.slice());
-    sortByOrder(palette.soil.slice());
-    sortByOrder(palette.fluids.slice());
-    sortByOrder(palette.plants.slice());
-    sortByOrder(palette.treeRules.slice());
-    reportGaps(graph, owner, terrains, palette);
-}
-
-void reportGaps(ref ContentGraph graph, uint owner, uint terrains, ref const Palette palette) {
-    char[PROBLEM_CAPACITY] buffer;
-    if (terrains != 1) {
-        graph.report(owner, printed(buffer[], "the mods define %u terrains, and the terrain reads exactly one", terrains));
-    }
-    if (palette.cover.length == 0 || palette.soil.length == 0 || palette.fluids.length == 0) {
-        graph.report(owner, printed(buffer[], "the terrain needs at least one cover, soil and fluid rule"));
-    }
-    foreach (band; 0 .. ROCK_BANDS) {
-        foreach (wetness; 0 .. WETNESS_CLASSES) {
-            foreach (warmth; 0 .. WARMTH_CLASSES) {
-                if (palette.layers[band][wetness][warmth] == Layer.missing) {
-                    graph.report(owner, printed(buffer[], "no mod lays rock in band %u, wetness class %u, warmth class %u", band, wetness, warmth));
-                }
-            }
-        }
-    }
+    return palette.ores[rock.id];
 }

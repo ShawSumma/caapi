@@ -8,12 +8,11 @@ import base.vector3 : Vec3, ZERO_VECTOR;
 import client.world : Placement;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
-import common.material : MaterialSet, has;
+import common.material : Material, MaterialSet, has;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import contract.material : Material;
 import geometry.cube : Cell, DIRECTIONS;
-import geometry.honeycomb : Corner, Face, cubeToNode;
+import geometry.honeycomb : Corner, cubeToNode;
 import geometry.lorentz : Point, Vec4;
 import plugins.game.game : Game, Held;
 
@@ -57,9 +56,6 @@ BlockSpot spotOf(ref const Game game, Placement at) {
 struct SpotFinder {
     Maybe!BlockSpot found;
 
-    void visitMissingNode(uint, Face) {
-    }
-
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         ubyte dimension = graph.layout.dimension;
         foreach (x; range.low.x .. range.high.x + 1) {
@@ -85,9 +81,6 @@ Maybe!BlockSpot spotAt(ref const Game game, Position at) {
 struct BlockGatherer {
     MaterialSet wanted;
     Array!NearBlock found;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         if (graph.chunks.at(slot).state == ChunkState.populated) {

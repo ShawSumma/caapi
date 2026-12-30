@@ -1,25 +1,7 @@
 module plugins.game.roles;
 
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, including, materialOfNode;
-import contract.content : Define;
-import contract.material : Material;
-import plugins.crafting.items : Item, placedBlock;
-import plugins.crafting.roles : FILLS, ROLE_KIND, fillerOf;
-
-enum string BEACON_ROLE = "game:beacon-role";
-enum string LENS_ROLE = "game:lens-role";
-enum string SPOOL_ROLE = "game:spool-role";
-enum string SPOOL_EDITOR_ROLE = "game:spool-editor-role";
-enum string COLLATING_DESK_ROLE = "game:collating-desk-role";
-enum string CHISEL_ROLE = "game:chisel-role";
-enum string SHEARS_ROLE = "game:shears-role";
-enum string GLIDER_ROLE = "game:glider-role";
-enum string TAG_READER_ROLE = "game:tag-reader-role";
-enum string AIR_CELL_ROLE = "game:air-cell-role";
-enum string ALTAR_ROLE = "game:altar-role";
-enum string VOTIVE_ROLE = "game:votive-role";
-enum string CLOCKWORK_ROLE = "game:clockwork-role";
+import common.material : Material, MaterialSet;
+import plugins.crafting.items : Item;
 
 struct Roles {
     Material beaconBlock;
@@ -35,39 +17,4 @@ struct Roles {
     Item votiveItem;
     Item clockworkItem;
     MaterialSet altarBlocks;
-}
-
-immutable string[13] ROLE_NAMES = [SHEARS_ROLE, TAG_READER_ROLE, AIR_CELL_ROLE, GLIDER_ROLE, LENS_ROLE, SPOOL_ROLE,CHISEL_ROLE, VOTIVE_ROLE, CLOCKWORK_ROLE, BEACON_ROLE, SPOOL_EDITOR_ROLE, COLLATING_DESK_ROLE, ALTAR_ROLE];
-
-MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
-    MaterialSet filling;
-    foreach (edge; graph.edgesTo(graph.nodeNamed(role).value)) {
-        uint from = graph.edges.ptr[edge].from;
-        if (graph.isEdgeKind(edge, FILLS) && graph.isKind(from, MATERIAL_KIND)) {
-            filling = filling.including(graph.materialOfNode(from));
-        }
-    }
-    return filling;
-}
-
-void defineRoles(const(Define)* define) {
-    foreach (name; ROLE_NAMES) {
-        define.node(define,ROLE_KIND, name);
-    }
-}
-
-void buildRoles(ref ContentGraph graph, ref Roles made) {
-    made.beaconBlock = placedBlock(fillerOf(graph, BEACON_ROLE));
-    made.spoolEditorBlock = placedBlock(fillerOf(graph, SPOOL_EDITOR_ROLE));
-    made.collatingDeskBlock = placedBlock(fillerOf(graph, COLLATING_DESK_ROLE));
-    made.lensItem = fillerOf(graph, LENS_ROLE);
-    made.spoolItem = fillerOf(graph, SPOOL_ROLE);
-    made.gliderItem = fillerOf(graph, GLIDER_ROLE);
-    made.chiselItem = fillerOf(graph, CHISEL_ROLE);
-    made.shearsItem = fillerOf(graph, SHEARS_ROLE);
-    made.tagReaderItem = fillerOf(graph, TAG_READER_ROLE);
-    made.airCellItem = fillerOf(graph, AIR_CELL_ROLE);
-    made.votiveItem = fillerOf(graph, VOTIVE_ROLE);
-    made.clockworkItem = fillerOf(graph, CLOCKWORK_ROLE);
-    made.altarBlocks = blocksFilling(graph, ALTAR_ROLE);
 }

@@ -10,7 +10,8 @@ import plugins.game.config : SETTING_RANGES, Setting, choicesOf, shareOf, valueA
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, PANEL, Panel, RED, WHITE, rgba;
 import plugins.game.input : Controls, keyLabel;
-import plugins.game.names : NAME_CAPACITY, shownName, spanText;
+import plugins.game.names : NAME_CAPACITY, savedTitle, spanText;
+import plugins.game.restart : pickedWorld;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, RowButton, actOn, choiceGrid, foldRow, foldingOf, groupedGrid, labelledButtons, markOf, titled, titledAmong, window;
 import plugins.game.worldmenu : Deleting, MOST_CHOICES, MenuStage, PickKind, SaveEntry, SaveState, Saving, Unfolded, WorldPick;
@@ -39,18 +40,13 @@ uint listedScenes(ref const Game game, Rules rules) {
 }
 
 const(char)[] pickTitle(ref const Game game, WorldPick pick) {
-    final switch (pick.kind) {
-        case PickKind.world:
-            return game.plugins.worldTitleAt(pick.index);
-        case PickKind.scene:
-            return game.plugins.sceneTitleAt(pick.index);
-    }
+    return (*game.plugins).pickedWorld(pick).title;
 }
 
 const(char)[] saveLabel(ref const Game game, uint index, char[] buffer) {
     const(SaveEntry)* entry = &game.worlds.saves.ptr[index];
     char[NAME_CAPACITY] named;
-    const(char)[] name = shownName(entry.name.slice(), named[]);
+    const(char)[] name = savedTitle(entry.name.slice(), named[]);
     final switch (entry.state) {
         case SaveState.otherVersion:
             return printed(buffer, "%.*s: made with another version of the game", cast(int) name.length, name.ptr);
@@ -119,7 +115,7 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
         }
         if (game.worlds.deleting == Deleting.asked) {
             char[NAME_CAPACITY] named;
-            const(char)[] name = shownName(entry.name.slice(), named[]);
+            const(char)[] name = savedTitle(entry.name.slice(), named[]);
             UiAction made = {kind: UiKind.deleteSave, index: picked};
             remove = Maybe!UiAction.of(made);
             deleteLabel = printed(deleteBuffer[], "Click again to delete %.*s for good", cast(int) name.length, name.ptr);
@@ -451,12 +447,12 @@ void sceneDetails(ref Hud hud, ref const Game game, Box box) {
     WorldPick picked = game.worlds.picked.value;
     hud.row(panel, game.pickTitle(picked), GOLD);
     hud.row(panel, "This is a scene. It is not saved.", DIM);
-    foreach (parameter, ref listed; game.plugins.sceneParametersAt(picked.index)) {
+    foreach (parameter, ref listed; (*game.plugins).pickedWorld(picked).parameters) {
         Choice choiceAt(uint index, char[] buffer) {
             UiAction pick = {kind: UiKind.pickChoice, index: cast(uint) parameter * MOST_CHOICES + index};
             return Choice(listed.choices[index], pick, markOf(picked.choices.picked[parameter] == index));
         }
-        choiceGrid(hud, panel, hud.columns(CHEAT_LABEL_COLUMNS), listed.name, cast(uint) listed.choices.length, &choiceAt);
+        choiceGrid(hud, panel, hud.columns(CHEAT_LABEL_COLUMNS), listed.title, cast(uint) listed.choices.length, &choiceAt);
     }
     hud.closeScroll(panel, box, Column.second);
 }

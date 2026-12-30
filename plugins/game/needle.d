@@ -6,20 +6,16 @@ import base.readiness : Readiness;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, magnitude, plus, rejectAlong, scaled;
 import common.character.features : CellRange, LocalFrame, visitCells;
-import common.content.graph : ContentGraph;
 import common.graph : Graph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, isEmpty, materialOfNode;
+import common.material : Material, MaterialSet, has, including, isEmpty;
 import common.node : ChunkSlot, ChunkState, cellIndex;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
-import geometry.honeycomb : Face;
 import geometry.lorentz : Point;
 import plugins.game.around : cellPointIn;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game, LEAST_COMPASS_LENGTH, System;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 
-enum string COMPASS_SECTION = "game:compass";
 enum float DEFLECT_REACH_BLOCKS = 6;
 enum Time NEEDLE_REFRESH = Time(0.5f);
 enum string TRIMMED = "Iron no longer pulls your compass off.";
@@ -30,14 +26,11 @@ struct Iron {
     MaterialSet deflecting;
 }
 
-void buildNeedle(ref ContentGraph graph, ref Iron made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            float deflects = cast(float) graph.number(ContentRef(node, Holder.node), "deflects");
-            made.deflections.append(deflects);
-            if (deflects > 0) {
-                made.deflecting = made.deflecting.including(graph.materialOfNode(node));
-            }
+void buildNeedle(ref const Facts facts, ref Iron made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        made.deflections.append(block.deflects);
+        if (block.deflects > 0) {
+            made.deflecting = made.deflecting.including(Material(cast(ubyte) index));
         }
     }
 }
@@ -46,9 +39,6 @@ struct IronGatherer {
     const(Iron)* iron;
     float block = 0;
     Vec3!float pull = ZERO_VECTOR;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         if (graph.chunks.at(slot).state == ChunkState.populated) {
@@ -118,7 +108,7 @@ void writeCompass(ref const Game game, ref Writer writer) {
     writer.put(game.compassTrim);
 }
 
-void readCompass(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readCompass(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     Readiness trim;
     if (reader.take(trim)) {
@@ -127,4 +117,4 @@ void readCompass(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 }
 
 immutable System NEEDLE_SYSTEM = {step: &stepNeedle};
-immutable Section COMPASS = Section(COMPASS_SECTION, &writeCompass, &readCompass);
+immutable Section COMPASS = Section(&writeCompass, &readCompass);

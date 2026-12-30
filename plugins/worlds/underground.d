@@ -1,30 +1,33 @@
 module plugins.worlds.underground;
 
 import core.stdc.math : ceil, fabs;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : List, Named, Text;
-import contract.grounds : LookBelow = Below, Risen, Thickness;
-import contract.material : Material;
-import contract.site : Cover, Site, SitePart, Span;
-import contract.tags : KindTag, RoomTag, tagNamed;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.grounds : LookBelow = Below, Risen, Thickness, VoidWorld;
+import common.worldgen.site : Cover, Site, SitePart, Span;
+import common.worldgen.tags : KindTag, RoomTag;
 import plugins.backrooms.rooms : SHAFT;
 import blocks = plugins.blocks.blocks;
 import plugins.blocks.service : Service, belowRoomAt, serviceAt;
 import caves = plugins.caves.graph;
-import plugins.caves.routes : Entry, clearEntryAt, routeToDrain;
 import caveTables = plugins.caves.tables;
-import plugins.caves.tiles : layCaves, tile;
+import plugins.caves.tiles : layCaves, tileAlong;
 import plugins.connector.connector : Connection;
 import escher = plugins.escher.escher;
-import plugins.grounds.grounds : BACKROOMS_TAG, CITY_TAG;
+import plugins.grounds.tags : BACKROOMS, CITY;
 import lattice = plugins.lattice.lattice;
 import plugins.lattice.maze : hangMaze;
 import plugins.lattice.regions : Memo;
-import plugins.lattice.weave : Rule;
+import plugins.lattice.tags : MAZE;
+import plugins.lattice.weave : MOST_STRAND, Rule;
+import plugins.library.library : endlessLook;
+import plugins.library.tags : LIBRARY, STACKS;
 import plugins.turtle.turtle : Depth, Drawing, Found, Lie, MouthAbove, Pass, STAIR_HEADROOM, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, centered, flightAt, isTrunkLevel, isTrunkMouth, isWellGround, laidFlat, layLamp, lieOf, lowerOf, mouthAbove, nearEndOf, reversed, rimBoxes, settled, surfaceCell, upwardFrom, wellSegmentOf, wholeDepthOf;
 import plugins.worlds.finds : findRoomOf, finds;
 import plugins.worlds.homesteads : SHELTER_SLACK, homesteadRoom, shelterAlong, standingAt;
+import plugins.worlds.layers : BOTTOM_LAYERS, Darkness, GROUND_RULES, GroundCrust, GroundRule, VOID_LAYERS, voidLook;
 import plugins.worlds.ruins : isInRuin, ruins;
+import plugins.worlds.tags : BOTTOM_ROCK_AREA, DEEP_VOID, RUIN_AREA, TEMPLE_AREA;
 import plugins.worlds.temples : isInTemple, temples;
 import plugins.worlds.trails : trailAlong;
 import plugins.worlds.tuning : Fixtures, Land, Tuning, Worlds;
@@ -34,18 +37,11 @@ enum Span MARK_ACROSS = at(-caveTables.LANDING_HALF);
 enum Span POST_ALONG = at(caveTables.LANDING_HALF - 1);
 enum uint ESCHER_DROP = 3;
 enum Span DROP_HOLE = Span(-SHAFT - 1, SHAFT);
-enum uint MOST_ROUTE_TRIES = 300;
-enum double ROUTE_CRUST = 4.5;
-enum size_t MOST_VOID_LAYERS = 8;
-enum size_t MOST_GROUND_RULES = 16;
-enum uint NO_VOID = tagNamed("");
-enum uint BOTTOM_ROCK_AREA = tagNamed("worlds:bottom-rock-area");
-enum uint RUIN_AREA = tagNamed("worlds:ruin-area");
-enum uint TEMPLE_AREA = tagNamed("worlds:temple-area");
 enum double BOTTOM_ROCK_EDGES = 1;
-enum string BOOK_VOID_LOOK = "library:endless";
 enum int SHAFT_HALF = 2;
 enum double HANGING_CLEAR = 40;
+enum double ALOFT_MARGIN = 0.5;
+enum double VOID_MARGIN = 1;
 
 void sink(const(Declare)* declare, ref const Land land) {
     const(Worlds)* worlds = land.worlds;
@@ -56,62 +52,58 @@ void sink(const(Declare)* declare, ref const Land land) {
     declare.tileEdges(declare, &underground, &land, Land.sizeof);
     declare.lampEdges(declare, &undergroundLamps, &land, Land.sizeof);
     declare.edgeCeiling(declare, caveTables.SURFACE_BAND);
-    declare.ports(declare, worlds.caves.tuning.portOdds);
-    layCaves(declare, worlds.caves, KindTag.init, caveTables.OPEN_UNDER);
-    deepen(declare, KindTag.init, *worlds);
-    foreach (ref rule; worlds.grounds.grounds.slice()) {
-        if (declare.probeKind(declare, KindTag.of(rule.tag.tag))) {
+    declare.ports(declare, worlds.built.caves.tuning.portOdds);
+    layCaves(declare, *worlds.built.caves, KindTag.init, caveTables.OPEN_UNDER);
+    deepen(declare, KindTag.init);
+    foreach (ref rule; GROUND_RULES) {
+        if (declare.probeKind(declare, rule.tag)) {
             sinkGround(declare, rule, *worlds);
         }
     }
-    KindTag library = KindTag.of(worlds.library.ground.tag);
-    if (declare.probeKind(declare, library)) {
-        declare.crust(declare, library, Thickness.thick, tuning.libraryCrust);
-        declare.crust(declare, KindTag.of(worlds.library.stacks.tag), Thickness.thick, tuning.libraryCrust);
-        declare.abyss(declare, library, tuning.libraryAbyss);
-        declare.under(declare, library, BOOK_VOID_LOOK, LookBelow.crust, 0, worlds.lattice.tuning.loadRadius);
+    if (declare.probeKind(declare, LIBRARY)) {
+        declare.crust(declare, LIBRARY, Thickness.thick, tuning.libraryCrust);
+        declare.crust(declare, STACKS, Thickness.thick, tuning.libraryCrust);
+        declare.abyss(declare, LIBRARY, tuning.libraryAbyss);
+        declare.under(declare, LIBRARY, endlessLook(), LookBelow.crust, 0, worlds.built.lattice.tuning.loadRadius);
     }
-    hangMaze(declare, lattice.MAZE_TAG, tuning.rootAbyss - tuning.mazeEdges);
+    hangMaze(declare, MAZE, tuning.rootAbyss - tuning.mazeEdges);
 }
 
-void sinkGround(const(Declare)* declare, ref const GroundRule rule, ref const Worlds worlds) {
-    KindTag ground = KindTag.of(rule.tag.tag);
-    layCaves(declare, worlds.caves, ground, darknessDepth(rule.under));
+void sinkGround(const(Declare)* declare, GroundRule rule, ref const Worlds worlds) {
+    layCaves(declare, *worlds.built.caves, rule.tag, darknessDepth(rule.under));
     final switch (rule.crust) {
         case GroundCrust.none:
             break;
         case GroundCrust.risen:
-            declare.crust(declare, ground, Thickness.thick, worlds.tuning.risenCrust);
-            declare.abyss(declare, ground, worlds.tuning.risenAbyss);
-            deepen(declare, ground, worlds);
+            declare.crust(declare, rule.tag, Thickness.thick, worlds.tuning.risenCrust);
+            declare.abyss(declare, rule.tag, worlds.tuning.risenAbyss);
+            deepen(declare, rule.tag);
             break;
     }
 }
 
-void deepen(const(Declare)* declare, KindTag ground, ref const Worlds worlds) {
+void deepen(const(Declare)* declare, KindTag ground) {
     double from = 0;
-    foreach (ref layer; worlds.voids.layers.slice()) {
-        if (layer.look.text.length > 0) {
-            declare.under(declare, ground, layer.look.text, LookBelow.crust, from, layer.loadRadius);
-        }
+    foreach (ref layer; VOID_LAYERS) {
+        declare.under(declare, ground, voidLook(layer.tag), LookBelow.crust, from, layer.loadRadius);
         from = layer.until;
     }
-    foreach (ref layer; worlds.voids.overBottom.slice()) {
-        declare.under(declare, ground, layer.look.text, LookBelow.withinBottom, layer.within, layer.loadRadius);
+    foreach (ref layer; BOTTOM_LAYERS) {
+        declare.under(declare, ground, voidLook(DEEP_VOID), LookBelow.withinBottom, layer.within, layer.loadRadius);
     }
 }
 
 blocks.Root cityRootOf(const(Api)* api, ref const Risen risen, ref const Worlds worlds) {
-    const(blocks.Blocks)* city = &worlds.groundTables.city;
+    const(blocks.Blocks)* city = worlds.groundTables.city;
     if (risen.hasRisen) {
-        return blocks.risenRootAt(Turtle(api, risen.foot), risen, risen.tag.value, Connection.rolled(&city.connector), city);
+        return blocks.risenRootAt(Turtle(api, risen.foot), risen, risen.tag, Connection.rolled(&city.connector), city);
     } else {
         return blocks.rootless(Connection.rolled(&city.connector), city);
     }
 }
 
 bool isHollowed(Turtle ground, ref const Risen risen, ref const Worlds worlds) {
-    if (risen.tag != CITY_TAG) {
+    if (risen.tag != CITY) {
         return false;
     } else {
         blocks.Root root = cityRootOf(ground.api, risen, worlds);
@@ -125,11 +117,11 @@ double heightOf(Turtle at) {
 
 RoomTag bottomRoom(Turtle at, ref const Worlds worlds) {
     if (isInTemple(at, worlds)) {
-        return RoomTag.of(TEMPLE_AREA);
+        return TEMPLE_AREA;
     } else if (isInRuin(at, worlds)) {
-        return RoomTag.of(RUIN_AREA);
+        return RUIN_AREA;
     } else if (heightOf(at) < (BOTTOM_ROCK_EDGES - at.probeBottom()) * at.edgeCells()) {
-        return RoomTag.of(BOTTOM_ROCK_AREA);
+        return BOTTOM_ROCK_AREA;
     } else {
         return RoomTag.init;
     }
@@ -141,13 +133,13 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
     Turtle start = Turtle(api, edge);
     Turtle at = nearEndOf(start);
     RoomTag subway;
-    if (risen.tag == CITY_TAG) {
+    if (risen.tag == CITY) {
         blocks.Root root = cityRootOf(api, *risen, *worlds);
         subway = belowRoomAt(at, root);
     }
-    if (risen.tag == escher.ESCHER_TAG) {
-        return escher.roomAt(start, *risen, escher.Root(0, &worlds.escher));
-    } else if (worlds.library.isIn(*risen)) {
+    if (risen.tag == escher.ESCHER) {
+        return escher.roomAt(start, *risen, escher.Root(0, worlds.built.escher));
+    } else if (risen.tag == LIBRARY) {
         return bottomRoom(at, *worlds);
     } else if (subway.exists) {
         return subway;
@@ -168,9 +160,9 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
         }
         if (found.exists) {
             return found;
-        } else if (heightOf(at) < -at.probeCrust() * at.edgeCells() && worlds.voids.world.tag == lattice.REGIONS_TAG) {
+        } else if (heightOf(at) < -at.probeCrust() * at.edgeCells()) {
             Memo memo;
-            Rule rule = lattice.regionalRule(abyssUnder(*risen, *worlds), 0, &worlds.lattice, &memo);
+            Rule rule = lattice.regionalRule(abyssUnder(*risen, *worlds), 0, worlds.built.lattice, &memo);
             return lattice.regionRoomAt(at, rule);
         } else {
             return RoomTag.init;
@@ -178,28 +170,8 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
     }
 }
 
-void forcedRoute(const(Api)* api, Site site, const(void)* data) {
-    const(caves.Root)* root = &dataOf!Land(data).root;
-    Turtle frame = Turtle(api, site);
-    uint tries = 0;
-    Found routed = Found.none;
-    while (routed == Found.none && tries < MOST_ROUTE_TRIES) {
-        if (frame.probeCrust() < ROUTE_CRUST) {
-            Entry entry = clearEntryAt(frame, *root);
-            if (entry.found == Found.some) {
-                routed = routeToDrain(entry, *root);
-            }
-        }
-        frame = frame.forward(1);
-        if (tries % 3 == 2) {
-            frame = frame.right();
-        }
-        tries += 1;
-    }
-}
-
 double abyssUnder(ref const Risen risen, ref const Worlds worlds) {
-    if (worlds.library.isIn(risen)) {
+    if (risen.tag == LIBRARY) {
         return worlds.tuning.libraryAbyss;
     } else if (risen.hasRisen) {
         return worlds.tuning.risenAbyss;
@@ -208,26 +180,14 @@ double abyssUnder(ref const Risen risen, ref const Worlds worlds) {
     }
 }
 
-void voidOf(Turtle start, Lie lie, double abyss, Named world, Pass pass) {
+void voidOf(Turtle start, Lie lie, double abyss, const(VoidWorld)* world, Pass pass) {
     final switch (pass) {
         case Pass.paint:
-            paintVoid(start, lie, abyss, world);
+            start.api.paintVoid(start.api, world, start.site, lie.near, lie.far, abyss);
             break;
         case Pass.lamps:
-            emitVoid(start, lie, abyss, world);
+            start.api.emitVoid(start.api, world, start.site, lie.near, lie.far, abyss);
             break;
-    }
-}
-
-void emitVoid(Turtle start, Lie lie, double abyss, Named world) {
-    if (world.tag != NO_VOID && !start.api.emitVoid(start.api, world.tag, start.site, lie.near, lie.far, abyss)) {
-        start.fail("a void layer names a void world that no plugin registered");
-    }
-}
-
-void paintVoid(Turtle start, Lie lie, double abyss, Named world) {
-    if (world.tag != NO_VOID && !start.api.paintVoid(start.api, world.tag, start.site, lie.near, lie.far, abyss)) {
-        start.fail("a void layer names a void world that no plugin registered");
     }
 }
 
@@ -267,12 +227,12 @@ void findsBelow(Turtle start, Lie lie, ref const Land land, ref const Risen rise
     }
 }
 
-bool isUnderWell(Turtle end, double height, KindTag stacks) {
+bool isUnderWell(Turtle end, double height) {
     Depth depth = wholeDepthOf(height, end.edgeCells(), SHELTER_SLACK);
     if (depth.found == Found.some && depth.edges > 0) {
         Turtle post = upwardFrom(end);
         Turtle top = post.forward(depth.edges);
-        return post.openPen().rise() > UPRIGHT_ELEVATION && fabs(top.openPen().height()) < SHELTER_SLACK && laidFlat(top).probeRising() == stacks;
+        return post.openPen().rise() > UPRIGHT_ELEVATION && fabs(top.openPen().height()) < SHELTER_SLACK && laidFlat(top).probeRising() == STACKS;
     } else {
         return false;
     }
@@ -280,39 +240,51 @@ bool isUnderWell(Turtle end, double height, KindTag stacks) {
 
 void underground(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Turtle start = Turtle(api, site);
-    if (isUndergroundOf(start, *risen)) {
-        undergroundOf(api, site, risen, data, Pass.paint);
+    Dropping dropping = droppingAlong(start, *risen);
+    if (risen.tag != escher.ESCHER && !dropping.near && !dropping.far) {
+        undergroundOf(start, risen, data, Pass.paint);
     }
-    if (isDropGround(*risen) && isInDropColumn(start, *risen) && isInDropColumn(start.forward(1), *risen)) {
+    if (dropping.near && dropping.far) {
         start.paint(Material.none, boxOf(DROP_HOLE, DROP_HOLE, Span(0, start.edgeCells() - 1)));
     }
 }
 
 void undergroundLamps(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    if (isUndergroundOf(Turtle(api, site), *risen)) {
-        undergroundOf(api, site, risen, data, Pass.lamps);
+    Turtle start = Turtle(api, site);
+    Dropping dropping = droppingAlong(start, *risen);
+    if (risen.tag != escher.ESCHER && !dropping.near && !dropping.far) {
+        undergroundOf(start, risen, data, Pass.lamps);
     }
 }
 
-bool isUndergroundOf(Turtle start, ref const Risen risen) {
-    return risen.tag != escher.ESCHER_TAG && !(isDropGround(risen) && (isInDropColumn(start, risen) || isInDropColumn(start.forward(1), risen)));
+struct Dropping {
+    bool near;
+    bool far;
+}
+
+Dropping droppingAlong(Turtle start, ref const Risen risen) {
+    if (isDropGround(risen)) {
+        Turtle column = dropColumnFrom(start, risen);
+        return Dropping(isInDropColumn(start, column), isInDropColumn(start.forward(1), column));
+    } else {
+        return Dropping.init;
+    }
 }
 
 bool isDropGround(ref const Risen risen) {
-    return risen.hasRisen && (risen.tag == escher.ESCHER_TAG || risen.tag == BACKROOMS_TAG);
+    return risen.hasRisen && (risen.tag == escher.ESCHER || risen.tag == BACKROOMS);
 }
 
 Turtle dropColumnFrom(Turtle at, ref const Risen risen) {
     Turtle up = upwardFrom(Turtle(at.api, risen.foot));
-    if (risen.tag == escher.ESCHER_TAG) {
+    if (risen.tag == escher.ESCHER) {
         return up;
     } else {
         return reversed(up);
     }
 }
 
-bool isInDropColumn(Turtle at, ref const Risen risen) {
-    Turtle column = dropColumnFrom(at, risen);
+bool isInDropColumn(Turtle at, Turtle column) {
     ulong vertex = at.probeHash(SitePart.vertex);
     uint level = 0;
     while (level <= ESCHER_DROP && column.forward(level).probeHash(SitePart.vertex) != vertex) {
@@ -346,7 +318,7 @@ bool isByHangingGround(Turtle end) {
 }
 
 bool isMazeVertex(Turtle ground) {
-    return ground.probeRising() == lattice.MAZE_TAG && isWellGround(ground.probeRelief());
+    return ground.probeRising() == MAZE && isWellGround(ground.probeRelief());
 }
 
 void mazeShaft(Turtle start, Lie lie, ref const Worlds worlds) {
@@ -377,64 +349,56 @@ void mazeShaft(Turtle start, Lie lie, ref const Worlds worlds) {
     }
 }
 
-void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)* data, Pass pass) {
+bool isAloft(Lie lie) {
+    return lie.near > caveTables.SURFACE_BAND + ALOFT_MARGIN && lie.far > caveTables.SURFACE_BAND + ALOFT_MARGIN;
+}
+
+bool mayHoldVoid(Turtle end, double height) {
+    double reach = end.edgeCells() + MOST_STRAND + VOID_MARGIN;
+    return height < reach && height + end.probeCrust() * end.edgeCells() < reach;
+}
+
+bool isVoidAlong(Turtle start, Lie lie) {
+    return mayHoldVoid(start, lie.near) || mayHoldVoid(start.forward(1), lie.far);
+}
+
+void undergroundOf(Turtle start, const(Risen)* risen, const(void)* data, Pass pass) {
     const(Land)* land = &dataOf!Land(data);
     const(Worlds)* worlds = land.worlds;
-    Turtle start = Turtle(api, site);
     Lie lie = lieOf(start);
     double abyss = abyssUnder(*risen, *worlds);
-    KindTag stacks = KindTag.of(worlds.library.stacks.tag);
-    if (!worlds.library.isIn(*risen)) {
-        if (!isByHangingGround(start) && !isByHangingGround(start.forward(1))) {
-            voidOf(start, lie, abyss, worlds.voids.world, pass);
+    if (risen.tag == LIBRARY) {
+        if (!isUnderWell(start, lie.near) && !isUnderWell(backOf(start), lie.far)) {
+            voidOf(start, lie, abyss, &worlds.voids.books, pass);
         }
-        trunkMark(start, lie, pass, worlds.fixtures);
-        final switch (pass) {
-            case Pass.paint:
-                tile(api, site, risen, &land.root);
-                mouthMark(start, lie, worlds.fixtures);
-                findsBelow(start, lie, *land, *risen);
-                break;
-            case Pass.lamps:
-                break;
+        ruins(start, pass, *worlds);
+        temples(start, pass, *worlds);
+    } else {
+        if (isVoidAlong(start, lie) && !isByHangingGround(start) && !isByHangingGround(start.forward(1))) {
+            voidOf(start, lie, abyss, &worlds.voids.regions, pass);
         }
-    } else if (!isUnderWell(start, lie.near, stacks) && !isUnderWell(backOf(start), lie.far, stacks)) {
-        voidOf(start, lie, abyss, worlds.library.under, pass);
+        if (!isAloft(lie)) {
+            nearGroundOf(start, lie, risen, *land, pass);
+        }
+    }
+}
+
+void nearGroundOf(Turtle start, Lie lie, const(Risen)* risen, ref const Land land, Pass pass) {
+    const(Worlds)* worlds = land.worlds;
+    trunkMark(start, lie, pass, worlds.fixtures);
+    if (pass == Pass.paint) {
+        tileAlong(start, lie, risen, &land.root);
+        mouthMark(start, lie, worlds.fixtures);
+        findsBelow(start, lie, land, *risen);
     }
     ruins(start, pass, *worlds);
     temples(start, pass, *worlds);
-    if (!risen.hasRisen) {
-        final switch (pass) {
-            case Pass.paint:
-                mazeShaft(start, lie, *worlds);
-                shelterAlong(start, lie, *land);
-                trailAlong(start, lie, *land);
-                standingAt(start, lie, *land);
-                break;
-            case Pass.lamps:
-                break;
-        }
+    if (pass == Pass.paint && !risen.hasRisen) {
+        mazeShaft(start, lie, *worlds);
+        shelterAlong(start, lie, land);
+        trailAlong(start, lie, land);
+        standingAt(start, lie, land);
     }
-}
-
-enum Darkness : ubyte {
-    open,
-    sealed,
-}
-
-enum GroundCrust : ubyte {
-    none,
-    risen,
-}
-
-struct GroundRule {
-    Named tag;
-    Darkness under;
-    GroundCrust crust;
-}
-
-struct GroundRules {
-    List!(GroundRule, MOST_GROUND_RULES) grounds;
 }
 
 double darknessDepth(Darkness under) {
@@ -444,33 +408,4 @@ double darknessDepth(Darkness under) {
         case Darkness.sealed:
             return caveTables.SEALED_UNDER;
     }
-}
-
-struct RisenLibrary {
-    Named ground;
-    Named stacks;
-    Named under;
-
-    bool isIn(ref const Risen risen) const {
-        return risen.tag == KindTag.of(ground.tag);
-    }
-}
-
-struct VoidLayer {
-    double until;
-    Text look;
-    double loadRadius;
-    Text title;
-}
-
-struct BottomLayer {
-    double within;
-    Text look;
-    double loadRadius;
-}
-
-struct Voids {
-    Named world;
-    List!(VoidLayer, MOST_VOID_LAYERS) layers;
-    List!(BottomLayer, MOST_VOID_LAYERS) overBottom;
 }

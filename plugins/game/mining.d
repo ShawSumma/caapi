@@ -2,34 +2,28 @@ module plugins.game.mining;
 
 import base.array : Array;
 import base.numbers : higherOf;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, including;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
+import common.material : Material, MaterialSet, including;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
-import plugins.crafting.items : Item, ItemKind, WARE_KIND, wareItem;
+import plugins.crafting.items : Item, ItemKind, wareItem;
+import plugins.game.facts : Fact, Facts;
 
 struct MiningRules {
     Array!float breakSeconds;
     Array!uint miningTiers;
-    Array!(const(char)[]) materialTitles;
     Array!uint toolTiers;
     MaterialSet unbreakable;
 }
 
-void buildMining(ref ContentGraph graph, ref MiningRules made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        ContentRef at = ContentRef(node, Holder.node);
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            if (graph.number(at, "unbreakable") > 0) {
-                made.unbreakable = made.unbreakable.including(Material(cast(ubyte) made.breakSeconds.length));
-            }
-            made.breakSeconds.append(cast(float) graph.number(at, "break-seconds"));
-            made.miningTiers.append(cast(uint) graph.number(at, "mining-tier"));
-            made.materialTitles.append(graph.textAt(at, "title"));
-        } else if (graph.isKind(node, WARE_KIND)) {
-            made.toolTiers.append(cast(uint) graph.number(at, "mining-tier"));
+void buildMining(ref const Facts facts, ref MiningRules made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.unbreakable)) {
+            made.unbreakable = made.unbreakable.including(Material(cast(ubyte) index));
         }
+        made.breakSeconds.append(block.breakSeconds);
+        made.miningTiers.append(block.tier);
+    }
+    foreach (ref ware; facts.wares.slice()) {
+        made.toolTiers.append(ware.tier);
     }
 }
 

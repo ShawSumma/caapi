@@ -5,9 +5,8 @@ import base.numbers : GOLDEN_RATIO_BITS, clamped, lowerOf;
 import base.splitmix : SplitMix;
 import client.marks : isMarked, joinsOfColumn;
 import client.meshing : GRAIN_VARIANT_BITS, WINDOWS_PER_SIDE;
-import common.material : ByteColor, Materials, has;
+import common.material : ByteColor, Material, Materials, has;
 import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
-import contract.material : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
 enum uint TEXTURE_SIZE = WINDOWS_PER_SIDE * TEXELS_PER_WINDOW;
@@ -191,9 +190,26 @@ bool isBetweenLeaves(uint u, uint v) {
     return SplitMix(LEAF_SALT ^ (cast(ulong)(u / LEAF_TEXELS) << 20) ^ (v / LEAF_TEXELS)).roll() < LEAF_HOLES;
 }
 
+enum uint PLATE_TOP = 72;
+enum uint PLATE_TALL = 120;
+enum uint PLATE_MARGIN = 8;
+enum uint STRAP_IN = 40;
+enum uint STRAP_WIDE = 8;
+
+bool isPlate(uint u, uint v) {
+    return u >= PLATE_MARGIN && u < TEXTURE_SIZE - PLATE_MARGIN && v >= PLATE_TOP && v < PLATE_TOP + PLATE_TALL;
+}
+
+bool isStrap(uint u, uint v) {
+    uint fromSide = lowerOf(u, TEXTURE_SIZE - 1 - u);
+    return v < PLATE_TOP && fromSide >= STRAP_IN && fromSide < STRAP_IN + STRAP_WIDE;
+}
+
 bool isHole(ref const Materials materials, Material material, uint u, uint v) {
     if (materials.leafy.has(material)) {
         return isBetweenLeaves(u, v);
+    } else if (materials.hung.has(material)) {
+        return !isPlate(u, v) && !isStrap(u, v);
     } else {
         return materials.seeThrough.has(material) && !materials.hazy.has(material) && !materials.clear.has(material) && insideFrame(u, v);
     }

@@ -9,7 +9,7 @@ import common.worldgen.climatehere : ClimateHere, ensureHorosphereHeight;
 import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, HorosphereStage, MOST_GROUNDS, edgeOf, ensureAirSideNode;
 import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, sitePlacement, turnSite;
-import contract.site : Span, Turn;
+import common.worldgen.site : Span, Turn;
 import geometry.honeycomb : NODE_RADIUS;
 import geometry.lorentz : Motion, Point, Vec4;
 

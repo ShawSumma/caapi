@@ -4,15 +4,13 @@ import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe;
 import base.splitmix : SplitMix;
 import base.units : Time;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : Material, MaterialSet, has, including;
 import common.node : ChunkId, cellIndex;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import geometry.cube : Cell;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot;
+import plugins.game.facts : Fact, Facts;
 import plugins.game.finishing : looseFrom;
 import plugins.game.game : Game, MINING_SPEEDUP, Mining;
 import plugins.game.roles : Roles;
@@ -33,15 +31,15 @@ struct Cutters {
     Cutter shears;
 }
 
-void buildChipping(ref ContentGraph graph, ref const Roles roles, ref Cutters made) {
+void buildChipping(ref const Facts facts, ref const Roles roles, ref Cutters made) {
     made.chisel.tool = roles.chiselItem;
     made.shears.tool = roles.shearsItem;
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "chips") != 0) {
-            made.chisel.cuts = made.chisel.cuts.including(graph.materialOfNode(node));
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.chips)) {
+            made.chisel.cuts = made.chisel.cuts.including(Material(cast(ubyte) index));
         }
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "snips") != 0) {
-            made.shears.cuts = made.shears.cuts.including(graph.materialOfNode(node));
+        if (block.facts.has(Fact.snips)) {
+            made.shears.cuts = made.shears.cuts.including(Material(cast(ubyte) index));
         }
     }
 }

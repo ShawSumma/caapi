@@ -1,16 +1,15 @@
 module common.look;
 
 import core.stdc.math : log1pf, powf;
-import base.maybe : Maybe, MaybeIndex;
 import common.color : srgbToLinear;
-import common.content.graph : ContentGraph;
-import contract.content : ContentRef, Holder;
+import common.material : ByteColor;
+import common.worldgen.tags : KindTag;
 
-enum string LOOK_KIND = "look";
-immutable string[3] GLOW_KEYS = ["glow-red", "glow-green", "glow-blue"];
-immutable string[3] TAKES_KEYS = ["takes-red", "takes-green", "takes-blue"];
 enum float SKY_HEIGHT = 2.5f;
 enum float GREEN_REACH = -0.2f;
+enum float GLOWS_FROM = -2;
+enum float GLOWS_TO = 8;
+enum float VAPOR_SHARE = 0.15f;
 
 struct Air {
     float[3] glow = 0;
@@ -34,39 +33,52 @@ struct Air {
     }
 }
 
+enum Lighting : ubyte {
+    unnamed,
+    given,
+}
+
 struct Look {
-    const(char)[] name;
     Air air;
-}
+    Lighting lighting;
+    KindTag layer;
 
-Air airOf(ref const ContentGraph graph, ContentRef at) {
-    Air made;
-    if (graph.numberOf(at, GLOW_KEYS[0]).exists) {
-        float strength = cast(float) graph.number(at, "strength");
-        foreach (part, key; GLOW_KEYS) {
-            made.glow[part] = strength * srgbToLinear(cast(float) graph.number(at, key));
-        }
-        foreach (part, key; TAKES_KEYS) {
-            made.depths[part] = -log1pf(-cast(float) graph.number(at, key));
-        }
-        made.low = cast(float) graph.number(at, "glows-from");
-        made.high = cast(float) graph.number(at, "glows-to");
-        made.pressure = cast(float) graph.number(at, "pressure");
-        made.vaporShare = cast(float) graph.number(at, "vapor-share");
-        made.redOverBlue = cast(float) graph.number(at, "red-over-blue");
+    bool isGiven() const {
+        return lighting == Lighting.given;
     }
-    return made;
+
+    static Look dark() {
+        return Look(Air.init, Lighting.given);
+    }
+
+    Look over(KindTag named) const {
+        return Look(air, lighting, named);
+    }
 }
 
-Look lookOf(ref const ContentGraph graph, uint node) {
-    return Look(graph.nameOf(node), airOf(graph, ContentRef(node, Holder.node)));
-}
+struct Sky {
+    ByteColor glow;
+    float strength = 1;
+    float glowsFrom = GLOWS_FROM;
+    float glowsTo = GLOWS_TO;
+    float pressure = 1;
+    ByteColor takes;
+    float vaporShare = VAPOR_SHARE;
+    float redOverBlue = 1;
 
-Maybe!Look lookNamed(ref const ContentGraph graph, const(char)[] name) {
-    MaybeIndex!uint node = graph.nodeNamed(name);
-    if (!node.exists || !graph.isKind(node.value, LOOK_KIND)) {
-        return Maybe!Look.init;
-    } else {
-        return Maybe!Look.of(lookOf(graph, node.value));
+    Look look() const {
+        Look made = Look.dark();
+        float[3] lit = glow.shares();
+        float[3] taken = takes.shares();
+        foreach (part; 0 .. lit.length) {
+            made.air.glow[part] = strength * srgbToLinear(lit[part]);
+            made.air.depths[part] = -log1pf(-taken[part]);
+        }
+        made.air.low = glowsFrom;
+        made.air.high = glowsTo;
+        made.air.pressure = pressure;
+        made.air.vaporShare = vaporShare;
+        made.air.redOverBlue = redOverBlue;
+        return made;
     }
 }

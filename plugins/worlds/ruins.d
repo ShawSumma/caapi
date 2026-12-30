@@ -1,10 +1,9 @@
 module plugins.worlds.ruins;
 
 import core.stdc.math : cos, cosh, fabs, sin, sqrt;
-import contract.binding : List, bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Box, SitePart, Spot;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : Box, SitePart, Spot;
 import plugins.lattice.boulders : canonOf;
 import plugins.lattice.room : Foot, Room, cellPointOf, roomOf, spaceOf;
 import plugins.turtle.lorentz : pointAt;
@@ -41,7 +40,7 @@ enum double RUBBLE_HIGH = 4;
 enum double MOST_RUBBLE = 2;
 enum double PLINTH_HALF = 1.3;
 enum double PLINTH_HIGH = 1;
-enum double SHARD_RADIUS = 1.3;
+enum double SHARD_RADIUS = 2;
 enum double SHARD_HIGH = 3.5;
 enum double DOOR_HALF = 1.4;
 enum double DOOR_HIGH = 4;
@@ -86,11 +85,7 @@ struct RuinMaterials {
     List!(RuinStone, MOST_RUIN_STONES) stones;
     Material plinth;
     Material crystal;
-    double odds;
-}
-
-RuinMaterials ruinsOf(const(Content)* content) {
-    return content.bound!RuinMaterials("worlds:ruins");
+    double odds = 0.7;
 }
 
 enum Form : ubyte {

@@ -10,7 +10,7 @@ import common.graph : Graph;
 import common.worldgen.blueprint : Author, Brush, BrushRank, CellBox, Cover, LaidBy, LineSpec, Paint, Painted;
 import common.worldgen.strokes : Stroke, StrokeReach, StrokeRun;
 import common.worldgen.structure : ColumnChunk, LineTouch, isOnTouch, isTouchInRange;
-import contract.material : Material;
+import common.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS;
 import geometry.lorentz : Vec4;
 

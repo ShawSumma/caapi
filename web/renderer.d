@@ -11,8 +11,8 @@ import base.units : Speed, Time;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
 import client.farlamps : FarLamp, FarLampPush;
 import client.farlands : LIT_NONE, LIT_PER_CHUNK, LandUniforms, MOST_LIT_PLANES;
+import client.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
-import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.matrices : determinant, matrixMultiply, transformed;
 import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
 import client.graphics.voxels.drawlist : ClearPass, CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
@@ -23,12 +23,11 @@ import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
 import common.detail : FaceDetail;
 import common.graph : NodeId;
-import common.material : MaterialSet, Materials, without;
+import common.material : Material, MaterialSet, Materials, without;
 import common.node : ChunkLayout;
 import common.signs : SignStore;
 import common.traversal : NearbyScratch;
 import common.worldgen.farmap : LAND_AZIMUTHS;
-import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : MATRIX_FLOATS, Vec4;
 
@@ -47,7 +46,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[17] SHADER_HEADERS = [
+immutable ShaderHeader[18] SHADER_HEADERS = [
+    ShaderHeader("hash.h", import("hash.h")),
     ShaderHeader("air.h", import("air.h")),
     ShaderHeader("water.h", import("water.h")),
     ShaderHeader("land.h", import("land.h")),

@@ -1,15 +1,16 @@
 module plugins.worlds.homesteads;
 
 import core.stdc.math : floor;
-import contract.api : Api, dataOf;
-import contract.grounds : Risen;
-import contract.site : Site, SitePart, Span, Spot;
-import contract.tags : RoomTag, tagNamed;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Site, SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : ADIT_RELIEF, ADIT_SALT;
 import palace = plugins.palace.palace;
 import plugins.turtle.turtle : CORNER_WAYS, FACE_CORNERS, Found, Lie, Turtle, aroundCorner, backOf, cornersOf, higherOf, isWithin, laidFlat, probeBuilt, reversed, roll, settled, upright;
 import plugins.turtle.vectors : Vec;
+import plugins.worlds.tags : CROWN_AREA, PALACE_AREA, WATCHTOWER_AREA;
 import plugins.worlds.towers : hasLevelGates, isInRing, isInWatchtower, layRing, layWatchtower;
 import plugins.worlds.tuning : Land;
 
@@ -23,9 +24,6 @@ enum double PALACE_DOOR_LOWEST = -0.5;
 enum double TOWER_RAISED = 0.5;
 enum double TOWER_HIGHEST = 2;
 enum double SHELTER_SLACK = 0.5;
-enum uint WATCHTOWER_AREA = tagNamed("worlds:watchtower-area");
-enum uint CROWN_AREA = tagNamed("worlds:tower-ring-area");
-enum uint PALACE_AREA = tagNamed("worlds:palace-area");
 
 enum Homestead : ubyte {
     none,
@@ -85,7 +83,7 @@ Vec cellSpot(Spot spot) {
 RoomTag homesteadRoom(Turtle start, Lie lie, ref const Land land) {
     Post post = shelterOf(start, lie, land);
     if (post.found == Found.some && isInWatchtower(cellSpot(post.at.probeSpot()))) {
-        return RoomTag.of(WATCHTOWER_AREA);
+        return WATCHTOWER_AREA;
     } else {
         return standingRoom(start, lie, land);
     }
@@ -103,11 +101,11 @@ RoomTag standingRoom(Turtle start, Lie lie, ref const Land land) {
             int far = quarter.column().high;
             if (isPalaceFace(quarter, land)) {
                 if (isWithin(spot.x, Span(0, far)) && isWithin(spot.y, Span(0, far)) && isWithin(spot.z, Span(palace.FLOOR + 1, palace.CEILING - 1))) {
-                    found = RoomTag.of(PALACE_AREA);
+                    found = PALACE_AREA;
                 }
             } else if (isCrownFace(quarter, land)) {
                 if (isInRing(quarter, cellSpot(spot), land.worlds.towers)) {
-                    found = RoomTag.of(CROWN_AREA);
+                    found = CROWN_AREA;
                 }
             }
             index += 1;
@@ -165,7 +163,7 @@ bool isRisingBeside(Turtle corner) {
 }
 
 bool isAditAt(Turtle corner, ref const Land land) {
-    return roll(corner.probeHash(SitePart.vertex), ADIT_SALT) < land.worlds.caves.tuning.aditOdds && corner.probeRelief() >= ADIT_RELIEF;
+    return roll(corner.probeHash(SitePart.vertex), ADIT_SALT) < land.worlds.built.caves.tuning.aditOdds && corner.probeRelief() >= ADIT_RELIEF;
 }
 
 bool hasAditBeside(Turtle corner, ref const Land land) {
@@ -296,7 +294,7 @@ void standingAt(Turtle start, Lie lie, ref const Land land) {
     if (at.found == Found.some) {
         foreach (quarter; aroundCorner(laidFlat(at.post))) {
             if (isPalaceFace(quarter, land)) {
-                palaceQuarter(quarter, at.window, land.worlds.palace);
+                palaceQuarter(quarter, at.window, *land.worlds.built.palace);
             } else if (isCrownFace(quarter, land)) {
                 layRing(quarter, ownHeights(at.window, quarter.edgeCells()).low, land.worlds.towers);
             }

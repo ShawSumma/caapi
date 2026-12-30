@@ -3,25 +3,19 @@ module plugins.tilt.tilt;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.names : enumNamed;
 import base.units : Time;
 import base.vector3 : Vec3, magnitude, negated, rejectAlong, scaled;
 import common.character.controller : CharacterState, Footing, GravityShift, Shift;
-import common.content.graph : ContentGraph;
 import common.graph : NodeId;
-import common.material : MATERIAL_KIND;
+import common.material : MOST_MATERIALS, Material;
 import common.position : Position;
-import contract.content : ContentRef, Define, Holder;
-import contract.material : Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
 import plugins.crafting.items : Item;
-import plugins.crafting.roles : ROLE_KIND, fillerOf;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.game : Extension, Game;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.save : Reader, Remap, Section, Writer, pathFromRoot, replayed;
-import plugins.tilt.plugin : NAME;
+import plugins.game.save : Reader, Section, Writer, pathFromRoot, replayed;
 
 enum float LEAST_WALK = 1e-3f;
 
@@ -46,34 +40,11 @@ struct Tilting {
     uint epoch;
 }
 
-enum string PLUMB_ROLE = "tilt:plumb-role";
 enum string PLUMBED = "Down now points at that block. Step on a grounding plate to reset it.";
 
 struct TiltTables {
-    Array!Tilt tilts;
+    Tilt[MOST_MATERIALS] tilts;
     Item plumbItem;
-}
-
-void defineTilt(const(Define)* define) {
-    define.node(define, ROLE_KIND, PLUMB_ROLE);
-}
-
-Tilt tiltNamed(const(char)[] name) {
-    Maybe!Tilt found = enumNamed!Tilt(name);
-    if (found.exists) {
-        return found.value;
-    } else {
-        return Tilt.none;
-    }
-}
-
-void buildTilt(ref ContentGraph graph, ref TiltTables made) {
-    made.plumbItem = fillerOf(graph, PLUMB_ROLE);
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            made.tilts.append(tiltNamed(graph.textAt(ContentRef(node, Holder.node), "shifts")));
-        }
-    }
 }
 
 ref const(TiltTables) tiltTables(ref const Game game) {
@@ -81,7 +52,7 @@ ref const(TiltTables) tiltTables(ref const Game game) {
 }
 
 Tilt tiltOf(ref const Game game, Material material) {
-    return game.tiltTables.tilts.ptr[material.id];
+    return game.tiltTables.tilts[material.id];
 }
 
 ref Tilting tilting(ref Game game) {
@@ -278,7 +249,7 @@ Maybe!GravityShift readOneShift(ref Game game, ref Reader reader) {
     }
 }
 
-void readShift(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readShift(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     Maybe!GravityShift own = readOneShift(game, reader);
     if (own.exists) {
@@ -305,6 +276,6 @@ void readShift(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     holdTargets(game);
 }
 
-immutable Section SECTION = Section("tilt:shift", &writeShift, &readShift);
+immutable Section SECTION = Section(&writeShift, &readShift);
 
-immutable Extension EXTENSION = {plugin: NAME, attach: &attach, detach: &detach, startOver: &startOver, step: &step, use: &use};
+immutable Extension EXTENSION = {attach: &attach, detach: &detach, startOver: &startOver, step: &step, use: &use};

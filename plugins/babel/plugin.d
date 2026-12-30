@@ -1,13 +1,19 @@
 module plugins.babel.plugin;
 
-import contract.api : entryOf;
-import contract.content : FIRST_VERSION, Manifest, ON_BASE;
-import contract.registry : Registry;
-import plugins.babel.babel : Materials, resolve, world;
+import common.worldgen.world : World;
+import plugins.babel.babel : Materials, world;
+import plugins.crafting.crafting : CraftingTables, InsightRule;
+import plugins.game.plugin : GameContent;
 
-immutable Manifest MANIFEST = Manifest("babel", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/babel/babel.decl"), import("plugins/babel/babel.content"), Materials.sizeof);
+void addBabel(ref CraftingTables craft, ref const GameContent game) {
+    craft.addInsight(InsightRule.reading("Where maps work", "On some high floors, walking the same distance 4 times with 4 right turns brings you back to where you started. Almost everywhere else it does not.", game.groups.pamphlets));
+}
 
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "babel", "Babel", &world);
+Materials babelMaterials(ref const GameContent game) {
+    Materials materials = {wall: game.base.sandstone, step: game.base.ferricSandstone, band: game.base.marble, light: game.base.lightPanel, plaza: game.base.granite, lawn: game.base.grass, reading: game.blocks.pamphlet};
+    return materials;
+}
+
+World babelScene(const(Materials)* materials) {
+    return World("babel", "Babel", &world, materials);
 }

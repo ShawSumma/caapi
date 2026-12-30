@@ -2,20 +2,23 @@
 
 caapi is a voxel game in hyperbolic 3-space, written in D with `-betterC`,
 built with dub and LDC. One engine has three front ends: `caapi` (Vulkan
-window), `caapi-headless` (tests, benchmarks, dumps) and the browser build
-(wasm and WebGL in one page). Worlds and content come from `plugins/`.
+window), `check` (behavior checks without a window) and the browser build
+(wasm and WebGL in one page). Worlds and content come from `plugins/`. Each
+program is one executable with every plugin compiled in.
 
 ## Folders
 
-- `app/`: the programs, the checks and the scripts (tests, views, films).
-- `contract/`: the boundary between engine and plugins.
+- `source/caapi/`: the game's program: its content, session, files and options.
+- `check/`: the checks, a program of their own.
 - `plugins/`: gameplay, worlds and shared building code.
-- `source/`: the engine. It imports `contract/` and no plugin.
-- `tool/`: the parallel builder. `web/`: the browser front end.
-- `build/`: everything generated: executables, `lib/` (plugin libraries),
-  `obj/`, `tool/build`, `web/`, `caapi.html`, `screenshots/`.
-- `wiki.md` is generated from the laws the tests check, and the README links to it.
-  Correct a sentence in the test that states it, then write the page again.
+- `source/`: the engine. Outside `source/caapi/` it imports no plugin.
+- `tool/`: the builder. `web/`: the browser front end.
+- `app/` and `contract/`: the earlier programs and plugin boundary. Nothing
+  builds them, and what they did is in `check/` and `source/caapi/`.
+- `build/`: everything generated: executables, `obj/`, `tool/build`, `web/`,
+  `caapi.html`.
+- `wiki.md` lists the laws the tests state. `check --tool wiki` writes such a
+  page, and the one in the root is older.
 - `caapi.cfg` in the root holds the client's settings.
 - Saves, F12 pictures and a player's circuits are in the user's data folder
   (`dataPathOf` in `source/client/system.d`), under `saves/`, `screenshots/`
@@ -23,57 +26,49 @@ window), `caapi-headless` (tests, benchmarks, dumps) and the browser build
 
 ## Commands
 
-Run from the repository root. The dflags are LDC's, so dub always takes
-`--compiler=ldc2`.
+Run from the repository root. `dub.sdl` has flags for dmd and LDC. Use
+`--compiler=ldc2`: a dmd build loads a world about three times slower.
 
 ```
-dub build -q --compiler=ldc2 :build                  # the parallel builder, once
-build/tool/build headless                            # build/caapi-headless
-build/tool/build application                         # build/caapi, shaders included
+dub build -q -b release --compiler=ldc2              # build/caapi, shaders included
+dub run -q -b release --compiler=ldc2 :check         # build and run the checks
 dub build -q -b release --compiler=ldc2 :web         # build/caapi.html, build/web/check.html
 
-build/caapi-headless --brief tests [prefix ...]      # behavior tests
-build/caapi-headless --brief views [prefix ...]      # run the view scripts, no rendering
-build/caapi-headless --brief films                   # the same for the films
-build/caapi-headless claims [prefix|topic ...]       # each check of a law, with its numbers
-build/caapi-headless --out wiki.md wiki              # rewrite wiki.md from a run of every test
-build/caapi-headless content-check                   # every item reachable and useful
-build/caapi-headless world-digest                    # hash of the generated world
-build/caapi-headless check-order                     # same places in any visiting order
-build/caapi-headless --worldgen world city check-repaint
-build/caapi-headless --out <file> save-view <view>   # a save standing where a view does
-build/caapi-headless --help                          # the other checks, censuses, dumps, benches
-
-build/caapi --screenshot <png> <view>                # render a view
-build/caapi --screenshot <png> --save <file>         # render where a save stands
-                                                     # both name what lies straight ahead
-                                                     # and take --set <name>=<value>
-build/caapi --film <directory> <film>                # render a film
-build/caapi --bench-load --brief [--legs N]          # load, flight and frame times
+build/caapi                                          # play, from the menu
+build/caapi --worldgen world worlds [--creative]     # play one world
+build/caapi --worldgen scene tower --screenshot <png> # render the start and quit
+build/caapi --save <file> --set compass=on           # play one save, with a setting
+build/caapi --capture <file>                         # play and record the session
+build/caapi --replay <file> --film <folder>          # render a recorded session
+build/caapi --drive walk|fly|turn [--out <file>]     # a scripted drive, frame by frame
 build/caapi --help
+
+build/check [<prefix> ...]                           # only scripts whose names start so
+build/check --list                                   # every test, view, film and place
+build/check --screenshot <png> view/<name>           # render one view
+build/check --film <folder> film/<name>              # render films to numbered pictures
+build/check --bench-load [load/<name>]               # time loading, walking and flying
+build/check --tool <name> [--worldgen ...]           # a census, check or benchmark
+build/check --help                                   # every option and tool
 ```
 
-- `--worldgen` takes `world <name>`, `scene <name> [choices]` or
-  `plane <degrees>`. Without it the default world starts. `build/caapi --list`
-  prints every name.
-- The builder compiles in 8 batches at once and does nothing when the
-  executable is newer than its sources. It builds the world plugins first.
-- A change to shared plugin code needs every library that compiles it rebuilt,
-  so build a root executable, never one library.
-- Headless leaves out `source/client/graphics/`, and only `:web` compiles
-  `web/`. A rename is checked once all three build.
-- A change meant to leave generation alone leaves `world-digest` alone.
-- Bench times drift within a day. Compare against a build measured the same
-  hour, over a few runs.
-- A full test run starts one process for every two cores (`app/running.d`), and
-  the game uses at most 16 (`MOST_CORES`). Each process runs many tests in turn,
-  each in a `Game` of its own.
+- `source/caapi/options.d` and `check/options.d` read the options and say what is
+  wrong with them. A choice among names is an enum (`enumNamed`).
+  `--worldgen` takes `world <name>`, `scene <name> [choices]` or
+  `plane <degrees>`. A wrong name prints the list of names.
+- `-i` compiles every imported module as one unit, so any change to the engine
+  or a plugin compiles all of it again.
+- `check` leaves out the window but renders offscreen, so it links Vulkan. It
+  reads the shaders the game's build compiles, so build the game first. Only
+  `:web` compiles `web/`. A rename is checked once all three build.
+- The game uses at most 16 cores (`MOST_CORES`).
 - `pages.yml` builds `:web` on every branch, then publishes the newest page of
   each branch that still exists: `play.html` for the default branch,
   `<branch>.html` for the others.
 - A page lasts 90 days without a push. The default branch is rebuilt monthly.
-- `build.yml` builds every platform and runs the checks. Its Linux job runs the
-  tests through `wiki`, so the same run makes `wiki.md`.
+- `build.yml` builds the game and `check` on Linux, Windows and macOS. On Linux
+  it writes the wiki, which runs every test, then the views, the films, and the
+  repaint and forget checks. The others run the content check and some tests.
 - `release.yml` is started by hand, on a commit whose `build.yml` run passed. It
   builds nothing: it packs that run's downloads with its `wiki.md` into a draft
   release, whose tag is made when the draft is published. The version is
@@ -170,18 +165,22 @@ build/caapi --help
   are worked out only when a chunk is generated (`ensureCubeClimate`).
 - A ground is a plane with a kind. The root ground is the world's own; others
   rise from it, drop under it or hang under it (`horospheres.d`).
-- A ground's `ground-dress` shapes its relief and chooses its cover, plants
-  and great trees. Its crust, thin crust and abyss bound the rock under it. A
+- The root land's climate, covers, rocks, plants and trees are in
+  `plugins/base/terrain.d`, laid into the `Palette` (`palette.d`).
+- A dropped ground's `GroundDress` shapes its relief and chooses its cover,
+  plants and great trees. Its crust, thin crust and abyss bound the rock under it. A
   bare ground has no rock of its own, but an abyss gives it a bottom too.
-- A `footed` dress reads the land once for each place of the plane, at the foot
-  of the line down to it (`ensureFootOf`, `FootClimate`), so nothing of it hangs
-  over or floats. Its `terrace` makes levels with cliffs between them, and
-  `ramp-share` leaves some of the cliffs as slopes.
+- A dress with `LandFrom.foot` reads the land once for each place of the plane,
+  at the foot of the line down to it (`ensureFootOf`, `FootClimate`), so nothing
+  of it hangs over or floats. Its `terrace` makes levels with cliffs between
+  them, and the share of its `Ramps` leaves some of the cliffs as slopes.
 - A dropped ground is known, and pulls, to `GROUND_CLEARANCE` over its highest
   land (`knownTo`), so what stands on a high plateau is laid and holds a body.
 - Gravity comes from the nearest ground, except inside zones, which declare
   their own down and weight (`zones.d`). Close to an upright ground's trunk it
-  points along the trunk. A kind's `crownEdges` widens that pull high up, so that
+  points along the trunk. Beside the line a ground was dropped down, that
+  ground pulls all the way up (`drawnToDropped`), so a body that falls beside a
+  moon's trunk lands on the moon. A kind's `crownEdges` widens that pull high up, so that
   what hangs round a crown is level. Where zones overlap, the one declared
   last wins (`isZoneOver`). A finished node whose zones went with a dropped tile
   gets them back when its pull is asked for (`isUnzoned`).
@@ -189,22 +188,21 @@ build/caapi --help
 
 ## Structures and tiles
 
-- A plugin exports the entry named by `ENTRY` in `contract/api.d`. The number
-  in it is the ABI version: raise it when `Api`, `Registry`, `Risen` or
-  another shared struct changes. New members go at the end.
-- The entry fills a `Registry`: its mod manifest, worlds, debug structures,
-  rising kinds, tree forms, void worlds and room rules.
+- A world plugin has functions that return a `World`, a rising kind or room
+  rules (`common/worldgen/world.d`, `grounds.d`). `Places` in
+  `source/caapi/content.d` calls them and lists the results in `Worlds`.
+- A `World` holds its `enter` function, a pointer to its own typed state and the
+  choices a scene takes. `Places` owns every such state.
 - A world is one call with a `Declare` and a `Site`. `Declare`
   says what the world is: ground kinds, tiles, sights, sowings, crusts, looks.
   It holds an `Api`, which paints and probes. Tiles, tree forms and structures
   placed later get the `Api` alone, so they cannot declare anything.
 - `paint` takes a `Cover`: `over` overwrites, `intoAir` takes open cells,
   `intoSolid` takes solid ones.
-- A ground kind is known by its `KindTag`, a hash of its name. Declaring a tag
-  twice or naming one no kind carries is refused. `probeKind` asks first.
-- A plugin's `resolve` fills its state from `Content`. Worlds, kinds and room
-  rules get that state back, and `Entered` adds the choices of a debug world.
-  `Define` is what a mod's `define` step writes with.
+- A ground kind is known by its `KindTag`, made at compile time from a D type
+  (`kindTag!T` in `common/worldgen/tags.d`); a room by its `RoomTag`. Declaring a
+  tag twice or giving one no kind carries is refused. `probeKind` asks first.
+- `Entered` hands a world its state back, with the choices of a scene.
 - A face tile belongs to a ground kind. Edge tiles run for every ground near an
   edge. `declare.edgeCeiling` bounds how high they paint.
 - A ground kind declares how far its tiles paint, rounded up to whole edges
@@ -230,7 +228,7 @@ build/caapi --help
   of a risen ground asks `probeLowerTaken` whether anything stands at a vertex
   of the ground under it: a rising, a port, something sown or a clearing.
 - Lamps have tiles of their own (`lampEdges`, `lampKind`, `emitVoid`), which
-  must emit exactly the lamp cells their painter lays (`check-far-lamps`). One
+  must emit exactly the lamp cells their painter lays (`--tool farLamps`). One
   function does both, given a `Pass`: `layLamp` in `turtle` paints a lamp in the
   one and emits it in the other. A
   node asks only its own edges' tiles, so a lamp belongs to the tile of an edge
@@ -241,20 +239,20 @@ build/caapi --help
   the climates change, a view blocked or the world is left (`Areas.leave`). A
   void's edge rule is also given the seed of the ground it runs for, to key
   what depends on that ground.
-- A mod's hook hears what happens in play and answers through `Play`.
 - Before using a glowing material, check that no hidden family holds it.
 
 ## Light
 
-- A `look` is a named air: the light it gives, a pressure, and what its vapor
-  takes out of a look (`common/look.d`). A ground's look is its sky, and the
-  layer under it may have a deep air of its own. The light an air sends down on
-  things comes from the band between `glows-from` and `glows-to`.
+- A `Look` is an air: the light it gives, a pressure, and what its vapor takes
+  out of what is seen (`common/look.d`). It is written as a `Sky`. A ground's
+  look is its sky, and the layer under it may have a deep air of its own. The
+  light an air sends down on things comes from the band between `glowsFrom` and
+  `glowsTo`.
 - A sky thins with height over a scale of its pressure over its ground's
   gravity (`scaleUnder`), so it ends sooner over a thin or heavy ground. Red
-  reaches higher than blue by `red-over-blue`, which puts a sunset between the
+  reaches higher than blue by `redOverBlue`, which puts a sunset between the
   sky's colour and the stars. The vapor lies lower than the glow
-  (`vapor-share`) and reddens the horizon.
+  (`vaporShare`) and reddens the horizon.
 - Where a sky is dark there are stars (`stars_toward` in `land.h`). They are
   fixed to nodes near the eye, each set fading in and out as the eye moves on
   (`stars.d`).
@@ -303,8 +301,8 @@ build/caapi --help
   sight, and loses colour where little else reaches it (`dark_light`,
   `drawn_in_dark`).
 - The eye has three directions in five-dimensional colour (`common/color.d`).
-- The `terrain` node names the look a ground has when it declares none.
-- MODEL.md is the plan for light.
+- A ground that declares no look has the world's, and a world that declares none
+  has the palette's `sky` (`placeWorldStructure`).
 
 ## Drawing
 
@@ -358,10 +356,8 @@ build/caapi --help
   to 64 different texts are drawn at once, each on a texture layer of its own
   behind those of the materials (`SignPainter`).
 - What a block was made from and what it was dyed with are its `Finish`, kept
-  for each placed block (`graph.finishes`) and in each stack. The content kinds
-  `make` and `dye` give their light, which the shader multiplies in. A material
-  a place lays in one finish of another names it with `laid-make` or `laid-dye`,
-  and gives the other when broken.
+  for each placed block (`graph.finishes`) and in each stack. `Materials.addMake`
+  and `addDye` give their light, which the shader multiplies in.
 - A `leafy` material has holes in its texture but hides nothing behind it, so a
   body can be inside one without seeing through the blocks beside it.
 - A `faceted` material is drawn as crystal faces inside the block, taking the
@@ -390,15 +386,19 @@ build/caapi --help
 
 ## Content
 
-- A mod is `<mod>.decl` (schema), `<mod>.content` (data) and `settings.conf`
-  (numbers). All become one graph (`source/common/content/`).
-- `loadContent` declares, adds each mod in dependency order, freezes, builds
-  the engine's tables, then calls each mod's `resolve`. Problems go to stderr
-  before the tables are built, and refuse the mod.
-- Names are `mod:kebab-name`. `contract/binding.d` fills structs from content
-  by reflection.
-- A material is a byte. A plugin that needs one block names a role, which a mod
-  fills with a `fills` edge.
+- Content is D code. A plugin adds its blocks, wares, stations, recipes, quests
+  and areas through functions that return structs of typed ids: `BaseBlocks`,
+  `GameWares`, `GameStations`. Other code takes those structs and names a field,
+  as in `base.oakLog`. Nothing is looked up by a string.
+- `Content.make` in `source/caapi/content.d` is the one place that runs them, in
+  order: blocks, terrain, goods, places, areas, then the tables. The order fixes
+  every id, so changing it changes what a save means.
+- `Facts` (`plugins/game/facts.d`) gathers what is true of each block and ware
+  while content is added. `buildGame` turns it into `GameTables`.
+- `Linkage` hands a `Game` its tables, systems, extensions and save sections.
+- A material is a byte. A title is only for showing.
+- The `.content`, `.decl` and `settings.conf` files beside the plugins, and
+  `source/common/content/`, are left from the earlier loader and unused.
 
 ## Engine modules
 
@@ -415,13 +415,25 @@ build/caapi --help
 - `sights.d`, `rooms.d`, `sowing.d`: what a world declares can be found, which
   place a position is in, and structures sown over a ground.
 - `x11.d`, `win32.d`, `cocoa.d`: a window of each platform with the same calls,
-  whose events `window.d` names. `app/session.d` drives all three alike.
+  whose events `window.d` names. `source/caapi/session.d` drives all three alike.
+  Before each frame it gives the spare time to loading (`spendSpare`), then
+  paces the world by how long it waited for the display.
 - `source/client/graphics/`: the Vulkan renderer.
 - `source/shaders/`: GLSL for both renderers. `spv/` is written by the build.
 
+The game's program, in `source/caapi/`:
+
+- `main.d`, `options.d`, `session.d`: the options, then the window and its loop.
+- `content.d`: all content, in order (see Content). `files.d`: saves on disk.
+- `capture.d` records what the window fed the game and `replay.d` plays it back
+  to numbered pictures. `pictures.d` draws a settled frame offscreen and writes
+  it, for the game and for `check`.
+- `drive.d`: scripted drives in the window. A drive is a list of typed steps, and
+  the report tells how each frame went.
+
 ## Gameplay plugins
 
-Linked into every program (`app/linked.d`). `crafting` imports the engine alone
+Joined in `Content.link`. `crafting` imports the engine alone
 and `game` imports `crafting`. `pharmacology` and `tilt` import both, and neither
 knows the other.
 
@@ -443,7 +455,7 @@ knows the other.
   them by typing or by clicking words, and lists each kind of wire with what it
   carries, grayed where none touches. The blocks of a circuit a place was made
   with join in when one of them is used or a block is set beside them
-  (`adoptCircuit`). A material's `programmed` edges are the rules such a block
+  (`adoptCircuit`). A material's `program` (`facts.d`) is the rules such a block
   starts with.
 - A circuit can be written as text and built out of blocks from the cheats
   screen. `circuitlang.d` reads the source and can run it by itself
@@ -452,7 +464,7 @@ knows the other.
   long for a rule becomes a signal of its own, a table or a memory is read by
   rules of which one holds, and everything kept changes together when a counter
   of ticks comes round (`phase`). `circuits.d` folds the blocks into one chunk
-  ahead of the body (`Plan`, `Stand`). The sources are in `circuits/`, and
+  ahead of the body (`Plan`, `Stand`). The sources are in `plugins/game/circuits/`, and
   a player's own `.circuit` files are read from `circuits/` in the data folder.
 - The language has one statement a line, and `#` starts a comment. `in` names
   a lever, `reg` a number that is kept, `ram` a row of them, `rom` a table and
@@ -471,8 +483,10 @@ Screens in `plugins/game/`:
 
 - `hud.d` is the toolkit and `widgets.d` what screens share: titled windows,
   headings with a rule, sections that fold, grids of choices, slots.
-- `itemscreen.d`: the inventory, stations and the catalog. The catalog is
-  grouped by kind of thing and scrolls beside the player's slots.
+- `itemscreen.d`: the inventory, stations and the catalog. Recipes that
+  were never possible yet are folded away (`neverMade`), except while a carried
+  item filters the list. The catalog is grouped by kind of thing and
+  scrolls beside the player's slots.
 - `visited.d`, `mapgraph.d`, `maplayout.d`: the map, a graph of the areas found
   and the ways walked between them. Every card lists all its rooms. The wheel
   zooms about the pointer (`Panning.zoomAbout`), which draws everything on the
@@ -491,8 +505,8 @@ Screens in `plugins/game/`:
   what compounds do are each switched on or off in the settings (`Showing`).
 - `cheats.d`: moving, taking, tuning and going to places, each list sorted.
 - `destinations.d`: the places a body can go to or start at. The list is made
-  from the areas: each `listed` one is a place, under the `place-group` it or an
-  area around it names. An area without a sight of its own is searched for
+  from the areas: each `listed` one is a place, under the group (`PlaceGroups`)
+  it or an area around it is listed in. An area without a sight of its own is searched for
   round the nearest sight that has one (`arriveInArea`, `near`). A `scene` area
   is only in a debug world. The tests `creative/areas-*` go to every place.
 - `finding.d`: `arriveAt` puts a body at a sight, a mark or home and settles
@@ -501,12 +515,9 @@ Screens in `plugins/game/`:
 
 ## World plugins
 
-Each world is a library in `build/lib/`. Shared code is a source library
-compiled into every plugin that uses it, beside a `-mod` library with its
-content. In every plugin `plugin.d` holds the registration alone, and the
-world is in the files beside it. A new one needs a subpackage and a
-`preGenerateCommands` line in `dub.sdl`, and an entry in `WORLD_PLUGINS` in
-`web/main.d`.
+In every plugin `plugin.d` holds what the plugin gives to `Content`, and the
+world is in the files beside it. A new one needs a field in `Places` and a line
+in `Places.fill` and `Places.list`.
 
 - `turtle`: a frame on the honeycomb with a pen, spans and moves by name (`at`,
   `centered`, `reversed`, `laidFlat`), and what tiles of different plugins agree
@@ -519,10 +530,10 @@ world is in the files beside it. A new one needs a subpackage and a
   joins across every border. Paths, clouds and auroras follow its lines
   (`linesAway`, `eachContour`), `Chart` measures from a face's middle, and
   `Lifter` finds the place over a spot.
-- `tree`: great trees for plugins. Every great tree is a `great-tree` node in the
-  content: a trunk, then each order of limbs that grows from the one before, with
-  roots. `contract/trees.d` grows them (`bough`, `rootsOf`, `grownTree`) with
-  whatever pen it is given: the engine's for trees that root on the land
+- `tree`: great trees for plugins. Every great tree is a `GreatTree`: a trunk,
+  then each order of limbs (`Limbs`) that grows from the one before, with roots.
+  `common/worldgen/greattree.d` grows them (`bough`, `rootsOf`) with whatever pen
+  it is given: the engine's for trees that root on the land
   (`grown.d`), `Painter` here for tiles, and `Tracer`, which only remembers where
   limbs are. `segment` cuts a trunk without end into tiles.
 - `carve`: cells chosen one by one from a rule (`emit`), and `geometry.d`, the
@@ -550,14 +561,17 @@ world is in the files beside it. A new one needs a subpackage and a
   the four ways from its foot in turn and keeps off whatever stands on either
   ground (`probeTakenAlong`). Its doors open on dry land. Where no way is free
   and dry, a spiral stands instead. The sky grounds leave the corners a
-  walkway may land on empty (`probeUnderFlight`).
+  walkway may land on empty (`probeUnderFlight`). A rainbow bridge takes the same
+  way, with glass walls and a floor of six glowing bands (`bandsBetween`), whose
+  blocks are in `rainbow.d`.
 - `caves`: a graph of kept vertices and the tubes between them. A cave is
   entered by a sinkhole in the ground or a tunnel in a hillside (`routes.d`), and
   a well goes down from a port. On wild ground wells are the rare way in
   (`structure/ways-in`). Galleries stay under roofed ground
-  (`isRoofed`), clear of the water. What grows in a cave is content: a theme
-  lists `caves-formation` nodes, and one `grow` lays them all. A stack orders
-  themes by depth, and those that begin at one depth take turns between caves.
+  (`isRoofed`), clear of the water. What a cave is made of is in `themes.d`: a
+  theme (`Rules`) lists what grows in it (`Growth`), and one `grow` lays them
+  all. A `Stack` orders themes by depth under one kind of ground, and those that
+  begin at one depth take turns between caves.
 - `lattice`: what hangs in the void. `regions.d` divides it into places, each
   a kind with its own weave, rocks and plants. `boulders.d` shapes the rocks and
   what grows on them, and `crust.d` hangs vines from the rock overhead.
@@ -596,13 +610,17 @@ world is in the files beside it. A new one needs a subpackage and a
 - `escher`: halls whose floor, wall and ceiling are each walked, with their own
   down, joined by passages and shafts, over a void of beams and floating halls.
   `halls.d` chooses from hashes the stones of a hall and what stands on its
-  floor and hangs from its ceiling: a court, stage, pool, grove or balcony. A
-  hall is painted by the edge over its vertex and the edge under it, so all of
+  floor and hangs from its ceiling: a court, stage, pool, grove or balcony.
+  Half the balconies hold a chest at their far corner. A hall is painted by the edge over its vertex and the edge under it, so all of
   it is laid from boxes, which clip exactly where the two meet.
 - `staircases`: three impossible staircases, sown in Escher halls.
-- `ship`: a lattice of cabins on cables, with trunks down to moons. `trunk.d` is
-  the climb, and `tether.d` the stair, car and side rooms along a cable.
-  `rooms.d` holds the cabins' rooms: some have a set place (`ROOMS`), and every
+- `ship`: a lattice of modules (`cabin` in the code) on cables, with trunks
+  down to moons. A module is a place named for what is under its trunk
+  (`moduleAreaOf`). `trunk.d` is the climb, `LANDINGS` flights long, and
+  `tether.d` the stair, car and side rooms along a cable.
+  `outside.d` gives the air round modules and cables the weight of the moon
+  under them, with the module's own down, easing off to the pull beyond.
+  `rooms.d` holds the modules' rooms: some have a set place (`ROOMS`), and every
   other one is picked by what its deck is for (`DECK_USES`): meeting, housing,
   working or storing. Housing decks are rows of compartments (`lattice.d`).
   Power rooms are ordinary circuits. `moons.d` lays what stands on the moons,
@@ -621,13 +639,14 @@ world is in the files beside it. A new one needs a subpackage and a
   the middle of a face (`STACK_OUT`), and a room whose corner is taken becomes a
   gallery (`fitted`). The round stair down the library's wells is in
   `flights.d`, and the void of shelves and round rocks under it in `bookvoid.d`,
-  which `worlds` calls by name. Faces of the library near each other tend to be
-  of one kind (`kindAt`), and a wooden sill lies where two floors meet (`sill`). Its small rooms are content, among them
-  stock rooms with racks of one biome's blocks. The arbor's
+  which `worlds` is given as a `VoidWorld`. Faces of the library near each other
+  tend to be of one kind (`kindAt`), and a wooden sill lies where two floors meet
+  (`sill`). Its small rooms are listed in `rooms.d`, among them stock rooms with
+  racks of one biome's blocks. The arbor's
   vines are climbed by a ladder of pads, and its stair stops at the highest deck
   (`isLeadingToDeck`).
-- `canopy`: a kind of great tree of its own (`canopy:tree`), found by chance as
-  the others are (`canopy-odds` in `worlds`). High up, each segment of its trunk
+- `canopy`: a kind of great tree of its own (`CANOPY`), found by chance as the
+  others are (`canopyOdds` in `plugins/worlds/tuning.d`). High up, each segment of its trunk
   is a tier (`isTier`): a deck round the trunk, and islands at the ends of limbs
   one edge out and in the middles of the faces between. `plan.d` says from hashes
   what each island is for and how far it hangs above or below its deck. The tile
@@ -642,8 +661,7 @@ world is in the files beside it. A new one needs a subpackage and a
 - `worlds`: the default world, which puts the rest in one space. It adds
   homesteads, trails, finds, temples and what the cheats can go to
   (`sights.d`). Nothing is laid at a fixed place by the start: `start.d` walks
-  to the first open, dry corner. The debug scene `descent` is the same world with a route laid from
-  the start down into its caves. Temples and ruins
+  to the first open, dry corner. Temples and ruins
   stand on the bottom rock of every ground that has one (`underground.d`,
   `structure/bottoms`). A temple is upright on the slope it is on, and what is
   offered in one lies in an ordinary chest before its altar. `templesites.d`
@@ -653,29 +671,93 @@ world is in the files beside it. A new one needs a subpackage and a
   clear of the temples, each round a crystal. `finds.d` buries geodes, bunkers and labs in
   the column of a vertical edge between two cave-free vertices. `towers.d` lays
   the watchtowers and the rings of towers, whose gates are cut to the height of
-  the land outside (`gateGround`), and `homesteads.d` says where they stand,
+  the land outside (`gateGround`). `trails.d` lays trodden ways over the land,
+  with a cairn at every end that leads to nothing (`isBare`). `homesteads.d`
+  says where the towers stand,
   away from where a cave opens or its tunnel comes out (`hasAditBeside`).
   Both choose the part of each cell from a rule, and the same rule answers which
   room a body is in.
 - `babel`, `tower`, `bastion`, `road`, `footpath`, `fixtures`: debug structures.
   None of them stands in the default world.
 
-## Scripts and tests
+## Checks
 
-- A script is `void name(ref Script world)` listed in a table in
-  `app/scripts/`: `TESTS`, `VIEWS`, `FILMS`, `DRIVES`. `Script` is its API.
-- `world.check` fails a test with a message. `world.claim` also states a law
-  for `claims` and `wiki`. A law says no more than its condition checks.
-- A view of one kind of bridge or room finds it by a cell that only that kind
-  has (`closeups.d`, `citysides.d`).
+- A test is `void name(ref Script world)` in a module of its subject, listed in
+  `TESTS` in `check/tests.d`. `running.d` runs them in several processes, each
+  test in a new `Game` without a window, with chunks made on demand.
+- `Script` (`script.d`) is what a test drives: keys, looking, waiting, scenes.
+  `world.check` fails a test with a message. `world.claim` and `world.link` also
+  state a law, which `claims.d` keeps with what was measured. A law says no
+  more than its condition checks.
+- A test names its blocks and items by field: `world.base`, `world.blocks`,
+  `world.wares`, and `world.content` for the rest. `recipes.d` finds a recipe by
+  what it makes and uses. Nothing is looked up by a string.
+- `scenes.d` has the scenes only tests need. `Stairs` is one connector between
+  two grounds, by style and routing. `weightWorld` is five zones in a row,
+  `abyssWorld` a ground with a thin crust and a bottom, `twoEdgesWorld` two edge
+  tiles, and `wayInWorld` is Worlds with a route laid into a cave. `drains.d`
+  has the one whose route goes on through the caves to a chute (`drainWorld`).
+- `walk.d`, `climb.d`, `walls.d` and `bench.d` hold what tests share: walking,
+  following a route, building walls, and a bench of blocks for circuits.
+- `shippaths.d` finds ways about the Ship by its frame, `moon.d` walks a moon
+  over its land (`MoonWalker`), and `grounds.d` finds ports, valleys and risen
+  grounds. `cavewalks.d` measures caves: which cells are one space, and which
+  floors a body gets to on foot. `limbs.d` looks for wood that hangs loose from
+  its tree, and `trails.d` for a trail that ends at nothing. `moonaltars.d` finds
+  a moon's altar and votive and walks the way out.
+- `mapkeys.d` presses keys and clicks on screens, and `savecopies.d` loads a save
+  back into the game that wrote it.
+- `voidsites.d` finds places in the void and tells which region each is in.
+  `aiming.d` turns the eye to a spot, and `going.d` finds where a start leads.
+- A place a test needs is searched for, since where things stand follows from
+  hashes and changes when a generator does.
+- Independent groups of tests can run at once in separate processes, picked by
+  prefix.
+- `main.d` runs the tables in turn, then with no prefix `runChecks`, which plays
+  one game of the main world through crafting, signs, votives and a save.
 - `ui/fits` measures every screen at every size in `SCREEN_SIZES` for cut text,
   overlaps and semicolons. A new screen goes in it.
 - Any test also fails when a note it posted holds a semicolon (`checkNotes`).
 - Collision sees only cells with an exposed face, so a body put inside uniform
   rock falls. Ask `SolidProbe` whether a place is rock.
 - Scripts that call `live()` stream by counted work, not by the clock.
-- A capture (`--capture`) records what the window fed the game, and `--replay`
-  with `--film` renders it.
+
+Pictures:
+
+- A view is a script listed under `view/` in `views.d`, in the module of its
+  subject (`skyviews.d`, `cityviews.d`, `moonviews.d` and so on). It ends where
+  the picture is taken from. Run without `--screenshot` it draws nothing, and
+  fails when the eye ends in a block or right against one (`Eye.clear`).
+- `looking.d` holds the ways of looking views share. A view of one kind of bridge
+  or room finds it by a cell only that kind has (`citysides.d`).
+- A film is a script under `film/` in `films.d`. `filming.d` draws it frame by
+  frame. One that aims at a spot measures its light and writes only the frames
+  where that jumps.
+- `pictures.d` sets up the offscreen renderer and the game for both.
+
+Loading:
+
+- A place under `load/` in `loadplaces.d` is where `--bench-load` starts.
+  `loading.d` times loading, standing, walking and flying there. `loadreport.d`
+  sums it up, `loadmeshes.d` looks for stale and unwoken meshes, and
+  `loadmemory.d` tells where the memory went.
+
+Tools, run by `tools.d` and named by `Tool` in `options.d`:
+
+- `worldhash.d` hashes the chunks of a world, `orders.d` visits it in other
+  orders, and `repaints.d` drops or evicts parts and compares what comes back.
+- `censuses.d`, `heights.d`, `voids.d`, `boulders.d` and `wildcensus.d` count
+  what a world, the void and wild life are made of.
+- `placed.d` places every world and `reach.d` checks that every item can be had
+  and is used for something.
+- `coarse.d`, `farmaps.d`, `farmix.d`, `shells.d` and `lamps.d` hold what is
+  drawn far away against what is generated there. The shell tools need a world
+  with a shell, as `--worldgen scene hollow`.
+- `lightmodel.d` solves the light around three places and checks its invariants.
+- `virtualchunks.d` compares chunks made ahead on a view with real ones.
+- `worldbench.d` and `stress.d` are benchmarks, and `images.d` measures and
+  compares pictures. `shimmer.d` turns the eye slowly from where a view ends and
+  measures how much the pixels flicker.
 
 ## Style
 
@@ -733,7 +815,8 @@ world is in the files beside it. A new one needs a subpackage and a
   a copy with one part set.
 - `isX`, `hasX` and `canX` are pure. `probeX` may compute state to answer.
   `ensureX` may create it. A plain lookup asserts that it exists.
-- `declareX` loads a schema, `buildX` makes tables, `release` frees.
+- `layX` adds materials, `addX` adds other content, `buildX` makes tables and
+  `release` frees.
 
 ### Numbers
 
@@ -746,7 +829,7 @@ world is in the files beside it. A new one needs a subpackage and a
 
 ### Errors
 
-- What a user or a mod can get wrong is a value with a full-sentence message,
+- What a user or a plugin can get wrong is a value with a full-sentence message,
   written where it is reported.
 - A player action that can be refused returns bool and posts a `Note`.
 - Asserts are for invariants, and they halt.

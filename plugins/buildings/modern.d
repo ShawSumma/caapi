@@ -1,6 +1,6 @@
 module plugins.buildings.modern;
 
-import contract.site : Box, Rhythm, Span;
+import common.worldgen.site : Box, Rhythm, Span;
 import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, bandWindows, enter, faceOf, footprint, helipad, masts, middlePair, movedOut, partOf, pickCrown, roof, setbacks, shell, shop, stairwell, storefront, tiers, widened, withAlong, withHeights, xSpan, ySpan;
 import plugins.turtle.turtle : SIDES, Side, Turtle, at, boxOf, higherOf, mixed;
 

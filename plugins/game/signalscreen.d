@@ -3,8 +3,7 @@ module plugins.game.signalscreen;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
-import common.material : MaterialSet, has, including, joined, without;
-import contract.material : Material;
+import common.material : Material, MaterialSet, has, including, joined, without;
 import plugins.crafting.items : itemOf;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
@@ -355,8 +354,7 @@ void buildSignalScreen(ref Hud hud, ref const Game game, Box area) {
     if (!held.exists || block is null) {
         titled(hud, area, "This block is no longer there", CLOSE_LABEL, closing);
     } else {
-        char[NAME_CAPACITY] named;
-        Box content = titled(hud, area, game.materialName(held.value, named[]), CLOSE_LABEL, closing);
+        Box content = titled(hud, area, game.materialName(held.value), CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         if (block.part == SignalPart.logic) {
             ruleRows(hud, game, panel, *block);
@@ -459,7 +457,6 @@ void besideRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Sign
 }
 
 void carrierIn(ref Hud hud, ref const Game game, ref const Panel panel, Material carrier, Touching networks, float taken) {
-    char[NAME_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
     float side = panel.row - hud.scale;
     uint color = WHITE;
@@ -470,7 +467,7 @@ void carrierIn(ref Hud hud, ref const Game game, ref const Panel panel, Material
     }
     hud.itemIcon(Box(panel.x, panel.y, side, side), itemOf(carrier), strength);
     float top = besideButton(hud, panel);
-    hud.clippedOpening(panel.x + side + 2 * hud.padding(), top, hud.columns(WIRE_NAME_COLUMNS), game.materialName(carrier, storage[]), color);
+    hud.clippedOpening(panel.x + side + 2 * hud.padding(), top, hud.columns(WIRE_NAME_COLUMNS), game.materialName(carrier), color);
     float after = side + 2 * hud.padding() + hud.columns(WIRE_NAME_COLUMNS);
     float room = panel.width - after - taken;
     if (room >= hud.columns(cast(uint) NOT_CONNECTED.length) && networks.count == 0) {

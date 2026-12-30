@@ -302,7 +302,7 @@ struct GraphView {
         if (!isVirtual(node)) {
             return graph.neighborSlot(node, face);
         } else if ((virtualAt(node).parentFaces & faceBit(face)) != 0) {
-            ParentList list = virtualAt(node).parents;
+            const(ParentList)* list = &virtualAt(node).parents;
             uint index = 0;
             while (list.links[index].side != face) {
                 index += 1;

@@ -1,11 +1,23 @@
 module plugins.blocks.subway;
 
-import contract.material : Material;
-import contract.site : Box, SitePart, Span, Spot;
-import contract.tags : RoomTag, tagNamed;
+import common.material : Material;
+import common.worldgen.site : Box, SitePart, Span, Spot;
+import common.worldgen.tags : RoomTag, roomTag;
 import plugins.blocks.blocks : District, Materials, Root, StationPalette, Streets, Tuning, districtAt, inward, isOnRiver;
 import plugins.buildings.building : Shop;
 import plugins.turtle.turtle : Along, CORNER_WAYS, Cell, FACE_CORNERS, Flight, PORT, Tread, Turtle, WELL_TREADS, Winding, at, boxOf, cornersOf, flightAt, floorMod, higherOf, isOnPlane, isWithin, mixed, probeTaken, roll, upright, upwardFrom, wellTreadAt;
+
+struct SubwayTunnel {
+}
+
+struct SubwayStation {
+}
+
+struct Arcade {
+}
+
+struct PumpRoom {
+}
 
 enum ulong LINE_SALT = 0x4C494E45;
 enum ulong STATION_SALT = 0x53544154;
@@ -20,10 +32,10 @@ enum ulong FLOOD_SALT = 0x464C4F4F;
 enum ulong TABLET_SALT = 0x5441424C;
 enum ulong RUBBLE_SALT = 0x5255424C;
 enum ulong STALL_SALT = 0x5354414C;
-enum uint SUBWAY_AREA = tagNamed("blocks:subway-area");
-enum uint STATION_AREA = tagNamed("blocks:station-area");
-enum uint ARCADE_AREA = tagNamed("blocks:arcade-area");
-enum uint PLANT_AREA = tagNamed("blocks:plant-area");
+enum RoomTag SUBWAY_AREA = roomTag!SubwayTunnel;
+enum RoomTag STATION_AREA = roomTag!SubwayStation;
+enum RoomTag ARCADE_AREA = roomTag!Arcade;
+enum RoomTag PLANT_AREA = roomTag!PumpRoom;
 enum int BED = -13;
 enum int DEEPEST_DOOR = -16;
 enum int PLATFORM = -10;
@@ -572,10 +584,10 @@ RoomTag subwayIn(Turtle corner, ref const Root root) {
     }
 }
 
-RoomTag loftRoomAt(Turtle tower, Spot here, uint area, bool closed) {
+RoomTag loftRoomAt(Turtle tower, Spot here, RoomTag area, bool closed) {
     Span inside = Span(LOFT_LOW, tower.column().high);
     if (!closed && isWithin(here.x, inside) && isWithin(here.y, inside) && isWithin(here.z, LOFT_OPEN)) {
-        return RoomTag.of(area);
+        return area;
     } else {
         return RoomTag.init;
     }
@@ -592,15 +604,15 @@ RoomTag lineRoomAt(Arm[2] arms, Spot here, ref const Below below, bool closed) {
     Span inside = Span(1, arms[0].tower.column().high);
     if (below.stop == Stop.passing || closed) {
         if (isWithin(here.z, BORE_OPEN) && isOnTrack(arms, here, BORE_HALF)) {
-            return RoomTag.of(SUBWAY_AREA);
+            return SUBWAY_AREA;
         } else {
             return RoomTag.init;
         }
     } else if (isWithin(here.z, HALL_OPEN)) {
         if (isOnTrack(arms, here, TRACK_HALF)) {
-            return RoomTag.of(SUBWAY_AREA);
+            return SUBWAY_AREA;
         } else if (isWithin(here.x, inside) && isWithin(here.y, inside)) {
-            return RoomTag.of(STATION_AREA);
+            return STATION_AREA;
         } else {
             return RoomTag.init;
         }

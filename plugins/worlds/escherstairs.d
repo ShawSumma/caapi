@@ -1,8 +1,8 @@
 module plugins.worlds.escherstairs;
 
-import contract.api : Api, dataOf;
-import contract.material : Material;
-import contract.site : Site, SitePart, Span;
+import common.material : Material;
+import common.worldgen.api : Api, dataOf;
+import common.worldgen.site : Site, SitePart, Span;
 import escher = plugins.escher.escher;
 import plugins.escher.halls : stoneworkOf;
 import stairs = plugins.staircases.staircases;
@@ -17,7 +17,7 @@ const(Worlds)* worldsIn(const(void)* data) {
 }
 
 bool isEscherRoom(const(Api)* api, Site vertex, const(void)* data) {
-    return roll(Turtle(api, vertex).probeHash(SitePart.vertex), escher.ROOM_SALT) < worldsIn(data).escher.tuning.roomOdds;
+    return roll(Turtle(api, vertex).probeHash(SitePart.vertex), escher.ROOM_SALT) < worldsIn(data).built.escher.tuning.roomOdds;
 }
 
 enum Staircase : ubyte {
@@ -31,22 +31,22 @@ enum Span HALL_ESCHER_DOOR = Span(-1, 0);
 
 void escherStaircase(const(Api)* api, Site site, const(void)* data) {
     const(Worlds)* worlds = worldsIn(data);
-    const(escher.Materials)* materials = &worlds.escher.materials;
+    const(escher.Materials)* materials = &worlds.built.escher.materials;
     Turtle vertex = Turtle(api, site);
     Turtle tower = upright(vertex);
     final switch (staircaseOf(vertex.probeHash(SitePart.vertex))) {
         case Staircase.alwaysUp:
             staircaseRoom(tower, stoneworkOf(vertex.probeHash(SitePart.vertex), *materials), materials.walk);
-            stairs.Seen seen = stairs.alwaysUp(vertex,worlds.staircases);
-            stairs.entryDown(seen, STAIRCASE_DROP, worlds.staircases);
+            stairs.Seen seen = stairs.alwaysUp(vertex, *worlds.built.staircases);
+            stairs.entryDown(seen, STAIRCASE_DROP, *worlds.built.staircases);
             break;
         case Staircase.mobius:
             staircaseRoom(tower, stoneworkOf(vertex.probeHash(SitePart.vertex), *materials), materials.walk);
-            stairs.Seen seen = stairs.mobius(vertex,worlds.staircases);
-            stairs.entryDown(seen, STAIRCASE_DROP, worlds.staircases);
+            stairs.Seen seen = stairs.mobius(vertex, *worlds.built.staircases);
+            stairs.entryDown(seen, STAIRCASE_DROP, *worlds.built.staircases);
             break;
         case Staircase.threeDowns:
-            stairs.threeDownsAt(vertex, escher.FLOOR + 1, HALL_ESCHER_DOOR, worlds.staircases);
+            stairs.threeDownsAt(vertex, escher.FLOOR + 1, HALL_ESCHER_DOOR, *worlds.built.staircases);
             Span edge = at(tower.column().high);
             tower.paint(Material.none, boxOf(escher.DOORWAY, edge, Span(escher.FLOOR + 1, escher.HEAD)));
             tower.paint(materials.walk, boxOf(escher.DOORWAY, edge, at(escher.FLOOR)));

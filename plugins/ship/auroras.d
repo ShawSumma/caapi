@@ -1,8 +1,8 @@
 module plugins.ship.auroras;
 
 import core.stdc.math : ceil;
-import contract.material : Material;
-import contract.site : Section;
+import common.material : Material;
+import common.worldgen.site : Section;
 import plugins.ship.materials : Materials;
 import plugins.turtle.patch : Aimed, Crossing, Lifter, Patch, aimedAt, eachContour, patchOf;
 import plugins.turtle.turtle : FACE_CORNERS, Turtle, between, cornersOf, quarterHash;

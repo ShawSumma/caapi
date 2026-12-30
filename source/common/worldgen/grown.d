@@ -18,8 +18,8 @@ import common.worldgen.plane : Plane, cubePoint, footOn;
 import common.worldgen.store : isCleared;
 import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : edgeCells, edgeLength;
-import contract.material : Material;
-import contract.trees : GreatTree, SUNK_CELLS, grownTree;
+import common.material : Material;
+import common.worldgen.greattree : GreatTree, SUNK_CELLS, grownTree;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, mirror;
 import geometry.lorentz : Motion, Point, Vec4;
 

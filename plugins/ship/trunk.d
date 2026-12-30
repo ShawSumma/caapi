@@ -1,17 +1,17 @@
 module plugins.ship.trunk;
 
 import core.stdc.math : floor;
-import contract.api : Api;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Down, Rhythm, Site, Span, Weight;
-import contract.tags : KindTag, RoomTag, tagNamed;
+import common.material : Material;
+import common.worldgen.api : Api;
+import common.worldgen.site : Down, Rhythm, Site, Span, Weight;
+import common.worldgen.tags : KindTag;
 import plugins.ship.materials : Materials;
-import plugins.turtle.turtle : Doorstep, NEWEL, PORT, Tread, Turtle, at, boxOf, centered, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, middle, negated, reversed, surfaceCell, treadAround;
+import plugins.ship.tags : TRUNK_AREA;
+import plugins.turtle.turtle : Doorstep, NEWEL, PORT, Tread, Turtle, at, boxOf, centered, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, middle, middleCell, negated, reversed, surfaceCell, treadAround;
 
-enum int LANDINGS = 12;
-enum int SEAM_FIRST_LANDING = 3;
-enum int KEEL_FIRST_LANDING = 9;
+enum int LANDINGS = 7;
+enum int SEAM_FIRST_LANDING = 2;
+enum int KEEL_FIRST_LANDING = 6;
 enum int SHELL = PORT + 1;
 enum int SIDE_TREADS = 2;
 enum int QUARTER_TREADS = 1 + SIDE_TREADS;
@@ -21,6 +21,7 @@ enum int WINDOW_LOW = 8;
 enum int WINDOW_HIGH = 4;
 enum int LAMP_PHASE = 2;
 enum int DOOR_HEIGHT = 5;
+enum int SIGN_OVER_DOOR = 3;
 enum int KEEL_FLOOR = -12;
 enum float OUTSIDE_STOP = -(SHELL + 2);
 enum int LEG_EDGES = 2;
@@ -39,10 +40,6 @@ enum int LAUNCH_RAMP = 3;
 enum int FOOT_WALK = LIFT_ROOM - LIFT_OUT - SHELL;
 enum int FOOT_STEPS = FOOT_WALK + 1;
 enum uint FOOT_SIDES = 4;
-enum uint TRUNK_AREA = tagNamed("ship:trunk-area");
-enum uint TETHER_AREA = tagNamed("ship:cable-area");
-enum uint PIVOT_AREA = tagNamed("ship:hinge-area");
-enum uint CABIN_AREA = tagNamed("ship:cabin-area");
 
 struct Leg {
     int x;
@@ -149,7 +146,7 @@ void trunkLift(Turtle up, Span heights, int foot, ref const Materials materials)
     Span sill = Span(LIFT_OUT + 1, -SHELL - 1);
     paintWithin(up, heights, materials.carRail, across, rail, Span(foot, top));
     paintWithin(up, heights, materials.car, across, rail, at(foot));
-    paintWithin(up, heights, materials.deck, across, sill, at(top));
+    paintWithin(up, heights, materials.hull, across, sill, at(top));
     paintWithin(up, heights, Material.none, across, at(-SHELL), Span(top + 1, top + DOOR_HEIGHT));
 }
 
@@ -259,9 +256,13 @@ void trunkLegs(Turtle up, Span heights, ref const Materials materials) {
     }
 }
 
-int footLevel(Turtle up) {
-    int feet = surfaceCell(up.openPen().relief()) + 1;
+int footOn(double relief) {
+    int feet = surfaceCell(relief) + 1;
     return TURN_RISE * cast(int) floor(cast(double) feet / TURN_RISE + 0.5);
+}
+
+int footLevel(Turtle up) {
+    return footOn(up.openPen().relief());
 }
 
 void walkOver(Turtle up, Material paving, Span x, Span y, int foot) {
@@ -337,6 +338,7 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
     trunkBands(up, heights, weights, materials);
     trunkWeightBands(up, heights, weights, materials);
     trunkDoor(up, painted, foot);
+    paintWithin(up, painted, materials.shipSign, at(-SHELL - 1), at(middleCell(treadOfHeight(0).y)), at(foot + SIGN_OVER_DOOR));
     if (dress == FootDress.ground) {
         trunkLift(up, painted, foot, materials);
     }
@@ -345,7 +347,7 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
         mastLauncher(up, foot, materials);
     }
     trunkZones(up, painted, weights, dress);
-    up.room(boxOf(centered(SHELL), centered(SHELL), painted), RoomTag.of(TRUNK_AREA));
+    up.room(boxOf(centered(SHELL), centered(SHELL), painted), TRUNK_AREA);
 }
 
 struct StairStop {

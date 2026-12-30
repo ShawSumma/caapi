@@ -3,7 +3,7 @@ module plugins.game.marks;
 import base.maybe : Maybe, MaybeIndex;
 import base.units : Length;
 import common.position : Position;
-import plugins.game.areas : AreaId;
+import plugins.game.areas : AreaId, Place, PlaceKind, spotLedTo;
 import plugins.game.beacons : BeaconSighting, sightingOfPosition;
 import plugins.game.game : Game;
 import plugins.game.naming : Label, Naming;
@@ -25,10 +25,14 @@ bool isStartMark(uint mark) {
 }
 
 Maybe!BeaconSighting route(ref const Game game) {
-    if (!game.leading.exists) {
+    Maybe!Position ledTo = spotLedTo(game);
+    if (game.leading.exists) {
+        ledTo = Maybe!Position.of(game.marks.ptr[game.leading.value].at);
+    }
+    if (!ledTo.exists) {
         return Maybe!BeaconSighting.init;
     } else {
-        return Maybe!BeaconSighting.of(game.sightingOfPosition(game.marks.ptr[game.leading.value].at));
+        return Maybe!BeaconSighting.of(game.sightingOfPosition(ledTo.value));
     }
 }
 
@@ -95,8 +99,10 @@ void leadToNextMark(ref Game game) {
 
 void leadTo(ref Game game, MaybeIndex!uint mark) {
     game.leading = mark;
+    game.areas.target = Maybe!Place.init;
     Note made = {kind: NoteKind.leading};
     if (mark.exists) {
+        game.areas.target = Maybe!Place.of(Place(cast(ushort) mark.value, PlaceKind.mark));
         made.amount = mark.value;
         made.code = 1;
     }

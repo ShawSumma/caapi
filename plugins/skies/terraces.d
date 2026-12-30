@@ -1,17 +1,25 @@
 module plugins.skies.terraces;
 
 import core.stdc.math : floor;
-import contract.api : Api;
-import contract.grounds : Heights, Risen;
-import contract.material : Material;
-import contract.site : Site, SitePart, Span;
-import contract.tags : KindTag, kindNamed;
+import common.look : Look, Sky;
+import common.material : ByteColor, Material;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : Heights, Risen;
+import common.worldgen.site : Site, SitePart, Span;
+import common.worldgen.tags : KindTag, kindTag;
 import plugins.skies.skies : FLOOR, Materials, Palette, Root, Tuning, probeKept;
 import plugins.turtle.patch : Chart, Patch, patchOf;
 import plugins.turtle.turtle : FACE_CORNERS, Turtle, at, boxOf, cornersOf, floorMod, mixed, roll, upright;
 
-enum KindTag TERRACES_TAG = kindNamed("skies:terraces");
-enum string TERRACES_LOOK = "skies:terraces";
+struct Terraces {
+}
+
+Look terracesLook() {
+    Sky sky = {glow: ByteColor.hex(0xffe2bc), strength: 1.375f};
+    return sky.look();
+}
+
+enum KindTag TERRACES = kindTag!Terraces;
 enum Heights TERRACES_HEIGHTS = Heights(0.6, double.infinity, 1.4);
 enum double RELIEF = 4;
 enum double TREAD = 1.7;

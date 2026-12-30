@@ -1,10 +1,9 @@
 module plugins.box.box;
 
 import core.stdc.math : floor;
-import contract.binding : List, bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Rhythm, Span;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : Rhythm, Span;
 import plugins.turtle.turtle : STORY, Turtle, at, boxOf, boxesAround, centered, higherOf, lowerOf;
 
 enum int HALF_WIDTH = 5;
@@ -40,10 +39,6 @@ struct Palettes {
     Palette timber;
     Material bench;
     Material lamp;
-}
-
-Palettes palettesOf(const(Content)* content) {
-    return content.bound!Palettes("box:palettes");
 }
 
 immutable int[2] SIDES = [LOW, HIGH];

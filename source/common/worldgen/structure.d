@@ -1,5 +1,6 @@
 module common.worldgen.structure;
 
+import core.bitop : bsf;
 import core.stdc.math : atanhf, coshf, floorf;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
@@ -14,7 +15,7 @@ import common.view : GraphView, SlotKey;
 import common.worldgen.blueprint : CellBox, LevelRange, LineSpec, canonicalBox;
 import common.worldgen.generation : NodeState;
 import common.worldgen.store : NodeMark, holdsTouch, pin;
-import contract.site : Extent, Site, SitePart, Turn;
+import common.worldgen.site : Extent, Site, SitePart, Turn;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, across, cornerToNode, faceBit, faces, isAdjacentTo, mirror;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
 
@@ -389,8 +390,10 @@ Maybe!ParentEntry parentThrough(ParentList parents, Face first, Face second) {
 RootedCorner rootedCorner(ref const GraphView view, uint node, Corner corner) {
     ushort cornerFaces = cast(ushort)(faceBit(corner.faces[0]) | faceBit(corner.faces[1]) | faceBit(corner.faces[2]));
     uint slot = node;
-    while ((view.parentFacesOf(slot) & cornerFaces) != 0) {
-        slot = parentOnCorner(view.parents(slot), corner).value.slot;
+    uint through = view.parentFacesOf(slot) & cornerFaces;
+    while (through != 0) {
+        slot = view.neighborSlot(slot, cast(Face) bsf(through)).value;
+        through = view.parentFacesOf(slot) & cornerFaces;
     }
     return RootedCorner(ClaimKey(slot, corner, SitePart.vertex), view.depthOf(slot));
 }

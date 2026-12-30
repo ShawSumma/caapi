@@ -8,7 +8,7 @@ import base.vector3 : Vec3, ZERO_VECTOR, scaled;
 import client.camera : CAMERA_FORWARD;
 import client.farfield : ShellColors;
 import client.farlands : LandUniforms;
-import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
+import client.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : determinant, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
 import client.hosting : cellLengthOf;
@@ -20,13 +20,12 @@ import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Se
 import common.detail : DetailSampler;
 import common.finish : DYE_SLOTS, MAKE_SLOTS;
 import common.graph : Graph;
-import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, Tint, clearSlotOf, has, joined, within, without;
+import common.material : ByteColor, MOST_CLEAR_MATERIALS, MOST_MATERIALS, Material, MaterialSet, Materials, Tint, clearSlotOf, has, joined, within, without;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
 import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, darkWeights;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
-import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : CUBE_RADIUS, Face, cubeScale, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
@@ -442,7 +441,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         columnsOf(ColorMatrix.of(world.view.eye, world.view.spectrum)),
         projection,
         cameraInverse,
-        frustum.planes(),
+        frustum.drawnPlanes(world.view.warp.strength, world.cameraUp, world.view.flatten),
         camera * Point!float.origin(),
         detail.shapes,
         detail.patches,

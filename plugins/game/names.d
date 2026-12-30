@@ -4,11 +4,10 @@ import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
+import common.material : Material;
 import common.worldgen.generation : Worldgen, WorldgenKind;
-import common.worldgen.palette : Palette;
-import contract.material : Material;
 import plugins.crafting.crafting : Product, Reward, Station;
-import plugins.crafting.items : Item, ItemKind, contentNameOf, itemOf;
+import plugins.crafting.items : Item, ItemKind, itemOf, titleOf;
 import plugins.game.game : Game;
 
 enum size_t NAME_CAPACITY = 32;
@@ -16,85 +15,40 @@ enum string VOWELS = "aeiouAEIOU";
 enum uint SECONDS_PER_MINUTE = 60;
 enum uint SECONDS_PER_HOUR = 3600;
 
-const(char)[] worldNameOf(ref const Worldgen worldgen, ref const Palette palette) {
+const(char)[] worldNameOf(ref const Worldgen worldgen) {
     final switch (worldgen.kind) {
         case WorldgenKind.plane:
             return "plane";
         case WorldgenKind.structure:
-            return worldgen.structureName(palette);
+            return worldgen.world.saveName;
     }
 }
 
-const(char)[] spacedName(const(char)[] name, char[] buffer) {
-    size_t length = 0;
-    foreach (character; name) {
-        if (character >= 'A' && character <= 'Z') {
-            buffer[length] = ' ';
-            buffer[length + 1] = cast(char)(character - 'A' + 'a');
-            length += 2;
-        } else {
-            buffer[length] = character;
-            length += 1;
-        }
-    }
-    return buffer[0 .. length];
-}
-
-const(char)[] materialName(ref const Game game, Material material, char[] buffer) {
-    const(char)[] title = game.tables.mining.materialTitles.ptr[material.id];
-    if (title.length > 0) {
-        return title;
-    } else {
-        return displayName(game.loaded.materials.names.ptr[material.id], buffer);
-    }
-}
-
-const(char)[] displayName(const(char)[] name, char[] buffer) {
-    size_t start = 0;
-    while (start < name.length && name[start] != ':') {
-        start += 1;
-    }
-    if (start < name.length) {
-        start += 1;
-    } else {
-        start = 0;
-    }
-    size_t length = lowerOf(name.length - start, buffer.length);
-    foreach (index; 0 .. length) {
-        char character = name[start + index];
+const(char)[] savedTitle(const(char)[] saveName, char[] buffer) {
+    size_t length = lowerOf(saveName.length, buffer.length);
+    foreach (index, character; saveName[0 .. length]) {
         if (character == '-') {
-            character = ' ';
+            buffer[index] = ' ';
+        } else {
+            buffer[index] = character;
         }
-        buffer[index] = character;
     }
     return buffer[0 .. length];
 }
 
-const(char)[] shownName(const(char)[] name, char[] buffer) {
-    const(char)[] spaced = displayName(name, buffer);
-    if (spaced.length > 0 && spaced[0] >= 'a' && spaced[0] <= 'z') {
-        buffer[0] = cast(char)(spaced[0] - 'a' + 'A');
-    }
-    return spaced;
+const(char)[] materialName(ref const Game game, Material material) {
+    return game.loaded.materials.titles.ptr[material.id];
 }
 
-const(char)[] itemName(ref const Game game, Item item, char[] buffer) {
-    final switch (item.kind) {
-        case ItemKind.nothing:
-            return printed(buffer, "nothing");
-        case ItemKind.block:
-            return game.materialName(item.block, buffer);
-        case ItemKind.ware:
-            return displayName(game.crafting.items.contentNameOf(item), buffer);
-    }
+const(char)[] itemName(ref const Game game, Item item) {
+    return game.crafting.items.titleOf(item);
 }
 
 const(char)[] toolName(ref const Game game, Item tool, char[] buffer) {
     if (tool.kind == ItemKind.nothing) {
         return "a tool that cannot be crafted";
     } else {
-        char[NAME_CAPACITY] storage;
-        return withArticle(game.itemName(tool, storage[]), buffer);
+        return withArticle(game.itemName(tool), buffer);
     }
 }
 
@@ -125,21 +79,21 @@ const(char)[] withArticle(const(char)[] name, char[] buffer) {
     }
 }
 
-const(char)[] rewardTitle(ref const Game game, Reward reward, char[] buffer) {
+const(char)[] rewardTitle(ref const Game game, Reward reward) {
     final switch (reward.product) {
         case Product.upgrade:
             return game.crafting.upgrades.ptr[reward.upgrade.id].title;
         case Product.item:
-            return game.itemName(reward.item, buffer);
+            return game.itemName(reward.item);
     }
 }
 
-const(char)[] stationName(ref const Game game, Station station, char[] buffer) {
+const(char)[] stationName(ref const Game game, Station station) {
     Maybe!Item block = game.blockItemOf(station);
     if (block.exists) {
-        return game.itemName(block.value, buffer);
+        return game.itemName(block.value);
     } else {
-        return printed(buffer, "by hand");
+        return "by hand";
     }
 }
 

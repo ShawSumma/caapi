@@ -4,12 +4,11 @@ import core.stdc.math : coshf;
 import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.clock : FrameClock, nowMilliseconds, nowSeconds;
+import base.flags : Flags;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : ENUM_NAMES;
 import base.stdio : printed;
 import base.units : Time;
-import app.linked : LINKAGE, LINKED;
-import client.plugins : Linked, Worlds, gatherWorlds;
+import caapi.content : Content;
 import client.structures : StructureProblem;
 import client.world : LocalWorld;
 import common.graph : Graph;
@@ -17,23 +16,8 @@ import common.neighbors : needsMesh;
 import common.node : ChunkSlot, ChunkState, Drawn;
 import common.settings : CHUNK_DIMENSION;
 import common.traversal : NearbyScratch;
-import contract.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeCenter;
 import geometry.lorentz : Point;
-import arbor = plugins.arbor.plugin;
-import babel = plugins.babel.plugin;
-import backrooms = plugins.backrooms.plugin;
-import base = plugins.base.plugin;
-import blocks = plugins.blocks.plugin;
-import box = plugins.box.plugin;
-import canopy = plugins.canopy.plugin;
-import buildings = plugins.buildings.plugin;
-import caves = plugins.caves.plugin;
-import city = plugins.city.plugin;
-import connector = plugins.connector.plugin;
-import bastion = plugins.bastion.plugin;
-import escher = plugins.escher.plugin;
-import fixtures = plugins.fixtures.plugin;
 import plugins.game.clicks : clickHud, hudClickOf, pointHud;
 import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
@@ -43,56 +27,12 @@ import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, buttonName, typeText
 import plugins.game.keys : KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
-import plugins.game.restart : worldgenOf;
+import plugins.game.restart : worldSavedAs, worldgenOf;
 import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.worldmenu : MenuStage, PickKind, SaveName, WorldPick;
-import grounds = plugins.grounds.plugin;
-import hollow = plugins.hollow.plugin;
-import lattice = plugins.lattice.plugin;
-import library = plugins.library.plugin;
-import palace = plugins.palace.plugin;
-import road = plugins.road.plugin;
-import ship = plugins.ship.plugin;
-import skies = plugins.skies.plugin;
-import staircases = plugins.staircases.plugin;
-import tower = plugins.tower.plugin;
-import footpath = plugins.footpath.plugin;
-import vaults = plugins.vaults.plugin;
-import worlds = plugins.worlds.plugin;
+import plugins.game.worldmenu : DEFAULT_WORLD, MenuStage, PickKind, SaveName, WorldPick;
 import web.renderer : WebRenderer;
-
-immutable Linked[27] WORLD_PLUGINS = [
-    Linked("base", &base.plugin),
-    Linked("blocks", &blocks.plugin),
-    Linked("box", &box.plugin),
-    Linked("canopy", &canopy.plugin),
-    Linked("buildings", &buildings.plugin),
-    Linked("connector", &connector.plugin),
-    Linked("grounds", &grounds.plugin),
-    Linked("arbor", &arbor.plugin),
-    Linked("babel", &babel.plugin),
-    Linked("backrooms", &backrooms.plugin),
-    Linked("caves", &caves.plugin),
-    Linked("city", &city.plugin),
-    Linked("bastion", &bastion.plugin),
-    Linked("escher", &escher.plugin),
-    Linked("fixtures", &fixtures.plugin),
-    Linked("hollow", &hollow.plugin),
-    Linked("lattice", &lattice.plugin),
-    Linked("library", &library.plugin),
-    Linked("palace", &palace.plugin),
-    Linked("road", &road.plugin),
-    Linked("ship", &ship.plugin),
-    Linked("skies", &skies.plugin),
-    Linked("staircases", &staircases.plugin),
-    Linked("tower", &tower.plugin),
-    Linked("footpath", &footpath.plugin),
-    Linked("vaults", &vaults.plugin),
-    Linked("worlds", &worlds.plugin),
-];
-immutable Linked[LINKED.length + WORLD_PLUGINS.length] WEB_PLUGINS = LINKED[] ~ WORLD_PLUGINS[];
 
 enum double FRAME_WORK_MILLISECONDS = 13.0;
 enum double LEAST_TASK_MILLISECONDS = 2.0;
@@ -208,7 +148,7 @@ void removeSave(void* host, SaveName name) {
 void entered(void* host, ref const Game game) {
     Session* own = cast(Session*) host;
     if (own.flow.current.kind == PickKind.world) {
-        writeStored(WORLD_KEY, cast(const(ubyte)[]) own.worlds.worldNameAt(own.flow.current.index));
+        writeStored(WORLD_KEY, cast(const(ubyte)[]) own.content.worlds.worlds.ptr[own.flow.current.index].saveName);
     }
     own.marks.set(SessionMark.titleStale);
 }
@@ -225,7 +165,7 @@ void configChanged(void* host) {
 }
 
 struct Session {
-    Worlds* worlds;
+    Content* content;
     Game game;
     WebRenderer renderer;
     Hud hud;
@@ -255,10 +195,10 @@ struct Session {
         SessionHooks hooks = {host: &this, entered: &entered, stopped: &stopped, configChanged: &configChanged};
         flow.hooks = hooks;
         flow.rules = chosen;
-        renderer.setup(CHUNK_DIMENSION, width, height, worlds.loaded.materials);
+        renderer.setup(CHUNK_DIMENSION, width, height, content.worlds.loaded.materials);
         loadConfig();
         flow.current = WorldPick(storedWorld(), PickKind.world);
-        game = Game.make((*worlds).worldgenOf(flow.current), config.reach, worlds, &LINKAGE, 0);
+        game = Game.make(content.worlds.worldgenOf(flow.current), config.reach, &content.worlds, &content.linkage, 0);
         game.comfort = config.comfort;
         game.rules = chosen;
         game.world.graph.bindView();
@@ -276,27 +216,25 @@ struct Session {
 
     uint storedWorld() {
         Maybe!(Array!ubyte) bytes = readStored(WORLD_KEY);
-        uint index = 0;
+        MaybeIndex!uint found;
         if (bytes.exists) {
-            while (index < worlds.worldCount() && worlds.worldNameAt(index) != cast(const(char)[]) bytes.value.slice()) {
-                index += 1;
-            }
+            found = content.worlds.worldSavedAs(cast(const(char)[]) bytes.value.slice());
             bytes.value.release();
         }
-        if (index < worlds.worldCount()) {
-            return index;
+        if (found.exists) {
+            return found.value;
         } else {
-            return 0;
+            return DEFAULT_WORLD;
         }
     }
 
     void loadConfig() {
         Maybe!(Array!ubyte) bytes = readStored(CONFIG_KEY);
         if (bytes.exists) {
-            config = ClientConfig.fromText(LINKAGE.extras, cast(const(char)[]) bytes.value.slice());
+            config = ClientConfig.fromText(content.linkage.extras, cast(const(char)[]) bytes.value.slice());
             bytes.value.release();
         } else {
-            config = ClientConfig.make(LINKAGE.extras);
+            config = ClientConfig.make(content.linkage.extras);
         }
         controls.bindings = config.bindings;
         flow.useConfig(config, renderer.far.subpixels);
@@ -305,7 +243,7 @@ struct Session {
     void saveConfig() {
         config.bindings = controls.bindings;
         Array!char text;
-        config.write(LINKAGE.extras, text);
+        config.write(content.linkage.extras, text);
         writeStored(CONFIG_KEY, cast(const(ubyte)[]) text.slice());
         text.release();
     }
@@ -469,7 +407,7 @@ uint flagOf(bool condition) {
 extern (C) Session* web_start(uint width, uint height, float renderRadius, uint creative) {
     Session* session = cast(Session*) calloc(1, Session.sizeof);
     *session = Session.init;
-    session.worlds = gatherWorlds(WEB_PLUGINS[]);
+    session.content = Content.make();
     Rules rules = Rules.survival;
     if (creative != 0) {
         rules = Rules.creative;

@@ -3,16 +3,12 @@ module plugins.pharmacology.organism;
 import core.stdc.math : expf, fabsf;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.names : enumNamed;
 import base.numbers : clamped, higherOf, lowerOf;
-import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
-import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import contract.content : ContentRef, Holder;
-import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
+import plugins.pharmacology.genome : GeneKind, Genome, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
 import plugins.pharmacology.kinetics : Body, Route, Species;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, ProductCache, SITE_CELL, metabolize, productOf;
-import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, propertyBit, withFragment;
+import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, withFragment;
 import plugins.pharmacology.occupancy : occupanciesOf;
 import plugins.pharmacology.pocket : Binding, BindingCache, EFFICACY_LIMIT, HALF_CELLS, HalfPocket, Pocket, PocketCell, PocketKind, TRANSDUCER_COUNT, bindingOf, joined;
 import plugins.pharmacology.signaling : Signaling;
@@ -32,9 +28,8 @@ enum ubyte CHARGED = 1 << Property.charged;
 enum ubyte POLAR = 1 << Property.polar;
 enum ubyte ALL_PROPERTIES = BULKY | CHARGED | POLAR;
 
-PocketCell wall() {
-    return PocketCell(PocketKind.wall, 0, 0, 0);
-}
+enum PocketCell WALL = PocketCell(PocketKind.wall, 0, 0, 0);
+enum PocketCell BRAKE = PocketCell(PocketKind.brake, 0, 0, 0);
 
 PocketCell open(ubyte wanted) {
     return PocketCell(PocketKind.open, wanted, ALL_PROPERTIES, 0);
@@ -44,10 +39,6 @@ PocketCell trigger(ubyte transducer) {
     return PocketCell(PocketKind.trigger, 0, 0, transducer);
 }
 
-PocketCell brake() {
-    return PocketCell(PocketKind.brake, 0, 0, 0);
-}
-
 Enzyme enzymeAt(Operation operation, ubyte wanted) {
     Enzyme enzyme;
     enzyme.operation = operation;
@@ -55,180 +46,65 @@ Enzyme enzymeAt(Operation operation, ubyte wanted) {
     return enzyme;
 }
 
-enum string BODY_KIND = "starter-body";
-enum string VITAL_KIND = "vital-site";
+enum ReceptorHalf : ubyte {
+    a,
+    b,
+    c,
+    d,
+    e,
+    f,
+    g,
+    h,
+    i,
+}
+
+struct StarterHalf {
+    HalfPocket pocket;
+    float expression = 1;
+}
+
+immutable StarterHalf[ReceptorHalf.max + 1] STARTER_HALVES = [
+    ReceptorHalf.a: StarterHalf(HalfPocket([WALL, open(POLAR), WALL, trigger(0), open(BULKY), trigger(0), WALL, open(CHARGED), WALL, open(POLAR), WALL, trigger(0), WALL]), 1),
+    ReceptorHalf.b: StarterHalf(HalfPocket([WALL, open(CHARGED), WALL, trigger(1), open(POLAR | BULKY), trigger(1), WALL, open(BULKY), WALL, WALL, open(CHARGED), WALL, trigger(1)]), 1),
+    ReceptorHalf.c: StarterHalf(HalfPocket([WALL, open(BULKY | CHARGED), WALL, BRAKE, open(POLAR), WALL, WALL, open(BULKY), WALL, open(CHARGED), WALL, WALL, BRAKE]), 0.5f),
+    ReceptorHalf.d: StarterHalf(HalfPocket([WALL, open(POLAR | CHARGED), WALL, trigger(1), open(BULKY), WALL, WALL, open(POLAR), WALL, trigger(0), open(CHARGED), WALL, WALL]), 0.5f),
+    ReceptorHalf.e: StarterHalf(HalfPocket([WALL, WALL, open(BULKY), trigger(0), open(CHARGED | POLAR), WALL, open(BULKY), WALL, trigger(1), WALL, open(POLAR), WALL, WALL]), 0.5f),
+    ReceptorHalf.f: StarterHalf(HalfPocket([open(CHARGED), WALL, WALL, trigger(1), open(BULKY | POLAR), WALL, WALL, open(CHARGED), WALL, WALL, trigger(0), open(BULKY), WALL]), 0.5f),
+    ReceptorHalf.g: StarterHalf(HalfPocket([WALL, open(POLAR | BULKY), WALL, trigger(0), WALL, open(CHARGED), WALL, BRAKE, WALL, open(POLAR), WALL, trigger(1), WALL]), 0.5f),
+    ReceptorHalf.h: StarterHalf(HalfPocket([trigger(0), WALL, open(CHARGED | POLAR), WALL, WALL, open(BULKY), WALL, trigger(0), open(POLAR), WALL, BRAKE, WALL, open(BULKY)]), 0.5f),
+    ReceptorHalf.i: StarterHalf(HalfPocket([WALL, open(BULKY), WALL, BRAKE, open(CHARGED), WALL, trigger(1), WALL, open(POLAR | CHARGED), trigger(1), WALL, WALL, open(BULKY)]), 0.5f),
+];
+
+immutable HalfPocket MARROW = HalfPocket([BRAKE, open(CHARGED | BULKY), BRAKE, BRAKE, BRAKE, BRAKE, open(CHARGED | BULKY), BRAKE, WALL, BRAKE, BRAKE, BRAKE, open(CHARGED | BULKY)]);
+
 enum Time HYDRATION_PER_DRINK = Time(180);
 enum Time MOST_HYDRATION = Time(540);
 enum float HYDRATED_PACE = 1.0f / 3;
 enum Rate HARM_RATE = Rate(0.2f);
 enum Rate HEAL_RATE = Rate(1.0f / 180);
 enum float HARMLESS_OCCUPANCY = 0.15f;
-enum string OPEN_PREFIX = "open-";
-enum string TRIGGER_PREFIX = "trigger-";
-enum char PROPERTY_JOIN = '+';
-enum char WORD_GAP = ' ';
 
 struct Starter {
     Genome genome;
     Maybe!Pocket vital;
-    Maybe!Molecule vapor;
     Maybe!Molecule breathed;
-    Array!Dose doses;
-    Array!uint halfNodes;
 }
 
-Maybe!ubyte propertiesOf(const(char)[] text) {
-    ubyte bits = 0;
-    size_t start = 0;
-    uint unknown = 0;
-    while (start < text.length) {
-        size_t end = start;
-        while (end < text.length && text[end] != PROPERTY_JOIN) {
-            end += 1;
-        }
-        Maybe!Property property = enumNamed!Property(text[start .. end]);
-        if (property.exists) {
-            bits |= propertyBit(property.value);
-        } else {
-            unknown += 1;
-        }
-        start = end + 1;
+Starter starterBody() {
+    Starter starter;
+    foreach (ref half; STARTER_HALVES) {
+        starter.genome.add(receptorGene(half.pocket, Ratio(half.expression)));
     }
-    if (unknown > 0) {
-        return Maybe!ubyte.init;
-    } else {
-        return Maybe!ubyte.of(bits);
+    starter.genome.add(enzymeGene(enzymeAt(Operation.oxidize, BULKY | CHARGED), Ratio(1)));
+    starter.genome.add(enzymeGene(enzymeAt(Operation.conjugate, POLAR | CHARGED), Ratio(1)));
+    starter.genome.add(enzymeGene(enzymeAt(Operation.cleave, POLAR), Ratio(1)));
+    starter.vital = Maybe!Pocket.of(joined(MARROW, MARROW));
+    Molecule vapor = complementOf(starter.vital.value, PocketKind.brake);
+    starter.breathed = starter.precursorOf(vapor);
+    if (!starter.breathed.exists) {
+        starter.breathed = Maybe!Molecule.of(vapor);
     }
-}
-
-Maybe!PocketCell cellNamed(const(char)[] word) {
-    if (word == "wall") {
-        return Maybe!PocketCell.of(wall());
-    } else if (word == "brake") {
-        return Maybe!PocketCell.of(brake());
-    } else if (word.length == TRIGGER_PREFIX.length + 1 && word[0 .. TRIGGER_PREFIX.length] == TRIGGER_PREFIX && word[$ - 1] >= '0' && word[$ - 1] < '0' + TRANSDUCER_COUNT) {
-        return Maybe!PocketCell.of(trigger(cast(ubyte)(word[$ - 1] - '0')));
-    } else if (word.length > OPEN_PREFIX.length && word[0 .. OPEN_PREFIX.length] == OPEN_PREFIX && propertiesOf(word[OPEN_PREFIX.length .. $]).exists) {
-        return Maybe!PocketCell.of(open(propertiesOf(word[OPEN_PREFIX.length .. $]).value));
-    } else {
-        return Maybe!PocketCell.init;
-    }
-}
-
-Maybe!HalfPocket halfNamed(ref ContentGraph graph, uint node) {
-    char[PROBLEM_CAPACITY] buffer;
-    const(char)[] text = graph.textAt(ContentRef(node, Holder.node), "cells");
-    const(char)[] name = graph.nameOf(node);
-    HalfPocket half;
-    uint count = 0;
-    uint wrong = 0;
-    size_t start = 0;
-    while (start < text.length) {
-        size_t end = start;
-        while (end < text.length && text[end] != WORD_GAP) {
-            end += 1;
-        }
-        const(char)[] word = text[start .. end];
-        Maybe!PocketCell cell = cellNamed(word);
-        if (word.length > 0 && !cell.exists) {
-            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "'%.*s' has the cell '%.*s', which is not wall, brake, trigger-N or open-<properties>", cast(int) name.length, name.ptr, cast(int) word.length, word.ptr));
-            wrong += 1;
-        } else if (word.length > 0 && count < HALF_CELLS) {
-            half.cells[count] = cell.value;
-            count += 1;
-        } else if (word.length > 0) {
-            count += 1;
-        }
-        start = end + 1;
-    }
-    if (count != HALF_CELLS) {
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "'%.*s' has %u cells, and a receptor half has %u", cast(int) name.length, name.ptr, count, HALF_CELLS));
-        wrong += 1;
-    }
-    if (wrong > 0) {
-        return Maybe!HalfPocket.init;
-    } else {
-        return Maybe!HalfPocket.of(half);
-    }
-}
-
-void addGene(ref ContentGraph graph, uint body, Gene gene, ref Starter starter) {
-    if (starter.genome.count == MOST_GENES) {
-        char[PROBLEM_CAPACITY] buffer;
-        const(char)[] name = graph.nameOf(body);
-        graph.report(graph.nodes.ptr[body].owner, printed(buffer[], "'%.*s' has more than %u genes", cast(int) name.length, name.ptr, MOST_GENES));
-    } else {
-        starter.genome.add(gene);
-    }
-}
-
-void readBody(ref ContentGraph graph, uint body, ref Starter starter) {
-    char[PROBLEM_CAPACITY] buffer;
-    foreach (edge; graph.edgesFrom(body)) {
-        uint to = graph.edges.ptr[edge].to;
-        ContentRef at = ContentRef(to, Holder.node);
-        if (graph.isEdgeKind(edge, "halves")) {
-            Maybe!HalfPocket half = halfNamed(graph, to);
-            if (half.exists) {
-                addGene(graph, body, receptorGene(half.value, Ratio(graph.number(at, "expression"))), starter);
-                starter.halfNodes.append(to);
-            }
-        }
-    }
-    foreach (edge; graph.edgesFrom(body)) {
-        uint to = graph.edges.ptr[edge].to;
-        ContentRef at = ContentRef(to, Holder.node);
-        Maybe!ubyte wants = propertiesOf(graph.textAt(at, "wants"));
-        const(char)[] name = graph.nameOf(to);
-        if (graph.isEdgeKind(edge, "enzymes") && !wants.exists) {
-            graph.report(graph.nodes.ptr[to].owner, printed(buffer[], "'%.*s' wants properties that are not bulky, charged or polar", cast(int) name.length, name.ptr));
-        } else if (graph.isEdgeKind(edge, "enzymes")) {
-            Enzyme enzyme = enzymeAt(enumNamed!Operation(graph.textAt(at, "operation")).value, wants.value);
-            addGene(graph, body, enzymeGene(enzyme, Ratio(graph.number(at, "expression"))), starter);
-        }
-    }
-    foreach (edge; graph.edgesFrom(body)) {
-        uint to = graph.edges.ptr[edge].to;
-        ContentRef at = ContentRef(to, Holder.node);
-        if (graph.isEdgeKind(edge, "doses")) {
-            Maybe!HalfPocket half = halfNamed(graph, targetOf(graph, to, "half").value);
-            if (half.exists) {
-                Pocket pocket = joined(half.value, half.value);
-                PocketKind skipped = enumNamed!PocketKind(graph.textAt(at, "skips")).value;
-                HalfPocket[1] targets = [half.value];
-                starter.doses.append(Dose(starter.genome.keyFor(pocket, skipped, targets[]), Ratio(graph.number(at, "amount")), enumNamed!Route(graph.textAt(at, "route")).value));
-            }
-        }
-    }
-}
-
-void buildOrganism(ref ContentGraph graph, ref Starter starter) {
-    uint bodies = 0;
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, VITAL_KIND)) {
-            Maybe!HalfPocket half = halfNamed(graph, node);
-            if (half.exists) {
-                starter.vital = Maybe!Pocket.of(joined(half.value, half.value));
-                starter.vapor = Maybe!Molecule.of(complementOf(starter.vital.value, PocketKind.brake));
-            }
-        } else if (graph.isKind(node, BODY_KIND)) {
-            if (bodies == 0) {
-                readBody(graph, node, starter);
-            }
-            bodies += 1;
-        }
-    }
-    if (bodies != 1) {
-        char[PROBLEM_CAPACITY] buffer;
-        graph.report(graph.owner, printed(buffer[], "The plugins define %u starter bodies. There must be exactly one.", bodies));
-    }
-    starter.breathed = starter.vapor;
-    if (starter.vapor.exists) {
-        Maybe!Molecule reworked = starter.precursorOf(starter.vapor.value);
-        if (reworked.exists) {
-            starter.breathed = reworked;
-        }
-    }
+    return starter;
 }
 
 Maybe!Molecule precursorOf(ref const Starter starter, Molecule harmful) {

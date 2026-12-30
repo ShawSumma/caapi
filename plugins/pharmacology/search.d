@@ -2,9 +2,8 @@ module plugins.pharmacology.search;
 
 import base.array : Array;
 import base.maybe : MaybeIndex;
-import common.material : materialCount, nameHashOf;
+import common.material : Material, materialCount;
 import common.worldgen.lineage : Lineage;
-import contract.material : Material;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.naming : NameOwner;
@@ -56,7 +55,7 @@ void gatherCompounds(ref const Game game, ref Array!FoundCompound found) {
         foreach (id; 1 .. game.loaded.materials.materialCount()) {
             Material species = Material(cast(ubyte) id);
             if (game.pharmacy.habits.isLiving(species)) {
-                Mixture made = game.pharmacy.habits.mixtureOf(species, speciesGenes(here, game.loaded.materials.nameHashOf(species)));
+                Mixture made = game.pharmacy.habits.mixtureOf(species, speciesGenes(here, species.id));
                 foreach (index; 0 .. made.count) {
                     addFound(found, made.molecules[index], species);
                 }

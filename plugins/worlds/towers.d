@@ -1,10 +1,9 @@
 module plugins.worlds.towers;
 
 import core.stdc.math : atan2, fabs, floor, sqrt;
-import contract.binding : List, bound;
-import contract.content : Content;
-import contract.material : Material;
-import contract.site : Box, SitePart, Span;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : Box, SitePart, Span;
 import box = plugins.box.box;
 import plugins.turtle.turtle : FACE_CORNERS, PI, Turtle, boxOf, clamped, cornersOf, eachPartRun, mixed, upright;
 import plugins.turtle.vectors : Vec;
@@ -70,10 +69,6 @@ struct TowerMaterials {
     Material water;
     Material chest;
     Material lamp;
-}
-
-TowerMaterials towersOf(const(Content)* content) {
-    return content.bound!TowerMaterials("worlds:towers");
 }
 
 enum Part : ubyte {

@@ -1,9 +1,9 @@
 module plugins.caves.graph;
 
 import core.stdc.math : fabs, floor;
-import contract.grounds : HorosphereForm, Risen, Rising;
-import contract.site : SitePart;
-import contract.tags : KindTag;
+import common.worldgen.grounds : HorosphereForm, Risen, Rising;
+import common.worldgen.site : SitePart;
+import common.worldgen.tags : KindTag;
 import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
 import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
 import plugins.turtle.turtle : Depth, Drawing, Found, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, probeBuilt, roll, wholeDepthOf;
@@ -45,7 +45,7 @@ struct Bed {
     Mouth mouth;
 
     static Bed ofSurface(const(Root)* root, Memo* memo) {
-        return Bed(root, stackUnder(root.caves.materials, KindTag.init, Rising.root, Mouth.open), memo, 0, MOST_DEPTH, Mouth.open);
+        return Bed(root, stackUnder(root.caves.materials, KindTag.init, Rising.none, Mouth.open), memo, 0, MOST_DEPTH, Mouth.open);
     }
 
     ref const(Tuning) tuning() const return {

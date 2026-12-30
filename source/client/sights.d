@@ -12,19 +12,17 @@ import client.structures : KeptSight, StructureHost;
 import common.character.controller : movedBy;
 import common.character.features : CellRange, LocalFrame, eachCellOf, visitCells;
 import common.graph : Graph;
-import common.material : MaterialSet, including;
+import common.material : Material, MaterialSet, including;
 import common.node : ChunkSlot;
 import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.horospheres : DroppedGround, HorosphereId, ROOT, ensureHorosphereOver, ensureHorospheresAt, ensureNeighbors;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
-import contract.flags : Flags;
-import contract.grounds : HorosphereForm;
-import contract.material : Material;
-import contract.sights : Sight, SightKind, Sighting;
-import contract.site : Site, SitePart, Spot, Turn;
-import contract.tags : KindTag;
-import geometry.honeycomb : Face;
+import base.flags : Flags;
+import common.worldgen.grounds : HorosphereForm;
+import common.worldgen.sighting : Sight, SightKind, Sighting;
+import common.worldgen.site : Site, SitePart, Spot, Turn;
+import common.worldgen.tags : KindTag;
 import geometry.lorentz : Motion, Point;
 
 enum uint MOST_SOUGHT_CORNERS = 6561;
@@ -124,10 +122,10 @@ ref const(Sight) sightAt(ref const Graph graph, uint index) {
     return worldHost(graph).sights.ptr[index].declared;
 }
 
-MaybeIndex!uint sightNamed(ref const Graph graph, const(char)[] title) {
+MaybeIndex!uint sightLeadingTo(ref const Graph graph, KindTag place) {
     uint count = sightCount(graph);
     uint index = 0;
-    while (index < count && sightAt(graph, index).title != title) {
+    while (index < count && !(place.exists && sightAt(graph, index).leads == place)) {
         index += 1;
     }
     return MaybeIndex!uint.within(index, count);
@@ -382,9 +380,6 @@ void searchArrivals(alias isDone)(ref Graph graph, uint index, Arrival arrival, 
 struct NearestBlock {
     Material wanted;
     Maybe!(Vec3!float) nearest;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         void keep(Vec3!int cell) {

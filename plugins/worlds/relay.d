@@ -1,6 +1,6 @@
 module plugins.worlds.relay;
 
-import contract.site : Pen, Turn;
+import common.worldgen.site : Pen, Turn;
 import plugins.turtle.lorentz : inverted, product;
 import plugins.turtle.turtle : Turtle, Way;
 

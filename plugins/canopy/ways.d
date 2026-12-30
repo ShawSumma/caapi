@@ -1,8 +1,8 @@
 module plugins.canopy.ways;
 
 import core.stdc.math : ceil, sin;
-import contract.material : Material;
-import contract.site : Limb, Section;
+import common.material : Material;
+import common.worldgen.site : Limb, Section;
 import plugins.canopy.islets : Ground;
 import plugins.canopy.plan : Islet, Materials, isBuilt, raised;
 import plugins.turtle.patch : Aimed, aimedAt;
@@ -12,6 +12,7 @@ enum double WAY_PIECE = 2;
 enum double PIECE_OVERLAP = 0.6;
 enum double WAY_HALF = 1.5;
 enum double WAY_HEAD = 4;
+enum double JUMPED_HEAD = 8;
 enum double FROM_SHARE = 0.6;
 enum double FROM_BUILT = 7.5;
 enum double RIM_SHARE = 1.15;
@@ -82,6 +83,17 @@ double bendOf(WayKind kind) {
     }
 }
 
+double headOf(WayKind kind) {
+    final switch (kind) {
+        case WayKind.rope:
+        case WayKind.bough:
+        case WayKind.timber:
+            return WAY_HEAD;
+        case WayKind.stones:
+            return JUMPED_HEAD;
+    }
+}
+
 Material floorOf(WayKind kind, ref const Materials materials) {
     final switch (kind) {
         case WayKind.rope:
@@ -103,7 +115,7 @@ void way(End from, End to, ulong hash, double cell, ref const Materials material
         course.leaves = (from.rim - from.within) / course.cells;
         course.lands = 1 - (to.rim - to.within) / course.cells;
         double length = course.cells * from.ground.stretch;
-        opened(course, cast(uint) ceil(length / WAY_PIECE), cell);
+        opened(course, cast(uint) ceil(length / WAY_PIECE), headOf(kind), cell);
         laid(course, cast(uint) ceil(length / WAY_PIECE), kind, cell, materials);
         if (kind == WayKind.stones && course.lands > course.leaves) {
             stones(course, cast(uint) ceil(length * (course.lands - course.leaves) / STONE_EVERY), materials);
@@ -111,10 +123,10 @@ void way(End from, End to, ulong hash, double cell, ref const Materials material
     }
 }
 
-void opened(ref const Course course, uint pieces, double cell) {
+void opened(ref const Course course, uint pieces, double head, double cell) {
     foreach (piece; 0 .. pieces) {
         Aimed aim = aimedAt(course.at(cast(double) piece / pieces), course.at((piece + 1.0) / pieces), cell);
-        aim.pen.limbBoxed(Material.none, aim.cells + PIECE_OVERLAP, Section(-WAY_HALF, WAY_HALF, 0, WAY_HEAD));
+        aim.pen.limbBoxed(Material.none, aim.cells + PIECE_OVERLAP, Section(-WAY_HALF, WAY_HALF, 0, head));
     }
 }
 

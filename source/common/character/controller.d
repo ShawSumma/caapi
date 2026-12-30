@@ -14,8 +14,8 @@ import common.position : Position;
 import common.settings : CharacterConfig;
 import common.worldgen.gravity : Gravity, Hold, gravityAt, isGravityKnown;
 import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
-import contract.flags : Flags;
-import contract.site : Spin;
+import base.flags : Flags;
+import common.worldgen.site : Spin;
 import geometry.lorentz : Motion, Point;
 
 enum uint MOST_CONTACT_PLANES = 5;

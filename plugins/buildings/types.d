@@ -1,8 +1,6 @@
 module plugins.buildings.types;
 
-import contract.binding : bound;
-import contract.content : Content;
-import plugins.buildings.building : Form, Materials, Spec, Traits;
+import plugins.buildings.building : Form, Spec, Traits;
 import plugins.turtle.turtle : Turtle;
 import brownstone = plugins.buildings.brownstone;
 import civic = plugins.buildings.civic;
@@ -12,10 +10,6 @@ import modern = plugins.buildings.modern;
 import rowhouse = plugins.buildings.rowhouse;
 import tenement = plugins.buildings.tenement;
 import warehouse = plugins.buildings.warehouse;
-
-Materials buildingsOf(const(Content)* content) {
-    return content.bound!Materials("buildings:materials");
-}
 
 void build(ref const Traits traits, Turtle site, ref const Spec spec) {
     final switch (traits.form) {

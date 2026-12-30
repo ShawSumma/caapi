@@ -8,11 +8,10 @@ import base.numbers : LN_TWO, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Ratio, Time;
 import client.drawing : ScreenPoint;
-import common.material : materialCount;
+import common.material : Material, materialCount;
 import common.perception : DIALS, Dial, MOST_SENSES, Sense, SenseKind;
 import common.worldgen.climate : Climate;
 import common.worldgen.lineage : Lineage;
-import contract.material : Material;
 import plugins.crafting.crafting : Station;
 import plugins.crafting.inventory : MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : ItemKind;
@@ -21,7 +20,7 @@ import plugins.game.game : Game;
 import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, compoundColor, faded, geneStrip, letterColor, rgba, stackName;
 import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
 import plugins.game.itemscreen : CRAFT_COLUMNS, buildQueue, buildRecipes, recipeTooltip;
-import plugins.game.names : NAME_CAPACITY, displayName, itemName, materialName;
+import plugins.game.names : NAME_CAPACITY, itemName, materialName;
 import plugins.game.naming : NameOwner;
 import plugins.game.overlays : EFFECT_COLUMNS, Effect, climbText, effectLabel, effectsOf, targetLines;
 import plugins.game.ui : Act, UiAction, UiKind;
@@ -208,8 +207,8 @@ const(char)[] drivenLabel(ref const Game game, Sense sense, float level, char[] 
             }
         case SenseKind.family:
             if (level > 0) {
-                const(char)[] name = displayName(game.loaded.materials.families.ptr[sense.index].name, buffer);
-                return printed(buffer[name.length .. $], "%.*s sense on", cast(int) name.length, name.ptr);
+                const(char)[] title = game.loaded.materials.families.ptr[sense.index].title;
+                return printed(buffer, "%.*s sense on", cast(int) title.length, title.ptr);
             } else {
                 return null;
             }
@@ -497,12 +496,11 @@ Box secondHalf(ref const Hud hud, Box content) {
 
 const(char)[] foundLabel(ref const Game game, ref const FoundCompound found, char[] buffer) {
     char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] makerStorage;
     const(char)[] name = moleculeName(found.molecule, storage[]);
     if (found.madeBy == Material.none) {
         return printed(buffer, "%.*s", cast(int) name.length, name.ptr);
     } else {
-        const(char)[] maker = game.materialName(found.madeBy, makerStorage[]);
+        const(char)[] maker = game.materialName(found.madeBy);
         return printed(buffer, "%.*s, from %.*s", cast(int) name.length, name.ptr, cast(int) maker.length, maker.ptr);
     }
 }
@@ -649,7 +647,6 @@ bool station(ref Hud hud, ref const Game game, Box content, Station station) {
 }
 
 void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extraction) {
-    char[LINE_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
     const(SynthesisRule)* rule = &game.pharmacy.syntheses.rules.ptr[extraction];
     if (rule.reaction == Reaction.separate) {
@@ -663,7 +660,7 @@ void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extracti
             Stack stack = game.inventory.slots[slot];
             foreach (run; 0 .. stack.strainCount) {
                 char[NAME_CAPACITY] productStorage;
-                const(char)[] name = game.itemName(stack.item, storage[]);
+                const(char)[] name = game.itemName(stack.item);
                 const(char)[] make = makeOf(game, game.pharmacy.habits.productOf(stack.item.block, stack.strains[run].genes), productStorage[]);
                 buttonRow(hud, panel, printed(buffer[], "%.*s x%u, %.*s", cast(int) name.length, name.ptr, stack.strains[run].count, cast(int) make.length, make.ptr), Maybe!UiAction.of(acting(&actPress, strainPick(slot, run))));
                 listed += 1;
@@ -677,7 +674,6 @@ void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extracti
 
 void synthesisButton(ref Hud hud, ref const Game game, ref Panel panel, ref const Compound compound, Synthesis synthesis) {
     char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] reagentStorage;
     char[LINE_CAPACITY] buffer;
     const(SynthesisRule)* rule = &game.pharmacy.syntheses.rules.ptr[synthesis.id];
     const(char)[] label = rule.title;
@@ -691,7 +687,7 @@ void synthesisButton(ref Hud hud, ref const Game game, ref Panel panel, ref cons
             shown = printed(buffer[], "%.*s: makes %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr);
             break;
         case SynthesisStanding.lacking:
-            const(char)[] reagent = game.itemName(rule.reagent, reagentStorage[]);
+            const(char)[] reagent = game.itemName(rule.reagent);
             shown = printed(buffer[], "%.*s: needs %.*s", cast(int) label.length, label.ptr, cast(int) reagent.length, reagent.ptr);
             break;
         case SynthesisStanding.useless:
@@ -956,8 +952,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
     }
     length = printed(buffer[], "Plants that grow best here:").length;
     foreach (index; 0 .. count) {
-        char[NAME_CAPACITY] storage;
-        const(char)[] name = game.materialName(best[index], storage[]);
+        const(char)[] name = game.materialName(best[index]);
         string separator = ",";
         if (index == 0) {
             separator = "";
@@ -1088,10 +1083,9 @@ void plantRow(ref Hud hud, ref const Game game, Box line, uint pick, float cell)
     if (mark != ' ') {
         hud.rect(line.x, line.y, line.w, line.h - hud.scale, RAISED);
     }
-    char[NAME_CAPACITY] plantStorage;
     char[NAME_CAPACITY] productStorage;
     char[LINE_CAPACITY] buffer;
-    const(char)[] plant = game.itemName(stack.item, plantStorage[]);
+    const(char)[] plant = game.itemName(stack.item);
     const(char)[] make = makeOf(game, game.pharmacy.habits.productOf(stack.item.block, genes), productStorage[]);
     const(char)[] text = printed(buffer[], "%c %-9.*s x%-2u %.*s", mark, cast(int) plant.length, plant.ptr, stack.strains[runOfPick(pick)].count, cast(int) make.length, make.ptr);
     float left = stripLeft(hud, text, line.w, cell);

@@ -1,8 +1,8 @@
 module plugins.library.bookvoid;
 
-import contract.binding : List;
-import contract.material : Material;
-import contract.site : Cover, Rhythm, SitePart, Span;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : Cover, Rhythm, SitePart, Span;
 import plugins.lattice.boulders : Boulder, layLump, lumpOf;
 import plugins.lattice.lattice : Lamp, flights, layStar, starOf;
 import plugins.lattice.room : Room, roomOf;
@@ -36,15 +36,15 @@ struct VoidMaterials {
 }
 
 struct VoidTuning {
-    double shelfLayer;
-    double shelfKeep;
-    double shelfStairOdds;
-    double shelfLampOdds;
-    double asteroidOdds;
-    int asteroidLeast;
-    int asteroidMost;
-    double starOdds;
-    double twinOdds;
+    double shelfLayer = 3;
+    double shelfKeep = 0.9;
+    double shelfStairOdds = 0.25;
+    double shelfLampOdds = 0.3;
+    double asteroidOdds = 0.2;
+    int asteroidLeast = 6;
+    int asteroidMost = 18;
+    double starOdds = 0.1;
+    double twinOdds = 0.3;
 }
 
 struct BookVoid {

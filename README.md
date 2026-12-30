@@ -1,6 +1,6 @@
 # Caapi
 
-Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.3: the game, its save files and the plugin interface all still change.
+Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.3: the game, its save files and its code all still change.
 
 [wiki.md](wiki.md) describes everything in the game.
 
@@ -35,14 +35,15 @@ Build and play:
 dub run -b release --compiler=ldc2
 ```
 
-Everything the build makes goes into `build/`. The world plugins are built into `build/lib/` first, and the game loads them from there when it starts. The gameplay plugins (`crafting`, `game`, `pharmacology` and `tilt`) are linked into the program itself.
+Everything the build makes goes into `build/`. The game is one program with every plugin compiled in.
 
 `dub run -b release --compiler=ldc2 -- --help` lists the options. Among them:
 
 - `--worldgen world <name> | scene <name> [choices] | plane <degrees>` picks a world, a single structure or a flat ground at a tilt.
 - `--creative` starts in Creative mode, which can also be picked under New world.
 - `--save <file>` and `--config <file>` choose the save and settings files.
-- `--screenshot <png> <view>` and `--film <directory> <film>` render a named view or film offscreen.
+- `--screenshot <png>` renders the start of a world and quits, or with `--save` the view from where the save left off.
+- `--capture <file>` records the session, and `--replay <file> --film <folder>` renders it to numbered pictures.
 
 The browser build packs the whole game into one page, `build/caapi.html`:
 
@@ -107,32 +108,32 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 
 ## Where the code lives
 
-- `source/` is the engine and nothing else: the honeycomb, world generation, streaming, meshing, rendering, the character controller, and the content graph that mods fill. It knows materials, groups, the terrain palette, looks and perception; it does not know items, recipes or bodies. Its own schemas are written in the D modules that read them. Three things it takes from plugins instead of naming them:
-  - A hidden family of materials is its own sense. Perception holds one level for each family a mod defines, beside the fixed channels the engine reads (speed, gravity, the view effects), and a preset or a body may set either.
-  - A tree's shape is a function a plugin registers by name (`registry.addForm`). The engine frames the tree and asks the shape, cell by cell, whether it is wood, heart or leaves.
-  - What happens in a session is passed to the mods' hooks as two names, an event and its subject. The engine names no event.
-- `contract/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
-- `plugins/base/` is the base content: materials, the terrain, and the tree shapes its trees name (`forms.d`).
-- The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `build/lib/`.
-- The gameplay is four plugins linked into the program. `game` stands on `crafting`, and the other two on both:
-  - `plugins/crafting/`: items, the inventory, stations, recipes, upgrades, insights and the roles an item can fill.
-  - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It names the events it fires (`play.d`) and offers extension points (hooks on the player, queued work, written notes, screens of their own, one of them linked beside the inventory, save sections, key bindings) and names no plugin above it.
-  - `plugins/pharmacology/`: molecules, receptors, the body, genes and breeding, syntheses and doses, with its own screens (the body beside the inventory, and its machines), save section and keys (the body, eating and the test dose), all registered through the game's extension points.
+- `source/base`, `source/geometry`, `source/common` and `source/client` are the engine: the honeycomb, world generation, streaming, meshing, rendering and the character controller. It knows materials, the terrain palette, looks and perception; it does not know items, recipes or bodies. Two things it takes from plugins instead of naming them:
+  - A hidden family of materials is its own sense. Perception holds one level for each family, beside the fixed channels the engine reads (speed, gravity, the view effects).
+  - A tree's shape is a function (`plugins/base/forms.d`). The engine frames the tree and asks the shape, cell by cell, whether it is wood, heart or leaves.
+- `source/caapi/` is the game's program. `content.d` puts all content together, in order.
+- `plugins/turtle/` wraps the engine's building interface in a turtle that walks the honeycomb.
+- `plugins/base/` is the base content: materials, the terrain and the tree shapes.
+- The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build one kind of place.
+- The gameplay is four plugins. `game` stands on `crafting`, and the other two on both:
+  - `plugins/crafting/`: items, the inventory, stations, recipes and insights.
+  - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It offers extension points (`Extension` in `game.d`, screens, save sections, keys) and names no plugin above it.
+  - `plugins/pharmacology/`: molecules, receptors, the body, genes and breeding, syntheses and doses, with its own screens, save section and keys.
   - `plugins/tilt/`: blocks and an item that turn a body's own down.
-- `app/` is the programs: the windowed game, the headless tool, the list of linked plugins, and the behavior tests, views and films, which exercise everything together.
+- `check/` is the behavior tests, views, films and tools, which exercise everything together.
 - `web/` is the browser program.
 
-What a mod adds to the game is data beside its code: a `.decl` schema, a `.content` file and a `settings.conf`. A mod may add to what another mod defined, so the game plugin gives the base materials their mining times and pharmacology marks which of them are living. An `extend` may also declare an edge again with further targets, which is how crafting lets a group hold wares as well as materials.
+Content is D code. A plugin lays its materials and gets a struct of them back, and everything else refers to a material or an item through such a struct, so a wrong name does not compile. Its numbers are in structs named `Tuning`.
 
-To add a world plugin, give it a subpackage and a `preGenerateCommands` line in `dub.sdl` like the others, and a line in `WORLD_PLUGINS` in `web/main.d`. A plugin linked into the program goes into `app/linked.d` instead.
+[ARCHITECTURE.md](ARCHITECTURE.md) says more about each part.
 
 ## Tests
 
 ```sh
-dub run -q -b release --compiler=ldc2 -c headless -- tests
+dub run -q -b release --compiler=ldc2 :check
 ```
 
-This runs the behavior tests, which are scripted play sessions; name prefixes after `tests` pick some of them, as in `tests flat/ gene/`. Put `--help` in place of `tests` to list the other checks, dumps and benchmarks.
+This runs the behavior tests, which are scripted play sessions, and the views and films. Name prefixes after `--` pick some of them, as in `:check -- flat/ gene/`. `--list` prints every name, and `--help` the options, checks, dumps and benchmarks.
 
 ## License
 

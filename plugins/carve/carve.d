@@ -1,8 +1,8 @@
 module plugins.carve.carve;
 
 import core.stdc.math : asin, sin;
-import contract.material : Material;
-import contract.site : SitePart, Span;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span;
 import plugins.turtle.turtle : Drawing, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, WAYS, WAY_COUNT, Way, along, at, boxOf, isNeverBlank, opposite, reversed;
 import plugins.turtle.vectors : Vec, combined, dot, normalized;
 

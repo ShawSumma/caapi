@@ -12,16 +12,13 @@ import common.material : MaterialSet, has;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.gravity : Gravity, gravityAt, isGravityKnown;
-import geometry.honeycomb : Face, nodeToCorner;
+import geometry.honeycomb : nodeToCorner;
 
 enum Length THROWN_STEP = Length(0.02f);
 
 struct SolidProbe {
     MaterialSet solid;
     uint solidCells;
-
-    void visitMissingNode(uint, Face) {
-    }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange) {
         Vec3!float grid = gridPoint(graph.layout, slot.corner.nodeToCorner * frame.toBody.inverse());

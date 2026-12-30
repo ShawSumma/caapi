@@ -10,7 +10,7 @@ import client.farfield : FarColor, SurfaceColors;
 import client.world : LocalWorld;
 import common.graph : Graph, NodeId;
 import common.look : Air;
-import common.material : clearSlotOf;
+import common.material : Material, clearSlotOf;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.blueprint : Under;
@@ -21,8 +21,7 @@ import common.worldgen.gravity : lookOfGround;
 import common.worldgen.horospheres : Fill, Ground, GroundKey, Grounds, HorosphereId, HorosphereStage, ROOT, bottomOf, ensureGrounds, ensurePlaneIn, groundsIn, undersideMaterial, undersideOf;
 import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette;
 import common.worldgen.plane : Plane, PlaneMeasure, footOn;
-import contract.material : Material;
-import contract.tags : KindTag;
+import common.worldgen.tags : KindTag;
 import geometry.honeycomb : FACE_DISTANCE;
 import geometry.lorentz : Motion, Point, Vec4;
 

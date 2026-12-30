@@ -9,7 +9,7 @@ import common.graph : ParentList;
 import common.view : GraphView, SlotKey;
 import common.worldgen.climate : Climate, CoverRoll, DRIFT_SALTS, NodeClimate, coverOf, noiseOf, openAt, reliefOf, roughenedBy;
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
-import contract.material : MOST_MATERIALS, Material;
+import common.material : MOST_MATERIALS, Material;
 
 NodeClimate coarseClimate(ref GraphView view, uint slot, uint generations) {
     ParentList parents = view.parents(slot);

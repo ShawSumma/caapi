@@ -10,7 +10,7 @@ import base.vector3 : Vec3;
 import common.graph : Graph, NodeContent;
 import common.neighbors : Neighborhood;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, GROUND_PART, Level;
-import contract.flags : Flags;
+import base.flags : Flags;
 import geometry.cube : AXIS_COUNT;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Point, flatten;
@@ -190,7 +190,7 @@ mixin template DrawList() {
     import common.worldgen.horospheres : ensureGrounds;
     import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
     import geometry.lorentz : Point, flatten;
-    import contract.flags : Flags;
+    import base.flags : Flags;
 
     Slab!RenderChunk chunks;
     ScanMark fineScanned;

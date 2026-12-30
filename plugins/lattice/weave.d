@@ -1,9 +1,10 @@
 module plugins.lattice.weave;
 
 import core.stdc.math : fabs;
-import contract.binding : List, Named;
-import contract.material : Material;
-import contract.site : SitePart, Span;
+import base.list : List;
+import common.material : Material;
+import common.worldgen.site : SitePart, Span;
+import common.worldgen.tags : RoomTag;
 import plugins.lattice.regions : Memo, Nearest, REGION_REACH, fadedShare, kindIndexOf, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : WaySettings;
 import plugins.turtle.turtle : Axis, Found, Lie, QUARTER_TURN, Turtle, backOf, isWellEdge, isWellVertex, lieOf, lowerOf, mixed, riseOf, roll, steeperAxisOf, verticalOf;
@@ -33,12 +34,12 @@ enum Stair : ubyte {
 }
 
 struct Weave {
-    int beam;
-    double keep;
-    double broken;
-    double doubled;
-    double platformOdds;
-    double stairOdds;
+    int beam = 1;
+    double keep = 1;
+    double broken = 0;
+    double doubled = 0;
+    double platformOdds = 0.12;
+    double stairOdds = 0.2;
 }
 
 struct Materials {
@@ -75,29 +76,29 @@ struct Materials {
 }
 
 struct Region {
-    double weight;
+    double weight = 1;
     List!(Weave, MOST_REGION_WEAVES) weaves;
-    double lanternOdds;
-    double treeOdds;
-    double hutOdds;
-    double strandOdds;
-    double ringOdds;
-    double beadOdds;
-    double islandOdds;
-    double limbOdds;
-    double longLimbOdds;
-    double boulderOdds;
-    double growthOdds;
-    double manyheadOdds;
-    double clusterOdds;
-    double starOdds;
-    double twinOdds;
+    double lanternOdds = 0;
+    double treeOdds = 0;
+    double hutOdds = 0;
+    double strandOdds = 0;
+    double ringOdds = 0;
+    double beadOdds = 0;
+    double islandOdds = 0;
+    double limbOdds = 0;
+    double longLimbOdds = 0;
+    double boulderOdds = 0;
+    double growthOdds = 0;
+    double manyheadOdds = 0;
+    double clusterOdds = 0;
+    double starOdds = 0;
+    double twinOdds = 0;
     Material star;
-    double poleOdds;
-    Named area;
+    double poleOdds = 0;
+    RoomTag area;
     Material wayFloor;
-    double wayWidth = 0;
-    double wayLanding = 0;
+    double wayWidth = 5;
+    double wayLanding = 5;
     Material wayTurf;
     Material waySoil;
     Material wayRock;
@@ -114,15 +115,15 @@ struct Regions {
 }
 
 struct Tuning {
-    double loadRadius;
-    double seedOdds;
-    double growthCover;
-    double mazeLoopOdds;
-    uint regionCore;
-    double regionFade;
-    double crustPatchOdds;
-    double crustStrandOdds;
-    double crustFruitOdds;
+    double loadRadius = 4.023;
+    double seedOdds = 0.004;
+    double growthCover = 0.5;
+    double mazeLoopOdds = 0.06;
+    uint regionCore = 2;
+    double regionFade = 0.15;
+    double crustPatchOdds = 0.35;
+    double crustStrandOdds = 0.06;
+    double crustFruitOdds = 0.5;
 }
 
 struct Lattice {

@@ -2,14 +2,13 @@
 
 #include "target.h"
 #include "srgb.h"
+#include "hash.h"
 
 const float CONTRAST = 0.15;
 const float VIGNETTE_STRENGTH = 0.22;
 const float VIGNETTE_FROM = 0.4;
 const float VIGNETTE_TO = 0.85;
 const float BAND_STEP = 1.0 / 255.0;
-const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
-const float HASH_SCALE = 43758.5453;
 const float GLARE_CORE_SHARE = 0.12;
 const float GLARE_TAIL_SHARE = 0.06;
 const float SHOULDER = 0.8;
@@ -43,16 +42,12 @@ vec3 shouldered(vec3 exposed) {
     }
 }
 
-float hashed(vec2 pixel) {
-    return fract(sin(dot(vec3(pixel, 0.0), HASH_DIRECTION)) * HASH_SCALE);
-}
-
 vec3 graded(vec3 seen, vec2 pixel, vec2 size) {
     vec3 rich = clamp(seen, 0.0, 1.0);
     vec3 curved = mix(rich, rich * rich * (3.0 - 2.0 * rich), CONTRAST);
     vec2 centered = (pixel - 0.5 * size) / size.y;
     float shade = 1.0 - VIGNETTE_STRENGTH * smoothstep(VIGNETTE_FROM, VIGNETTE_TO, length(centered));
-    return decoded(clamp(encoded(curved * shade) + (hashed(pixel) - 0.5) * BAND_STEP, 0.0, 1.0));
+    return decoded(clamp(encoded(curved * shade) + (lattice_roll(ivec3(ivec2(pixel), 0), 0u) - 0.5) * BAND_STEP, 0.0, 1.0));
 }
 
 vec3 glare_at(vec2 at) {

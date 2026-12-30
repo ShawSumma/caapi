@@ -1,12 +1,12 @@
 module plugins.bastion.bastion;
 
-import contract.api : Declare, dataOf;
-import contract.content : Content, stateOf;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Box, Rhythm, Site, Span;
+import common.material : Material;
+import common.worldgen.api : Declare;
+import common.worldgen.site : Box, Rhythm, Site, Span;
+import common.worldgen.world : Entered;
+import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
-import plugins.turtle.turtle : Along, FACE_CORNERS, SKY_LOOK, STORY, Turtle, at, boxOf, centered, cornersOf, line, upright;
+import plugins.turtle.turtle : Along, FACE_CORNERS, STORY, Turtle, at, boxOf, centered, cornersOf, line, upright;
 
 enum int HEIGHT_EDGES = 2;
 enum int HALL_ROOF = 2 * STORY;
@@ -114,12 +114,8 @@ void archRoute(Turtle from, Turtle to) {
     }
 }
 
-void resolve(const(Content)* content, void* state) {
-    stateOf!(box.Palettes)(state) = box.palettesOf(content);
-}
-
-void world(const(Declare)* declare, Site root, const(void)* data) {
-    const(box.Palettes)* palettes = cast(const(box.Palettes)*) dataOf!Entered(data).state;
+void world(const(Declare)* declare, Site root, const(Entered)* entered) {
+    const(box.Palettes)* palettes = cast(const(box.Palettes)*) entered.state;
     Turtle site = Turtle(&declare.api, root);
     box.Palette palette = box.palette(site, *palettes);
     int top = box.top(site, HEIGHT_EDGES);
@@ -149,6 +145,6 @@ void world(const(Declare)* declare, Site root, const(void)* data) {
     second.stop(box.ROUTE_LANE, box.HALF_WIDTH - 1.5f, bridgeFloor + 1);
     second.stop(box.ROUTE_LANE, box.ROUTE_LANE, bridgeFloor + 1);
     box.stairRoute(second, bridgeFloor, top);
-    declare.worldLook(declare, SKY_LOOK);
+    declare.worldLook(declare, skyLook());
     site.entrance(0, 1, site.edgeCells() / 2);
 }

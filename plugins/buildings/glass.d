@@ -1,7 +1,7 @@
 module plugins.buildings.glass;
 
-import contract.material : Material;
-import contract.site : Box, Rhythm, Span;
+import common.material : Material;
+import common.worldgen.site : Box, Rhythm, Span;
 import plugins.buildings.building : ANTENNA, Form, Palette, Part, Spec, Tier, Tiers, Traits, enter, faceOf, footprint, helipad, masts, middlePair, narrowing, offices, partOf, pickCrown, roof, setbacks, shell, stairwell, strips, tiers, xSpan, ySpan;
 import plugins.turtle.turtle : SIDES, Turtle, boxOf, mixed;
 

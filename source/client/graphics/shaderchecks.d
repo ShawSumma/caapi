@@ -3,8 +3,8 @@ module client.graphics.shaderchecks;
 import base.vector3 : Vec3;
 import client.drawing : MarkerLook, OCCLUSION_BITS, OCCLUSION_LEVELS;
 import client.farlands : LIT_NONE, LIT_PER_CHUNK, LandUniforms, MOST_LAND_PLANES, MOST_LIT_PLANES, MOST_STAR_FRAMES;
+import client.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.core : SCENE_SAMPLES;
-import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.post : GRADE_CONTRAST, VIGNETTE_FROM, VIGNETTE_STRENGTH, VIGNETTE_TO;
 import client.graphics.uniforms : CELL_FACES, CommonUniforms, FarUniforms, LENS_CELLS, LensUniforms, MAP_VECTORS, VECTOR_FLOATS, WaterUniforms;
 import client.meshing : AXIS_MASK, AXIS_SHIFT, CLOSED_BITS, COARSE_BIT, COORD_BITS, COORD_MASK, CORNERS_PER_FACE, GROWN_MASK, GROWN_UNKNOWN, HUE_BITS, HUE_SHIFT, LETTERED_BIT, LETTERS_BLANK, LETTERS_SWAPPED, LETTERS_TURNED_ACROSS, LETTERS_TURNED_DOWN, MATERIAL_MASK, MOST_CLOSED, MOST_HUE, Quad, REVERSED_BIT, RISE_BIT, RISE_SHIFT, SKY_BITS, SKY_SHIFT, SURFACE_SHIFT, WATER_SHIFT, WINDOWS_PER_SIDE, WINDOW_BITS, WINDOW_SHIFT;
@@ -22,7 +22,8 @@ import contract.material : MOST_MATERIALS;
 import geometry.lorentz : MATRIX_FLOATS;
 
 enum string FAR_HEADER = withoutReturns(import("source/shaders/far.h"));
-enum string FAR_STAGE = withoutReturns(import("source/shaders/far.frag"));
+enum string HASH_HEADER = withoutReturns(import("source/shaders/hash.h"));
+enum string FAR_STAGE =withoutReturns(import("source/shaders/far.frag"));
 enum string LAND_HEADER = withoutReturns(import("source/shaders/land.h"));
 enum string AIR_HEADER = withoutReturns(import("source/shaders/air.h"));
 enum string COMMON_HEADER = withoutReturns(import("source/shaders/common.h"));
@@ -385,13 +386,13 @@ bool isCover()(double shader, double made) {
 }
 
 static assert(shaderConstant(FAR_HEADER, "WARP_COMPONENTS") == WARP_COMPONENTS);
-static assert(shaderConstant(FAR_HEADER, "AXIS_Y_MIX") == AXIS_Y_MIX);
-static assert(shaderConstant(FAR_HEADER, "AXIS_Z_MIX") == AXIS_Z_MIX);
-static assert(shaderConstant(FAR_HEADER, "SALT_MIX") == SALT_MIX);
-static assert(shaderConstant(FAR_HEADER, "LATTICE_BIAS") == LATTICE_BIAS);
-static assert(shaderConstant(FAR_HEADER, "FIRST_MIX") == FIRST_MIX);
-static assert(shaderConstant(FAR_HEADER, "SECOND_MIX") == SECOND_MIX);
-static assert(shaderConstant(FAR_HEADER, "VALUE_BITS") == VALUE_BITS);
+static assert(shaderConstant(HASH_HEADER, "AXIS_Y_MIX") == AXIS_Y_MIX);
+static assert(shaderConstant(HASH_HEADER, "AXIS_Z_MIX") == AXIS_Z_MIX);
+static assert(shaderConstant(HASH_HEADER, "SALT_MIX") == SALT_MIX);
+static assert(shaderConstant(HASH_HEADER, "LATTICE_BIAS") == LATTICE_BIAS);
+static assert(shaderConstant(HASH_HEADER, "FIRST_MIX") == FIRST_MIX);
+static assert(shaderConstant(HASH_HEADER, "SECOND_MIX") == SECOND_MIX);
+static assert(shaderConstant(HASH_HEADER, "VALUE_BITS") == VALUE_BITS);
 static assert(shaderConstant(FAR_HEADER, "SLOPE_SALT") == SLOPE_SALT);
 static assert(shaderConstant(FAR_HEADER, "RELIEF_OCTAVES") == RELIEF_OCTAVES);
 static assert(shaderConstant(FAR_HEADER, "MAZE_SALT") == MAZE_SALT);

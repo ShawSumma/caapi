@@ -6,11 +6,10 @@ import base.array : Array;
 import base.maybe : Maybe;
 import client.texels : CHANNEL_MOST, RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillLayer;
 import common.color : srgbToLinear;
-import common.material : Materials, materialCount;
+import common.material : Material, Materials, materialCount;
 import common.worldgen.aggregate : MaterialMix, shellMix;
 import common.worldgen.shell : FLOWER_SHARE, MOST_SHELL_REGIONS, WorldShell;
-import contract.grounds : ShellRegion;
-import contract.material : Material;
+import common.worldgen.grounds : ShellRegion;
 import geometry.lorentz : Motion, Vec4;
 
 enum uint PIXEL_SIDE_RAYS = 2;

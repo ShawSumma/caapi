@@ -1,7 +1,7 @@
 module plugins.canopy.houses;
 
-import contract.material : Material;
-import contract.site : Span;
+import common.material : Material;
+import common.worldgen.site : Span;
 import plugins.canopy.plan : Islet, Materials, Timber, Use;
 import plugins.turtle.turtle : Facing, SIDES, Turtle, at, boxOf, facingOf, higherOf, middleCell, mixed, rimBoxes, width;
 

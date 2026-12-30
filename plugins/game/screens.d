@@ -5,7 +5,7 @@ import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import plugins.game.altarscreen : buildAltar;
-import plugins.game.bindings : Action, Bound, Extra, boundNamed;
+import plugins.game.bindings : ACTION_COUNT, Action;
 import plugins.game.cheats : buildCheats, buildSenses;
 import plugins.game.clonescreen : buildClone, buildClones;
 import plugins.game.game : Game;
@@ -28,7 +28,7 @@ struct LinkedScreen {
     string title;
     string name;
     ScreenBuild screen;
-    string action;
+    uint extra;
     uint columns;
 }
 
@@ -92,9 +92,9 @@ void openLinked(ref Game game, uint index) {
     game.openAdded(game.linkage.linked[index].screen);
 }
 
-const(char)[] linkLabel(ref const Controls controls, const(Extra)[] extras, ref const LinkedScreen linked, char[] buffer) {
+const(char)[] linkLabel(ref const Controls controls, ref const LinkedScreen linked, char[] buffer) {
     char[CAP_CAPACITY] cap;
-    const(char)[] key = keyCap(controls.bindings.keys[extras.boundNamed(linked.action).value.id].slice(), cap[]);
+    const(char)[] key = keyCap(controls.bindings.keys[ACTION_COUNT + linked.extra].slice(), cap[]);
     return printed(buffer, "%.*s %.*s", cast(int) linked.name.length, linked.name.ptr, cast(int) key.length, key.ptr);
 }
 

@@ -2,8 +2,8 @@ module plugins.lattice.boulders;
 
 import core.stdc.math : asinh, cbrt, cos, cosh, fabs, pow, sin, sinh, sqrt;
 import core.stdc.stdlib : calloc, free, malloc;
-import contract.material : Material;
-import contract.site : Box, Cover, Pen, SitePart, Span;
+import common.material : Material;
+import common.worldgen.site : Box, Cover, Pen, SitePart, Span;
 import plugins.branching.branching : AXES, Body, BodyCell, Flesh, Frame, Tissue, bodyOf, eachCell, frameOf, generatedOf, isLevelTied, placeSeedOf, placedOf, planOf, tipsAtFirst;
 import plugins.lattice.room : Rising, Room, cellPointOf, groundIn, heightOf, kleinOf, risingAt, roomOf, undersideAt;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Materials, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, placeWith, strutOf, wovenOf;

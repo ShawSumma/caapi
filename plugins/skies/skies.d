@@ -1,16 +1,16 @@
 module plugins.skies.skies;
 
-import contract.api : Api, Declare, dataOf;
-import contract.binding : List, bound, settingsOf;
-import contract.content : Content, stateOf;
-import contract.grounds : GroundKind, HorosphereForm, Risen, Thickness, typedTile;
-import contract.material : Material;
-import contract.registry : Entered;
-import contract.site : Site, SitePart, Spot;
-import contract.tags : KindTag;
-import contract.trees : GreatTree;
+import base.list : List;
+import common.look : Look;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.greattree : GreatTree;
+import common.worldgen.grounds : GroundKind, HorosphereForm, Risen, Thickness, typedTile;
+import common.worldgen.site : Site, SitePart, Spot;
+import common.worldgen.tags : KindTag;
+import common.worldgen.world : Entered;
 import plugins.connector.connector : Connection, connect, probeUnderFlight;
-import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
+import plugins.connector.settings : ConnectorMaterials = Materials;
 import plugins.turtle.turtle : CORNER_WAYS, Turtle, aroundCorner, probeTaken, upright;
 
 enum double RISING_SHARE = 1.0 / 3;
@@ -45,31 +45,24 @@ struct Materials {
 }
 
 struct Tuning {
-    double pitShare;
-    double moundShare;
-    double beaconOdds;
-    double formShare;
-    double plantOdds;
-    double treeOdds;
-    double plankShare;
-    double deckShare;
-    double stairOdds;
-    double lanternOdds;
-    double crust;
-    double abyss;
+    double pitShare = 0.2;
+    double moundShare = 0.35;
+    double beaconOdds = 0.35;
+    double formShare = 0.4;
+    double plantOdds = 0.16;
+    double treeOdds = 0.5;
+    double plankShare = 0.4;
+    double deckShare = 0.25;
+    double stairOdds = 0.3;
+    double lanternOdds = 0.3;
+    double crust = 3;
+    double abyss = 9;
 }
 
 struct Skies {
     Materials materials;
     Tuning tuning;
     ConnectorMaterials connector;
-}
-
-void resolve(const(Content)* content, void* state) {
-    Skies* skies = &stateOf!Skies(state);
-    skies.connector = connectorOf(content);
-    skies.materials = content.bound!Materials("skies:materials");
-    skies.tuning = content.settingsOf!Tuning("skies");
 }
 
 struct Root {
@@ -83,7 +76,7 @@ void risenTile(alias tile)(const(Api)* api, Site site, const(Risen)* risen, cons
 }
 
 void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&dataOf!(const(Skies)*)(data).connector));
+    connect(Turtle(api, site), *risen, risen.tag, Connection.rolled(&dataOf!(const(Skies)*)(data).connector));
 }
 
 bool isByPlain(Turtle corner, ref const Root root) {
@@ -103,8 +96,9 @@ bool probeHeld(Turtle corner, ref const Risen risen, ref const Root root) {
     return corner.probePort() || probeTaken(corner, risen) || probeUnderFlight(corner, risen, root.skies.connector);
 }
 
-void world(alias tile, KindTag tag, string look)(const(Declare)* declare, Site site, const(void)* data) {
-    const(Skies)* skies = cast(const(Skies)*) dataOf!Entered(data).state;
+void world(alias tile, KindTag tag, alias lookOf)(const(Declare)* declare, Site site, const(Entered)* entered) {
+    const(Skies)* skies = cast(const(Skies)*) entered.state;
+    Look look = lookOf();
     Turtle at = Turtle(&declare.api, site);
     Root root = Root(at.probeHash(SitePart.face), skies);
     GroundKind kind = {tag: tag, form: HorosphereForm.solid, tile: &typedTile!(tile, Root), data: &root, size: Root.sizeof};

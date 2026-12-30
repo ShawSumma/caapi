@@ -1,6 +1,6 @@
 module plugins.backrooms.streets;
 
-import contract.site : SitePart;
+import common.worldgen.site : SitePart;
 import plugins.backrooms.levels : Tuning;
 import plugins.turtle.turtle : EDGE_FACES, FACE_CORNERS, Turtle, cornersOf, roll;
 

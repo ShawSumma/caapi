@@ -1,14 +1,56 @@
 module plugins.hollow.plugin;
 
-import contract.api : entryOf;
-import contract.content : BASE, Dependency, FIRST_VERSION, GAME, Manifest, dependencyOn;
-import contract.registry : Registry;
-import plugins.hollow.hollow : Hollow, resolve, world;
+import common.material : Material, Materials;
+import common.worldgen.world : World;
+import plugins.base.blocks : BaseBlocks, solid;
+import plugins.crafting.items : itemOf;
+import plugins.game.facts : Fact, Facts;
+import plugins.game.icons : Icon;
+import plugins.game.plugin : GameContent;
+import plugins.game.storage : Find;
+import plugins.hollow.hollow : Hedge, Hollow, world;
 
-immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn(GAME)];
-immutable Manifest MANIFEST = Manifest("hollow", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/hollow/settings.conf"), import("plugins/hollow/hollow.decl"), import("plugins/hollow/hollow.content"), Hollow.sizeof);
+struct HollowBlocks {
+    Material gardenChest;
+}
 
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "hollow", "Hollow", &world);
+HollowBlocks layHollowBlocks(ref Materials materials) {
+    return HollowBlocks(materials.solid("garden chest", 0x8a6a3c, 0.08f));
+}
+
+void addHollow(ref Facts known, ref const GameContent game, ref const HollowBlocks blocks) {
+    with (known.of(blocks.gardenChest)) {
+        facts.set(Fact.container);
+        icon = Icon.storage;
+        about = "A chest from the middle of a hedge garden. There is something inside the first time you open it.";
+    }
+    known.stocks(blocks.gardenChest, 3,
+        Find(itemOf(game.base.glass), 6, 3),
+        Find(game.wares.copperBar, 3, 2),
+        Find(game.wares.ironBar, 2, 1),
+        Find(itemOf(game.base.sunlight), 2, 1));
+}
+
+void hollowFrom(ref Hollow into, ref const BaseBlocks base, ref const HollowBlocks blocks) {
+    with (into.materials) {
+        floor = base.gravel;
+        stone = base.marble;
+        light = base.sunlight;
+        water = base.water;
+        flower = base.flower;
+        chest = blocks.gardenChest;
+        hedges = typeof(hedges).of(
+            Hedge(base.oakLeaves, base.berries),
+            Hedge(base.birchLeaves, base.petals),
+            Hedge(base.spruceLeaves, base.mushroomCap),
+            Hedge(base.cherryLeaves, base.flower),
+            Hedge(base.mapleLeaves, base.petals),
+            Hedge(base.willowLeaves, base.berries),
+            Hedge(base.jungleLeaves, base.mushroomCap),
+            Hedge(base.acaciaLeaves, base.flower));
+    }
+}
+
+World hollowScene(const(Hollow)* hollow) {
+    return World("hollow", "Hollow", &world, hollow);
 }

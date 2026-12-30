@@ -1,7 +1,7 @@
 module plugins.turtle.patch;
 
 import core.stdc.math : acosh, asinh, atan2, atanh, fabs, sqrt;
-import contract.site : SitePart;
+import common.worldgen.site : SitePart;
 import plugins.turtle.turtle : DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, QUARTER_TURN, TIME_COLUMN, Turtle, clamped, higherOf, lorentzOf, roll, smoothed;
 
 enum double LEAST_SLOPE = 1e-6;

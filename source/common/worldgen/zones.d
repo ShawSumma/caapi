@@ -11,7 +11,7 @@ import common.worldgen.climate : smoothRamp;
 import common.worldgen.gravity : Gravity, Hold;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.structure : ColumnChunk, isOnTouch, signedIndex;
-import contract.site : Down, Turning;
+import common.worldgen.site : Down, Turning;
 import geometry.honeycomb : nodeToCorner;
 import geometry.lorentz : Mat4, Point, Vec4;
 

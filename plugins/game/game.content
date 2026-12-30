@@ -312,6 +312,9 @@ recipe game:make-chest {
 
 material sign { color: #d6c48c, grain: 0.06, ink: #2c1c10, glows, break-seconds: 0.5, writable, icon: made, about: "Place it, then use it to write on it. The words show on its sides." }
 recipe make-sign { seconds: 1, at -> workbench-station, produces -> sign { yield: 3 }, consumes -> [base:wood-planks { count: 3 } charcoal] }
+template hanging-sign { title: "little sign", color: #d6c48c, ink: #2c1c10, glows, break-seconds: 0.3, see-through, passable, hung, writable, icon: made, about: "A small sign that hangs from the block above it. You can walk through it. Use it to write on it." }
+material little-sign like hanging-sign { }
+recipe make-little-sign { seconds: 1, at -> workbench-station, produces -> little-sign { yield: 9 }, consumes -> [base:wood-planks { count: 3 } charcoal] }
 
 template hinged { title: "door", color: #8c7054, break-seconds: 0.7, turns-together, about: "Use it to open or close it. Door blocks that touch move as one." }
 material door like hinged { grain: 0.05, turns -> door-open }
@@ -890,14 +893,21 @@ guide-page guide-navigation {
     section -> section-world
     title: "Finding the way"
     topic: "Finding the way"
-    text: "The map ({map}) has a card for each place you have been, and lines for the paths between them. Press [Space] there to mark where you stand. Click a mark and press [Enter] to see the way to it, [N] to rename it or [Delete] to remove it.|The compass is off until you turn it on in the settings, under [Esc]. Press {nextMark} to switch the mark needle of the compass between the start, each of your marks and off. It shows the name, the distance and how far up or down the mark is. The start is always marked.|A beacon is a block with a needle of its own on the compass, which always points to it.|A votive takes you back to the start. Hold it and press {use}, wherever you are. At a temple altar it takes you to any of your marks. Temples keep votives in their chests, and a lab makes them from temple iron and steel."
+    text: "The map ({map}) has a card for each place you have been, and lines for the paths between them. Press [Space] there to mark where you stand. Click a place or a mark and press [Enter] to be shown the way to it. The compass then points there until you arrive or hide the way. Press [N] to rename a mark or [Delete] to remove it.|Otherwise the compass is off until you turn it on in the settings, under [Esc]. Press {nextMark} to switch the mark needle of the compass between the start, each of your marks and off. It shows the name, the distance and how far up or down the mark is. The start is always marked.|A beacon is a block with a needle of its own on the compass, which always points to it.|A votive takes you back to the start. Hold it and press {use}, wherever you are. At a temple altar it takes you to any of your marks. Temples keep votives in their chests, and a lab makes them from temple iron and steel."
+}
+
+guide-page guide-altars {
+    section -> section-world
+    title: "Altars and signs"
+    topic: "Finding the way"
+    text: "Temples on the bottom rock have an altar and a votive. Every moon of the Ship hides some too, for when you want to get out. On Ochre look high in the clouds, on Monu among the highest peaks, and on the toxic moon inside the wide craters that have gone cold.|Little signs hang from the block above them, and you can walk through them. Use one to write on it. The signs of the Ship show the way up to a hinge and down to the ground below, and you can write on those as well."
 }
 
 guide-page guide-structures {
     section -> section-world
     title: "Places to find"
     topic: "Built worlds"
-    text: "Cities, backrooms, libraries, vaults and gardens stand on grounds above the land. Stairs, towers and trunks lead up to them. Ruins, bunkers, labs, geodes and temples lie under the land. Caves run through the rock and open to the void below it.|The Ship hangs above everything. To get there, find a trunk, a tall shaft that joins the Ship to the ground, and climb it. The Ship spins, and that is what gives you weight. Each of its cabins has a trunk down to a ground of its own. Some of those grounds are moons."
+    text: "Cities, backrooms, libraries, vaults and gardens stand on grounds above the land. Stairs, towers and trunks lead up to them. Ruins, bunkers, labs, geodes and temples lie under the land. Caves run through the rock and open to the void below it.|The Ship hangs above everything. To get there, find a trunk, a tall shaft that joins the Ship to the ground, and climb it. The Ship spins, and that is what gives you weight. Its modules hang on cables between hinges, and each has a trunk down to a ground of its own. Some of those grounds are moons.|There are 3 kinds of module. The light one has 5 decks around a tall garden, the middle one 4 with a high workshop at the bottom, and the heavy one 3 high ones around a pit. Little signs over the walks show where the ways go."
 }
 
 guide-page guide-void {
@@ -947,6 +957,13 @@ guide-page guide-logic {
     title: "Logic blocks"
     topic: "Signals"
     text: "A logic block has up to 6 rules. Each rule says what signal to send, as what number, and when. Send c as a + 1 when iron ore > 20 does that only while there is more than 20 iron ore. Without a when, a rule always sends.|Click a part of a rule to change it. You can type, or click the words below it. Besides those you can type % for a remainder. A comparison gives 1 if it is true and 0 if it is not. / rounds down, and dividing by 0 gives 0.|Rules run from top to bottom, 60 times a second, and each sees the results above it. If 2 rules send the same signal, the last one that is true counts. A rule can use its own last value, so send c as c + 1 counts up.|The list of wires shows what touches the block. Click Reads or Sends to stop it from using a kind of wire. If it reads only thin and sends only on dotted, sending b as a carries signal a from the thin wire to the dotted one."
+}
+
+guide-page guide-circuits {
+    section -> section-automation
+    title: "Circuits as text"
+    topic: "Signals"
+    text: "In Creative a circuit can be written as text and built out of blocks. Open the cheats and click Build a circuit. Computer is a small computer with a program, a memory and a display.|Each line says 1 thing. in run names a lever. reg sum is a number that is kept. ram word 4 is a row of 4 such numbers, and rom code = 1000 3000 is a table that never changes. let what = code[at] / 1000 works a value out.|sum <- sum + held when run and what = 4 says what sum becomes in the next step, and when. show sum wide 3 puts it on 3 displays, lamp run on a lamp, and pace 60 makes each step last a second.|Put your own files, with names that end in .circuit, into the circuits folder next to your saves. They are read again each time you open the cheats, so you can change one and build it again."
 }
 
 guide-page guide-pipes {

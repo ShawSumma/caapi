@@ -9,8 +9,8 @@ import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.traversal : MIRRORED_ORIGINS;
 import common.view : GraphView;
 import common.worldgen.blueprint : LaidBy, PaintOwner;
-import contract.material : Material;
-import contract.site : Profile;
+import common.material : Material;
+import common.worldgen.site : Profile;
 import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, exactMirror;
 import geometry.lorentz : Motion, Point, Vec4;
 

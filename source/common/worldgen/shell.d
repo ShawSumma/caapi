@@ -6,8 +6,8 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : PRECISE_PI, higherOf, lowerOf, smoothStep;
 import common.worldgen.gardens : FOUNTAIN_RADIUS, GARDEN_KINDS, GARDEN_ODDS, GARDEN_SALT, Garden, GardenSpot, LEAST_GARDEN_LEVEL, MOST_GARDEN_LEVEL, MazeSpot, PLAZA_RADIUS, TERRACE_SIDE, hTreeLevel, isBenchCell, outward, terraceRise;
-import contract.grounds : ShellRegion;
-import contract.material : Material;
+import common.material : Material;
+import common.worldgen.grounds : ShellRegion;
 
 enum ulong SHELL_SALT = 0x5348_454C_4C;
 enum uint WARP_COMPONENTS = 3;

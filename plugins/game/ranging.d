@@ -5,10 +5,9 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.stdio : printed;
 import base.units : Length;
-import common.content.graph : ContentGraph;
 import common.raycast.graph : GraphCastHit;
-import contract.content : ContentRef, Holder;
-import plugins.crafting.items : Item, WARE_KIND, itemOfNode;
+import plugins.crafting.items : Item, wareItem;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game;
 import plugins.game.gliding : ZOOM_REACH;
 import plugins.game.notes : NOTE_CAPACITY;
@@ -21,10 +20,10 @@ struct Rangefinder {
     Length baseline;
 }
 
-void buildRanging(ref ContentGraph graph, ref Array!Rangefinder rangefinders) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, WARE_KIND) && graph.number(ContentRef(node, Holder.node), "baseline") > 0) {
-            rangefinders.append(Rangefinder(itemOfNode(graph, node).value, Length(cast(float) graph.number(ContentRef(node, Holder.node), "baseline"))));
+void buildRanging(ref const Facts facts, ref Array!Rangefinder rangefinders) {
+    foreach (index, ref ware; facts.wares.slice()) {
+        if (ware.baseline > 0) {
+            rangefinders.append(Rangefinder(wareItem(cast(uint) index), Length(ware.baseline)));
         }
     }
 }

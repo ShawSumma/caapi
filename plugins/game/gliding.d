@@ -8,7 +8,7 @@ import client.camera : CAMERA_FORWARD;
 import common.character.controller : CharacterInput, MovementMode, Stepped;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
-import contract.flags : Flags;
+import base.flags : Flags;
 import plugins.crafting.inventory : Inventory;
 import plugins.game.air : airAround;
 import plugins.game.bindings : Rules;

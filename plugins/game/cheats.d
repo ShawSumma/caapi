@@ -17,7 +17,6 @@ import plugins.game.game : Game;
 import plugins.game.guide : isBefore;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : CLOSE_LABEL;
-import plugins.game.names : displayName;
 import plugins.game.senses : dial, isSeeing, toggleSense, undial, undialAll;
 import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
 import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, foldRow, foldingOf, groupedGrid, heading, labelledButtons, markOf, titled, titledIn, windowOf;
@@ -114,7 +113,7 @@ const(char)[] modeName(ref const Game game, uint index, char[] buffer) {
 }
 
 const(char)[] presetName(ref const Game game, uint index, char[] buffer) {
-    return displayName(game.loaded.lenses.presets.ptr[index].name, buffer);
+    return game.tables.waysOfSeeing.ptr[index].title;
 }
 
 void runCheat(ref Game game, uint index) {
@@ -168,7 +167,7 @@ const(char)[] cheatName(ref const Game game, uint index, char[] buffer) {
 
 void buildSenseRows(ref Hud hud, ref const Game game, ref Panel panel) {
     Array!uint listed;
-    foreach (index; 0 .. cast(uint) game.loaded.lenses.presets.length) {
+    foreach (index; 0 .. cast(uint) game.tables.waysOfSeeing.length) {
         keepSorted(game, listed, index, &presetName);
     }
     Choice choiceAt(uint index, char[] buffer) {

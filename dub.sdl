@@ -2,94 +2,48 @@ name "caapi"
 description "Hyperbolic voxel engine"
 license "MIT"
 targetType "executable"
+targetName "caapi"
 targetPath "build"
-sourcePaths "source"
-importPaths "source"
-stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology" "plugins/tilt"
-dependency "caapi:contract" version="*"
+sourcePaths
+mainSourceFile "source/caapi/main.d"
+importPaths "source" "."
+stringImportPaths "source/fonts" "source/shaders/spv"
 
-dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+dflags "-i" "-J." "-betterC" "-checkaction=halt" "-boundscheck=on"
+dflags "--enable-asserts" platform="ldc"
+dflags "-check=assert=on" platform="dmd"
+dflags "-P-I/opt/homebrew/include" platform="osx"
 libs "dl" "m" "pthread" platform="posix"
-
-libs "synchronization" "onecore" platform="windows"
+libs ":libphobos2.a" platform="linux-dmd"
+libs "vulkan" "X11" ":libXi.so.6" platform="linux"
+libs "vulkan" "objc" platform="osx"
+libs "vulkan-1" "user32" "psapi" "synchronization" "onecore" platform="windows"
+lflags "--export-dynamic" platform="linux"
+lflags "-L/opt/homebrew/lib" "-framework" "AppKit" "-framework" "QuartzCore" platform="osx"
 lflags "/STACK:8388608" platform="windows"
 
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :base"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :box-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :buildings-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :connector-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :blocks-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :grounds-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :worlds"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :road"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :city"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :backrooms-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :tower"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :bastion"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :footpath"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :fixtures"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :babel"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :library"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :palace-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :arbor"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :lattice-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :caves-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :vaults"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :skies"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :hollow"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :ship-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :staircases-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :escher-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :canopy-mod"
-
-configuration "application" {
-	targetName "caapi"
-	sourcePaths "plugins/branching" "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
-	mainSourceFile "app/main.d"
-	excludedSourceFiles "app/headless.d" "app/worldcheck.d" "app/farlamps.d" "app/lightmodel.d" "app/worldbench.d" "app/checkorder.d" "app/checkstructure.d" "app/checkcontent.d" "app/checkchunks.d" "app/checkground.d" "app/checkcoarse.d" "app/checkfar.d" "app/checkmix.d" "app/checkshell.d" "app/checkheight.d"
-	stringImportPaths "source/shaders/spv"
-	libs "vulkan" "X11" ":libXi.so.6" platform="linux"
-	lflags "--export-dynamic" platform="linux"
-	dflags "-P-I/opt/homebrew/include" platform="osx"
-	libs "vulkan" "objc" platform="osx"
-	lflags "-L/opt/homebrew/lib" "-framework" "AppKit" "-framework" "QuartzCore" platform="osx"
-	libs "vulkan-1" "user32" "psapi" platform="windows"
-	preBuildCommands "mkdir -p source/shaders/spv" platform="posix"
-	preBuildCommands "if not exist source\\shaders\\spv mkdir source\\shaders\\spv" platform="windows"
-	preBuildCommands "glslc -I source/shaders source/shaders/voxels.vert -o source/shaders/spv/voxels.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
-	preBuildCommands "glslc -DSHEEN -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/sheen.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/veil.frag -o source/shaders/spv/veil.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/compose.frag -o source/shaders/spv/compose.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/far.frag -o source/shaders/spv/far.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/farlamp.vert -o source/shaders/spv/farlamp.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/farlamp.frag -o source/shaders/spv/farlamp.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/post.frag -o source/shaders/spv/post.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/highlight.vert -o source/shaders/spv/highlight.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/highlight.frag -o source/shaders/spv/highlight.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/cull.comp -o source/shaders/spv/cull.comp.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/glare.frag -o source/shaders/spv/glare.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/crosshair.vert -o source/shaders/spv/crosshair.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/crosshair.frag -o source/shaders/spv/crosshair.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/hud.vert -o source/shaders/spv/hud.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/hud.frag -o source/shaders/spv/hud.frag.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/marker.vert -o source/shaders/spv/marker.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/marker.frag -o source/shaders/spv/marker.frag.spv"
-}
-
-configuration "headless" {
-	targetName "caapi-headless"
-	sourcePaths "plugins/branching" "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
-	mainSourceFile "app/headless.d"
-	excludedSourceFiles "app/main.d" "app/session.d" "app/shots.d" "app/film.d" "app/bench.d" "app/bench_check.d" "app/bench_report.d" "app/memory.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/x11.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
-	lflags "--export-dynamic" platform="linux"
-}
-
-configuration "plugins" {
-	targetType "none"
-	dependency "caapi:build" version="*"
-}
+preBuildCommands "mkdir -p source/shaders/spv" platform="posix"
+preBuildCommands "if not exist source\\shaders\\spv mkdir source\\shaders\\spv" platform="windows"
+preBuildCommands "glslc -I source/shaders source/shaders/voxels.vert -o source/shaders/spv/voxels.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
+preBuildCommands "glslc -DSHEEN -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/sheen.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/veil.frag -o source/shaders/spv/veil.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/compose.frag -o source/shaders/spv/compose.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/far.frag -o source/shaders/spv/far.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/farlamp.vert -o source/shaders/spv/farlamp.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/farlamp.frag -o source/shaders/spv/farlamp.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/post.frag -o source/shaders/spv/post.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/highlight.vert -o source/shaders/spv/highlight.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/highlight.frag -o source/shaders/spv/highlight.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/cull.comp -o source/shaders/spv/cull.comp.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/glare.frag -o source/shaders/spv/glare.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/crosshair.vert -o source/shaders/spv/crosshair.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/crosshair.frag -o source/shaders/spv/crosshair.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/hud.vert -o source/shaders/spv/hud.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/hud.frag -o source/shaders/spv/hud.frag.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/marker.vert -o source/shaders/spv/marker.vert.spv"
+preBuildCommands "glslc -I source/shaders source/shaders/marker.frag -o source/shaders/spv/marker.frag.spv"
 
 subPackage {
 	name "build"
@@ -99,7 +53,32 @@ subPackage {
 	sourcePaths "tool"
 	sourceFiles "source/base/array.d" "source/base/limbo.d"
 	importPaths "source" "tool"
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	dflags "-betterC" "-checkaction=halt" "-boundscheck=on"
+	dflags "--enable-asserts" platform="ldc"
+	dflags "-check=assert=on" platform="dmd"
+}
+
+subPackage {
+	name "check"
+	targetType "executable"
+	targetName "check"
+	targetPath "build"
+	sourcePaths
+	mainSourceFile "check/main.d"
+	importPaths "source" "."
+	stringImportPaths "source/fonts" "source/shaders/spv" "."
+	dflags "-i" "-betterC" "-checkaction=halt" "-boundscheck=on"
+	dflags "--enable-asserts" platform="ldc"
+	dflags "-check=assert=on" platform="dmd"
+	dflags "-P-I/opt/homebrew/include" platform="osx"
+	libs "dl" "m" "pthread" platform="posix"
+	libs ":libphobos2.a" platform="linux-dmd"
+	libs "vulkan" "X11" ":libXi.so.6" platform="linux"
+	libs "vulkan" "objc" platform="osx"
+	libs "vulkan-1" "user32" "psapi" "synchronization" "onecore" platform="windows"
+	lflags "--export-dynamic" platform="linux"
+	lflags "-L/opt/homebrew/lib" "-framework" "AppKit" "-framework" "QuartzCore" platform="osx"
+	lflags "/STACK:8388608" platform="windows"
 }
 
 subPackage {
@@ -118,7 +97,7 @@ subPackage {
 	excludedSourceFiles "web/tool/*"
 	importPaths "." "source"
 	stringImportPaths "source/shaders" "source/fonts" "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on" "-i" "--fvisibility=hidden" "--mattr=+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals,+simd128" "--gcc=clang" "-Xcc=--target=wasm32-wasip1" "-Xcc=-nostdlib"
+	dflags "-betterC" "-checkaction=halt" "--boundscheck=on" "--enable-asserts" "-i" "--fvisibility=hidden" "--mattr=+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals,+simd128" "--gcc=clang" "-Xcc=--target=wasm32-wasip1" "-Xcc=-nostdlib"
 	lflags "--no-entry" "--stack-first" "-z" "stack-size=33554432" "--max-memory=4294901760" "--allow-undefined-file=web/imports.syms" "--export=_initialize" "--export=web_start" "--export=web_enter" "--export=web_frame" "--export=web_resize" "--export=web_key_down" "--export=web_key_up" "--export=web_text" "--export=web_button" "--export=web_button_up" "--export=web_motion" "--export=web_pointer" "--export=web_capture" "--export=web_name_buffer" "--export=web_takes_keys" "--export=web_wants_lock" "--export=web_save" "--export=web_blur" "--export=web_frame_report" "-L/usr/lib/wasm32-wasi" "-L/opt/homebrew/opt/wasi-libc/share/wasi-sysroot/lib/wasm32-wasip1" "-l:crt1-reactor.o" "-lc" "-lm"
 	extraDependencyFiles "web/glue.js" "web/play.js" "web/check.js" "web/shell.html" "web/imports.syms" "web/tool/pack.d" "web/tool/base64.d" "web/tool/files.d"
 	postBuildCommands "$DUB run -q --root=$PACKAGE_DIR --compiler=$DC :webpack"
@@ -133,7 +112,9 @@ subPackage {
 	excludedSourceFiles "web/tool/drive.d"
 	sourceFiles "source/base/array.d" "source/base/limbo.d"
 	importPaths "source" "web/tool"
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	dflags "-betterC" "-checkaction=halt" "-boundscheck=on"
+	dflags "--enable-asserts" platform="ldc"
+	dflags "-check=assert=on" platform="dmd"
 }
 
 subPackage {
@@ -145,545 +126,7 @@ subPackage {
 	excludedSourceFiles "web/tool/pack.d"
 	sourceFiles "source/base/array.d" "source/base/limbo.d"
 	importPaths "source" "web/tool"
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-}
-
-subPackage {
-	name "contract"
-	targetType "sourceLibrary"
-	sourcePaths "contract"
-	importPaths
-}
-
-subPackage {
-	name "turtle"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/turtle"
-	importPaths
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "tree"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/tree"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "branching"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/branching"
-	importPaths
-}
-
-subPackage {
-	name "box"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/box"
-	excludedSourceFiles "plugins/box/plugin.d"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "buildings"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/buildings"
-	excludedSourceFiles "plugins/buildings/plugin.d"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "connector"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/connector"
-	excludedSourceFiles "plugins/connector/plugin.d"
-	importPaths
-	dependency "caapi:tree" version="*"
-}
-
-subPackage {
-	name "blocks"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/blocks"
-	excludedSourceFiles "plugins/blocks/plugin.d"
-	importPaths
-	dependency "caapi:buildings" version="*"
-	dependency "caapi:connector" version="*"
-}
-
-subPackage {
-	name "backrooms"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/backrooms"
-	excludedSourceFiles "plugins/backrooms/plugin.d"
-	importPaths
-	dependency "caapi:connector" version="*"
-	dependency "caapi:carve" version="*"
-}
-
-subPackage {
-	name "grounds"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/grounds"
-	excludedSourceFiles "plugins/grounds/plugin.d"
-	importPaths
-	dependency "caapi:backrooms" version="*"
-	dependency "caapi:blocks" version="*"
-	dependency "caapi:tree" version="*"
-}
-
-subPackage {
-	name "box-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_box"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/box/plugin.d"
-	importPaths
-	stringImportPaths "plugins/box"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "buildings-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_buildings"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/buildings/plugin.d"
-	importPaths
-	stringImportPaths "plugins/buildings"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "connector-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_connector"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/connector/plugin.d"
-	importPaths
-	stringImportPaths "plugins/connector"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "blocks-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_blocks"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/blocks/plugin.d"
-	importPaths
-	stringImportPaths "plugins/blocks"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "grounds-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_grounds"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/grounds/plugin.d"
-	importPaths
-	stringImportPaths "plugins/grounds"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "base"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/base"
-	importPaths
-	stringImportPaths "plugins/base"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "worlds"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/worlds"
-	importPaths
-	stringImportPaths "plugins/worlds"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:grounds" version="*"
-	dependency "caapi:box" version="*"
-	dependency "caapi:caves" version="*"
-	dependency "caapi:lattice" version="*"
-	dependency "caapi:palace" version="*"
-	dependency "caapi:ship" version="*"
-	dependency "caapi:canopy" version="*"
-	dependency "caapi:escher" version="*"
-	dependency "caapi:staircases" version="*"
-}
-
-subPackage {
-	name "road"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/road"
-	importPaths
-	stringImportPaths "plugins/road"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "city"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/city"
-	importPaths
-	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:grounds" version="*"
-}
-
-subPackage {
-	name "backrooms-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_backrooms"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/backrooms/plugin.d"
-	importPaths
-	stringImportPaths "plugins/backrooms"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:grounds" version="*"
-}
-
-subPackage {
-	name "tower"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/tower"
-	importPaths
-	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:box" version="*"
-}
-
-subPackage {
-	name "bastion"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/bastion"
-	importPaths
-	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:box" version="*"
-}
-
-subPackage {
-	name "footpath"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/footpath"
-	importPaths
-	stringImportPaths "plugins/footpath"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:box" version="*"
-}
-
-subPackage {
-	name "babel"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/babel"
-	importPaths
-	stringImportPaths "plugins/babel"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:connector" version="*"
-}
-
-subPackage {
-	name "library"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/library"
-	importPaths
-	stringImportPaths "plugins/library"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:connector" version="*"
-	dependency "caapi:lattice" version="*"
-}
-
-subPackage {
-	name "palace"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/palace"
-	excludedSourceFiles "plugins/palace/plugin.d"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "palace-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_palace"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/palace/plugin.d"
-	importPaths
-	stringImportPaths "plugins/palace"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:palace" version="*"
-}
-
-subPackage {
-	name "arbor"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/arbor"
-	importPaths
-	stringImportPaths "plugins/arbor"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:tree" version="*"
-}
-
-subPackage {
-	name "lattice"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/lattice"
-	excludedSourceFiles "plugins/lattice/plugin.d"
-	importPaths
-	dependency "caapi:branching" version="*"
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "lattice-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_lattice"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/lattice/plugin.d"
-	importPaths
-	stringImportPaths "plugins/lattice"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:lattice" version="*"
-}
-
-subPackage {
-	name "fixtures"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/fixtures"
-	importPaths
-	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:grounds" version="*"
-	dependency "caapi:box" version="*"
-	dependency "caapi:caves" version="*"
-}
-
-subPackage {
-	name "carve"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/carve"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "caves"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/caves"
-	excludedSourceFiles "plugins/caves/plugin.d"
-	importPaths
-	dependency "caapi:carve" version="*"
-}
-
-subPackage {
-	name "caves-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_caves"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/caves/plugin.d"
-	importPaths
-	stringImportPaths "plugins/caves"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:caves" version="*"
-}
-
-subPackage {
-	name "vaults"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/vaults"
-	importPaths
-	stringImportPaths "plugins/vaults"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:carve" version="*"
-	dependency "caapi:connector" version="*"
-}
-
-subPackage {
-	name "ship"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/ship"
-	excludedSourceFiles "plugins/ship/plugin.d"
-	importPaths
-	dependency "caapi:tree" version="*"
-}
-
-subPackage {
-	name "ship-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_ship"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/ship/plugin.d"
-	importPaths
-	stringImportPaths "plugins/ship"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:ship" version="*"
-}
-
-subPackage {
-	name "staircases"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/staircases"
-	excludedSourceFiles "plugins/staircases/plugin.d"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "staircases-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_staircases"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/staircases/plugin.d"
-	importPaths
-	stringImportPaths "plugins/staircases"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:staircases" version="*"
-}
-
-subPackage {
-	name "escher"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/escher"
-	excludedSourceFiles "plugins/escher/plugin.d"
-	importPaths
-	dependency "caapi:turtle" version="*"
-}
-
-subPackage {
-	name "escher-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_escher"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/escher/plugin.d"
-	importPaths
-	stringImportPaths "plugins/escher"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:escher" version="*"
-}
-
-subPackage {
-	name "canopy"
-	targetType "sourceLibrary"
-	sourcePaths "plugins/canopy"
-	excludedSourceFiles "plugins/canopy/plugin.d"
-	importPaths
-	dependency "caapi:tree" version="*"
-}
-
-subPackage {
-	name "canopy-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_canopy"
-	targetPath "build/lib"
-	sourcePaths
-	sourceFiles "plugins/canopy/plugin.d"
-	importPaths
-	stringImportPaths "plugins/canopy"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:canopy" version="*"
-	dependency "caapi:grounds" version="*"
-}
-
-subPackage {
-	name "skies"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/skies"
-	importPaths
-	stringImportPaths "plugins/skies"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:connector" version="*"
-}
-
-subPackage {
-	name "hollow"
-	targetType "dynamicLibrary"
-	targetPath "build/lib"
-	sourcePaths "plugins/hollow"
-	importPaths
-	stringImportPaths "plugins/hollow"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m" platform="posix"
-	dependency "caapi:turtle" version="*"
+	dflags "-betterC" "-checkaction=halt" "-boundscheck=on"
+	dflags "--enable-asserts" platform="ldc"
+	dflags "-check=assert=on" platform="dmd"
 }

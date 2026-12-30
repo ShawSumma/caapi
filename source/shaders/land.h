@@ -197,10 +197,6 @@ float open_sky() {
     return open;
 }
 
-float star_roll(ivec3 cell, uint salt) {
-    return float(lattice_hash(cell, salt) >> (32u - VALUE_BITS)) * VALUE_STEP;
-}
-
 vec3 stars_in(uint index, vec4 toward, float pixel) {
     vec4 ideal = star_frames[index] * (eye + toward);
     vec3 direction = ideal.xyz / ideal.w;
@@ -214,13 +210,13 @@ vec3 stars_in(uint index, vec4 toward, float pixel) {
     ivec3 cell = ivec3(ivec2(clamp(floor(at), vec2(0.0), vec2(STAR_CELLS - 1.0))), side);
     uint seed = star_seeds[index / 4u][index % 4u];
     float share = star_shares[index / 4u][index % 4u];
-    vec2 spot = vec2(cell.xy) + STAR_MARGIN + (1.0 - 2.0 * STAR_MARGIN) * vec2(star_roll(cell, seed), star_roll(cell, seed + 1u));
+    vec2 spot = vec2(cell.xy) + STAR_MARGIN + (1.0 - 2.0 * STAR_MARGIN) * vec2(lattice_roll(cell, seed), lattice_roll(cell, seed + 1u));
     vec2 leaned = tan((spot / STAR_CELLS * 2.0 - 1.0) * PI / 4.0);
     vec3 star = normalize(vec3(sign(turned.x), leaned));
     float apart = length(star - turned) * ideal.w / pixel;
-    float rolled = star_roll(cell, seed + 2u);
-    float bright = mix(STAR_LEAST, STAR_MOST, pow(star_roll(cell, seed + 3u), STAR_RARITY));
-    vec3 tint = mix(STAR_WARM, STAR_COLD, star_roll(cell, seed + 4u));
+    float rolled = lattice_roll(cell, seed + 2u);
+    float bright = mix(STAR_LEAST, STAR_MOST, pow(lattice_roll(cell, seed + 3u), STAR_RARITY));
+    vec3 tint = mix(STAR_WARM, STAR_COLD, lattice_roll(cell, seed + 4u));
     return tint * bright * exp(-apart * apart) * smoothstep(0.0, STAR_FADE, STAR_ODDS * share - rolled);
 }
 

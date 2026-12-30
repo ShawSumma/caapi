@@ -16,7 +16,7 @@ import plugins.pharmacology.genome : MOST_GENES;
 import plugins.pharmacology.living : blockPosition, heftAt, isPlantItem;
 import plugins.pharmacology.metabolism : Enzyme, OPERATION_WORK;
 import plugins.pharmacology.sowing : placeMutationAt;
-import plugins.pharmacology.state : CHOSEN_PLANTS, NAME_CAPACITY, Pharma, Told, chosen, pharma, pharmacy;
+import plugins.pharmacology.state : CHOSEN_PLANTS, Pharma, Told, chosen, pharma, pharmacy;
 import plugins.pharmacology.wild : FIRST_ENZYME_GENE, enzymeFromSeed;
 
 enum float MUTAGEN_BREEDING_MUTATION = 0.3f;
@@ -99,8 +99,6 @@ void choose(ref Game game, uint pick) {
 
 bool crossChosen(ref Game game) {
     char[NOTE_CAPACITY] buffer;
-    char[NAME_CAPACITY] storage;
-    char[NAME_CAPACITY] itemStorage;
     Pharma* own = &pharma(game);
     MaybeIndex!uint bench = game.world.graph.slotOf(game.machine.node);
     if (!isChosenBreedable(game, 0) || !isChosenBreedable(game, 1) || !bench.exists) {
@@ -116,9 +114,9 @@ bool crossChosen(ref Game game) {
         ulong salt = BREEDING_SALT ^ (cast(ulong)(game.time.value * MILLISECONDS_PER_SECOND) << 8) ^ first.count;
         spendPick(game, mother);
         game.store(Stack.ofLiving(first.item, 1, crossed(motherGenes, fatherGenes, salt, odds.value), heftAt(game, game.machine, game.machineCell)));
-        const(char)[] name = game.materialName(first.item.block, storage[]);
+        const(char)[] name = game.materialName(first.item.block);
         if (spent) {
-            const(char)[] mutagen = game.itemName(game.pharmacy.machines.mutagenItem, itemStorage[]);
+            const(char)[] mutagen = game.itemName(game.pharmacy.machines.mutagenItem);
             game.write(Told.crossedWithMutagen, printed(buffer[], "You bred a new %.*s and used 1 %.*s. Mutation chance: %.0f%%.", cast(int) name.length, name.ptr, cast(int) mutagen.length, mutagen.ptr, cast(double) odds.value * 100));
         } else {
             game.write(Told.crossed, printed(buffer[], "You bred a new %.*s. Mutation chance: %.0f%%.", cast(int) name.length, name.ptr, cast(double) odds.value * 100));

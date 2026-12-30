@@ -1,13 +1,13 @@
 module plugins.pharmacology.state;
 
 import base.array : Array;
+import base.flags : Flags;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.units : Ratio, Time;
+import common.material : Material;
 import common.node : ChunkId;
 import common.worldgen.lineage : Lineage;
-import contract.flags : Flags;
-import contract.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.game.air : airAround;
 import plugins.game.bindings : Rules;

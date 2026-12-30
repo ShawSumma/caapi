@@ -1,13 +1,13 @@
 module plugins.lattice.tendrils;
 
-import core.stdc.math : acosh, fabs, sqrt;
+import core.stdc.math : acosh, fabs, sinh, sqrt;
 import core.stdc.stdlib : free, malloc;
-import contract.material : Material;
-import contract.site : Box, Cover, SitePart, Span;
+import common.material : Material;
+import common.worldgen.site : Box, Cover, SitePart, Span;
 import plugins.lattice.boulders : canonOf, sphereAt;
 import plugins.lattice.room : Foot, Rising, Room, groundIn, risingAt, roomOf, spaceOf;
-import plugins.lattice.storeys : Climb, Storey, gapOf, hasWalkways, isWalkway, storeyOf;
-import plugins.lattice.ways : Ends, TileWalker, endsAt, isClimbedAt, isHungVine, upwardAt;
+import plugins.lattice.storeys : Climb, Storey, gapOf, isWalkway, storeyOf;
+import plugins.lattice.ways : Ends, TileWalker, endsAt, isClimbedAt, isHungVine, sideOf, upwardAt;
 import plugins.lattice.weave : Materials, Region, WELL;
 import plugins.turtle.lorentz : applied, boostAlong, inverted, minkowski, pointAt;
 import plugins.turtle.turtle : Drawing, Flight, Found, Pass, Turtle, WAY_COUNT, Way, Winding, along, at, between, boxOf, clamped, eachPartRun, flightAt, higherOf, layLamp, lowerOf, mixed, quarterHash, roll, waysFrom;
@@ -58,6 +58,7 @@ enum double WELL_CLEAR = WELL + 0.4;
 enum double STAIR_HALF = 7.4;
 enum double BLOCK_REACH = 5;
 enum double SLOPED = 1.5;
+enum double LAND_MARGIN = 0.5;
 enum double EASED = 8;
 enum double MOST_TIE = 0.95;
 enum int BLOCK = 4;
@@ -83,17 +84,26 @@ struct Tendril {
     double[SAMPLES + 1] deeps = 0;
     double[SAMPLES + 1] rises = 0;
     double[SAMPLES + 1] stretches = 0;
+    double[SAMPLES + 1] floors = 0;
+    double[SAMPLES + 1] ceilings = 0;
 }
 
 struct Reach {
     uint tendril;
     uint first;
     uint last;
+    uint nearest;
 }
 
 struct Reaches {
     Reach[WAY_COUNT] items;
     uint count;
+    double floor = double.infinity;
+    double ceiling = -double.infinity;
+
+    bool mayHoldLand(double rise) const {
+        return rise >= floor && rise <= ceiling;
+    }
 }
 
 struct Lying {
@@ -269,6 +279,8 @@ Tendril tendrilOf(ref TileWalker walker, Turtle way, ref const Crossing here, re
         made.rises[index] = minkowski(foot.ground, made.points[index]);
         made.stretches[index] = sqrt(1 + made.rises[index] * made.rises[index]);
         made.heights[index] = foot.heightAt(made.points[index]) / cell;
+        made.floors[index] = sinh((made.heights[index] - UNDER_RIM - MOST_DEEP - SLOPED - LAND_MARGIN) * cell);
+        made.ceilings[index] = sinh((made.heights[index] + TOP_LAYER + SLOPED + LAND_MARGIN) * cell);
         double fromHere = gone * walker.cells;
         double fromThere = left * walker.cells;
         double nearest = lowerOf(fromHere, fromThere);
@@ -321,16 +333,39 @@ double farSquared(double coshAway, double cell) {
     return 2 * past * (1 - past / 6) / (cell * cell);
 }
 
-Lying lyingOf(ref const Tendril tendril, Reach reach, double[4] point, double rise, double cell) {
-    uint nearest = reach.first;
-    double least = double.infinity;
-    foreach (index; reach.first .. reach.last + 1) {
-        double away = -minkowski(tendril.points[index], point);
-        if (away < least) {
-            least = away;
-            nearest = index;
+double nearestAlong(ref const Tendril tendril, ref Reach reach, double[4] point) {
+    double least = -minkowski(tendril.points[reach.nearest], point);
+    double onward = double.infinity;
+    double back = double.infinity;
+    if (reach.nearest < reach.last) {
+        onward = -minkowski(tendril.points[reach.nearest + 1], point);
+    }
+    if (reach.nearest > reach.first) {
+        back = -minkowski(tendril.points[reach.nearest - 1], point);
+    }
+    while (onward < least) {
+        least = onward;
+        reach.nearest += 1;
+        onward = double.infinity;
+        back = double.infinity;
+        if (reach.nearest < reach.last) {
+            onward = -minkowski(tendril.points[reach.nearest + 1], point);
         }
     }
+    while (back < least) {
+        least = back;
+        reach.nearest -= 1;
+        back = double.infinity;
+        if (reach.nearest > reach.first) {
+            back = -minkowski(tendril.points[reach.nearest - 1], point);
+        }
+    }
+    return least;
+}
+
+Lying lyingOf(ref const Tendril tendril, ref Reach reach, double[4] point, double rise, double cell) {
+    double least = nearestAlong(tendril, reach, point);
+    uint nearest = reach.nearest;
     double over = overOf(tendril, nearest, rise, cell);
     double slope = tendril.slopes[nearest];
     double level = sqrt(1 - slope * slope);
@@ -368,8 +403,13 @@ Reaches reachesNear(ref const Around around, double[4] point) {
                 reach.first -= 1;
             }
             reach.last = lowerOf(reach.last + 1, SAMPLES);
+            reach.nearest = (reach.first + reach.last) / 2;
             made.items[made.count] = reach;
             made.count += 1;
+            foreach (index; reach.first .. reach.last + 1) {
+                made.floor = lowerOf(made.floor, around.tendrils[which].floors[index]);
+                made.ceiling = higherOf(made.ceiling, around.tendrils[which].ceilings[index]);
+            }
         }
     }
     return made;
@@ -411,11 +451,7 @@ struct Axes {
 Axes climbAxesOf(Turtle chunk, Turtle bottom, int up) {
     Flight flight = flightAt(bottom);
     Turtle level = flight.frame.forward(up);
-    Way second = Way.yPlus;
-    if (flight.winding == Winding.mirrored) {
-        second = Way.yMinus;
-    }
-    return Axes(matchedAxis(chunk, along(level, Way.xPlus)), matchedAxis(chunk, along(level, second)));
+    return Axes(matchedAxis(chunk, along(level, Way.xPlus)), matchedAxis(chunk, along(level, sideOf(flight.winding))));
 }
 
 Vec vineAxisOf(Turtle chunk, Turtle bottom, int up, double cell) {
@@ -462,7 +498,7 @@ void gatherAround(ref TileWalker walker, Turtle chunk, ref const Region kind, re
     }
 }
 
-Part partAt(ref const Around around, ref const Reaches reaches, double[4] point, ulong hash) {
+Part partAt(ref const Around around, ref Reaches reaches, double[4] point, ulong hash) {
     double cell = around.room.cell;
     if (around.kept.isInWell(spaceOf(point), cell)) {
         return Part.open;
@@ -478,7 +514,7 @@ Part partAt(ref const Around around, ref const Reaches reaches, double[4] point,
     }
 }
 
-Part landAt(ref const Around around, ref const Reaches reaches, double[4] point, ulong hash) {
+Part landAt(ref const Around around, ref Reaches reaches, double[4] point, ulong hash) {
     double cell = around.room.cell;
     double rise = minkowski(around.foot.ground, point);
     double rough = (roll(hash, RIM_SALT) - 0.5) * RIM_ROUGH;
@@ -487,10 +523,11 @@ Part landAt(ref const Around around, ref const Reaches reaches, double[4] point,
     double thickness = 0;
     bool trodden = false;
     bool verge = false;
-    foreach (reach; reaches.items[0 .. reaches.count]) {
+    foreach (ref reach; reaches.items[0 .. reaches.count]) {
         Lying lying = lyingOf(around.tendrils[reach.tendril], reach, point, rise, cell);
-        weights += lying.weight;
-        weighed += lying.weight * lying.under;
+        double weight = lying.weight;
+        weights += weight;
+        weighed += weight * lying.under;
         if (lying.aside < lying.half + rough) {
             thickness = higherOf(thickness, lying.thickness);
             trodden = trodden || lying.aside < TRODDEN + rough;
@@ -506,7 +543,7 @@ Part landAt(ref const Around around, ref const Reaches reaches, double[4] point,
         return Part.rock;
     } else if (under > TOP_LAYER) {
         return Part.soil;
-    } else if (acosh(higherOf(-minkowski(around.here.at, point), 1.0)) < (MARKER + TOP_LAYER / 2) * cell && trodden && around.here.meeting == Meeting.free) {
+    } else if (trodden && around.here.meeting == Meeting.free && acosh(higherOf(-minkowski(around.here.at, point), 1.0)) < (MARKER + TOP_LAYER / 2) * cell) {
         return Part.marker;
     } else if (trodden) {
         return Part.path;
@@ -528,7 +565,10 @@ void fillBlock(ref const Around around, ref Land land, int[3] first, ulong seed)
             foreach (x; first[0] .. lowerOf(first[0] + BLOCK, room.across)) {
                 Part part = Part.open;
                 if (reaches.count > 0) {
-                    part = partAt(around, reaches, pointAt(room.centers[x], room.centers[y], room.centers[z]), cellHash(seed, [x, y, z]));
+                    double[4] point = pointAt(room.centers[x], room.centers[y], room.centers[z]);
+                    if (reaches.mayHoldLand(minkowski(around.foot.ground, point))) {
+                        part = partAt(around, reaches, point, cellHash(seed, [x, y, z]));
+                    }
                 }
                 land.parts[land.indexOf([x, y, z])] = part;
             }
@@ -554,6 +594,10 @@ Material materialOf(Part part, ref const Region kind, ref const Materials materi
         case Part.vine:
             return materials.vine;
     }
+}
+
+bool isSprouting(ulong hash, ref const Region kind, Pass pass) {
+    return roll(hash, GLOW_SALT) < GLOW_ODDS || (pass == Pass.paint && kind.wayTufts.count > 0 && roll(hash, TUFT_SALT) < TUFT_ODDS);
 }
 
 void growOver(Turtle chunk, ref const Land land, int[3] cell, int[3] below, ulong hash, ref const Region kind, Pass pass) {
@@ -603,7 +647,7 @@ void layPlants(Turtle chunk, ref const Around around, ref const Land land, ulong
             foreach (x; 0 .. land.across) {
                 int[3] cell = [x, y, z];
                 Part part = land.at(cell);
-                if (part != Part.open) {
+                if ((part == Part.verge && isSprouting(cellHash(seed, cell), kind, pass)) || (isLand(part) && roll(cellHash(seed, cell), HANG_SALT) < HANG_ODDS)) {
                     Rising rising = risingAt(around.room, ground, cell);
                     if (rising.runnerUp < MOST_TIE && part == Part.verge) {
                         int[3] below = cell;
@@ -619,42 +663,40 @@ void layPlants(Turtle chunk, ref const Around around, ref const Land land, ulong
 }
 
 void layTendrils(ref TileWalker walker, Turtle chunk, ulong edge, ref const Region kind, ref const Materials materials, Pass pass) {
-    if (hasWalkways(walker, chunk, 1)) {
-        Around around;
-        gatherAround(walker, chunk, kind, around);
-        int across = around.room.across;
-        ulong seed = mixed(quarterHash(chunk), edge);
-        Land land = Land(cast(Part*) malloc(cast(size_t) across * across * across * Part.sizeof), across);
-        int z = 0;
-        while (z < across) {
-            int y = 0;
-            while (y < across) {
-                int x = 0;
-                while (x < across) {
-                    fillBlock(around, land, [x, y, z], seed);
-                    x += BLOCK;
-                }
-                y += BLOCK;
+    Around around;
+    gatherAround(walker, chunk, kind, around);
+    int across = around.room.across;
+    ulong seed = mixed(quarterHash(chunk), edge);
+    Land land = Land(cast(Part*) malloc(cast(size_t) across * across * across * Part.sizeof), across);
+    int z = 0;
+    while (z < across) {
+        int y = 0;
+        while (y < across) {
+            int x = 0;
+            while (x < across) {
+                fillBlock(around, land, [x, y, z], seed);
+                x += BLOCK;
             }
-            z += BLOCK;
+            y += BLOCK;
         }
-        Part shownAt(int x, int y, int z) {
-            Part part = land.at([x, y, z]);
-            if (isLand(part) || part == Part.vine) {
-                return part;
-            } else {
-                return Part.open;
-            }
-        }
-        void layPart(Part part, Box box) {
-            if (part == Part.marker) {
-                layLamp(chunk, pass, materials.wayLamp, box, Cover.intoAir);
-            } else if (pass == Pass.paint) {
-                chunk.fill(materialOf(part, kind, materials), box);
-            }
-        }
-        eachPartRun!(shownAt, layPart)(across, Part.open);
-        layPlants(chunk, around, land, seed, kind, pass);
-        free(land.parts);
+        z += BLOCK;
     }
+    Part shownAt(int x, int y, int z) {
+        Part part = land.at([x, y, z]);
+        if (isLand(part) || part == Part.vine) {
+            return part;
+        } else {
+            return Part.open;
+        }
+    }
+    void layPart(Part part, Box box) {
+        if (part == Part.marker) {
+            layLamp(chunk, pass, materials.wayLamp, box, Cover.intoAir);
+        } else if (pass == Pass.paint) {
+            chunk.fill(materialOf(part, kind, materials), box);
+        }
+    }
+    eachPartRun!(shownAt, layPart)(across, Part.open);
+    layPlants(chunk, around, land, seed, kind, pass);
+    free(land.parts);
 }

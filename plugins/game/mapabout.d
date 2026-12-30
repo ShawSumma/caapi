@@ -10,7 +10,7 @@ import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.hud : CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, ROUTE_COLOR, WHITE, markTitle;
 import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, ENTER_KEY, MARK_HERE_KEY, keyCap;
-import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, placeCode, renameMark, showWayBack, showWayTo, toggleLead, unmark, visitMark;
+import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, hideWay, markHere, placeCode, renameMark, showWayTo, toggleLead, unmark, visitMark;
 import plugins.game.marks : MARK_REACH, MOST_MARKS, isStartMark, markWithin;
 import plugins.game.names : spanText;
 import plugins.game.naming : NameOwner;
@@ -27,7 +27,6 @@ enum string REMOVE = "Delete this mark";
 enum string GO_TO_MARK = "Go there";
 enum string MARK_HERE = "Mark where you stand";
 enum string SHOW_WAY = "Show the way";
-enum string WAY_SHOWN = "Showing the way";
 enum string OUTSIDE = "Outside any named place";
 
 const(char)[] timesText(uint count, char[] buffer) {
@@ -66,7 +65,11 @@ const(char)[] wayLine(ref const Game game, const(AreaId)[] way, Joined joined, c
     } else {
         const(char)[] from = game.tables.areaKinds.slice().areaTitle(here.value);
         const(char)[] to = game.tables.areaKinds.slice().areaTitle(target.value);
-        return printed(buffer, "You have not walked between %.*s and %.*s yet, so the map has no way to show.", cast(int) from.length, from.ptr, cast(int) to.length, to.ptr);
+        string instead = "";
+        if (game.areas.target.exists) {
+            instead = " Follow the compass instead.";
+        }
+        return printed(buffer, "You have not walked between %.*s and %.*s yet, so the map has no way to show.%.*s", cast(int) from.length, from.ptr, cast(int) to.length, to.ptr, cast(int) instead.length, instead.ptr);
     }
 }
 
@@ -215,14 +218,14 @@ void wayRows(ref Hud hud, ref const Game game, ref Panel panel, Place place, con
     char[WAY_CAPACITY] buffer;
     char[WAY_CAPACITY] named;
     if (place.kind == PlaceKind.area && game.areas.target == Maybe!Place.of(place)) {
-        buttonRow(hud, panel, WAY_SHOWN, Maybe!UiAction.init);
+        buttonRow(hud, panel, HIDE_WAY, Maybe!UiAction.of(actOn(&hideWay, 0)));
     } else if (place.kind == PlaceKind.area && game.areas.current.leaf() != Maybe!AreaId.of(AreaId(place.index))) {
         buttonRow(hud, panel, SHOW_WAY, Maybe!UiAction.of(actOn(&showWayTo, placeCode(place))));
     }
     Maybe!AreaId start = journeyStart(game);
-    if (game.areas.target.exists && start.exists) {
+    if (game.areas.target.exists && start.exists && game.areas.target.value != areaPlace(start.value) && place != areaPlace(start.value)) {
         const(char)[] title = game.tables.areaKinds.slice().areaTitle(start.value);
-        buttonRow(hud, panel, printed(named[], "Show the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayBack, 0)));
+        buttonRow(hud, panel, printed(named[], "Show the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayTo, placeCode(areaPlace(start.value)))));
     }
     uint wayColor = DIM;
     if (joined == Joined.joined) {

@@ -1,10 +1,10 @@
 module plugins.ship.moons;
 
 import core.stdc.math : atan2, ceil, floor, round, sin, sqrt;
-import contract.api : Api;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Box, Rhythm, Site, SitePart, Span;
+import common.material : Material;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Box, Rhythm, Site, SitePart, Span;
 import plugins.ship.arches : arches, isArchGrove;
 import plugins.ship.auroras : MONU_SKIES, OCHRE_SKIES, auroras;
 import plugins.ship.clouds : clouds;
@@ -156,6 +156,8 @@ enum int COLUMN_TALL = 6;
 enum double ROOF_STEP = 1.5;
 enum int ROOF_TIERS = 5;
 enum int TEMPLE_TALL = 2 + COLUMN_TALL + 1 + ROOF_TIERS;
+enum int TEMPLE_ALTAR_OUT = 3;
+enum int TEMPLE_ALTAR_ASIDE = 1;
 
 int altitudeOf(ulong hash, ulong salt, int base) {
     return base + ALTITUDE_STEP * cast(int)(mixed(hash, salt + 1) % ALTITUDES);
@@ -257,7 +259,13 @@ void aloft(Turtle corner, ref const Materials materials) {
     if (isTowerAt(vertex)) {
         iceRing(upright(corner), vertex, materials);
     } else if (roll(vertex, TEMPLE_SALT) < TEMPLE_ODDS) {
-        cloudTemple(upright(corner), vertex, materials);
+        Turtle quarter = upright(corner);
+        cloudTemple(quarter, vertex, materials);
+        if (corner.probeOwns(SitePart.vertex)) {
+            int level = altitudeOf(vertex, TEMPLE_SALT, TEMPLE_BASE) + CLOUD_THICK + 2;
+            quarter.paint(materials.moonAltar, boxOf(at(TEMPLE_ALTAR_OUT), at(TEMPLE_ALTAR_ASIDE), at(level)));
+            quarter.paint(materials.moonOffering, boxOf(at(TEMPLE_ALTAR_ASIDE), at(TEMPLE_ALTAR_OUT), at(level)));
+        }
     }
 }
 
@@ -299,6 +307,8 @@ enum int LEAST_VENT = 2;
 enum uint VENT_CHOICES = 6;
 enum int CALDERA_FROM = 6;
 enum double CALDERA_THROAT = 3.5;
+enum int CALDERA_SUNK = 3;
+enum int CALDERA_ALTAR_OUT = 2;
 enum double VENT_SLOPE = 1.5;
 enum double VENT_THROAT = 1.5;
 enum ulong BLOOM_SALT = 0x424C_4F4D;
@@ -330,6 +340,11 @@ void vent(Turtle corner, int low, ref const Materials materials) {
                 }
             }
         }
+    }
+    if (tall >= CALDERA_FROM && !live && corner.probeOwns(SitePart.vertex)) {
+        int level = base + tall - CALDERA_SUNK;
+        quarter.paint(materials.moonAltar, boxOf(at(CALDERA_ALTAR_OUT), at(0), at(level)));
+        quarter.paint(materials.moonOffering, boxOf(at(0), at(CALDERA_ALTAR_OUT), at(level)));
     }
 }
 

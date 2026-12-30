@@ -2,20 +2,18 @@ module plugins.game.weighing;
 
 import base.maybe : Maybe;
 import base.stdio : printed;
-import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : Material, MaterialSet, has, including;
 import common.position : Position;
 import common.worldgen.gravity : gravityAt, isGravityKnown;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
 import geometry.lorentz : Motion;
 import plugins.game.around : BlockSpot;
+import plugins.game.facts : Fact, Facts;
 import plugins.game.game : Game;
 
-void buildWeighing(ref ContentGraph graph, ref MaterialSet weighing) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "weighs") != 0) {
-            weighing = weighing.including(graph.materialOfNode(node));
+void buildWeighing(ref const Facts facts, ref MaterialSet weighing) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.weighs)) {
+            weighing = weighing.including(Material(cast(ubyte) index));
         }
     }
 }

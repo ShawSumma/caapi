@@ -1,21 +1,33 @@
 module plugins.worlds.sights;
 
 import core.stdc.math : floor;
-import contract.api : Api, Declare, dataOf;
-import contract.binding : List, Text;
-import contract.material : Material;
-import contract.sights : Leg, MOST_SIGHT_LEGS, Sight, SightKind, SightRule, Sighting;
-import contract.site : Site, SitePart, Spot;
-import contract.tags : KindTag, kindNamed;
-import plugins.canopy.canopy : CANOPY_TAG, arrivalOver;
+import common.material : Material;
+import common.worldgen.api : Api, Declare, dataOf;
+import common.worldgen.sighting : Leg, MOST_SIGHT_LEGS, Sight, SightKind, SightRule, Sighting;
+import common.worldgen.site : Site, SitePart, Spot;
+import common.worldgen.tags : KindTag;
+import plugins.arbor.arbor : ARBOR;
+import plugins.canopy.canopy : CANOPY, arrivalOver;
 import caves = plugins.caves.graph;
-import plugins.ship.lattice : CabinKind, FIRST_CABIN_EDGE, HUB_FLOOR, KEEL_EDGE, LINK_EDGES, Pivot, headed, homePivot, onwardFrom, reachedPivot;
+import plugins.caves.tables : CAVE_LAYER;
+import plugins.grounds.tags : CITY, TREE, WILD;
+import plugins.lattice.tags : MAZE;
+import plugins.library.tags : COPY_ROOM, ENDLESS_LIBRARY, LIBRARY, STACKS;
+import plugins.ship.lattice : FIRST_CABIN_EDGE, KEEL_EDGE, LINK_EDGES, Pivot, headed, homePivot, onwardFrom, reachedPivot;
+import plugins.ship.plan : CabinKind, HUB_FLOOR;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
+import plugins.ship.tags : MONU, MONU_MODULE, OCHRE, OCHRE_MODULE, SHIP, SHIP_CABLE, SHIP_HINGE, SHIP_MODULE, TOXIC, TOXIC_MODULE;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
+import plugins.skies.garden : GARDEN;
+import plugins.skies.terraces : TERRACES;
+import plugins.skies.trellis : TRELLIS;
 import plugins.turtle.turtle : CORNER_WAYS, Found, Turtle, aroundCorner, higherOf, middle, reversed, upright;
+import plugins.vaults.tags : VAULTS;
 import plugins.worlds.finds : Find, Housed, housedUnder, standIn, towardIn;
 import plugins.worlds.homesteads : Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
+import plugins.worlds.layers : VOID_LAYERS;
 import plugins.worlds.ruins : isRuinVertex, overRock;
+import plugins.worlds.tags : BOTTOM_ROCK, BUNKER, BURIED_LAB, GEODE, PALACE, RUIN, TEMPLE, TOWER_RING, WATCHTOWER;
 import plugins.worlds.templedesign : altarSpotOf, standOf;
 import plugins.worlds.temples : Placed, columnSpotOf, placedUnder;
 import plugins.worlds.trails : isMouthAt;
@@ -35,7 +47,6 @@ enum float CABLE_ACROSS = 2.5f;
 enum float CABLE_ALONG = 2.5f;
 enum double VOID_SPAN = 2;
 enum float BESIDE_LINE = 8.5f;
-enum size_t MOST_GROUND_SIGHTS = 24;
 enum float BESIDE_GROUND = 10;
 enum float OVER_GROUND = 3;
 enum float BESIDE_RUIN = 9.5f;
@@ -44,43 +55,47 @@ immutable Spot GROUND_STAND = Spot(BESIDE_GROUND, BESIDE_GROUND, OVER_GROUND);
 immutable Spot GROUND_MIDDLE = Spot(0, 0, OVER_GROUND);
 
 struct GroundSight {
-    Text title;
-    Text tag;
-    Text over;
-    Material below;
+    string title;
+    KindTag leads;
+    KindTag ground;
+    KindTag over;
 }
 
-struct GroundSights {
-    List!(GroundSight, MOST_GROUND_SIGHTS) sights;
-}
+immutable GroundSight[11] GROUND_SIGHTS = [
+    GroundSight("Wilderness", WILD, WILD),
+    GroundSight("City", CITY, CITY),
+    GroundSight("Library", LIBRARY, LIBRARY),
+    GroundSight("Library stacks", STACKS, STACKS, LIBRARY),
+    GroundSight("Vaults", VAULTS, VAULTS),
+    GroundSight("Terraces", TERRACES, TERRACES),
+    GroundSight("Sculpture garden", GARDEN, GARDEN),
+    GroundSight("Trellis", TRELLIS, TRELLIS),
+    GroundSight("Great tree", TREE, TREE),
+    GroundSight("Tree stairs", ARBOR, ARBOR),
+    GroundSight("Hanging maze", MAZE, MAZE),
+];
 
-KindTag tagOrNone(const(char)[] name) {
-    if (name.length == 0) {
-        return KindTag.init;
-    } else {
-        return kindNamed(name);
-    }
-}
-
-void seek(T)(const(Declare)* declare, const(char)[] title, SightRule rule, ref const T data) {
-    Sight sight = {title: title, kind: SightKind.sought, rule: rule, data: &data, size: T.sizeof};
+void seek(T)(const(Declare)* declare, string title, KindTag leads, SightRule rule, ref const T data) {
+    Sight sight = {title: title, leads: leads, kind: SightKind.sought, rule: rule, data: &data, size: T.sizeof};
     declare.sight(declare, &sight);
 }
 
-void seek(const(Declare)* declare, const(char)[] title, SightRule rule) {
-    Sight sight = {title: title, kind: SightKind.sought, rule: rule};
+void seek(const(Declare)* declare, string title, KindTag leads, SightRule rule) {
+    Sight sight = {title: title, leads: leads, kind: SightKind.sought, rule: rule};
     declare.sight(declare, &sight);
 }
 
-void declareGrounds(const(Declare)* declare, ref const GroundSights grounds) {
-    foreach (ref ground; grounds.sights.slice()) {
-        Sight sight = {title: ground.title.text, kind: SightKind.ground, at: Sighting(Site.init, GROUND_STAND, GROUND_MIDDLE), ground: tagOrNone(ground.tag.text), over: tagOrNone(ground.over.text), below: ground.below};
+void declareGrounds(const(Declare)* declare, Material collatingDesk) {
+    foreach (ref ground; GROUND_SIGHTS) {
+        Sight sight = {title: ground.title, leads: ground.leads, kind: SightKind.ground, at: Sighting(Site.init, GROUND_STAND, GROUND_MIDDLE), ground: ground.ground, over: ground.over};
         declare.sight(declare, &sight);
     }
+    Sight copyRoom = {title: "Copy room", leads: COPY_ROOM, kind: SightKind.ground, at: Sighting(Site.init, GROUND_STAND, GROUND_MIDDLE), ground: STACKS, over: LIBRARY, below: collatingDesk};
+    declare.sight(declare, &copyRoom);
 }
 
-void declareGround(const(Declare)* declare, const(char)[] title, KindTag ground, Spot stand, Spot toward) {
-    Sight sight = {title: title, kind: SightKind.ground, at: Sighting(Site.init, stand, toward), ground: ground};
+void declareGround(const(Declare)* declare, string title, KindTag leads, KindTag ground, Spot stand, Spot toward) {
+    Sight sight = {title: title, leads: leads, kind: SightKind.ground, at: Sighting(Site.init, stand, toward), ground: ground};
     declare.sight(declare, &sight);
 }
 
@@ -123,17 +138,8 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     if (!api.probeSown(api, site, &ground)) {
         return false;
     } else {
-        CabinKind wanted = dataOf!CabinKind(data);
-        Hinge home = homeHinge(Turtle(api, ground));
-        Turtle arm = home.armTo(wanted);
         Legs legs;
-        if (wanted == home.pivot.kinds[0]) {
-            Turtle across = home.armTo(home.pivot.kinds[1]);
-            Hinge beyond = hingePast(across, home.pivot.kinds[1]);
-            arm = beyond.armTo(wanted);
-            legs.add(Leg(armAt(across, KEEL_EDGE).site, 0));
-            legs.add(Leg(armAt(arm, KEEL_EDGE).site, 0));
-        }
+        Turtle arm = hangingArm(Turtle(api, ground), dataOf!CabinKind(data), legs);
         Turtle down = armAt(arm, KEEL_EDGE).pitchDown();
         legs.add(Leg(down.site, LANDINGS));
         *seen = doorSighting(reversed(down.forward(LANDINGS)));
@@ -188,12 +194,43 @@ Turtle homeArm(Turtle ground) {
     return home.armTo(home.pivot.kinds[0]);
 }
 
-bool probeShipCabin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+Turtle hangingArm(Turtle ground, CabinKind wanted, ref Legs legs) {
+    Hinge home = homeHinge(ground);
+    if (wanted != home.pivot.kinds[0]) {
+        return home.armTo(wanted);
+    } else {
+        Turtle across = home.armTo(home.pivot.kinds[1]);
+        Turtle arm = hingePast(across, home.pivot.kinds[1]).armTo(wanted);
+        legs.add(Leg(armAt(across, KEEL_EDGE).site, 0));
+        legs.add(Leg(armAt(arm, KEEL_EDGE).site, 0));
+        return arm;
+    }
+}
+
+Sighting moduleSighting(Turtle arm) {
+    return Sighting(armAt(arm, CABIN_SEEN_EDGE).site, Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_ALONG), Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_SEEN));
+}
+
+bool probeHomeModule(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Site ground;
     if (!api.probeSown(api, site, &ground)) {
         return false;
     } else {
-        *seen = Sighting(armAt(homeArm(Turtle(api, ground)), CABIN_SEEN_EDGE).site, Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_ALONG), Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_SEEN));
+        *seen = moduleSighting(homeArm(Turtle(api, ground)));
+        return true;
+    }
+}
+
+bool probeModule(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        Legs legs;
+        Turtle arm = hangingArm(Turtle(api, ground), dataOf!CabinKind(data), legs);
+        *seen = moduleSighting(arm);
+        seen.legs = legs.items;
+        seen.legCount = legs.count;
         return true;
     }
 }
@@ -211,15 +248,24 @@ bool probeShipCable(const(Api)* api, Site site, Sighting* seen, const(void)* dat
 }
 
 void declareShips(const(Declare)* declare) {
-    immutable string[3] moons = [CabinKind.light: "Ochre", CabinKind.middle: "Toxic moon", CabinKind.heavy: "Monu"];
-    seek(declare, "Ship", &probeShipDoor);
-    seek(declare, "Ship hinge", &probeShipPivot);
-    seek(declare, "Ship cabin", &probeShipCabin);
-    seek(declare, "Ship cable", &probeShipCable);
-    foreach (index, title; moons) {
-        CabinKind kind = cast(CabinKind) index;
-        seek(declare, title, &probeMoon, kind);
-    }
+    seek(declare, "Ship", SHIP, &probeShipDoor);
+    seek(declare, "Ship hinge", SHIP_HINGE, &probeShipPivot);
+    seek(declare, "Module over the ground", SHIP_MODULE, &probeHomeModule);
+    seekModule(declare, "Module over Ochre", OCHRE_MODULE, CabinKind.light);
+    seekModule(declare, "Module over the toxic moon", TOXIC_MODULE, CabinKind.middle);
+    seekModule(declare, "Module over Monu", MONU_MODULE, CabinKind.heavy);
+    seek(declare, "Ship cable", SHIP_CABLE, &probeShipCable);
+    seekMoon(declare, "Ochre", OCHRE, CabinKind.light);
+    seekMoon(declare, "Toxic moon", TOXIC, CabinKind.middle);
+    seekMoon(declare, "Monu", MONU, CabinKind.heavy);
+}
+
+void seekModule(const(Declare)* declare, string title, KindTag leads, CabinKind kind) {
+    seek(declare, title, leads, &probeModule, kind);
+}
+
+void seekMoon(const(Declare)* declare, string title, KindTag moon, CabinKind over) {
+    seek(declare, title, moon, &probeMoon, over);
 }
 
 bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
@@ -279,10 +325,10 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
 
 bool probeCanopy(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Turtle vertex = Turtle(api, site);
-    if (vertex.probeRising() != CANOPY_TAG) {
+    if (vertex.probeRising() != CANOPY) {
         return false;
     } else {
-        *seen = arrivalOver(vertex, dataOf!(const(Worlds)*)(data).canopy);
+        *seen = arrivalOver(vertex, *dataOf!(const(Worlds)*)(data).built.canopy);
         return true;
     }
 }
@@ -364,32 +410,31 @@ bool probeBottomRock(const(Api)* api, Site site, Sighting* seen, const(void)* da
 
 void declareSought(const(Declare)* declare, ref const Land land) {
     const(Worlds)* worlds = land.worlds;
-    seek(declare, "Palace", &probePalace, land);
-    seek(declare, "Ring of towers", &probeCrown, land);
-    seek(declare, "Watchtower", &probeWatchtower, land);
-    seek(declare, "Caves", &probeSinkhole, land);
-    seek(declare, "Canopy", &probeCanopy, worlds);
-    immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
-    immutable string[3] titles = ["Buried bunker", "Buried lab", "Geode"];
-    foreach (index, kind; kinds) {
-        Sought sought = Sought(kind, land);
-        seek(declare, titles[index], &probeFind, sought);
-    }
+    seek(declare, "Palace", PALACE, &probePalace, land);
+    seek(declare, "Ring of towers", TOWER_RING, &probeCrown, land);
+    seek(declare, "Watchtower", WATCHTOWER, &probeWatchtower, land);
+    seek(declare, "Caves", CAVE_LAYER, &probeSinkhole, land);
+    seek(declare, "Canopy", CANOPY, &probeCanopy, worlds);
+    seekFind(declare, "Buried bunker", BUNKER, Sought(Find.bunker, land));
+    seekFind(declare, "Buried lab", BURIED_LAB, Sought(Find.lab, land));
+    seekFind(declare, "Geode", GEODE, Sought(Find.geode, land));
     double from = 0;
-    foreach (ref layer; worlds.voids.layers.slice()) {
+    foreach (ref layer; VOID_LAYERS) {
         double until = from + VOID_SPAN;
         if (layer.until < until) {
             until = layer.until;
         }
         Depth depth = Depth((from + until) / 2);
-        if (layer.title.text.length > 0) {
-            seek(declare, layer.title.text, &probeUnderCrust, depth);
-        }
+        seek(declare, layer.title, layer.tag, &probeUnderCrust, depth);
         from = layer.until;
     }
-    seek(declare, "Ruin", &probeRuin, worlds);
-    seek(declare, "Temple", &probeTemple, worlds);
-    seek(declare, "Bottom rock", &probeBottomRock);
+    seek(declare, "Ruin", RUIN, &probeRuin, worlds);
+    seek(declare, "Temple", TEMPLE, &probeTemple, worlds);
+    seek(declare, "Bottom rock", BOTTOM_ROCK, &probeBottomRock);
     float under = -cast(float)((worlds.tuning.libraryCrust + VOID_SPAN) * declare.api.edgeCells(&declare.api));
-    declareGround(declare, "Endless library", KindTag.of(worlds.library.ground.tag), Spot(BESIDE_LINE, BESIDE_LINE, under), Spot(0.5f, 0.5f, under));
+    declareGround(declare, "Endless library", ENDLESS_LIBRARY, LIBRARY, Spot(BESIDE_LINE, BESIDE_LINE, under), Spot(0.5f, 0.5f, under));
+}
+
+void seekFind(const(Declare)* declare, string title, KindTag leads, Sought sought) {
+    seek(declare, title, leads, &probeFind, sought);
 }

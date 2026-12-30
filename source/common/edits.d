@@ -4,9 +4,9 @@ import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe;
 import base.units : Time;
+import common.material : Material;
 import common.node : Chunk, ChunkId;
 import common.worldgen.lineage : Heft, Lineage;
-import contract.material : Material;
 
 struct CellEdit {
     uint cell;

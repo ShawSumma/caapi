@@ -1,11 +1,11 @@
 module plugins.ship.tether;
 
-import contract.material : Material;
-import contract.site : Down, Rhythm, SitePart, Span, Weight;
-import contract.tags : RoomTag;
-import plugins.ship.lattice : HUB_FLOOR;
+import common.material : Material;
+import common.worldgen.site : Down, Rhythm, SitePart, Span, Weight;
 import plugins.ship.materials : Materials;
-import plugins.ship.trunk : DOOR_HEIGHT, LAMP_PHASE, SHELL, StairStop, TETHER_AREA, TURN_RISE, eachStairStop, paintWithin, treadOfHeight;
+import plugins.ship.plan : HUB_FLOOR;
+import plugins.ship.tags : CABLE_AREA;
+import plugins.ship.trunk : DOOR_HEIGHT, LAMP_PHASE, SHELL, StairStop, TURN_RISE, eachStairStop, paintWithin, treadOfHeight;
 import plugins.turtle.turtle : NEWEL, PORT, Tread, Turtle, at, boxOf, centered;
 
 enum int SHAFT_CENTER = SHELL;
@@ -59,7 +59,7 @@ void tetherShaft(Turtle up, Span heights, ref const Materials materials) {
 }
 
 void tetherZone(Turtle up, Span heights, Weight weight) {
-    up.room(boxOf(across(), within(across()), heights), RoomTag.of(TETHER_AREA));
+    up.room(boxOf(across(), within(across()), heights), CABLE_AREA);
     up.spinZone(boxOf(across(), within(across()), heights), Down.zLow, weight);
     up.spinZone(boxOf(Span(CAR_ACROSS - CAR_ROOM, -SHELL - 1), within(Span(CAR_ALONG - CAR_ROOM, CAR_ALONG + CAR_ROOM)), heights), Down.zLow, weight);
 }
@@ -86,9 +86,13 @@ void tetherCar(Turtle up, Span heights, int highest, ref const Materials materia
     paintWithin(up, heights, materials.carRail, rail, along, Span(low, high));
     paintWithin(up, heights, materials.car, rail, along, at(low));
     foreach (stop; [low, high]) {
-        paintWithin(up, heights, materials.deck, sill, along, at(stop));
+        paintWithin(up, heights, materials.hull, sill, along, at(stop));
         paintWithin(up, heights, Material.none, at(-SHELL), along, Span(stop + 1, stop + DOOR_HEIGHT));
     }
+}
+
+void tetherBase(Turtle up, ref const Materials materials) {
+    up.paint(materials.hull, boxOf(across(), within(across()), at(HUB_FLOOR - 1)));
 }
 
 void tetherDoor(Turtle up) {
@@ -116,7 +120,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight, ref const 
     Span inside = Span(SHELL, ANNEX_WALL - 1);
     Span deep = within(centered(PORT));
     Span tall = Span(floor + 1, floor + ANNEX_HEIGHT - 1);
-    up.paint(materials.hull, boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)));
+    up.paint(materials.hull, boxOf(beside, within(across()), Span(floor - 1, floor + ANNEX_HEIGHT)));
     up.paint(Material.none, boxOf(inside, deep, tall));
     up.paint(materials.deck, boxOf(inside, deep, at(floor)));
     up.paint(Material.none, boxOf(at(SHELL - 1), within(landing.y), Span(floor + 1, floor + DOOR_HEIGHT)));
@@ -143,7 +147,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight, ref const 
     double slope = (weight.atHigh - weight.atLow) / up.edgeCells();
     Weight here = Weight(weight.atLow + slope * ANNEX_FLOOR, weight.atLow + slope * (ANNEX_FLOOR + ANNEX_HEIGHT + 1));
     up.spinZone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, here);
-    up.room(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), RoomTag.of(TETHER_AREA));
+    up.room(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), CABLE_AREA);
 }
 
 void farmRacks(Turtle up, int floor, ref const Materials materials) {

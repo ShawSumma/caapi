@@ -5,22 +5,19 @@ import base.array : Array;
 import base.numbers : lowerOf;
 import base.units : Time;
 import common.character.controller : Footing, MovementMode;
-import common.content.graph : ContentGraph;
 import common.worldgen.gravity : Hold;
 import common.worldgen.horospheres : ROOT, ensureHorospheresAt;
+import common.worldgen.sighting : Sight, SightKind;
+import common.worldgen.tags : KindTag;
 import geometry.lorentz : Point;
 import client.sights : sightAt, sightCount;
-import contract.sights : Sight, SightKind;
-import contract.tags : KindTag;
-import plugins.crafting.crafting : Insight, InsightRule, Product, Reward, Trigger, UPGRADE_KIND, nodeRef;
+import plugins.crafting.crafting : Insight, InsightRule, Product, Reward, Trigger;
 import plugins.crafting.inventory : Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : grant;
 import plugins.game.game : Game, System;
 import plugins.game.notes : Note, NoteKind;
-import plugins.game.save : Reader, Remap, Section, Writer;
-
-enum string PLACES_SECTION = "game:places";
+import plugins.game.save : Reader, Section, Writer;
 
 KindTag nearestGroundTag(ref Game game) {
     uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
@@ -62,7 +59,7 @@ uint placeCount(ref const Game game) {
 
 bool isReached(ref const Game game, KindTag ground) {
     size_t index = 0;
-    while (index < game.reached.length && KindTag.of(game.reached.ptr[index]) != ground) {
+    while (index < game.reached.length && game.reached.ptr[index] != ground) {
         index += 1;
     }
     return index < game.reached.length;
@@ -76,7 +73,7 @@ void reachPlace(ref Game game, KindTag under) {
     foreach (index; 0 .. sightCount(game.world.graph)) {
         const(Sight)* sight = &sightAt(game.world.graph, index);
         if (sight.kind == SightKind.ground && sight.ground == under && under.exists && !isReached(game, under)) {
-            game.reached.append(under.value);
+            game.reached.append(under);
             Note told = {kind: NoteKind.reached, label: sight.title};
             game.post(told);
         }
@@ -87,7 +84,7 @@ void noticeStanding(ref Game game, Time) {
     if (isStandingOut(game) && (isLandfallLeft(game) || isPlaceLeft(game))) {
         KindTag under = nearestGroundTag(game);
         foreach (index, ref rule; game.crafting.insights.slice()) {
-            if (rule.trigger == Trigger.landed && under == KindTag.of(rule.ground)) {
+            if (rule.trigger == Trigger.landed && under == rule.ground) {
                 game.learn(Insight(cast(ubyte) index));
             }
         }
@@ -103,13 +100,13 @@ void writePlaces(ref const Game game, ref Writer writer) {
     writer.putAll(game.reached.slice());
 }
 
-void readPlaces(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readPlaces(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
     uint taken = 0;
     while (whole && taken < count) {
-        uint tag;
+        KindTag tag;
         whole = reader.take(tag);
         if (whole) {
             game.reached.append(tag);
@@ -119,19 +116,11 @@ void readPlaces(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 }
 
 immutable System LANDING_SYSTEM = {step: &noticeStanding};
-immutable Section PLACES = Section(PLACES_SECTION, &writePlaces, &readPlaces);
+immutable Section PLACES = Section(&writePlaces, &readPlaces);
 
 struct Earning {
     uint done;
     uint needed;
-}
-
-void buildEarnings(ref ContentGraph graph, ref Array!uint enoughFor) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, UPGRADE_KIND)) {
-            enoughFor.append(cast(uint) graph.number(nodeRef(node), "enough"));
-        }
-    }
 }
 
 uint enoughOf(ref const Game game, Reward reward) {
@@ -139,7 +128,7 @@ uint enoughOf(ref const Game game, Reward reward) {
         case Product.item:
             return 0;
         case Product.upgrade:
-            return game.tables.enoughFor.ptr[reward.upgrade.id];
+            return game.crafting.upgrades.ptr[reward.upgrade.id].enough;
     }
 }
 

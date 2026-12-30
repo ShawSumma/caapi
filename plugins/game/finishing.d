@@ -1,21 +1,18 @@
 module plugins.game.finishing;
 
 import base.array : Array;
-import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
-import common.content.graph : ContentGraph, targetOf;
 import common.finish : Finish, UNDYED, USUAL_MAKE;
-import common.material : Materials, has, isFinishable;
-import contract.material : Material;
+import common.material : Material, Materials, has, isFinishable;
 import plugins.crafting.inventory : Inventory, Stack;
-import plugins.crafting.items : Item, ItemKind, WARE_KIND, itemOf, itemOfNode;
+import plugins.crafting.items : Item, ItemKind, itemOf, wareItem;
 import plugins.game.around : BlockSpot, coordsOfBlock;
+import plugins.game.facts : Facts;
 import plugins.game.game : Game;
 import plugins.game.names : NAME_CAPACITY;
-import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.save : Reader, Section, Writer;
 import plugins.game.turning : restingForm;
 
-enum string FINISHES_SECTION = "game:finishes";
 enum uint MOST_FINISHES = 1 << 20;
 
 struct Dyestuff {
@@ -23,13 +20,10 @@ struct Dyestuff {
     ubyte dye;
 }
 
-void buildDyestuffs(ref ContentGraph graph, ref Array!Dyestuff made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, WARE_KIND)) {
-            MaybeIndex!uint dye = targetOf(graph, node, "dyes");
-            if (dye.exists) {
-                made.append(Dyestuff(itemOfNode(graph, node).value, cast(ubyte)(graph.ordinalOf(dye.value) + 1)));
-            }
+void buildDyestuffs(ref const Facts facts, ref Array!Dyestuff made) {
+    foreach (index, ref ware; facts.wares.slice()) {
+        if (ware.dye != UNDYED) {
+            made.append(Dyestuff(wareItem(cast(uint) index), ware.dye));
         }
     }
 }
@@ -122,7 +116,7 @@ void writeFinishes(ref const Game game, ref Writer writer) {
     }
 }
 
-void readFinishes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+void readFinishes(ref Game game, const(ubyte)[] bytes) {
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count) && count <= MOST_FINISHES;
@@ -138,4 +132,4 @@ void readFinishes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
-immutable Section FINISHES = Section(FINISHES_SECTION, &writeFinishes, &readFinishes);
+immutable Section FINISHES = Section(&writeFinishes, &readFinishes);

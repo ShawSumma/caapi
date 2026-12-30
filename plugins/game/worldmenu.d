@@ -2,13 +2,13 @@ module plugins.game.worldmenu;
 
 import core.stdc.string : memcpy;
 import base.array : Array;
+import base.flags : Flags;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.units : Time;
 import client.structures : StructureProblem;
 import common.node : BlockShape;
-import contract.flags : Flags;
-import contract.registry : Choices;
+import common.worldgen.world : Choices;
 import plugins.game.bindings : Rules;
 
 enum MenuStage : ubyte {

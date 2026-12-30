@@ -6,27 +6,24 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import client.calls : ClearingCall, FootCall, PortCall, RoomCall, SowCall, TileCall;
 import client.hosting : cellLengthOf, isComplete;
-import client.plugins : FoundWorld;
 import client.sowing : hasRolledVertex;
 import client.structures : KeptSight, StructureHost, copied, mainApi;
 import common.graph : Graph, NodeId;
-import common.look : Look, lookNamed;
+import common.look : Look;
 import common.worldgen.blueprint : Under;
 import common.worldgen.gravity : COLUMN_GRAVITY_REACH;
 import common.worldgen.horospheres : COLUMN_REACH_EDGES, Fill, GROUND_CLEARANCE, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
 import common.worldgen.measure : ensureColumnSite;
-import common.worldgen.palette : dressNamed;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
 import common.worldgen.structure : SiteFrame, calmAt, edgeCells, edgeLength,frameOf, moveToLevel, siteOf, spreadCalm;
-import contract.api : Declare;
-import contract.grounds : Below, ClearingRule, GroundKind, Heights, HorosphereForm, PortRule, RoomEdge, Shell, ShellRegion, Sowing, Thickness, Tile;
-import contract.registry : Choices, Entered;
-import contract.sights : Sight, SightKind;
-import contract.site : Site;
-import contract.tags : KindTag;
+import common.worldgen.api : Declare;
+import common.worldgen.grounds : Below, ClearingRule, GroundKind, Heights, HorosphereForm, PortRule, RoomEdge, Shell, ShellRegion, Sowing, Thickness, Tile;
+import common.worldgen.sighting : Sight, SightKind;
+import common.worldgen.site : Site;
+import common.worldgen.tags : KindTag;
+import common.worldgen.world : Choices, Entered, World;
 
 enum string UNKNOWN_KIND = "names a kind of ground the world has not given";
-enum string UNKNOWN_LOOK = "names a look that no plugin defines";
 enum string BOTTOM_UNDER_CRUST = "a ground's bottom lies below the whole of its crust: give the ground a crust first, thinner than the bottom is deep";
 enum string LAMP_TILE_IS_FUNCTION = "a lamp tile is a function";
 
@@ -80,16 +77,9 @@ void declareFlatten(const(Declare)* declare, Site site) {
     graph.climateEra += 1;
 }
 
-bool declareBuild(const(Declare)* declare, const(char)[] world, Site site) {
-    FoundWorld found = hostOf(declare).worlds.find(world);
-    if (found.world is null) {
-        hostOf(declare).refuse("builds a world no plugin has");
-        return false;
-    } else {
-        Entered entered = Entered(found.state, Choices.init);
-        found.world(declare, site, &entered);
-        return true;
-    }
+void declareBuild(const(Declare)* declare, const(World)* world, Site site) {
+    Entered entered = Entered(world.state, Choices.init);
+    world.enter(declare, site, &entered);
 }
 
 void declareTile(const(Declare)* declare, Tile tile, const(void)* data, size_t size) {
@@ -180,13 +170,13 @@ void declareHorosphere(const(Declare)* declare, const(GroundKind)* kind) {
 
 void declareRisingKinds(const(Declare)* declare, double odds) {
     StructureHost* host = &hostOf(declare);
-    foreach (index, ref kind; host.worlds.kinds.all()) {
-        const(void)* data = &host.worlds.states[host.worlds.kinds.owners[index]];
-        size_t size = (void*).sizeof;
+    foreach (ref kind; host.worlds.kinds.slice()) {
+        const(void)* data = &kind.state;
+        size_t size = kind.state.sizeof;
         GroundKind made = {tag: kind.tag, form: kind.form, odds: odds * kind.share, tile: kind.tile, data: data, size: size, under: kind.under};
         declareHorosphere(declare, &made);
         if (host.refusal is null) {
-            if (kind.look.length > 0) {
+            if (kind.look.isGiven) {
                 declareLook(declare, kind.tag, kind.look);
             }
             if (kind.ports !is null) {
@@ -286,37 +276,22 @@ void declareLampKind(const(Declare)* declare, KindTag tag, Tile tile, const(void
     }
 }
 
-Maybe!Look lookOrRefuse(const(Declare)* declare, const(char)[] name) {
-    Maybe!Look chosen = lookNamed(hostOf(declare).builder.graph.loaded.graph, name);
-    if (!chosen.exists) {
-        hostOf(declare).refuse(UNKNOWN_LOOK);
-    }
-    return chosen;
-}
-
-void declareLook(const(Declare)* declare, KindTag tag, const(char)[] name) {
+void declareLook(const(Declare)* declare, KindTag tag, Look look) {
     HorosphereKind* kind = kindOrRefuse(declare, tag);
-    Maybe!Look chosen = lookOrRefuse(declare, name);
-    if (kind !is null && chosen.exists) {
-        kind.look = chosen.value;
+    if (kind !is null) {
+        kind.look = look;
     }
 }
 
-void declareWorldLook(const(Declare)* declare, const(char)[] name) {
-    Maybe!Look chosen = lookOrRefuse(declare, name);
-    if (chosen.exists) {
-        hostOf(declare).builder.graph.structures.blueprint.look = chosen.value;
-    }
+void declareWorldLook(const(Declare)* declare, Look look) {
+    hostOf(declare).builder.graph.structures.blueprint.look = look;
 }
 
-void declareDress(const(Declare)* declare, KindTag tag, const(char)[] name) {
+void declareDress(const(Declare)* declare, KindTag tag, MaybeIndex!ubyte dress) {
     HorosphereKind* kind = droppedOrRefuse(declare, tag);
-    MaybeIndex!ubyte found = hostOf(declare).builder.graph.palette.dressNamed(name);
-    if (!found.exists) {
-        hostOf(declare).refuse("names a ground dress that no plugin defines");
-    } else if (kind !is null) {
-        kind.dress = found;
-        kind.knownTo = GROUND_CLEARANCE + higherOf(0.0f, hostOf(declare).builder.graph.palette.dresses.ptr[found.value].highestEver());
+    if (kind !is null) {
+        kind.dress = dress;
+        kind.knownTo = GROUND_CLEARANCE + higherOf(0.0f, hostOf(declare).builder.graph.palette.dresses.ptr[dress.value].highestEver());
     }
 }
 
@@ -390,12 +365,11 @@ void declareAbyss(const(Declare)* declare, KindTag ground, double edges) {
     }
 }
 
-void declareUnder(const(Declare)* declare, KindTag ground, const(char)[] look, Below below, double edges, double loadUnits) {
-    Maybe!Look chosen = lookOrRefuse(declare, look);
+void declareUnder(const(Declare)* declare, KindTag ground, Look look, Below below, double edges, double loadUnits) {
     if (!(edges >= 0) || !(loadUnits > 0)) {
         hostOf(declare).refuse("a ground has a layer from at least zero edges under its surface or its crust, or over its bottom, loaded within a radius above zero");
-    } else if (chosen.exists && (!ground.exists || kindOrRefuse(declare, ground) !is null)) {
-        hostOf(declare).builder.graph.structures.blueprint.unders.append(Under(ground, chosen.value, unitsOf(declare, edges), cast(float) loadUnits, below));
+    } else if (!ground.exists || kindOrRefuse(declare, ground) !is null) {
+        hostOf(declare).builder.graph.structures.blueprint.unders.append(Under(ground, look, unitsOf(declare, edges), cast(float) loadUnits, below));
     }
 }
 
@@ -587,12 +561,7 @@ static assert(isComplete(declareApi(null)));
 void declareWorld(ref StructureHost host, SiteFrame root) {
     host.declare = declareApi(&host);
     host.tiles.calls = &host.calls;
-    FoundWorld found = host.worlds.find(host.name.name());
-    if (found.world is null) {
-        host.fail("no plugin has a world by this name");
-    } else {
-        Entered entered = Entered(found.state, host.choices);
-        found.world(&host.declare, siteOf(root), &entered);
-        host.takeRefusal();
-    }
+    Entered entered = Entered(host.world.state, host.choices);
+    host.world.enter(&host.declare, siteOf(root), &entered);
+    host.takeRefusal();
 }

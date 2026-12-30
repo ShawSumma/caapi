@@ -524,9 +524,10 @@ void choosePlace(ref Game game, uint code) {
 void showWayTo(ref Game game, uint code) {
     game.areas.chosen = Maybe!Place.of(placeOfCode(code));
     game.areas.target = Maybe!Place.of(placeOfCode(code));
+    game.leading = MaybeIndex!uint.init;
 }
 
-void showWayBack(ref Game game, uint code) {
+void hideWay(ref Game game, uint code) {
     game.areas.target = Maybe!Place.init;
 }
 
@@ -541,13 +542,11 @@ void markHere(ref Game game, uint index) {
 void leadToMark(ref Game game, uint mark) {
     game.leadTo(MaybeIndex!uint.of(mark));
     game.areas.chosen = Maybe!Place.of(markPlace(mark));
-    game.areas.target = Maybe!Place.of(markPlace(mark));
 }
 
 void toggleLead(ref Game game, uint mark) {
     if (game.leading == MaybeIndex!uint.of(mark)) {
         game.leadTo(MaybeIndex!uint.init);
-        game.areas.target = Maybe!Place.init;
     } else {
         leadToMark(game, mark);
     }

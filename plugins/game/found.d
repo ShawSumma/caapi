@@ -8,10 +8,8 @@ import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Angle, Ratio, Time;
 import client.camera : Camera;
-import common.content.graph : ContentGraph;
-import contract.content : ContentRef, Holder;
-import contract.flags : Flags;
-import contract.material : Material;
+import base.flags : Flags;
+import common.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : placedBlock;
 import plugins.game.around : BlockSpot;
@@ -20,7 +18,6 @@ import plugins.game.game : Game;
 import plugins.game.keys : Key;
 import plugins.game.notes : NOTE_CAPACITY;
 
-enum string FOUND_KIND = "found-tape";
 enum Time FOUND_STEP = Time(1.0f / 60);
 enum uint FOUND_CORNER_SHIFT = 32;
 enum ulong FOUND_TAPE_SALT = 0x54_4150_45;
@@ -31,16 +28,7 @@ struct FoundTape {
     uint copies;
     float walks = 0;
     uint jumps;
-    float share = 0;
-}
-
-void buildFound(ref ContentGraph graph, ref Array!FoundTape foundTapes) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, FOUND_KIND)) {
-            ContentRef at = ContentRef(node, Holder.node);
-            foundTapes.append(FoundTape(graph.textAt(at, "title"), cast(float) graph.number(at, "weight"), cast(uint) graph.number(at, "copies"), cast(float) graph.number(at, "walks"), cast(uint) graph.number(at, "jumps"), cast(float) graph.number(at, "share")));
-        }
-    }
+    float share = 1;
 }
 
 float sharesTogether(const(FoundTape)[] foundTapes) {

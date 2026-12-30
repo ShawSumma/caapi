@@ -1,9 +1,9 @@
 module plugins.blocks.tiles;
 
-import contract.api : Api;
-import contract.grounds : Risen;
-import contract.material : Material;
-import contract.site : Site, Span;
+import common.material : Material;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : Risen;
+import common.worldgen.site : Site, Span;
 import plugins.blocks.blocks : District, FRONT, ROAD_HALF, Root, SIDEWALK_WIDTH, Streets, bend, districtAt, inward;
 import plugins.blocks.lots : Planning, TilePlan, planTile, plantLot;
 import plugins.blocks.parks : parkTrees, parkland, streetTree;

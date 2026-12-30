@@ -5,9 +5,9 @@ import base.maybe : Maybe, MaybeIndex;
 import base.splitmix : SplitMix, unitOf;
 import common.view : GraphView;
 import common.worldgen.horospheres : HorosphereId, ROOT;
-import contract.api : Structure;
-import contract.grounds : ClearingRule, Heights, PortRule, RoomEdge, SowRule, Tile;
-import contract.tags : KindTag;
+import common.worldgen.api : Structure;
+import common.worldgen.grounds : ClearingRule, Heights, PortRule, RoomEdge, SowRule, Tile;
+import common.worldgen.tags : KindTag;
 
 enum ulong SOW_SALT = 0x534F_574E_5F31;
 

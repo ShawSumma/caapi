@@ -39,11 +39,17 @@ void makeParentDirectories(const(char)* path) {
 }
 
 version (Windows) {
-    import core.stdc.signal : SIGINT, SIGTERM, signal;
-    import core.sys.windows.winbase : CreateDirectoryA, FindClose, FindFirstFileA, FindNextFileA, INVALID_HANDLE_VALUE, Sleep, WIN32_FIND_DATAA;
+    import core.sys.windows.winbase : CloseHandle, CreateDirectoryA, CreateEventA, FindClose, FindFirstFileA, FindNextFileA, GetCurrentProcessId, INVALID_HANDLE_VALUE, MOVEFILE_REPLACE_EXISTING, MoveFileExA, OpenEventA, SetEvent, Sleep, WAIT_OBJECT_0, WIN32_FIND_DATAA, WaitForSingleObject;
+    import core.sys.windows.wincon : SetConsoleCtrlHandler;
     import core.sys.windows.windef : HANDLE;
+    import core.sys.windows.winnt : EVENT_MODIFY_STATE;
 
     enum double MILLISECONDS = 1000;
+    enum size_t EVENT_NAME_CAPACITY = 64;
+
+    bool replaceFile(const(char)* from, const(char)* to) {
+        return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+    }
 
     void makeDirectory(const(char)* path) {
         CreateDirectoryA(path, null);
@@ -68,19 +74,52 @@ version (Windows) {
         }
     }
 
-    void handleStopSignals(Handler)(Handler handler) {
-        signal(SIGINT, handler);
-        signal(SIGTERM, handler);
+    void nameStopEvent(char[] into) nothrow {
+        snprintf(into.ptr, into.length, "Local\\caapi-stop-%u", GetCurrentProcessId());
+    }
+
+    extern (Windows) int askToStop(uint kind) nothrow {
+        char[EVENT_NAME_CAPACITY] name = 0;
+        nameStopEvent(name[]);
+        HANDLE asked = OpenEventA(EVENT_MODIFY_STATE, 0, name.ptr);
+        if (asked is null) {
+            return 0;
+        } else {
+            SetEvent(asked);
+            CloseHandle(asked);
+            return 1;
+        }
+    }
+
+    struct StopSignals {
+        HANDLE asked;
+
+        static StopSignals hold() {
+            char[EVENT_NAME_CAPACITY] name = 0;
+            nameStopEvent(name[]);
+            StopSignals made = StopSignals(CreateEventA(null, 1, 0, name.ptr));
+            SetConsoleCtrlHandler(&askToStop, 1);
+            return made;
+        }
+
+        bool takeStop() {
+            return WaitForSingleObject(asked, 0) == WAIT_OBJECT_0;
+        }
     }
 } else {
     import core.sys.posix.dirent : DIR, closedir, dirent, opendir, readdir;
-    import core.sys.posix.signal : SA_RESETHAND, SIGINT, SIGTERM, sigaction, sigaction_t, sigemptyset;
+    import core.stdc.stdio : rename;
+    import core.sys.posix.signal : SIGINT, SIGTERM, SIG_BLOCK, SIG_UNBLOCK, pthread_sigmask, sigaddset, sigemptyset, sigismember, sigpending, sigset_t, sigwait;
     import core.sys.posix.sys.stat : mkdir;
     import core.sys.posix.time : nanosleep, timespec;
 
     enum uint DIRECTORY_MODE = 0x1ED;
     enum double NANOSECONDS = 1e9;
     immutable int[2] STOP_SIGNALS = [SIGINT, SIGTERM];
+
+    bool replaceFile(const(char)* from, const(char)* to) {
+        return rename(from, to) == 0;
+    }
 
     void makeDirectory(const(char)* path) {
         mkdir(path, DIRECTORY_MODE);
@@ -104,13 +143,34 @@ version (Windows) {
         }
     }
 
-    void handleStopSignals(Handler)(Handler handler) {
-        foreach (stop; STOP_SIGNALS) {
-            sigaction_t action;
-            action.sa_handler = handler;
-            sigemptyset(&action.sa_mask);
-            action.sa_flags = SA_RESETHAND;
-            sigaction(stop, &action, null);
+    struct StopSignals {
+        sigset_t held;
+
+        static StopSignals hold() {
+            StopSignals made;
+            sigemptyset(&made.held);
+            foreach (stop; STOP_SIGNALS) {
+                sigaddset(&made.held, stop);
+            }
+            pthread_sigmask(SIG_BLOCK, &made.held, null);
+            return made;
+        }
+
+        bool takeStop() {
+            sigset_t waiting;
+            sigpending(&waiting);
+            size_t index = 0;
+            while (index < STOP_SIGNALS.length && sigismember(&waiting, STOP_SIGNALS[index]) != 1) {
+                index += 1;
+            }
+            if (index < STOP_SIGNALS.length) {
+                int taken;
+                sigwait(&held, &taken);
+                pthread_sigmask(SIG_UNBLOCK, &held, null);
+                return true;
+            } else {
+                return false;
+            }
         }
     }
 }

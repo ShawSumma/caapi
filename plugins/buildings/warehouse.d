@@ -1,6 +1,6 @@
 module plugins.buildings.warehouse;
 
-import contract.site : Rhythm;
+import common.worldgen.site : Rhythm;
 import plugins.buildings.building : Form, Part, Spec, Tiers, Traits, bandWindows, chimney, enter, fireEscape, masonry, partOf, pickCrown, roof, shell, tiers, waterTower;
 import plugins.turtle.turtle : Turtle, mixed;
 

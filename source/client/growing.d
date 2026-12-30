@@ -16,12 +16,12 @@ import client.tilework : AheadTally, TileWork;
 import common.graph : Graph, NodeId;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.generation : StructureWorld, Worldgen;
+import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : HorosphereId, chunkPointOf, ensurePlaneIn;
 import common.worldgen.plane : chunkPoint, footOn;
 import common.worldgen.store : AheadPass, AheadStart, Grower;
 import common.worldgen.structure : groundSite, rootSite, sideAxis;
-import contract.site : Site;
+import common.worldgen.site : Site;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -40,7 +40,7 @@ uint steppedWorld(ref const Worlds worlds, uint index, WorldStep direction) {
 }
 
 Worldgen worldgenAt(ref const Worlds worlds, uint index) {
-    return Worldgen.fromStructure(StructureWorld.fromName(worlds.allNames()[index]));
+    return Worldgen.fromWorld(&worlds.worlds.ptr[index]);
 }
 
 inout(StructureHost)* worldHost(ref inout(Graph) graph) {
@@ -106,11 +106,11 @@ bool isClearingUnder(void* context, ref GraphView view, uint slot, Corner chunk,
 StructureProblem placeWorldStructure(ref Graph graph, const(Worlds)* worlds) {
     StructureProblem problem = placeDeclaredStructure(graph, worlds);
     if (!problem.isPresent) {
-        if (graph.structures.blueprint.look.name.length == 0) {
+        if (!graph.structures.blueprint.look.isGiven) {
             graph.structures.blueprint.look = graph.palette.sky;
         }
         foreach (ref kind; graph.horospheres.kinds.slice()) {
-            if (kind.look.name.length == 0) {
+            if (!kind.look.isGiven) {
                 kind.look = graph.structures.blueprint.look;
             }
         }

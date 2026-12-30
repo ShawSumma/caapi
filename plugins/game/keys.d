@@ -1,7 +1,7 @@
 module plugins.game.keys;
 
 import base.units : Angle, AngularSpeed, Time;
-import contract.flags : Flags;
+import base.flags : Flags;
 import plugins.game.config : ClientConfig, pitchSign;
 
 enum Key : ubyte {

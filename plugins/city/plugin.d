@@ -1,16 +1,21 @@
 module plugins.city.plugin;
 
-import contract.api : entryOf;
-import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
-import contract.registry : Registry;
-import plugins.city.city : City, KeptTiles, buildingRoom, resolve, world;
-import plugins.grounds.grounds : CITY_KIND;
+import common.worldgen.grounds : GroundRooms;
+import common.worldgen.world : World;
+import plugins.blocks.blocks : Blocks;
+import plugins.caves.plugin : undergroundWorld;
+import plugins.caves.tables : Caves;
+import plugins.city.city : City, KeptTiles, buildingRoom, world;
+import plugins.grounds.tags : CITY;
 
-immutable Dependency[6] NEEDS = [dependencyOn(BASE), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("grounds"), dependencyOn("caves")];
-immutable Manifest MANIFEST = Manifest("city", FIRST_VERSION, NEEDS[], null, &resolve, null, null, null, null, City.sizeof);
+City cityOver(const(Blocks)* tables, const(Caves)* caves) {
+    return City(tables, undergroundWorld(caves));
+}
 
-pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
-    registry.declare(registry, &MANIFEST);
-    registry.add(registry, "city", "City", &world);
-    registry.addRooms(registry, CITY_KIND, &buildingRoom, KeptTiles.sizeof);
+World cityWorld(const(City)* state) {
+    return World("city", "City", &world, state);
+}
+
+GroundRooms cityRooms(const(Blocks)* tables) {
+    return GroundRooms(CITY, &buildingRoom, KeptTiles.sizeof, tables);
 }

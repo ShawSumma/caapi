@@ -1,15 +1,8 @@
 module plugins.game.turning;
 
 import base.array : Array;
-import base.maybe : MaybeIndex;
-import common.content.graph : ContentGraph, targetOf;
-import common.material : MATERIAL_KIND, MaterialSet, including, materialOfNode;
-import contract.content : ContentRef, Holder;
-import contract.material : Material;
-
-enum string TURNS = "turns";
-
-enum string UNSIGNALED = "unsignaled";
+import common.material : Material, MaterialSet, including;
+import plugins.game.facts : Fact, Facts;
 
 struct Turning {
     Array!Material turnedInto;
@@ -17,24 +10,13 @@ struct Turning {
     MaterialSet turningTogether;
 }
 
-Material targetedBy(ref ContentGraph graph, uint node, const(char)[] edge) {
-    MaybeIndex!uint target = targetOf(graph, node, edge);
-    if (target.exists) {
-        return graph.materialOfNode(target.value);
-    } else {
-        return Material.none;
-    }
-}
-
-void buildTurning(ref ContentGraph graph, ref Turning made) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND)) {
-            if (graph.number(ContentRef(node, Holder.node), "turns-together") != 0) {
-                made.turningTogether = made.turningTogether.including(graph.materialOfNode(node));
-            }
-            made.turnedInto.append(targetedBy(graph, node, TURNS));
-            made.restingOf.append(targetedBy(graph, node, UNSIGNALED));
+void buildTurning(ref const Facts facts, ref Turning made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.turnsTogether)) {
+            made.turningTogether = made.turningTogether.including(Material(cast(ubyte) index));
         }
+        made.turnedInto.append(block.turns);
+        made.restingOf.append(block.rests);
     }
 }
 
