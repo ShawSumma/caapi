@@ -18,7 +18,7 @@ import common.worldgen.blueprint : Painted, TileState;
 import common.worldgen.horospheres : ROOT;
 import common.worldgen.site : Site;
 import common.worldgen.world : Entered, World;
-import plugins.arbor.arbor : Arbor, EVERYTHING, Planted, TREE_EDGES, declareTree;
+import plugins.arbor.arbor : Arbor, Planted, TREE_EDGES, declareTree;
 import plugins.arbor.plugin : arborScene;
 import plugins.controls.keys : Key;
 import plugins.grounds.tags : TREE;
@@ -138,7 +138,7 @@ struct InGarden {
 void enterGarden(const(Declare)* declare, Site site, const(Entered)* entered) {
     const(InGarden)* scene = cast(const(InGarden)*) entered.state;
     declare.build(declare, &scene.garden, site);
-    declareTree(declare, 0, Planted(scene.arbor, EVERYTHING));
+    declareTree(declare, 0, Planted(scene.arbor, 1));
     declare.openHorosphere(declare, site, TREE, TREE_EDGES);
 }
 

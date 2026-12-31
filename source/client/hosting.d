@@ -478,6 +478,8 @@ Api sharedApi(alias hostOf)() {
     api.penKnown = &passed!(hostOf, "penKnown", "penKnownAt");
     api.penLevel = &apiPenLevel!hostOf;
     api.gridKlein = &passed!(hostOf, "gridKlein", "gridKleinAt");
+    api.memo = &apiMemo!hostOf;
+    api.groundSeed = &passed!(hostOf, "groundSeed");
     return api;
 }
 
@@ -515,6 +517,10 @@ void apiEmitVoid(alias hostOf)(const(Api)* api, const(VoidWorld)* world, Site ed
     if (world.lamps !is null) {
         world.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memo,hostOf(api).hostView.graph.climateEra));
     }
+}
+
+void* apiMemo(alias hostOf)(const(Api)* api, KindTag keeper, MemoKind kind) {
+    return hostOf(api).memos.of(keeper.bits, kind, hostOf(api).hostView.graph.climateEra);
 }
 
 bool isLeastAround(ref GraphView view, SiteFrame frame, Turn turn) {

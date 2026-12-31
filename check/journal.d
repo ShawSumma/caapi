@@ -109,7 +109,7 @@ uint foldedTopics(ref Script world, ref Hud hud, ref Controls controls) {
     }
     uint count = 0;
     foreach (quest; 0 .. cast(uint) world.game.tables.guide.quests.length) {
-        if (folds.has(quest)) {
+        if (folds.has(quest) && isTopicDone(world.game, quest)) {
             count += 1;
         }
     }

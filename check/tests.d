@@ -32,8 +32,6 @@ import finds = check.finds;
 import homesteads = check.homesteads;
 import areatrees = check.areatrees;
 import canopy = check.canopy;
-import canopyclimb = check.canopyclimb;
-import climbedtrees = check.climbedtrees;
 import check.doors : DoorEnd, connectorDoors;
 import check.greattrees;
 import check.hollow : hollowChest, hollowTerraceClimb;
@@ -588,22 +586,19 @@ immutable NamedScript[] TESTS = [
     NamedScript("areas/mark-gives-way", &areamap.markGivesWay),
     NamedScript("areas/great-tree", &areatrees.greatTree),
     NamedScript("areas/arbor", &areatrees.arborTree),
-    NamedScript("canopy/root-island", &canopy.rootIsland),
-    NamedScript("canopy/islands", &canopy.islandShare),
-    NamedScript("canopy/worlds", &canopyclimb.foundInWorlds),
-    NamedScript("canopy/buildings", &canopy.buildings),
-    NamedScript("canopy/ways", &canopy.crossWays),
-    NamedScript("canopy/fall", &canopy.fallBeside),
-    NamedScript("canopy/trunk-climb", &canopy.climbTrunk),
-    NamedScript("trees/creepers", &climbedtrees.deckCreepers),
-    NamedScript("trees/deck", &climbedtrees.deckKept),
-    NamedScript("trees/stair", &climbedtrees.stairWhole),
+    NamedScript("canopy/census", &canopy.census),
+    NamedScript("canopy/endless", &canopy.goesOn),
+    NamedScript("canopy/halves", &canopy.halvesMeet),
+    NamedScript("canopy/down", &canopy.oneDown),
+    NamedScript("canopy/down-worlds", &canopy.downInWorlds),
+    NamedScript("canopy/steps", &canopy.walkLimb),
+    NamedScript("canopy/vine", &canopy.climbLimb),
+    NamedScript("canopy/bridge", &canopy.crossBridge),
     NamedScript("trees/rainbow", &treebows.inScene),
     NamedScript("trees/rainbow-garden", &treebows.inGarden),
     NamedScript("trees/rainbow-worlds", &treebows.inWorlds),
     NamedScript("trees/great-limbs", &limbs.greatTreeLimbs),
     NamedScript("trees/ochre-limbs", &limbs.ochreLimbs),
-    NamedScript("trees/census", &climbedtrees.treeCensus),
     NamedScript("hollow/terraces", &hollowTerraceClimb),
     NamedScript("hollow/chest", &hollowChest),
     NamedScript("escher/descend", &escher.descend),

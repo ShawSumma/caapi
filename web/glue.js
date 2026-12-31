@@ -4,6 +4,8 @@ const WHEEL_BACK = 4;
 const WHEEL_AHEAD = 5;
 const STORAGE_PREFIX = "caapi:";
 const STORAGE_CHUNK = 8192;
+const BASE64_BYTES = 3;
+const BASE64_CHARACTERS = 4;
 const GRAPHICS_FAILED = "The graphics could not start. Update your browser or graphics driver.";
 const GAME_STOPPED = "The game stopped because of an error. Reload the page to continue from your last save.";
 
@@ -82,6 +84,7 @@ const MARKER_MATERIAL_WORD = 26;
 const CUBE_CORNER_WORDS = 32;
 const CUBE_EDGE_VERTICES = 24;
 const CROSSHAIR_VERTICES = 18;
+const CROSSHAIR_SHOWN = 1;
 const FULLSCREEN_VERTICES = 3;
 const HUD_VERTEX_BYTES = 16;
 const HUD_COLOR_OFFSET = 8;
@@ -135,18 +138,28 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            graphicsFailed("a shader failed to compile: " + gl.getShaderInfoLog(shader));
-        }
         return shader;
     };
 
+    const started = [];
+
     const web_gl_program = (index, vertex, vertexLength, fragment, fragmentLength) => {
         const made = gl.createProgram();
-        gl.attachShader(made, compile(gl.VERTEX_SHADER, textAt(vertex, vertexLength)));
-        gl.attachShader(made, compile(gl.FRAGMENT_SHADER, textAt(fragment, fragmentLength)));
+        const shaders = [compile(gl.VERTEX_SHADER, textAt(vertex, vertexLength)), compile(gl.FRAGMENT_SHADER, textAt(fragment, fragmentLength))];
+        for (const shader of shaders) {
+            gl.attachShader(made, shader);
+        }
         gl.linkProgram(made);
+        started.push({index, made, shaders});
+    };
+
+    const finishProgram = ({index, made, shaders}) => {
         if (!gl.getProgramParameter(made, gl.LINK_STATUS)) {
+            for (const shader of shaders) {
+                if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                    graphicsFailed("a shader failed to compile: " + gl.getShaderInfoLog(shader));
+                }
+            }
             graphicsFailed("shaders failed to link: " + gl.getProgramInfoLog(made));
         }
         const block = gl.getUniformBlockIndex(made, "Common");
@@ -237,8 +250,14 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         let left = count;
         while (left > 0) {
             const column = at % FACE_TEXTURE_WIDTH;
-            const run = Math.min(left, FACE_TEXTURE_WIDTH - column);
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, column, Math.floor(at / FACE_TEXTURE_WIDTH), run, 1, format, type, view, from);
+            let across = Math.min(left, FACE_TEXTURE_WIDTH - column);
+            let down = 1;
+            if (column === 0 && left >= FACE_TEXTURE_WIDTH) {
+                across = FACE_TEXTURE_WIDTH;
+                down = Math.floor(left / FACE_TEXTURE_WIDTH);
+            }
+            const run = across * down;
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, column, Math.floor(at / FACE_TEXTURE_WIDTH), across, down, format, type, view, from);
             at += run;
             from += run * wordsPerTexel;
             left -= run;
@@ -358,6 +377,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
 
     const web_gl_setup = (pixels, size, mips, layers, grain, grainSize, grainMips, grainLayers, faceCapacity) => {
         refreshViews();
+        started.forEach(finishProgram);
         for (const voxels of [programs[PROGRAM_VOXELS], programs[PROGRAM_SHEEN]]) {
             gl.useProgram(voxels.made);
             gl.uniform1i(voxels.uniforms.face_texture, UNIT_FACES);
@@ -415,17 +435,25 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         faceRows = rows;
     };
 
+    let main = new Uint32Array(0);
+    let glow = new Uint32Array(0);
+
     const web_gl_upload_faces = (offset, count, faces) => {
         refreshViews();
-        const main = new Uint32Array(count * FACE_TEXEL_WORDS);
-        const glow = new Uint32Array(count);
+        if (count > glow.length) {
+            glow = new Uint32Array(2 * count);
+            main = new Uint32Array(glow.length * FACE_TEXEL_WORDS);
+        }
         let from = faces >>> 2;
+        let into = 0;
         for (let face = 0; face < count; face += 1) {
-            for (let word = 0; word < FACE_TEXEL_WORDS; word += 1) {
-                main[face * FACE_TEXEL_WORDS + word] = words[from + word];
-            }
+            main[into] = words[from];
+            main[into + 1] = words[from + 1];
+            main[into + 2] = words[from + 2];
+            main[into + 3] = words[from + 3];
             glow[face] = words[from + GLOW_WORD];
             from += WORDS_PER_FACE;
+            into += FACE_TEXEL_WORDS;
         }
         gl.activeTexture(gl.TEXTURE0 + UNIT_FACES);
         gl.bindTexture(gl.TEXTURE_2D, faceTexture);
@@ -723,7 +751,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         historyKept = true;
     };
 
-    const web_gl_finish = (widthOverHeight, hud, hudCount, settings) => {
+    const web_gl_finish = (widthOverHeight, aimed, hud, hudCount, settings) => {
         refreshViews();
         gl.disable(gl.DEPTH_TEST);
         gl.depthMask(false);
@@ -734,10 +762,12 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.enable(gl.BLEND);
         gl.colorMask(true, true, true, false);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        const crosshair = programs[PROGRAM_CROSSHAIR];
-        gl.useProgram(crosshair.made);
-        gl.uniform1f(crosshair.uniforms.width_over_height, widthOverHeight);
-        gl.drawArrays(gl.TRIANGLES, 0, CROSSHAIR_VERTICES);
+        if (aimed === CROSSHAIR_SHOWN) {
+            const crosshair = programs[PROGRAM_CROSSHAIR];
+            gl.useProgram(crosshair.made);
+            gl.uniform1f(crosshair.uniforms.width_over_height, widthOverHeight);
+            gl.drawArrays(gl.TRIANGLES, 0, CROSSHAIR_VERTICES);
+        }
         drawHudAndPresent(hud, hudCount);
     };
 
@@ -820,7 +850,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         if (text === null) {
             return 0;
         } else {
-            return atob(text).length;
+            return text.length / BASE64_CHARACTERS * BASE64_BYTES - (text.length - text.replace(/=+$/, "").length);
         }
     };
 
@@ -829,7 +859,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         if (text === null) {
             return 0;
         } else {
-            const binary = atob(text);
+            const binary = atob(text.slice(0, Math.ceil(capacity / BASE64_BYTES) * BASE64_CHARACTERS));
             const length = Math.min(binary.length, capacity);
             refreshViews();
             for (let index = 0; index < length; index += 1) {

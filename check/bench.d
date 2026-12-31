@@ -20,7 +20,7 @@ import plugins.screens.ui : Act, Click, UiKind;
 import plugins.screens.widgets : actOn;
 import plugins.tags.tags : Placer;
 
-immutable uint[2][5] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080], [720, 720], [1080, 1080]];
+immutable uint[2][8] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080], [720, 720], [1080, 1080], [640, 480], [720, 1280], [3440, 1440]];
 
 struct Bench {
     ChunkId chunk;

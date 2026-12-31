@@ -8,7 +8,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import base.parallel : Help;
 import base.units : Speed, Time;
-import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
+import client.drawing : CUBE_VERTICES, Crosshair, HudVertex, Marker, sceneScaleFor;
 import client.farlamps : FarLamp, FarLampPush;
 import client.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
@@ -172,7 +172,7 @@ extern (C) nothrow @nogc {
     void web_gl_compose();
     void web_gl_highlight(const(HighlightTarget)* target);
     void web_gl_marker(const(Marker)* marker, uint count);
-    void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, const(PostSettings)* settings);
+    void web_gl_finish(float widthOverHeight, Crosshair aimed, const(HudVertex)* hud, uint hudVertices, const(PostSettings)* settings);
     void web_gl_hud_only(const(HudVertex)* hud, uint hudVertices);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
     void web_gl_scale(float scale);
@@ -378,7 +378,7 @@ struct WebRenderer {
         web_gl_hud_only(hudVertices.ptr, cast(uint) hudVertices.length);
     }
 
-    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas, float renderScale, Speed walkSpeed) {
+    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, Crosshair crosshair, ref const GlyphAtlas atlas, float renderScale, Speed walkSpeed) {
         uploadAtlas(atlas);
         float scale = sceneScaleFor(renderScale, width, height);
         web_gl_scale(scale);
@@ -434,7 +434,7 @@ struct WebRenderer {
         }
         previousFrame = Maybe!double.of(now);
         PostSettings settings = postSettings(world, frame);
-        web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length, &settings);
+        web_gl_finish(aspect(), crosshair, hudVertices.ptr, cast(uint) hudVertices.length, &settings);
         far.lamps.rideAhead(world);
     }
 }

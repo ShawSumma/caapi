@@ -17,7 +17,6 @@ import common.worldgen.blueprint : RouteStop;
 import common.worldgen.structure : SiteFrame;
 import common.worldgen.tags : KindTag;
 import common.worldgen.world : World;
-import plugins.arbor.plugin : arborScene;
 import plugins.babel.plugin : babelScene;
 import plugins.bastion.plugin : bastionScene;
 import plugins.connector.settings : RAINBOW_BANDS, Routing, Style;
@@ -38,10 +37,6 @@ void climbing(ref Script world, World scene, float minClimb, SpawnCheck spawnChe
         walk.spawn(world);
     }
     climb.route(world, minClimb);
-}
-
-void climbArbor(ref Script world) {
-    climbing(world, arborScene(&world.content.places.arbor), 2.5f, SpawnCheck.checked);
 }
 
 void climbBastion(ref Script world) {

@@ -655,6 +655,10 @@ double cellOf(Turtle tower) {
     return tower.edgeLength() / tower.edgeCells();
 }
 
+int leastEdgesPast(Turtle tower, int plane) {
+    return cast(int) floor(asinh(RAMP_RUN / tanh(plane * cellOf(tower) / 2)) / tower.edgeLength()) + 1;
+}
+
 void sweepsOf(Turtle tower, int plane, Sea sea, ref Sweeps sweeps) {
     double cell = cellOf(tower);
     double waterLevel = sea.waterLevel / cell;

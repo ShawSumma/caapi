@@ -29,7 +29,7 @@ enum char FIXED_KEY_OPENS = '[';
 enum char FIXED_KEY_CLOSES = ']';
 enum size_t TEXT_CAPACITY = 1280;
 enum float LIST_SHARE = 0.3f;
-enum uint LIST_COLUMNS = 26;
+enum uint LIST_COLUMNS = 28;
 enum uint QUEST_COLUMNS = 36;
 
 enum string keyFor(Action action) = "" ~ KEY_OPENS ~ cast(char)(FIRST_KEY + action);

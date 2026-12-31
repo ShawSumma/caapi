@@ -1,5 +1,7 @@
 module plugins.air.surroundings;
 
+import core.stdc.math : fabs, lround;
+import base.names : textFor;
 import base.stdio : printed;
 import common.worldgen.climate : Climate;
 import plugins.air.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, hasAirCell;
@@ -51,7 +53,8 @@ void surroundingRows(ref Hud hud, ref const Game game, ref Panel panel) {
         string warmth = warmthWord(climate.warmth(game.loaded.palette));
         string wetness = wetnessWord(climate.wetness);
         double cell = game.blockLength().value;
-        hud.row(panel, printed(buffer[], "%.*s, %.*s. %.0f blocks above the ground.", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
+        long rise = lround(game.altitude.value / cell);
+        hud.row(panel, printed(buffer[], "%.*s, %.*s. %lld blocks %s the ground.", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, cast(long) fabs(cast(double) rise), textFor(rise < 0, "below", "above")), WHITE);
         airRows(hud, game, panel);
         foreach (ref display; game.linkage.displays) {
             display.surroundings(hud, game, panel, slot);

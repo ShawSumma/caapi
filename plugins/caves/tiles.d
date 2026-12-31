@@ -8,7 +8,7 @@ import common.worldgen.site : Site, SitePart, Span;
 import common.worldgen.tags : KindTag;
 import plugins.carve.carve : Cell3, Choice, Slab, Triad, emit, isOwnedBy, slabAt, triadAt, upwardOf;
 import plugins.caves.caves : Cut, Relief, Scene, SpaceGrid, choiceAt, cutOf, cutSpaceOf, floorDressed, levelAcross, nearestStep, reliefAround, sceneAt, surfaceAt, underDressed;
-import plugins.caves.graph : Bed, Memo, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
+import plugins.caves.graph : Bed, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
 import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_HALF, GALLERY_SALT, GALLERY_TALL,LANDING_HALF, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, caveLook, wellUnder;
 import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, isWellVertex, lieOf, mouthAbove, negated, reversed, rimBoxes, roll, settled, treadAround, treadRhythm, wellSegmentOf, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, mixed, noiseAt, normalized, plus, rejected, squared;
@@ -43,8 +43,7 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
 }
 
 void tileAlong(Turtle start, Lie lie, const(Risen)* risen, const(Root)* root) {
-    Memo memo;
-    Bed bed = Bed.ofGround(root, *risen, &memo);
+    Bed bed = Bed.ofTile(start.api, root, *risen);
     if (bed.mouth != Mouth.none) {
         paintEnd(start, Way.zPlus, bed);
         paintEnd(start.forward(1), Way.zMinus, bed);

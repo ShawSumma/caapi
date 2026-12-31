@@ -47,6 +47,7 @@ void settleWorld(ref Game game) {
 Drawn drawSettled(ref Renderer renderer, ref Game game, ref Hud hud, Time elapsed) {
     renderer.hudVertices = hud.vertices.slice();
     renderer.markers = hud.markers.slice();
+    renderer.aimed = hud.aimed;
     renderer.atlas = &hud.atlas;
     renderer.pace = RenderPace.whole;
     settleWorld(game);

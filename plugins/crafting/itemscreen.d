@@ -72,8 +72,12 @@ void buildInventory(ref Hud hud, ref const Game game, ref const Controls control
     UiAction closing = {kind: UiKind.close};
     buttons[count] = RowButton(CLOSE_LABEL, closing);
     count += 1;
-    Box content = titledAmong(hud, windowOf(hud, area, WIDE_COLUMNS), "Inventory", buttons[0 .. count]);
+    Box content = titledAmong(hud, windowOf(hud, squatIn(area), WIDE_COLUMNS), "Inventory", buttons[0 .. count]);
     buildItems(hud, game, content, HAND);
+}
+
+Box squatIn(Box area) {
+    return Box(area.x, area.y, area.w, lowerOf(area.h, area.w));
 }
 
 RowButton besideButton(ref const Hud hud, const(char)[] name, Action action, Screen screen, char[] buffer) {
@@ -191,7 +195,7 @@ void catalogTooltip(ref Hud hud, ref const Game game, Item item, const(char)[] n
 void buildStation(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     RowButton[2] buttons = [RowButton("Clockwork", actOn(&openClockwork, 0)), RowButton(CLOSE_LABEL, closing)];
-    Box content = titledAmong(hud, windowOf(hud, area, WIDE_COLUMNS), game.stationName(game.workstation), buttons[]);
+    Box content = titledAmong(hud, windowOf(hud, squatIn(area), WIDE_COLUMNS), game.stationName(game.workstation), buttons[]);
     uint built = 0;
     foreach (ref display; game.linkage.displays) {
         if (built == 0 && display.station(hud, game, content, game.workstation)) {
@@ -211,14 +215,11 @@ void trashRow(ref Hud hud, ref const Game game, float x, float y, float cell, re
     float step = cell + hud.padding();
     Box button = Box(x + EQUIPMENT_SLOTS * step, y, (HOTBAR_SLOTS - EQUIPMENT_SLOTS - 1) * step - hud.padding(), cell);
     Box slot = Box(x + (HOTBAR_SLOTS - 1) * step, y, cell, cell);
-    Maybe!UiAction clearing;
-    if (!game.trash.isEmpty) {
-        clearing = Maybe!UiAction.of(actOn(&clearTrash, 0));
-    }
-    hud.button(button, "Trash", clearing);
     hud.stackCell(slot, game.trash, TRASH);
     if (game.trash.isEmpty) {
         hud.drawIcon(slot, TRASH_DRAWING, WHITE, TRASH);
+    } else {
+        hud.button(button, "Destroy now", Maybe!UiAction.of(actOn(&clearTrash, 0)));
     }
     UiAction click = {kind: UiKind.trashSlot};
     hud.hotspot(slot, click);

@@ -6,6 +6,7 @@ import base.array : Array;
 import base.clock : FrameClock, nowMilliseconds, nowSeconds;
 import base.flags : Flags;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
 import base.stdio : printed;
 import base.units : Time;
 import caapi.content : Content;
@@ -46,6 +47,7 @@ enum string SAVE_PREFIX = "save:";
 enum SessionMark : ubyte {
     stopped,
     titleStale,
+    tasksSkipped,
 }
 
 enum FrameReport : uint {
@@ -269,20 +271,23 @@ struct Session {
         hud.config = config;
         hud.build(game, controls, renderer.width, renderer.height);
         if (flow.isInWorld()) {
-            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas, config.renderScale.value, game.character.walkSpeed);
+            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.aimed, hud.atlas, config.renderScale.value, game.character.walkSpeed);
         } else {
             renderer.renderHudOnly(hud.vertices.slice(), hud.atlas);
         }
         double deadline = frameStart + FRAME_WORK_MILLISECONDS;
-        double least = nowMilliseconds() + LEAST_TASK_MILLISECONDS;
-        if (least > deadline) {
-            deadline = least;
+        double drawn = nowMilliseconds();
+        if (drawn > deadline && !marks.has(SessionMark.tasksSkipped)) {
+            marks.set(SessionMark.tasksSkipped);
+        } else {
+            marks.clear(SessionMark.tasksSkipped);
+            deadline = higherOf(deadline, drawn + LEAST_TASK_MILLISECONDS);
         }
         if (flow.isInWorld()) {
             double tasksStart = nowMilliseconds();
             game.world.streamer.runTasksUntil(deadline);
-            report[FrameReport.tasks] = nowMilliseconds() - tasksStart;
             game.world.frameWork = nowMilliseconds() - game.world.frameBegan;
+            report[FrameReport.tasks] = nowMilliseconds() - tasksStart;
             flow.watchGrowth(game);
         } else if (game.screen == Screen.none) {
             flow.openMenu(game, MenuStage.opening);

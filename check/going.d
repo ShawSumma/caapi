@@ -7,6 +7,7 @@ import base.units : Length;
 import base.vector3 : Vec3;
 import check.claims : Measure, Topic, claim, link;
 import climb = check.climb;
+import check.greattrees : stairStops;
 import check.script : Script, degrees;
 import walk = check.walk : apartOn;
 import client.growing : growthProblem;
@@ -32,6 +33,7 @@ import plugins.map.finding : goToSight;
 import plugins.map.marks : leadToNextMark, toggleMark;
 import plugins.map.walked : route, wayAhead;
 import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.session.game : RouteWaypoint;
 import plugins.session.restart : restartGame, worldgenOf;
 import plugins.session.save : Writer;
 import plugins.session.worldmenu : DEFAULT_WORLD, PickKind, WorldPick;
@@ -118,12 +120,14 @@ enum float DESCENT_LEAST = 2.0f;
 
 void lostUpstairs(ref Script world) {
     world.scene(arborScene(&world.content.places.arbor));
-    world.enterRoute();
+    Array!Position stops = stairStops(world);
+    world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.blockLength());
     world.wait(walk.SETTLE_SECONDS);
     world.game.toggleMark();
     Position foot = world.game.characterState.position;
     float low = world.altitude().value;
-    climb.follow(world, Maybe!size_t.init);
+    climb.followPath(world, stops.slice());
+    stops.release();
     float climbed = world.altitude().value - low;
     world.game.leadToNextMark();
     world.game.leadToNextMark();
@@ -132,11 +136,19 @@ void lostUpstairs(ref Script world) {
     double followed = 0;
     while (!world.isFailed && wayAhead(world.game).length > 0 && followed < DESCENT_MOST_SECONDS) {
         world.look(-world.game.yawToward(world.game.route().value.direction), degrees(0));
-        world.press(DESCENT_TICK, Key.forward);
+        if (world.isOnGround() && followed > 0 && world.horizontalSpeed().value < walk.BLOCKED_SPEED) {
+            world.press(DESCENT_TICK, Key.forward, Key.jump);
+        } else {
+            world.press(DESCENT_TICK, Key.forward);
+        }
         followed += DESCENT_TICK;
     }
     float left = apartOn(world, world.game.characterState.position, foot);
-    world.claim(Topic.navigation, "The way shown goes back down a stair as it was climbed: a body that only turns to it and walks comes from the top of a tree to its foot.", steps > 1 && climbed > DESCENT_LEAST && left < ROUTE_ARRIVED * 2, Measure.of("climbed", climbed), Measure.of("steps of the way", steps), Measure.of("steps left", wayAhead(world.game).length), Measure.of("seconds following", followed), Measure.of("ended this far from the foot", left));
+    RouteWaypoint next;
+    if (wayAhead(world.game).length > 0) {
+        next = climb.waypointTo(world, world.game.walked.crumbs.ptr[wayAhead(world.game)[0]].at);
+    }
+    world.claim(Topic.navigation, "The way shown goes back down a stair as it was climbed: a body that only turns to it and walks, hopping where it is stopped, comes from the top of a tree to its foot.", steps > 1 && climbed > DESCENT_LEAST && left < ROUTE_ARRIVED * 2, Measure.of("climbed", climbed), Measure.of("steps of the way", steps), Measure.of("steps left", wayAhead(world.game).length), Measure.of("seconds following", followed), Measure.of("ended this far from the foot", left), Measure.of("this high", world.altitude().value - low), Measure.of("next step away", next.horizontal.value), Measure.of("next step up", next.rise.value), Measure.of("standing on", walk.nameOf(world, walk.lookBelow(world))));
 }
 
 void lostMarks(ref Script world) {

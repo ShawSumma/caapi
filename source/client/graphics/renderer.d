@@ -8,7 +8,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.parallel : Help;
 import base.units : Speed, Time;
-import client.drawing : HudVertex, Marker;
+import client.drawing : Crosshair, HudVertex, Marker;
 import client.graphics.base : SwapchainState;
 import client.graphics.compose : ComposePipeline;
 import client.graphics.core : SurfaceSource, VulkanCore;
@@ -187,6 +187,7 @@ struct Renderer {
     MarkerPipeline marker;
     const(HudVertex)[] hudVertices;
     const(Marker)[] markers;
+    Crosshair aimed;
     const(GlyphAtlas)* atlas;
     GpuTimer timer;
     FrameTimes frameTimes;
@@ -536,7 +537,7 @@ struct Renderer {
         post.recordGlare(commands);
         post.beginComposite(commands, imageIndex, swapchain.extent, settings);
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
-        if (scene == Scene.world) {
+        if (scene == Scene.world && aimed == Crosshair.shown) {
             crosshair.draw(commands, cast(float) swapchain.extent.width / cast(float) swapchain.extent.height);
         }
         hud.draw(commands);

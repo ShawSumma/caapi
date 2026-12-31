@@ -4,15 +4,14 @@ import core.stdc.math : ceil, sqrt;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
-import client.calls : ClearingCall, FootCall, PortCall, RoomCall, SowCall, TileCall;
+import client.calls : ClearingCall, GroundCall, PortCall, RoomCall, SowCall, TileCall;
 import client.hosting : cellLengthOf, isComplete;
 import client.sowing : hasRolledVertex;
 import client.structures : KeptSight, StructureHost, copied, mainApi;
 import common.graph : Graph, NodeId;
 import common.look : Look;
 import common.worldgen.blueprint : Under;
-import common.worldgen.gravity : COLUMN_GRAVITY_REACH;
-import common.worldgen.horospheres : COLUMN_REACH_EDGES, Fill, GROUND_CLEARANCE, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
+import common.worldgen.horospheres : Fill, GROUND_CLEARANCE, GravityPull, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, TileReach, fillOfForm, openHorosphere;
 import common.worldgen.measure : ensureColumnSite;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
 import common.worldgen.structure : SiteFrame, calmAt, edgeCells, edgeLength,frameOf, moveToLevel, siteOf, spreadCalm;
@@ -26,6 +25,7 @@ import common.worldgen.world : Choices, Entered, World;
 enum string UNKNOWN_KIND = "names a kind of ground the world has not given";
 enum string BOTTOM_UNDER_CRUST = "a ground's bottom lies below the whole of its crust: give the ground a crust first, thinner than the bottom is deep";
 enum string LAMP_TILE_IS_FUNCTION = "a lamp tile is a function";
+enum double MOST_CROWN_EDGES = 0.5;
 
 ref StructureHost hostOf(const(Declare)* declare) {
     return *cast(StructureHost*) declare.api.host;
@@ -150,8 +150,8 @@ void declareHorosphere(const(Declare)* declare, const(GroundKind)* kind) {
         host.refuse("horosphere odds are chances per vertex, and all kinds together add up to at most 1");
     } else if (kind.form == HorosphereForm.hanging && (kind.edgesUnder < LOWEST_RISE_EDGES || kind.edgesUnder > ubyte.max)) {
         host.refuse("a ground hangs at least two edges under the ground it hangs from");
-    } else if (!(kind.crownEdges >= 0) || unitsOf(declare, kind.crownEdges) + COLUMN_GRAVITY_REACH > unitsOf(declare, COLUMN_REACH_EDGES)) {
-        host.refuse("a trunk's pull widens round its crown by at least zero edges and no further than the trunk is known");
+    } else if (!(kind.crownEdges >= 0) || kind.crownEdges >= MOST_CROWN_EDGES) {
+        host.refuse("a crown stands over the ground round its foot for at least zero edges and less than half the way to the next vertex");
     } else {
         HorosphereKind made;
         made.odds = kind.odds;
@@ -257,8 +257,24 @@ void declareFoot(const(Declare)* declare, KindTag tag, Tile tile, const(void)* d
         } else if (host.calls.footCallOf(tag).exists) {
             host.refuse("a ground has one foot tile");
         } else {
-            host.calls.feet.append(FootCall(tag, TileCall(tile, copied(data, size))));
+            host.calls.feet.append(GroundCall(tag, TileCall(tile, copied(data, size))));
             kind.footSpread = cast(float) spread;
+        }
+    }
+}
+
+void declareCrown(const(Declare)* declare, KindTag tag, Tile tile, const(void)* data, size_t size) {
+    StructureHost* host = &hostOf(declare);
+    const(HorosphereKind)* kind = kindOrRefuse(declare, tag);
+    if (kind !is null) {
+        if (tile is null) {
+            host.refuse("a crown tile is a function");
+        } else if (kind.form != HorosphereForm.upright || !(kind.crown > 0)) {
+            host.refuse("only an upright kind that was given a crown has a crown tile");
+        } else if (host.calls.crownCallOf(tag).exists) {
+            host.refuse("a ground has one crown tile");
+        } else {
+            host.calls.crowns.append(GroundCall(tag, TileCall(tile, copied(data, size))));
         }
     }
 }
@@ -553,6 +569,7 @@ Declare declareApi(StructureHost* host) {
         sight: &declareSight,
         sow: &declareSow,
         clearings: &declareClearings,
+        crown: &declareCrown,
     };
     return declare;
 }

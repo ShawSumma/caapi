@@ -139,6 +139,7 @@ struct GroundRooms {
     RoomRule rule;
     MemoKind memo;
     const(void)* state;
+    RoomRule crown;
 }
 
 struct Sowing {

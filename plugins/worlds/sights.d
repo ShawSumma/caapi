@@ -6,8 +6,8 @@ import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.sighting : Leg, MOST_SIGHT_LEGS, Sight, SightKind, SightRule, Sighting;
 import common.worldgen.site : Site, SitePart, Spot;
 import common.worldgen.tags : KindTag;
-import plugins.arbor.arbor : Planted, probeIslands;
-import plugins.canopy.canopy : CANOPY;
+import plugins.arbor.arbor : probeDeck;
+import plugins.canopy.plan : CANOPY;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : CAVE_LAYER;
 import plugins.grounds.tags : CITY, TREE, WILD;
@@ -324,7 +324,12 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
 
 bool probeCanopy(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Turtle vertex = Turtle(api, site);
-    return vertex.probeRising() == TREE && probeIslands(vertex, Planted(dataOf!(const(Worlds)*)(data).built.arbor), *seen);
+    if (vertex.probeRising() != TREE) {
+        return false;
+    } else {
+        *seen = probeDeck(vertex);
+        return true;
+    }
 }
 
 struct Sought {
@@ -408,7 +413,7 @@ void declareSought(const(Declare)* declare, ref const Land land) {
     seek(declare, "Ring of towers", TOWER_RING, &probeCrown, land);
     seek(declare, "Watchtower", WATCHTOWER, &probeWatchtower, land);
     seek(declare, "Caves", CAVE_LAYER, &probeSinkhole, land);
-    seek(declare, "Canopy", CANOPY, &probeCanopy, worlds);
+    seek(declare, "Canopy", CANOPY, &probeCanopy);
     seekFind(declare, "Buried bunker", BUNKER, Sought(Find.bunker, land));
     seekFind(declare, "Buried lab", BURIED_LAB, Sought(Find.lab, land));
     seekFind(declare, "Geode", GEODE, Sought(Find.geode, land));

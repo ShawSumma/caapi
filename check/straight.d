@@ -23,9 +23,10 @@ import common.worldgen.blueprint : Blueprint, Brush, LineRun, LineSpec, Paint, P
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : CornerKey, Horosphere, HorosphereId, HorosphereRef, ROOT, columnDistanceOf, ensureHorospheresAt;
 import common.worldgen.site : Cover;
-import common.worldgen.store : TileKey;
+import common.worldgen.store : TileKey, isCrownFeature;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : ColumnChunk, SiteFrame, forwarded, isOnTouch, nodeToNode, pathBetween;
+import common.worldgen.tags : KindTag;
 import geometry.cube : Cell;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Moved = Motion, Point, Vec4;
@@ -192,7 +193,7 @@ bool isLaidForm(StrokeForm form) {
 }
 
 bool isSweepTile(ref const TileRecord record) {
-    return !record.isDropped && record.painted.strokes.length > 0 && record.horosphere != ROOT && isLaidForm(record.painted.strokes.ptr[record.painted.strokes.length - 1].form);
+    return !record.isDropped && !isCrownFeature(record.feature) && record.painted.strokes.length > 0 && record.horosphere != ROOT && isLaidForm(record.painted.strokes.ptr[record.painted.strokes.length - 1].form);
 }
 
 void structureNearStart(ref Script world) {
@@ -497,6 +498,8 @@ struct PlannedReach {
     float farthest = 0;
     float highest = 0;
     uint rise;
+    TileKey tile;
+    KindTag kind;
 
     void miss(ref Script world, uint slot, HorosphereId ground) {
         Graph* graph = &world.game.world.graph;
@@ -565,6 +568,8 @@ PlannedReach tileStrokeReach(ref Script world) {
                 } else if (record.horosphere == ROOT) {
                     found.rooted += 1;
                 } else {
+                    found.tile = TileKey(record.face, record.feature);
+                    found.kind = graph.horospheres.tagOf(record.horosphere);
                     found.miss(world, slot, record.horosphere);
                 }
             }
@@ -592,5 +597,5 @@ void straightReachWorlds(ref Script world) {
 }
 
 void claimPlanned(ref Script world, PlannedReach found) {
-    world.claim(Topic.structures, "Every node a straight flight's strokes reach out of its column waits for the tile that draws them: whichever way such a node is come to, it plans that tile before it is built.", found.reached > 0 && found.asking == found.reached, Measure.of("nodes and tiles the strokes reach", found.reached), Measure.of("where the node plans that tile", found.asking), Measure.of("that do not know the ground", found.unknowing), Measure.of("of the root's tiles", found.rooted), Measure.of("farthest of the others from the foot line", found.farthest), Measure.of("highest over the ground", found.highest), Measure.of("edges the ground rose", found.rise));
+    world.claim(Topic.structures, "Every node a straight flight's strokes reach out of its column waits for the tile that draws them: whichever way such a node is come to, it plans that tile before it is built.", found.reached > 0 && found.asking == found.reached, Measure.of("nodes and tiles the strokes reach", found.reached), Measure.of("where the node plans that tile", found.asking), Measure.of("that do not know the ground", found.unknowing), Measure.of("of the root's tiles", found.rooted), Measure.of("farthest of the others from the foot line", found.farthest), Measure.of("highest over the ground", found.highest), Measure.of("edges the ground rose", found.rise), Measure.of("feature of that tile", found.tile.feature), Measure.of("kind of that ground", found.kind.bits));
 }

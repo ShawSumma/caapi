@@ -158,7 +158,7 @@ struct Places {
         vaults.vaultsFrom(*base, connector);
         vaultsWorld = vaultsOver(&vaults, &caves);
         skies.skiesFrom(*base, connector);
-        arbor = arborFrom(*base, laid.labs, &canopy, connector);
+        arbor = arborFrom(*base, &canopy, connector);
         canopy.canopyFrom(game, laid.labs, laid.library, laid.canopy);
         hollow.hollowFrom(*base, laid.hollow);
         road = roadMaterials(*base);

@@ -16,7 +16,7 @@ import plugins.journal.notes : Note, describe;
 import plugins.screens.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
 import plugins.screens.names : NAME_CAPACITY, rewardTitle, spanText;
 import plugins.screens.ui : UiAction, UiKind;
-import plugins.screens.widgets : FOLDED_SIGN, UNFOLDED_SIGN, actOn, buttonRow, centered, frame, heading, titledIn;
+import plugins.screens.widgets : Folding, actOn, buttonRow, centered, foldRow, foldingOf, frame, heading, titledIn;
 import plugins.session.game : Game;
 
 enum uint JOURNAL_COLUMNS = 120;
@@ -43,6 +43,7 @@ struct Journal {
     JournalSeen seen;
     JournalSeen fresh;
     IdSet unfolded;
+    IdSet reading;
 }
 
 struct TopicCount {
@@ -74,6 +75,10 @@ void closedJournal(ref Game game) {
 
 void foldTopic(ref Game game, uint first) {
     game.journal.unfolded.flip(first);
+}
+
+void readNotice(ref Game game, uint insight) {
+    game.journal.reading.flip(insight);
 }
 
 Freshness freshnessOf(bool fresh) {
@@ -128,6 +133,15 @@ bool isTopicDone(ref const Game game, uint first) {
     return count.done == count.total;
 }
 
+bool isTopicBegun(ref const Game game, uint first) {
+    const(GuideTables)* guide = &game.tables.guide;
+    uint index = first;
+    while (index < guide.quests.length && !((*guide).isInTopic(index, first) && (game.questsDone.has(index) || isQuestOpen(game, index)))) {
+        index += 1;
+    }
+    return index < guide.quests.length;
+}
+
 bool hasFreshQuest(ref const Game game, uint first) {
     const(GuideTables)* guide = &game.tables.guide;
     uint index = first;
@@ -145,10 +159,23 @@ void doneRows(ref Hud hud, ref const Game game, ref Panel panel, uint first) {
     const(GuideTables)* guide = &game.tables.guide;
     foreach (index; first .. cast(uint) guide.quests.length) {
         if ((*guide).isInTopic(index, first) && game.questsDone.has(index)) {
-            char[LINE_CAPACITY] line;
-            const(char)[] title = guide.quests.ptr[index].title;
-            markedRow(hud, panel, printed(line[], "Quest done: %.*s", cast(int) title.length, title.ptr), DIM, freshnessOf(isFreshQuest(game, index)));
+            markedRow(hud, panel, guide.quests.ptr[index].title, DIM, freshnessOf(isFreshQuest(game, index)));
         }
+    }
+}
+
+void markedFold(ref Hud hud, ref Panel panel, const(char)[] title, Folding folding, UiAction turning, Freshness freshness) {
+    float top = panel.y;
+    foldRow(hud, panel, title, folding, turning);
+    if (glowOf(freshness).exists && panel.y > top) {
+        hud.rect(panel.x - hud.padding(), top, 2 * hud.scale, panel.row, glowOf(freshness).value);
+    }
+}
+
+void doneFold(ref Hud hud, ref const Game game, ref Panel panel, uint first, const(char)[] title) {
+    markedFold(hud, panel, title, foldingOf(game.journal.unfolded.has(first)), actOn(&foldTopic, first), freshnessOf(hasFreshQuest(game, first)));
+    if (game.journal.unfolded.has(first)) {
+        doneRows(hud, game, panel, first);
     }
 }
 
@@ -169,16 +196,23 @@ void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls
         hud.row(panel, withKeys(quest.text, controls, buffer[]), WHITE);
         space(panel);
     }
+    uint later = 0;
     foreach (index; first .. cast(uint) guide.quests.length) {
         if ((*guide).isInTopic(index, first) && !game.questsDone.has(index) && current != MaybeIndex!uint.of(index)) {
             if (isQuestOpen(game, index)) {
                 buttonRow(hud, panel, guide.quests.ptr[index].title, Maybe!UiAction.of(actOn(&followQuest, index)));
             } else {
-                hud.row(panel, guide.quests.ptr[index].title, DIM);
+                later += 1;
             }
         }
     }
-    doneRows(hud, game, panel, first);
+    char[LINE_CAPACITY] counted;
+    if (later > 0) {
+        hud.row(panel, printed(counted[], "%u more later", later), DIM);
+    }
+    if (count.done > 0) {
+        doneFold(hud, game, panel, first, printed(counted[], "Done: %u", count.done));
+    }
     space(panel);
 }
 
@@ -186,22 +220,7 @@ void foldedTopicRows(ref Hud hud, ref const Game game, ref Panel panel, uint fir
     char[LINE_CAPACITY] buffer;
     TopicCount count = topicCountOf(game, first);
     const(char)[] topic = game.tables.guide.topics.ptr[game.tables.guide.quests.ptr[first].topic.id];
-    string sign = FOLDED_SIGN;
-    if (game.journal.unfolded.has(first)) {
-        sign = UNFOLDED_SIGN;
-    }
-    const(char)[] label = printed(buffer[], "%.*s %.*s: %u of %u", cast(int) sign.length, sign.ptr, cast(int) topic.length, topic.ptr, count.done, count.total);
-    if (panel.takes(1)) {
-        Box box = Box(panel.x, panel.y, panel.width, panel.row - hud.scale);
-        hud.button(box, label, Maybe!UiAction.of(actOn(&foldTopic, first)));
-        if (hasFreshQuest(game, first)) {
-            hud.outline(box, 2 * hud.scale, GOLD);
-        }
-        panel.advance();
-    }
-    if (game.journal.unfolded.has(first)) {
-        doneRows(hud, game, panel, first);
-    }
+    doneFold(hud, game, panel, first, printed(buffer[], "%.*s: %u of %u", cast(int) topic.length, topic.ptr, count.done, count.total));
 }
 
 void questRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
@@ -213,10 +232,20 @@ void questRows(ref Hud hud, ref const Game game, ref const Controls controls, re
         hud.row(panel, ALL_DONE, GOLD);
         space(panel);
     }
+    uint waiting = 0;
     foreach (first; 0 .. cast(uint) guide.quests.length) {
         if ((*guide).topicStart(first) == first && !isTopicDone(game, first) && !(current.exists && (*guide).topicStart(current.value) == first)) {
-            openTopicRows(hud, game, controls, panel, first, current);
+            if (isTopicBegun(game, first)) {
+                openTopicRows(hud, game, controls, panel, first, current);
+            } else {
+                waiting += 1;
+            }
         }
+    }
+    if (waiting > 0) {
+        char[LINE_CAPACITY] counted;
+        hud.row(panel, printed(counted[], "Topics that open later: %u", waiting), DIM);
+        space(panel);
     }
     foreach (first; 0 .. cast(uint) guide.quests.length) {
         if ((*guide).topicStart(first) == first && isTopicDone(game, first)) {
@@ -236,8 +265,11 @@ void noticedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     while (at > 0) {
         at -= 1;
         Freshness freshness = freshnessOf(at >= game.journal.fresh.noticed);
-        markedRow(hud, panel, insights[order[at].id].title, CYAN, freshness);
-        markedRow(hud, panel, insights[order[at].id].notice, WHITE, freshness);
+        uint insight = order[at].id;
+        markedFold(hud, panel, insights[insight].title, foldingOf(game.journal.reading.has(insight)), actOn(&readNotice, insight), freshness);
+        if (game.journal.reading.has(insight)) {
+            markedRow(hud, panel, insights[insight].notice, WHITE, freshness);
+        }
     }
 }
 

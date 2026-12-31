@@ -5,6 +5,7 @@ import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.hashmap : HashMap, Present;
 import base.maybe : MaybeIndex;
+import base.numbers : higherOf;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
@@ -59,6 +60,32 @@ struct PaintTally {
     double ms = 0;
 }
 
+struct KindTally {
+    KindTag kind;
+    TileSpan span;
+    ulong tiles;
+    double ms = 0;
+    double slowestMs = 0;
+
+    void add(ref const KindTally other) {
+        tiles += other.tiles;
+        ms += other.ms;
+        slowestMs = higherOf(slowestMs, other.slowestMs);
+    }
+}
+
+void addTally(ref Array!KindTally tallies, KindTally made) {
+    size_t index = 0;
+    while (index < tallies.length && !(tallies.ptr[index].kind == made.kind && tallies.ptr[index].span == made.span)) {
+        index += 1;
+    }
+    if (index < tallies.length) {
+        tallies.ptr[index].add(made);
+    } else {
+        tallies.append(made);
+    }
+}
+
 PaintedAs paintedAs(TileSpan span, ref const TileOutput output) {
     if (span != TileSpan.edge) {
         return PaintedAs.ground;
@@ -91,6 +118,7 @@ struct TileHost {
     Point!float asked;
     TaskEnd taskEnd;
     PaintTally[PaintedAs.max + 1] tallies;
+    Array!KindTally kinds;
     char[MESSAGE_CAPACITY] failure = 0;
     const(Worlds)* worlds;
 
@@ -138,15 +166,15 @@ struct TileHost {
         if (task.span == TileSpan.ground) {
             reach = graph.horospheres.reachOf(task.horosphere);
         }
-        painter.begin(index, task.pass, task.horosphere, task.span, reach);
+        SiteFrame site = task.site;
+        site.node = node;
+        painter.begin(index, task.pass, task.horosphere, task.span, reach, site);
         random = SplitMix(task.key.node.spice() ^ task.key.feature);
         bool failedBefore = failure[0] != 0;
         horosphere = task.horosphere;
         segment = task.segment;
         span = task.span;
         taskEnd = TaskEnd.painted;
-        SiteFrame site = task.site;
-        site.node = node;
         painter.corners.clear();
         painter.lineSlack = 0;
         if (painter.census == Census.counting) {
@@ -178,6 +206,12 @@ struct TileHost {
                 Risen trunk = risenOf(graph, task.horosphere, task.segment);
                 const(TileCall)* footing = &running.feet.ptr[running.footCallOf(trunk.tag).value].call;
                 footing.tile(&api, siteOf(site), &trunk, footing.data.ptr);
+                takeRefusal();
+                break;
+            case TileSpan.crown:
+                Risen crowned = risenOf(graph, task.horosphere, task.segment);
+                const(TileCall)* grown = &running.crowns.ptr[running.crownCallOf(crowned.tag).value].call;
+                grown.tile(&api, siteOf(site), &crowned, grown.data.ptr);
                 takeRefusal();
                 break;
         }
@@ -214,6 +248,7 @@ struct TileHost {
                 painter.corners.append((*view).ensureSiteHash(forwarded(site, 1), SitePart.vertex));
                 break;
             case TileSpan.foot:
+            case TileSpan.crown:
                 painter.corners.append((*view).ensureSiteHash(site, SitePart.vertex));
                 painter.lineSlack = CORNER_LINE_LEVELS;
                 break;
@@ -691,6 +726,7 @@ struct TileHost {
         plan.release();
         lamps.release();
         visited.release();
+        kinds.release();
         memos.release();
     }
 }

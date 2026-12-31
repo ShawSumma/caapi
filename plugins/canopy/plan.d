@@ -1,33 +1,33 @@
 module plugins.canopy.plan;
 
-import core.stdc.math : acosh, atanh, cosh, tan;
 import base.own : Own;
 import common.material : Material;
 import common.worldgen.greattree : GreatTree;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, mixed, roll;
+import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
+import plugins.turtle.seat : Seat;
+import plugins.turtle.turtle : between, mixed, roll;
 
-enum int DECK_HEIGHTS = 7;
-enum double DECK_RADIUS = 11;
-enum double PLATEAU_SHARE = 0.8;
-enum double LEAST_VERTEX_RADIUS = 7.5;
-enum double MOST_VERTEX_RADIUS = 11;
-enum double LEAST_FACE_RADIUS = 5;
-enum double MOST_FACE_RADIUS = 8;
-enum double BUILT_RADIUS = 9;
-enum int VERTEX_SWING = 7;
-enum int FACE_SWING = 6;
-enum double FACE_ASIDE = 3;
-enum double UNDER_SHARE = 0.75;
-enum double HALF_CORNER = 45;
-enum double GIRTH_AT_TRUNK = 3.2;
-enum double GIRTH_AT_ISLET = 2.2;
-enum double TRUNK_JOINT_UNDER = 12;
-enum ulong ISLET_SALT = 0x49534C4E;
-enum ulong RADIUS_SALT = 0x52414449;
-enum ulong HEIGHT_SALT = 0x48454947;
+struct PerchedTree {
+}
+
+struct OnPerch {
+}
+
+enum KindTag CANOPY = kindTag!PerchedTree;
+enum RoomTag CANOPY_AREA = roomTag!OnPerch;
+enum double FLOOR_OVER = 4;
+enum double FORK_RADIUS = 4.5;
+enum double HUT_PERCH = 9.5;
+enum double LEAST_OPEN = 7;
+enum double MOST_OPEN = 8.5;
+enum double LEAST_EARTH = 8;
+enum double MOST_EARTH = 10.5;
+enum double FORK_SHARE = 0.3;
+enum double OPEN_SHARE = 0.46;
+enum double HUT_SHARE = 0.73;
+enum ulong SHARE_SALT = 0x5348_4152;
 enum ulong USE_SALT = 0x5553_4531;
-enum ulong ASIDE_SALT = 0x4153_4944;
-enum ulong TURN_SALT = 0x5455_524E;
+enum ulong RADIUS_SALT = 0x52414449;
 
 struct Timber {
     Material wall;
@@ -38,16 +38,14 @@ struct Timber {
 struct Materials {
     Material turf;
     Material soil;
-    Material stone;
     Material limb;
     Material leaves;
     Material plank;
     Material rail;
     Material vine;
+    Material fruit;
     Material water;
     Material pane;
-    Material door;
-    Material lantern;
     Material seat;
     Material bedding;
     Material chest;
@@ -62,140 +60,103 @@ struct Materials {
     Own!Material plants;
     Own!Timber timbers;
     Own!GreatTree trees;
-    GreatTree crown;
-}
-
-struct Tuning {
-    double faceOdds = 0.7;
-    double wayOdds = 0.6;
+    GreatTree twigs;
 }
 
 struct Canopy {
     Materials materials;
-    Tuning tuning;
 }
 
 enum Use : ubyte {
-    landing,
+    fork,
+    camp,
+    workplace,
+    reading,
+    cottage,
+    workshop,
+    nursery,
+    study,
+    lookout,
     grove,
     garden,
     pond,
-    cottage,
-    lodge,
-    lookout,
-    nursery,
-    workshop,
-    study,
 }
 
-enum Use[7] BUILT_USES = [Use.cottage, Use.cottage, Use.lodge, Use.lookout, Use.nursery, Use.workshop, Use.study];
-enum Use[5] SMALL_USES = [Use.grove, Use.grove, Use.garden, Use.garden, Use.pond];
-
-struct Islet {
-    Found found;
-    Use use;
-    int top;
-    double radius = 0;
-    ulong hash;
-
-    bool isThere()() const {
-        return found == Found.some;
-    }
-
-    double deep() const {
-        return UNDER_SHARE * radius;
-    }
+enum Built : ubyte {
+    fork,
+    platform,
+    hut,
+    earth,
 }
 
-bool isBuilt()(Use use) {
+enum Use[3] OPEN_USES = [Use.camp, Use.workplace, Use.reading];
+enum Use[6] HUT_USES = [Use.cottage, Use.cottage, Use.workshop, Use.nursery, Use.study, Use.lookout];
+enum Use[5] EARTH_USES = [Use.grove, Use.grove, Use.garden, Use.garden, Use.pond];
+
+Built builtFor(Use use) {
     final switch (use) {
-        case Use.landing:
+        case Use.fork:
+            return Built.fork;
+        case Use.camp:
+        case Use.workplace:
+        case Use.reading:
+            return Built.platform;
+        case Use.cottage:
+        case Use.workshop:
+        case Use.nursery:
+        case Use.study:
+        case Use.lookout:
+            return Built.hut;
         case Use.grove:
         case Use.garden:
         case Use.pond:
-            return false;
-        case Use.cottage:
-        case Use.lodge:
-        case Use.lookout:
-        case Use.nursery:
-        case Use.workshop:
-        case Use.study:
-            return true;
+            return Built.earth;
     }
 }
 
-int swung()(ulong hash, int swing) {
-    return cast(int)(mixed(hash, HEIGHT_SALT) % (2 * swing + 1)) - swing;
-}
-
-Islet deckIslet()(ulong vertex) {
-    return Islet(Found.some, Use.landing, cast(int)(mixed(vertex, HEIGHT_SALT) % DECK_HEIGHTS), DECK_RADIUS, vertex);
-}
-
-Islet vertexIslet()(ulong vertex, ref const Islet deck) {
-    Islet made = Islet(Found.some, Use.grove, deck.top + swung(vertex, VERTEX_SWING), between(vertex, RADIUS_SALT, LEAST_VERTEX_RADIUS, MOST_VERTEX_RADIUS), vertex);
-    if (made.radius > BUILT_RADIUS) {
-        made.use = BUILT_USES[mixed(vertex, USE_SALT) % BUILT_USES.length];
+Use useAt()(ulong vertex) {
+    double share = roll(vertex, SHARE_SALT);
+    ulong picked = mixed(vertex, USE_SALT);
+    if (share < FORK_SHARE) {
+        return Use.fork;
+    } else if (share < OPEN_SHARE) {
+        return OPEN_USES[picked % OPEN_USES.length];
+    } else if (share < HUT_SHARE) {
+        return HUT_USES[picked % HUT_USES.length];
     } else {
-        made.use = SMALL_USES[mixed(vertex, USE_SALT) % SMALL_USES.length];
+        return EARTH_USES[picked % EARTH_USES.length];
     }
-    return made;
 }
 
-Islet faceIslet()(ulong face, ref const Islet deck, ref const Tuning tuning) {
-    if (!(roll(face, ISLET_SALT) < tuning.faceOdds)) {
-        return Islet.init;
+double radiusAt()(ulong vertex) {
+    final switch (builtFor(useAt(vertex))) {
+        case Built.fork:
+            return FORK_RADIUS;
+        case Built.platform:
+            return between(vertex, RADIUS_SALT, LEAST_OPEN, MOST_OPEN);
+        case Built.hut:
+            return HUT_PERCH;
+        case Built.earth:
+            return between(vertex, RADIUS_SALT, LEAST_EARTH, MOST_EARTH);
+    }
+}
+
+enum double HUT_ROOM = 60;
+
+Use fittedUse(Use wanted, double room) {
+    if (builtFor(wanted) == Built.hut && room < HUT_ROOM) {
+        return Use.camp;
     } else {
-        return Islet(Found.some, SMALL_USES[mixed(face, USE_SALT) % SMALL_USES.length], deck.top + swung(face, FACE_SWING), between(face, RADIUS_SALT, LEAST_FACE_RADIUS, MOST_FACE_RADIUS), face);
+        return wanted;
     }
 }
 
-bool isBearing()(int segment, uint way) {
-    return floorMod(segment + cast(int) way, 2) == 0;
-}
-
-double cellOf(Turtle at) {
-    return at.edgeLength() / at.edgeCells();
-}
-
-double heightOf(Turtle at, int z) {
-    int cells = at.edgeCells();
-    int level = floorDiv(z, cells);
-    int local = floorMod(z, cells);
-    double cell = cellOf(at);
-    if (local <= cells / 2) {
-        return level * cells + atanh(at.gridKlein(local)) / cell;
-    } else {
-        return (level + 1) * cells - atanh(at.gridKlein(cells - local)) / cell;
-    }
-}
-
-double stretchAt(double height, double cell) {
-    return cosh(height * cell);
-}
-
-Drawing middleOf(Turtle corner) {
-    return corner.openPen().turn(HALF_CORNER, 0).forward(acosh(1 / tan(PI / FACE_CORNERS)) / cellOf(corner));
-}
-
-Drawing faceSeat(Turtle corner, ref const Islet islet) {
-    return middleOf(corner).turn(between(islet.hash, TURN_SALT, 0, FULL_TURN), 0).forward(between(islet.hash, ASIDE_SALT, 0, FACE_ASIDE));
-}
-
-Drawing raised(Drawing seat, double height) {
-    return seat.turn(0, QUARTER_TURN).forward(height);
-}
-
-struct Joint {
-    Drawing seat;
-    double height = 0;
-    double girth = 0;
-}
-
-Joint trunkJoint(Turtle corner, ref const Islet deck) {
-    return Joint(corner.openPen(), heightOf(corner, deck.top) - TRUNK_JOINT_UNDER, GIRTH_AT_TRUNK);
-}
-
-Joint isletJoint(Turtle corner, Drawing seat, ref const Islet islet) {
-    return Joint(seat, heightOf(corner, islet.top) - islet.deep(), GIRTH_AT_ISLET);
+struct Perch {
+    Seat seat;
+    Use use;
+    double radius = 0;
+    double open = 0;
+    double cell = 0;
+    ulong hash;
+    const(double)[] ways;
 }

@@ -11,7 +11,7 @@ import client.calls : TileCalls;
 import client.hosting : MESSAGE_CAPACITY;
 import client.plugins : Worlds;
 import client.tilelane : Busy, Covering, PaintLane, Progress, TaskOutput, Viewing, isRunning, restart, runOn, viewFor, viewingOf;
-import client.tilepaint : BrushOutput, Burial, Census, FootprintCount, Heft, LineOutput, PlanEnd, PlanResult, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, slotAlong;
+import client.tilepaint : BrushOutput, Burial, Census, FootprintCount, Heft, LineOutput, PlanEnd, PlanResult, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileTask, isBlankable, slotAlong;
 import client.tiles : TileHost, makeTileHost;
 import common.graph : Exposure, Graph, NodeId, Overlap, Quiet;
 import common.traversal : PAINT_MILLISECONDS;
@@ -19,7 +19,7 @@ import common.view : Foresight, GraphView, ThreadViews, ViewSet;
 import common.worldgen.blueprint : Blueprint, Brush, LineEdge, LineSpec, PLACER, PaintOwner, RouteStop, Routing, edgeOf;
 import common.worldgen.horospheres : HorosphereId, ROOT, madeReal;
 import common.worldgen.measure : ensureMeasured, storeMeasure;
-import common.worldgen.store : AheadPass, AheadStart, NodeMark, NodeStructure, TileKey, edgeBit;
+import common.worldgen.store : AheadPass, AheadStart, NodeMark, NodeStructure, TileKey;
 import common.worldgen.structure : EDGE_NODES, LineTouch, SiteFrame, addPendingTouch;
 import geometry.honeycomb : Face;
 
@@ -653,7 +653,7 @@ struct TileWork {
 
     bool isKnownBlank(ref const Graph target, TileKey key) const {
         MaybeIndex!uint slot = target.slotOf(key.node);
-        return slot.exists && target.structures.at(slot.value).isBlankEdge(key.feature);
+        return slot.exists && target.structures.at(slot.value).isBlank(key.feature);
     }
 
     void addTask(ref Graph target, ref PaintLane lane, ref Covering entry, TileTask task, const(Face)[] path, Heft heft) {
@@ -667,7 +667,7 @@ struct TileWork {
             entry.needs = higherOf(entry.needs, *queued + 1);
         } else if (ahead !is null) {
             entry.leans = higherOf(entry.leans, *ahead + 1);
-        } else if (!(task.span == TileSpan.edge && isKnownBlank(target, task.key)) && (known is null || target.structures.blueprint.tiles[*known].isDropped)) {
+        } else if (!(isBlankable(task.span) && isKnownBlank(target, task.key)) &&(known is null || target.structures.blueprint.tiles[*known].isDropped)) {
             if (known !is null) {
                 task.record = MaybeIndex!uint.of(*known);
                 target.structures.blueprint.tiles[*known].horosphere = task.horosphere;
@@ -697,8 +697,11 @@ struct TileWork {
 
     void apply(ref Graph target, ref const PaintLane lane, ref const TileTask task, ref const TilePainter painter, TileOutput output) {
         uint face = target.slotAlong(task.start, lane.pathOf(task));
-        if (task.span == TileSpan.edge && output.isBlank) {
-            target.structures.at(face).blankEdges |= edgeBit(task.key.feature);
+        if (isBlankable(task.span) && output.isBlank) {
+            target.structures.at(face).markBlank(task.key.feature);
+            if (task.horosphere != ROOT) {
+                target.horospheres.horospheres.ptr[task.horosphere.index].tiles -= 1;
+            }
         } else {
             keep(target, task, ensureRecord(target, task, face), painter, output);
         }

@@ -5,7 +5,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf;
 import base.units : Blocks, Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cappedTo, cross, dot, magnitude, minus, negated, plus, projectedOntoPlane, rejectAlong, scaled;
-import common.character.features : CellProbe, Features, NearestCell, Surroundings, visitCells;
+import common.character.features : CellProbe, Features, NearestCell, Overlap, Surroundings, visitCells;
 import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SINE, SectionRank, Sweep, isSameDirection, sectionCenters;
 import common.graph : Graph;
 import common.node : ChunkLayout;
@@ -279,7 +279,7 @@ struct CharacterState {
                     if (input.mode == MovementMode.fly) {
                         offset = flyStep(mover, pivoted, input, dt);
                     } else {
-                        offset = walkStep(mover, pivoted, input, dt, around.vine.nearest, stepped);
+                        offset = walkStep(mover, pivoted, input, dt, around.vine, stepped);
                     }
                 } else {
                     velocity = ZERO_VECTOR;
@@ -296,7 +296,7 @@ struct CharacterState {
 
     NearestCell vineSearch(ref const CharacterConfig character, Vec3!float[] storage) const {
         Capsule capsule = Capsule(up, character.radius.value, character.halfHeight.value, character.skin.value);
-        return NearestCell(sectionCenters(capsule, ZERO_VECTOR, storage), character.climbable, (character.radius + character.gripReach).value);
+        return NearestCell(sectionCenters(capsule, ZERO_VECTOR, storage), character.climbable, (character.radius + character.gripReach).value, character.radius.value);
     }
 
     Maybe!(Vec3!float) vineOf(ref const CharacterConfig character, ref const Graph graph) const {
@@ -361,7 +361,7 @@ struct CharacterState {
         return hold == Hold.declared && pull.magnitude < character.floatingBelow.value;
     }
 
-    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, Maybe!(Vec3!float) vine, ref Stepped stepped) {
+    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, ref const NearestCell vine, ref Stepped stepped) {
         Vec3!float wish = input.movement.cappedTo(MOST_INPUT_LENGTH).rejectAlong(mover.up);
         if (!isOnGround) {
             climbed = Length(0);
@@ -377,7 +377,7 @@ struct CharacterState {
             footing = Footing.airborne;
             grip = Grip.free;
             return unsupportedMove(mover, at, wish, dt);
-        } else if (grip == Grip.holding && vine.exists && input.jump == Jump.pressed) {
+        } else if (grip == Grip.holding && vine.nearest.exists && input.jump == Jump.pressed) {
             velocity = velocity.rejectAlong(mover.up).plus(mover.up.scaled(mover.character.jumpSpeed.value));
             grip = Grip.free;
             return unsupportedMove(mover, at, wish, dt);
@@ -399,8 +399,8 @@ struct CharacterState {
         }
     }
 
-    bool isHeld(ref const Mover mover, Maybe!(Vec3!float) vine, Vec3!float wish, float rise) const {
-        if (!vine.exists) {
+    bool isHeld(ref const Mover mover, ref const NearestCell vine, Vec3!float wish, float rise) const {
+        if (!vine.nearest.exists) {
             return false;
         } else if (grip == Grip.holding) {
             return true;
@@ -531,13 +531,15 @@ Vec3!float perpendicularTo(Vec3!float direction) {
     }
 }
 
-bool isHoldingOn(ref const Mover mover, Maybe!(Vec3!float) vine, Vec3!float wish, float rise) {
-    if (!vine.exists) {
+bool isHoldingOn(ref const Mover mover, ref const NearestCell vine, Vec3!float wish, float rise) {
+    if (!vine.nearest.exists) {
         return false;
-    } else if (vine.value.rejectAlong(mover.up).magnitude < mover.character.radius.value) {
+    } else if (vine.overlap == Overlap.inside && rise != 0) {
+        return true;
+    } else if (vine.nearest.value.rejectAlong(mover.up).magnitude < mover.character.radius.value) {
         return wish.magnitude > 0 || rise != 0;
     } else {
-        return wish.dot(vine.value.rejectAlong(mover.up)) > 0;
+        return wish.dot(vine.nearest.value.rejectAlong(mover.up)) > 0;
     }
 }
 

@@ -10,8 +10,7 @@ const LOOK_DOWN_COUNTS = 500;
 const ACTION_FRAMES = 150;
 const LENS_CELLS = 5;
 const RISING_LENS = [601, 296];
-const UPPER_VOID = [1030, 366];
-const UPPER_VOID_WHEELS = 12;
+const PLACES_SECTION = [640, 228];
 const CHEATS_MIDDLE = [640, 300];
 const SIGNAL_CELLS = 12;
 const SIGNAL_ITEMS = [[958, 231], [666, 231], [796, 231], [634, 231], [634, 263], [537, 263], [602, 263]];
@@ -48,6 +47,8 @@ const PERCENTILE_HIGH = 0.95;
 const FRAME_REPORT_WORDS = 20;
 const STEP_PARTS = ["integrating", "around", "near", "facts", "covering", "scanPainting", "windows", "planning", "submitting", "tasks", "exposures"];
 const STEP_PARTS_FIRST = 7;
+const LATE_PARTS = ["total", "stepping", "painting", "nearby", "integrating", "around", "near", "covering", "windows", "planning", "submitting", "evicting", "updating", "tasks"];
+const LATEST_SHOWN = 8;
 const REPORT_BACKLOG = 0;
 const REPORT_STEPPING = 1;
 const REPORT_UPDATING = 2;
@@ -100,7 +101,7 @@ const check = () => {
                     phase.uploadCount += 1;
                 } else if (name === "web_gl_voxels") {
                     phase.inVoxels += spent;
-                    if (arguments_[7] === CLEAR_SOLID) {
+                    if (arguments_[4] === CLEAR_SOLID) {
                         phase.visible = arguments_[1];
                     }
                 } else if (name === "web_gl_finish") {
@@ -371,6 +372,11 @@ const check = () => {
                 note("  " + name + ": " + summary(samples[name]));
             }
         }
+        if (late > 0) {
+            const lateOf = (name) => samples[name].filter((value, at) => samples.total[at] > FRAME_INTERVAL_MILLISECONDS);
+            note("  in the late frames: " + LATE_PARTS.map((name) => name + " " + (lateOf(name).reduce((sum, value) => sum + value, 0) / late).toFixed(1)).join(", "));
+            note("  the latest: " + samples.total.map((value, at) => at).sort((a, b) => samples.total[b] - samples.total[a]).slice(0, LATEST_SHOWN).map((at) => LATE_PARTS.map((name) => name + " " + samples[name][at].toFixed(0)).join(" ")).join(" | "));
+        }
     };
 
     const bench = () => {
@@ -543,7 +549,11 @@ const check = () => {
     const sight = () => {
         runFrames(SETTLE_FRAMES);
         tapped("KeyC");
-        const wheels = parseInt(parameters.get("wheel")) || UPPER_VOID_WHEELS;
+        clickPoint(PLACES_SECTION, LEFT_BUTTON);
+        for (const point of parameters.getAll("click")) {
+            clickPoint(point.split(",").map(parseFloat), LEFT_BUTTON);
+        }
+        const wheels = parseInt(parameters.get("wheel")) || 0;
         for (let turn = 0; turn < wheels; turn += 1) {
             clickPoint(CHEATS_MIDDLE, WHEEL_AHEAD);
         }
@@ -551,11 +561,14 @@ const check = () => {
             showCanvas();
             return;
         }
-        clickAt("sight", UPPER_VOID);
+        clickPoint(pointOf("sight", CHEATS_MIDDLE), LEFT_BUTTON);
         game.exports.web_motion(game.session,parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
         runFrames(parseInt(parameters.get("frames")) || CHECK_FRAMES);
+        keyDown("KeyW");
+        runFrames(parseInt(parameters.get("walk")) || 0);
+        keyUp("KeyW");
         note("status: " + lastStatus);
-        note("gl error " + game.gl.getError());
+        note("memory " + memoryMegabytes() + "MB, gl error " + game.gl.getError());
         showCanvas();
     };
 

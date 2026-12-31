@@ -24,6 +24,11 @@ struct HudVertex {
     uint texel;
 }
 
+enum Crosshair : uint {
+    hidden,
+    shown,
+}
+
 enum MarkerLook : uint {
     flat,
     block,

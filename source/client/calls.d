@@ -60,9 +60,17 @@ struct PortCall {
     Array!ubyte data;
 }
 
-struct FootCall {
+struct GroundCall {
     KindTag ground;
     TileCall call;
+}
+
+MaybeIndex!uint callOver(ref const Array!GroundCall calls, KindTag ground) {
+    uint index = 0;
+    while (index < calls.length && calls.ptr[index].ground != ground) {
+        index += 1;
+    }
+    return MaybeIndex!uint.within(index, calls.length);
 }
 
 struct TileCalls {
@@ -71,7 +79,8 @@ struct TileCalls {
     Array!TileCall edges;
     Array!TileCall kinds;
     Array!PortCall ports;
-    Array!FootCall feet;
+    Array!GroundCall feet;
+    Array!GroundCall crowns;
     Maybe!float edgeCeiling;
     Array!SowCall sowings;
     RoomCall room;
@@ -86,15 +95,11 @@ struct TileCalls {
     }
 
     MaybeIndex!uint footCallOf(KindTag ground) const {
-        uint index = 0;
-        while (index < feet.length && feet.ptr[index].ground != ground) {
-            index += 1;
-        }
-        if (index < feet.length) {
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
-        }
+        return callOver(feet, ground);
+    }
+
+    MaybeIndex!uint crownCallOf(KindTag ground) const {
+        return callOver(crowns, ground);
     }
 
     MaybeIndex!uint portCallOf(KindTag ground) const {
@@ -128,6 +133,10 @@ struct TileCalls {
             foot.call.data.release();
         }
         feet.release();
+        foreach (ref crown; crowns.slice()) {
+            crown.call.data.release();
+        }
+        crowns.release();
         foreach (ref call; sowings.slice()) {
             call.release();
         }

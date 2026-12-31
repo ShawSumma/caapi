@@ -879,9 +879,25 @@ bool isWithinColumn(ref const GraphView view, ref const HorosphereRef near) {
     return columnDistanceOf(near, Point!float.origin()) <= view.columnReach() + NODE_RADIUS;
 }
 
+double sinhOutsideCrown(double sinhHeight, double sinhFirst, double sinhSecond, double spread) {
+    double aside = sinhFirst * sinhFirst + sinhSecond * sinhSecond;
+    return sqrt(aside) * cosh(spread) - sqrt(1 + sinhHeight * sinhHeight + aside) * sinh(spread);
+}
+
+bool isInCrown(ref const Horospheres horospheres, ref const HorosphereRef near, Point!float point, float slack) {
+    float spread = horospheres.recordOf(near.horosphere).crown;
+    float height = near.plane.distanceTo(point);
+    LineOffset offset = offsetFrom(near.column, point);
+    return spread > 0 && height > -slack && sinhOutsideCrown(sinh(cast(double) height), offset.along, offset.across, spread) <= sinh(cast(double) slack);
+}
+
+bool isWithinCrown(ref const GraphView view, ref const HorosphereRef near) {
+    return view.horospheres.isInCrown(near, Point!float.origin(), NODE_RADIUS);
+}
+
 bool isWithinPlaneReach(ref const GraphView view, ref const HorosphereRef near, float planeReach) {
     if (view.horospheres.isUpright(near.horosphere)) {
-        return view.isWithinColumn(near);
+        return view.isWithinColumn(near) || view.isWithinCrown(near);
     } else {
         return near.plane.height <= planeReach + NODE_RADIUS;
     }
@@ -1077,10 +1093,10 @@ Maybe!HorosphereRef refAlongPath(ref const GraphView view, HorosphereId horosphe
     Vec4!double center = centerAlong(path.slice());
     Maybe!HorosphereRef reached;
     if (view.horospheres.isUpright(horosphere)) {
-        if (!isLineBeyond(found.column, center, view.columnReach() + NODE_RADIUS + REACH_MARGIN)) {
-            EdgeLine column = found.column.carriedAlong(path.slice());
-            if (lineDistanceOf(column, Point!float.origin()) <= view.columnReach() + NODE_RADIUS) {
-                reached = Maybe!HorosphereRef.of(HorosphereRef(found.plane.carriedAlong(path.slice()), column, horosphere));
+        if (!isLineBeyond(found.column, center, view.columnReach() + NODE_RADIUS + REACH_MARGIN) || !isCrownBeyond(*found, center, view.horospheres.recordOf(horosphere).crown, NODE_RADIUS + REACH_MARGIN)) {
+            HorosphereRef carried = HorosphereRef(found.plane.carriedAlong(path.slice()), found.column.carriedAlong(path.slice()), horosphere);
+            if (view.isWithinColumn(carried) || view.isWithinCrown(carried)) {
+                reached = Maybe!HorosphereRef.of(carried);
             }
         }
     } else if (!isPlaneBeyond(found.plane, center, RISE_REACH + NODE_RADIUS + REACH_MARGIN)) {
@@ -1107,6 +1123,10 @@ double sinhFrom(ref const Plane plane, Vec4!double point) {
 
 bool isPlaneBeyond(ref const Plane plane, Vec4!double point, float reach) {
     return sinhFrom(plane, point) > sinh(reach);
+}
+
+bool isCrownBeyond(ref const Horosphere risen, Vec4!double point, float spread, float reach) {
+    return !(spread > 0) || sinhOutsideCrown(sinhFrom(risen.plane, point), sinhFrom(risen.column.first, point), sinhFrom(risen.column.second, point), spread) > sinh(reach);
 }
 
 bool isLineBeyond(ref const EdgeLine line, Vec4!double point, float reach) {

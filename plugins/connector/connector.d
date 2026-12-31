@@ -7,7 +7,7 @@ import common.worldgen.site : Box, Cover, Rhythm, Site, SitePart, Span;
 import common.worldgen.tags : KindTag;
 import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
 import plugins.connector.dress : End, Half, band, boughs, lampsInside, roomsOf, trunk;
-import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
+import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, leastEdgesPast, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style, isArched;
 import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, Offset, QUARTERS, QUARTER_TURN, STORY, Turtle, apart, aroundCorner, at, besideDoor, boxOf, cellFrom, centered, clamped, floorMod, higherOf, laidFlat, layDoorstep, lowerOf, mixed, probeBuilt, reversed, rimBoxes, riseBeside, riseUnder, risenSpan, surfaceCell, upright;
 
@@ -622,10 +622,8 @@ bool probeUnderFlight(Turtle corner, ref const Risen risen, ref const Materials 
     }
 }
 
-bool probeTakenAlong(Turtle way, int edges, ref const Sweeps sweeps) {
+bool probeTakenAlong(Turtle way, int edges, int lowerEdges, int upperEdges) {
     Turtle over = laidFlat(upright(way).forward(edges));
-    int lowerEdges = sweeps.lower.edgesPast();
-    int upperEdges = sweeps.upper.edgesPast();
     int under = 1;
     while (under <= lowerEdges && !way.forward(under).probeLowerTaken()) {
         under += 1;
@@ -691,15 +689,20 @@ Turtle towerOf(Turtle site, ref const Risen risen) {
     return reversed(upright(site).forward(risen.edges)).rollRight();
 }
 
+bool probeHeldAlong(Turtle way, ref const Risen risen, StylePick pick, int lowerEdges, int upperEdges, ref const Materials materials) {
+    return pick == StylePick.rolled && (probeTakenAlong(way, risen.edges, lowerEdges, upperEdges) || isCrossed(way, risen.edges, lowerEdges, risen.lower, materials));
+}
+
 bool probeSweepAlong(Turtle way, ref const Risen risen, StylePick pick, Palette palette, const(Material)[] bands, ref const Materials materials, ref Sweeps sweeps, ref Gaps gaps) {
-    int edges = risen.edges;
-    sweeps.clear();
-    gaps.clear();
-    sweepsOf(upright(way), edges * way.edgeCells(), materials.sea, sweeps);
-    if (!sweeps.isLanded() || (pick == StylePick.rolled && (probeTakenAlong(way, edges, sweeps) || isCrossed(way, edges, sweeps.lower.edgesPast(), risen.lower, materials)))) {
+    int plane = risen.edges * way.edgeCells();
+    int least = leastEdgesPast(upright(way), plane);
+    if (probeHeldAlong(way, risen, pick, least, least, materials)) {
         return false;
     } else {
-        return isKnownThrough(palette, bands, sweeps, gaps);
+        sweeps.clear();
+        gaps.clear();
+        sweepsOf(upright(way), plane, materials.sea, sweeps);
+        return sweeps.isLanded() && !probeHeldAlong(way, risen, pick, sweeps.lower.edgesPast(), sweeps.upper.edgesPast(), materials) && isKnownThrough(palette, bands, sweeps, gaps);
     }
 }
 

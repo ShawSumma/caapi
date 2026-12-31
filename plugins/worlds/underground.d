@@ -222,8 +222,7 @@ Below belowPost(Turtle post, double height, double edge) {
 void findsBelow(Turtle start, Lie lie, ref const Land land, ref const Risen risen) {
     Below below = belowOf(start, lie);
     if (below.found == Found.some && !isHollowed(below.ground, risen, *land.worlds)) {
-        caves.Memo memo;
-        caves.Bed bed = caves.Bed.ofGround(&land.root, risen, &memo);
+        caves.Bed bed = caves.Bed.ofTile(start.api, &land.root, risen);
         finds(below.ground, below.corner, below.depth, bed, land.worlds.finds);
     }
 }

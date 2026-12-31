@@ -39,8 +39,6 @@ enum float GRAVITY_FALLOFF = 0.15f;
 enum float COLUMN_GRAVITY_REACH = 0.8f;
 enum float COLUMN_GRAVITY_FULL = 0.55f;
 enum float COLUMN_GRAVITY_RISE = 0.3f;
-enum float CROWN_GRAVITY_FROM = 2.5f;
-enum float CROWN_GRAVITY_WHOLE = 2.8f;
 enum float DROP_GRAVITY_FULL = 0.7f;
 enum float DROP_GRAVITY_REACH = 1.0f;
 enum float HANGING_HOLD = 1.5f;
@@ -225,15 +223,14 @@ const(Look)* lookAt(ref const Graph graph, Position position) {
 }
 
 float columnGravityShare(ref const Horospheres horospheres, ref const HorosphereRef near, Point!float point) {
-    if (!horospheres.isUpright(near.horosphere)) {
+    if (!horospheres.isUpright(near.horosphere) || horospheres.recordOf(near.horosphere).crown > 0) {
         return 0;
     } else {
         float height = near.plane.distanceTo(point);
         if (horospheres.isSunken(near.horosphere)) {
             height = -height;
         }
-        float widened = horospheres.recordOf(near.horosphere).crown * smoothRamp(height, CROWN_GRAVITY_FROM, CROWN_GRAVITY_WHOLE);
-        return smoothRamp(height, 0, COLUMN_GRAVITY_RISE) * (1 - smoothRamp(columnDistanceOf(near, point), COLUMN_GRAVITY_FULL + widened, COLUMN_GRAVITY_REACH + widened));
+        return smoothRamp(height, 0, COLUMN_GRAVITY_RISE) * (1 - smoothRamp(columnDistanceOf(near, point), COLUMN_GRAVITY_FULL, COLUMN_GRAVITY_REACH));
     }
 }
 

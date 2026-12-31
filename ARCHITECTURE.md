@@ -176,10 +176,11 @@ build/check --help                                   # every option and tool
   land (`knownTo`), so what stands on a high plateau is laid and holds a body.
 - Gravity comes from the nearest ground, except inside zones, which declare
   their own down and weight (`zones.d`). Close to an upright ground's trunk it
-  points along the trunk. Beside the line a ground was dropped down, that
-  ground pulls all the way up (`drawnToDropped`), so a body that falls beside a
-  moon's trunk lands on the moon. A kind's `crownEdges` widens that pull high up,
-  so that what hangs round a crown is level. Where zones overlap, the one
+  points along the trunk, except where the kind has a crown: a tree has no pull
+  of its own, and down in it is the land's (`canopy/down`). Beside the line a
+  ground was dropped down, that ground pulls all the way up (`drawnToDropped`),
+  so a body that falls beside a moon's trunk lands on the moon. Where zones
+  overlap, the one
   declared last wins (`isZoneOver`). A finished node whose zones went with a
   dropped tile gets them back when its pull is asked for (`isUnzoned`).
 - A zone's `PullRule` says when it acts. An `inside` zone gives its down to
@@ -221,9 +222,21 @@ build/check --help                                   # every option and tool
   `penKnown` asks. A foot tile may be given a spread along its foot line. An
   upright ground, such as a tree's trunk, may have a foot tile too
   (`TileSpan.foot`), whose spread is a corridor over the ground it stands on.
+- An upright kind may have a crown (`crownEdges`): all of space over a round of
+  the ground about its foot. Verticals spread apart with height, so a crown has
+  no greatest width. Every node in it knows the ground (`isWithinCrown`), and
+  `declare.crown` gives it a tile for each vertex of the honeycomb inside. A
+  vertex that is not a node's own lies at least an edge from that node, so a
+  crown tile is kept to the nodes that share its vertex, which are the ones that
+  ask for it, and what it draws should stay within an edge. Most vertices of a
+  crown or an edge hold nothing. A node remembers which (`isBlank`), so they are
+  painted once and take no record. Neighbouring nodes mirror each other, so two vertices agree on
+  nothing that is told by left or right.
 - A pen draws strokes: `limb` in the rock, `limbBuilt` over structures,
   `limbFilled` in open cells, `limbBoxed` with a box section. `overgrown`
-  leaves fill the air over structures. A stroke's
+  leaves fill the air over structures. What grows is drawn under what is built,
+  whichever tile draws it, so a floor or a cut step always stays clear. A
+  stroke's
   `Profile` is round, or cut flat: `dome` stands on a flat side and `disc` has
   two. They lie anywhere, off the grid of the chunks.
 - What rises at a vertex is remembered by vertex, so `probeRising` answers only
@@ -246,7 +259,11 @@ build/check --help                                   # every option and tool
   the climates change, a view blocked or the world is left (`Areas.leave`).
   `MemoKind.of` gives its size and, for one that owns memory, how to empty it. A
   void's edge rule is also given the seed of the ground it runs for, to key
-  what depends on that ground.
+  what depends on that ground. A tile asks for both itself (`api.memo`,
+  `api.groundSeed`), as the caves do to judge a vertex once for all the edges
+  that meet there (`Bed.ofTile`). What is kept so must not depend on the frame
+  that asked first, so a tie between directions is settled by a hash
+  (`isLowerWay`).
 - Before using a glowing material, check that no hidden family holds it.
 
 ## Light
@@ -402,7 +419,9 @@ build/check --help                                   # every option and tool
 - `shaderchecks.d` reads the GLSL at compile time. The build fails when the
   `Common` block, `face.h`'s layout or a shared constant differs from the D code.
 - The browser rewrites the same GLSL at compile time, from the
-  `SHADER_HEADERS` list in `web/renderer.d`.
+  `SHADER_HEADERS` list in `web/renderer.d`. The page starts every program
+  before it asks whether any is done (`finishProgram` in `web/glue.js`), so the
+  browser can compile them side by side.
 
 ## Content
 
@@ -519,8 +538,9 @@ and `tilt` come after all of these, and neither knows the other.
   lifted out of it (`liftClear`).
 - There is one way of showing the way: a place is chosen on the map, and the way
   to it is drawn on the round map and as markers in the world. `walked.d` keeps
-  a crumb wherever a body has been and which crumbs were walked between, so the
-  way is one that was walked (`findWay`). Where none was, it points at the
+  a crumb wherever a body has stood, climbed, floated or flown, none in a leap
+  (`isInLeap`), and which crumbs were walked between, so the way is one that was
+  walked (`findWay`). A crumb is found across the faces of nodes (`crumbNear`). Where none was, it points at the
   place. None is shown until one is asked for. A crumb, like a beacon, holds its
   node in the graph, so its direction is known from anywhere. The chunks there
   still unload.
@@ -573,7 +593,12 @@ and `tilt` come after all of these, and neither knows the other.
 Screens, in `plugins/screens/`:
 
 - `hud.d` is the toolkit and `widgets.d` what screens share: titled windows,
-  headings with a rule, sections that fold, grids of choices, slots.
+  headings with a rule, sections that fold, grids of choices, slots. Text is
+  sized from the window's height, or from its width where that is narrower
+  (`LEAST_TALL_SHARE`). An open screen takes the place of the hotbar and the
+  round map, unless it lies over the world (`isWorldInView`).
+- The journal lists what can be done now. What was noticed and the quests done
+  are folded to a line each, and quests not open yet are only counted.
 - `overlays.d` is what lies over the world while playing, and `markers.d` what is
   drawn in it: the way, marks, clones, parcels and dropped things.
 - `menuscreen.d`: saves, new world, settings and controls. Mouse sensitivity is
@@ -600,13 +625,16 @@ in `Places.fill` and `Places.list`.
   quarter of a face blends the values of its vertex, two edges and face, so it
   joins across every border. Paths, clouds and auroras follow its lines
   (`linesAway`, `eachContour`), `Chart` measures from a face's middle, and
-  `Lifter` finds the place over a spot.
-- `tree`: great trees for plugins. Every great tree is a `GreatTree`: a trunk,
-  then each order of limbs (`Limbs`) that grows from the one before, with roots.
+  `Lifter` finds the place over a spot. `seat.d` builds on no grid at all: a
+  `Seat` is a level place anywhere, and `spot` finds what is a turn, a distance
+  and a height from it by the land's own up. Level floors there curve
+  (`levelDisc`). A floor on a lattice that lies aslant has holes unless it is
+  `WHOLE_THICK`.
+- `tree`: bounded trees for plugins. Each is a `GreatTree`: a trunk, then each
+  order of limbs (`Limbs`) that grows from the one before, with roots.
   `common/worldgen/greattree.d` grows them (`bough`, `rootsOf`) with whatever pen
-  it is given: the engine's for trees that root on the land
-  (`grown.d`), `Painter` here for tiles, and `Tracer`, which only remembers where
-  limbs are. `segment` cuts a trunk without end into tiles.
+  it is given: the engine's for trees that root on the land (`grown.d`), and
+  `Painter` here for tiles.
 - `carve`: cells chosen one by one from a rule (`emit`), and `geometry.d`, the
   exact corner columns the backrooms and the vaults are built on.
 - `branching`: the body of a branching plant, for the void and for growth in
@@ -614,11 +642,19 @@ in `Places.fill` and `Places.list`.
 - `grounds`: the kinds of ground that rise in more than one world (Earth, city
   and backrooms), with their heights, looks, ports and the connector at their
   foot (`addKinds`).
-- `arbor`: the great tree. Its trunk has no end. What a tree has is drawn from
-  hashes by its `Habits`: a spiral stair, a hanging vine, a rainbow down to the
-  Earth or the garden, and storeys that are plank decks or islands
-  (`storeyAt`). `roomFor` keeps its limbs clear of all of these. A plank deck is
-  furnished as a camp, a workplace or a place to read (`furnished`).
+- `arbor`: the great tree, which ends neither upward nor outward. `crown.d` is
+  its skeleton: each vertex in the crown picks one of those below it to grow from
+  (`lowerOf`) and is alive if that one is and its own hash allows it (`lifeOf`).
+  Limbs fork less far from the trunk (`oddsAt`), which bounds what a crown costs
+  to load. A fork is moved off its vertex toward a neighbour (`leanOf`), so limbs do not
+  follow the honeycomb. `boughs.d` lays a limb between two forks, each fork its
+  own half: steps where it is gentle (`stairs`), a vine along it where it is
+  steep (`vine`), and bridges between near forks that no limb joins (`bridge`).
+  `arbor.d` puts a fork together (`Fork`): the floor, what grows, the ways cut
+  through that, then what stands on the floor. A stair winds up the trunk past a
+  deck wherever limbs leave, and arrives 72 degrees further round at each storey.
+  Limbs keep off the side it comes up by (`hasRoomAt`). Some trees put out a
+  rainbow down to the Earth or the garden.
 - `box`: square towers and huts of plain rooms, with footings, doors and stairs,
   which the debug structures are built from.
 - `city`: a world of streets alone, made from `blocks`.
@@ -635,7 +671,8 @@ in `Places.fill` and `Places.list`.
   style (`flight.d`) is an open walkway with low walls that leaves each ground
   through a cave mouth in an outcrop, under the grounds' own gravity. It tries
   the four ways from its foot in turn and keeps off whatever stands on either
-  ground (`probeTakenAlong`). Its doors open on dry land. Where no way is free
+  ground (`probeTakenAlong`). Tracing a way down to the land is the slow part, so
+  a way is first turned down for what stands up to its crest (`leastEdgesPast`). Its doors open on dry land. Where no way is free
   and dry, a spiral stands instead. The sky grounds leave the corners a
   walkway may land on empty (`probeUnderFlight`). A rainbow bridge takes the same
   way. It is six bands of mist lying one over the other, each as thick as the
@@ -733,16 +770,11 @@ in `Places.fill` and `Places.list`.
   tend to be of one kind (`kindAt`), and a wooden sill lies where two floors meet
   (`sill`). Its small rooms are listed in `rooms.d`, among them stock rooms with
   racks of one biome's blocks.
-- `canopy`: a storey of islands in a great tree: a deck round the trunk, and
-  islands at the ends of limbs one edge out and in the middles of the faces
-  between. `plan.d` says from hashes
-  what each island is for and how far it hangs above or below its deck. The tile
-  of a segment lays its whole tier (`growTier`), in the level plane at that
-  height. `islets.d` lays the islands, `houses.d` their buildings, `ways.d` the
-  four kinds of way between them and `limbs.d` the limbs. Pens measured against
-  each other share a node, so a face is laid from within one (`withinOneNode`). A
-  vine beside the trunk climbs from the ground (`climbingVine`), and the air over
-  each deck is kept clear of leaves (`openedOver`).
+- `canopy`: what a fork of a great tree holds (`Perch`): nothing but its floor, an
+  open platform, a hut or a garden, chosen by hash (`useAt`). `perches.d` lays
+  the floors, gardens, rails and furniture, and `huts.d` the round huts. A hut
+  stands on the side away from every way, and a fork with no such side is a camp
+  instead (`fittedUse`). Hanging fruit lights them.
 - `hollow`: a debug world inside a shell with a maze on it.
 - `earth`: the land the Earth is made of: its climate, covers, soils, rocks,
   plants and trees (`terrain.d`) and the shapes of the small trees (`forms.d`).
@@ -796,8 +828,8 @@ in `Places.fill` and `Places.list`.
 - `shippaths.d` finds ways about the Ship by its frame, `moon.d` walks a moon
   over its land (`MoonWalker`), and `grounds.d` finds ports, valleys and risen
   grounds. `cavewalks.d` measures caves: which cells are one space, and which
-  floors a body gets to on foot. `limbs.d` looks for wood that hangs loose from
-  its tree, and `trails.d` for a trail that ends at nothing. `moonaltars.d` finds
+  floors a body gets to on foot. `crowns.d` finds the forks of a great tree and
+  what joins them. `limbs.d` looks for wood that hangs loose from its tree, and `trails.d` for a trail that ends at nothing. `moonaltars.d` finds
   a moon's altar and votive and walks the way out.
 - `mapkeys.d` presses keys and clicks on screens, and `savecopies.d` loads a save
   back into the game that wrote it.
@@ -835,8 +867,9 @@ Loading:
 
 - A place under `load/` in `loadplaces.d` is where `--bench-load` starts.
   `loading.d` times loading, standing, walking and flying there. `loadreport.d`
-  sums it up, `loadmeshes.d` looks for stale and unwoken meshes, and
-  `loadmemory.d` tells where the memory went.
+  sums it up and names the kinds of ground whose tiles take longest,
+  `loadmeshes.d` looks for stale and unwoken meshes, and `loadmemory.d` tells
+  where the memory went.
 
 Tools, run by `tools.d` and named by `Tool` in `options.d`:
 

@@ -1,6 +1,7 @@
 module check.loadreport;
 
 import core.stdc.stdio : FILE, fprintf;
+import base.array : Array;
 import base.clock : PhaseTimes;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
@@ -10,11 +11,13 @@ import check.loadmemory : BYTES_PER_MEGABYTE, lightBytes;
 import check.options : Detail;
 import client.graphics.renderer : FrameTimes, Listing, UpdatePart;
 import client.graphics.voxels.drawlist : MeshKind, MeshTally;
-import client.growing : TileCounts, aheadTally, paintTallies, tileCounts;
+import client.growing : TileCounts, aheadTally, collectKindTallies, paintTallies, tileCounts;
 import client.lightpass : LightPass;
 import client.meshpass : PassTally;
+import client.sights : sightAt, sightLeadingTo;
 import client.streaming : DriveTimes;
-import client.tiles : PaintedAs;
+import client.tilepaint : TileSpan;
+import client.tiles : KindTally, PaintedAs;
 import client.tilework : AheadStage, AheadTally;
 import client.world : LocalWorld, NearbyStats, StepPhases, StepTimes;
 import common.chunks : Wake;
@@ -22,6 +25,7 @@ import common.graph : Graph;
 import common.lightfield : LightStage;
 import common.worldgen.blueprint : Blueprint, EdgeRecord;
 import common.worldgen.store : holdsTouch;
+import common.worldgen.tags : KindTag;
 
 void printMeshTally(FILE* report, const(char)[] name, ref const MeshTally tally, ref const ulong[Wake.max + 1] before, ref const ulong[Wake.max + 1] after) {
     fprintf(report, "%.*s: meshes by kind: first %u, coarse to fine %u, fine to coarse %u, same level unchanged %u, same level changed %u; rebuilt identical to the drawn mesh and not applied %u; again in this phase %u; coarse for a node outside the list %u; coarse chunks marked by the fine zone %u (%u of them queued to mesh); requeued by a chunk %llu, a node made %llu, ground data %llu, put off %llu; drawn chunks whose faces then glowed brighter, by twentieths of a full lamp averaged over the chunk:", cast(int) name.length, name.ptr, tally.by[MeshKind.first], tally.by[MeshKind.toFine], tally.by[MeshKind.toCoarse], tally.by[MeshKind.unchanged], tally.by[MeshKind.changed], tally.dropped, tally.repeats, tally.unlistedCoarse, tally.zoneMarked, tally.zoneQueued, after[Wake.chunk] - before[Wake.chunk], after[Wake.face] - before[Wake.face], after[Wake.ground] - before[Wake.ground], after[Wake.putOff] - before[Wake.putOff]);
@@ -249,6 +253,40 @@ void printTileCounts(FILE* report, ref const LocalWorld world) {
         fprintf(report, " %.*s %llu tiles in %.0fms,", cast(int) name.length, name.ptr, tally.tiles, tally.ms);
     }
     fprintf(report, " painted again included\n");
+    printSlowestKinds(report, world.graph);
+}
+
+enum uint SLOWEST_KINDS_SHOWN = 12;
+
+const(char)[] titleOfKind(ref const Graph graph, KindTag kind) {
+    MaybeIndex!uint sight = graph.sightLeadingTo(kind);
+    if (sight.exists) {
+        return graph.sightAt(sight.value).title;
+    } else {
+        return "a kind no sight leads to";
+    }
+}
+
+void printSlowestKinds(FILE* report, ref const Graph graph) {
+    Array!KindTally tallies;
+    graph.collectKindTallies(tallies);
+    uint shown = 0;
+    while (shown < SLOWEST_KINDS_SHOWN && tallies.length > 0) {
+        size_t slowest = 0;
+        foreach (index; 1 .. tallies.length) {
+            if (tallies.ptr[index].slowestMs > tallies.ptr[slowest].slowestMs) {
+                slowest = index;
+            }
+        }
+        KindTally tally = tallies.ptr[slowest];
+        const(char)[] title = titleOfKind(graph, tally.kind);
+        string span = ENUM_NAMES!TileSpan[tally.span];
+        fprintf(report, "  slowest %.*s tile of %.*s (%08x) %.1fms, of %llu that take %.2fms on average\n", cast(int) span.length, span.ptr, cast(int) title.length, title.ptr, tally.kind.bits, tally.slowestMs, tally.tiles, tally.ms / tally.tiles);
+        tallies.ptr[slowest] = tallies.ptr[tallies.length - 1];
+        tallies.length -= 1;
+        shown += 1;
+    }
+    tallies.release();
 }
 
 void printWorldStats(FILE* report, ref const LocalWorld world) {

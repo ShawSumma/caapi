@@ -450,6 +450,7 @@ struct Session {
         }
         renderer.hudVertices = hud.vertices.slice();
         renderer.markers = hud.markers.slice();
+        renderer.aimed = hud.aimed;
         renderer.atlas = &hud.atlas;
         if (flow.isInWorld()) {
             renderer.render(game.world, game.character.walkSpeed, dt);

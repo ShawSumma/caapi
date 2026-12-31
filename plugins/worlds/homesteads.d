@@ -258,6 +258,15 @@ bool hasRival(Turtle around, ulong middle, ref const Land land) {
     return rivalled || (own < middle && isPalaceRolled(own, land));
 }
 
+bool hasRivalAround(Turtle face, ulong middle, ref const Land land) {
+    Turtle[FACE_CORNERS] corners = cornersOf(face);
+    uint index = 0;
+    while (index < FACE_CORNERS && !hasRival(corners[index].left(), middle, land)) {
+        index += 1;
+    }
+    return index < FACE_CORNERS;
+}
+
 double highestCorner(Turtle face) {
     double highest = -double.infinity;
     foreach (corner; cornersOf(face)) {
@@ -268,13 +277,13 @@ double highestCorner(Turtle face) {
 
 bool isPalaceMiddle(Turtle face, ref const Land land) {
     ulong middle = face.probeHash(SitePart.face);
-    if (!isPalaceRolled(middle, land) || !isPalaceGrounded(face, land)) {
+    if (!isPalaceRolled(middle, land) || hasRivalAround(face, middle, land) || !isPalaceGrounded(face, land)) {
         return false;
     } else {
         Turtle[FACE_CORNERS] corners = cornersOf(face);
         double highest = -double.infinity;
         uint index = 0;
-        while (index < FACE_CORNERS && !hasRival(corners[index].left(), middle, land) && isPalaceGrounded(corners[index].left(), land)) {
+        while (index < FACE_CORNERS && isPalaceGrounded(corners[index].left(), land)) {
             highest = higherOf(highest, highestCorner(corners[index].left()));
             index += 1;
         }

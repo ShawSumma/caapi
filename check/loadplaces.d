@@ -2,8 +2,10 @@ module check.loadplaces;
 
 import base.maybe : Maybe;
 import base.units : Length;
+import check.canopy : goToCanopy, overDeck;
 import check.caves : MouthKind;
 import climb = check.climb;
+import check.crowns : Grown;
 import check.grounds : BENEATH_EDGES, Beneath, ensureUnderGround;
 import check.looking : enterMouth, facePitched;
 import check.script : NamedScript, Script, degrees;
@@ -24,6 +26,8 @@ enum uint FARTHEST_LINKS = 40;
 enum int TRUNK_EDGE = 2;
 enum int AHEAD_EDGES = 3;
 enum size_t TUNNEL_HALVES = 2;
+enum int CROWN_STOREY = 4;
+enum double CROWN_ASIDE = 14;
 
 void underSpawn(ref Script world) {
     Maybe!Position window = ensureUnderGround(world, Beneath.open);
@@ -68,6 +72,18 @@ void trunkGround(ref Script world) {
     world.game.placeAt(trunkSpot(world, up, SHIP_OUT_X, SHIP_DOOR_Y, 1), Length(DOOR_STAND_LIFT));
 }
 
+void inCrown(ref Script world) {
+    goToCanopy(world);
+    Maybe!Grown found = Grown.near(world);
+    world.check(found.exists, "no great tree stands where its canopy is");
+    if (found.exists) {
+        Grown grown = found.value;
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(overDeck(world, grown, grown.lowest + CROWN_STOREY, 45, CROWN_ASIDE, 2), Length(0));
+        grown.release();
+    }
+}
+
 void alongShip(uint links)(ref Script world) {
     SiteFrame pivot = shipHome(world, ShipFoot.found);
     SiteFrame arm = pivot;
@@ -95,6 +111,7 @@ immutable NamedScript[] LOAD_PLACES = [
     NamedScript("load/tunnel-end", &inTunnel!TUNNEL_HALVES),
     NamedScript("load/climbing", &climbing),
     NamedScript("load/trunk-ground", &trunkGround),
+    NamedScript("load/crown", &inCrown),
     NamedScript("load/links-2", &alongShip!NEAR_LINKS),
     NamedScript("load/links-10", &alongShip!FAR_LINKS),
     NamedScript("load/links-40", &alongShip!FARTHEST_LINKS),

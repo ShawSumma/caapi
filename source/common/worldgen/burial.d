@@ -8,7 +8,7 @@ import common.graph : Graph, NodeId;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState, anchorDistanceOf;
-import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinColumn, isWithinRisingReach, undersideUnder;
+import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinColumn, isWithinCrown, isWithinRisingReach, undersideUnder;
 import common.worldgen.palette : Palette, canopyOver, highestBy, isFooted, lowestBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeCells, pathBetween;
@@ -326,7 +326,7 @@ bool probeMayHoldContent(ref Graph graph, uint slot) {
             return true;
         } else {
             size_t index = 0;
-            while (index < nearby.length && !(graph.horospheres.isUpright(nearby[index].horosphere) && graph.view.isWithinColumn(nearby[index])) && !graph.horospheres.mayHoldGround(*palette, nearby[index].horosphere, nearby[index].plane, climate, cell)) {
+            while (index < nearby.length && !(graph.horospheres.isUpright(nearby[index].horosphere) && (graph.view.isWithinColumn(nearby[index]) || graph.view.isWithinCrown(nearby[index]))) && !graph.horospheres.mayHoldGround(*palette, nearby[index].horosphere, nearby[index].plane, climate, cell)) {
                 index += 1;
             }
             if (index < nearby.length) {

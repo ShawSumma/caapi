@@ -508,16 +508,26 @@ void eachCellOf(alias visit)(ref const Graph graph, ChunkSlot slot, CellRange ra
     }
 }
 
+enum Overlap : ubyte {
+    beside,
+    inside,
+}
+
 struct NearestCell {
     Vec3!float[] centers;
     MaterialSet materials;
     float radius;
+    float bodyRadius;
     Maybe!(Vec3!float) nearest;
+    Overlap overlap;
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         void keep(Vec3!int cell) {
             Hexahedron hexahedron = frame.cell(graph.layout, slot.corner, cell);
             Vec3!float center = hexahedron.center();
+            if (isTouchingAny(hexahedron, centers, bodyRadius)) {
+                overlap = Overlap.inside;
+            }
             if (isTouchingAny(hexahedron, centers, radius) && (!nearest.exists || center.magnitude < nearest.value.magnitude)) {
                 nearest = Maybe!(Vec3!float).of(center);
             }

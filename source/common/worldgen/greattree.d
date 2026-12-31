@@ -59,7 +59,6 @@ struct GreatTree {
     double flare = 0;
     double flareHeight = 1;
     double uneven = 0;
-    double splits = 0;
     Own!Limbs limbs;
     Own!Limbs roots;
 

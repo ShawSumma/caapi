@@ -6,7 +6,7 @@ import base.hashmap : HashMap;
 import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import client.tilepaint : Burial, Census, Heft, TileOutput, TilePainter, TileSpan, TileTask;
-import client.tiles : PaintTally, TileHost, paintedAs;
+import client.tiles : KindTally, PaintTally, TileHost, addTally, paintedAs;
 import common.graph : Graph, NodeId;
 import common.view : Foresight, GraphView, ThreadViews, ViewSet;
 import common.worldgen.store : TileKey;
@@ -135,6 +135,7 @@ struct PaintLane {
                         groundTasks.append(index);
                         break;
                     case TileSpan.edge:
+                    case TileSpan.crown:
                         edgeTasks.append(index);
                         break;
                 }
@@ -260,6 +261,7 @@ void runTask(void* context, size_t index, uint worker) {
     PaintTally* tally = &host.tallies[paintedAs(job.lane.tasks.ptr[index].span, *output)];
     tally.tiles += 1;
     tally.ms += busy.endedMs - began;
+    host.kinds.addTally(KindTally(job.graph.horospheres.tagOf(job.lane.tasks.ptr[index].horosphere), job.lane.tasks.ptr[index].span, 1, busy.endedMs - began, busy.endedMs - began));
 }
 
 const(TileOutput)* runOn(ref LaneJob job, TileHost* host, uint index, uint worker, GraphView* view) {

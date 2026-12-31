@@ -2,7 +2,7 @@ module common.worldgen.api;
 
 import common.look : Look;
 import common.material : Material, Surface;
-import common.worldgen.grounds : Below, ClearingRule, GroundKind, Heights, PortRule, RoomEdge, Shell, Sowing, Thickness, Tile, Traced, VoidWorld;
+import common.worldgen.grounds : Below, ClearingRule, GroundKind, Heights, MemoKind, PortRule, RoomEdge, Shell, Sowing, Thickness, Tile, Traced, VoidWorld;
 import common.worldgen.sighting : Sight;
 import common.worldgen.site : Box, Cover, Limb, Pen, Profile, Pull, Rhythm, Section, Site, SitePart, Span, Spot, Turn;
 import common.worldgen.tags : KindTag, RoomTag;
@@ -69,6 +69,8 @@ struct Api {
     bool function(const(Api)* api, Pen pen, double cells, Section section) penKnown;
     double function(const(Api)* api, double grid) gridKlein;
     KindTag function(const(Api)* api, Site vertex) probeLowerRising;
+    void* function(const(Api)* api, KindTag keeper, MemoKind kind) memo;
+    ulong function(const(Api)* api) groundSeed;
 }
 
 struct Declare {
@@ -108,4 +110,5 @@ struct Declare {
     void function(const(Declare)* declare, const(Sight)* sight) sight;
     void function(const(Declare)* declare, const(Sowing)* sowing) sow;
     void function(const(Declare)* declare, ClearingRule rule, const(void)* data, size_t size) clearings;
+    void function(const(Declare)* declare, KindTag tag, Tile tile, const(void)* data, size_t size) crown;
 }

@@ -156,7 +156,7 @@ struct StructureHost {
         while (index < calls.kinds.length && calls.kinds.ptr[index].tile is null) {
             index += 1;
         }
-        return index < calls.kinds.length || calls.root.tile !is null || calls.vertex.tile !is null || calls.hasEdge || calls.feet.length > 0;
+        return index < calls.kinds.length || calls.root.tile !is null || calls.vertex.tile !is null || calls.hasEdge || calls.feet.length > 0 || calls.crowns.length > 0;
     }
 
     void fail(const(char)[] message) {

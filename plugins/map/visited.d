@@ -30,6 +30,7 @@ enum float TITLE_SHADE = 0.25f;
 enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
 enum string START_CHIP = "S";
+enum string SHORTENED = "..";
 enum uint MOST_PATH_POINTS = 6;
 enum string NOTHING_YET = "No places yet. Places you reach are added here, with the ways between them.";
 
@@ -438,7 +439,12 @@ void drawChip(ref Hud hud, ref const MapGraph graph, Box clip, Box box, uint mar
     if (box.w > chipWidth(hud)) {
         float x = box.x + floorf(hud.padding() / 2);
         size_t fits = cast(size_t) higherOf(floorf((box.x + box.w - x) / hud.atlas.advance), 0.0f);
-        clippedLabel(hud, clip, x, top, label[0 .. lowerOf(fits, label.length)], BLACK);
+        char[LINE_CAPACITY] buffer;
+        const(char)[] shown = label;
+        if (fits < label.length && fits > SHORTENED.length) {
+            shown = printed(buffer[], "%.*s%s", cast(int)(fits - SHORTENED.length), label.ptr, SHORTENED.ptr);
+        }
+        clippedLabel(hud, clip, x, top, shown[0 .. lowerOf(fits, shown.length)], BLACK);
     } else {
         clippedLabel(hud, clip, box.x + floorf((box.w - hud.textWidth(label)) / 2), top, label, BLACK);
     }

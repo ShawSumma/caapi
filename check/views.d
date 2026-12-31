@@ -5,16 +5,15 @@ import areabuildings = check.areabuildings;
 import areamap = check.areamap;
 import areas = check.areas;
 import canopy = check.canopy;
-import canopyclimb = check.canopyclimb;
 import check.caves : MouthKind, Over, drainPathView, enterCaves;
 import check.caveviews;
 import check.citysides;
 import check.circuits : BuiltIn;
 import check.cityviews;
-import climbedtrees = check.climbedtrees;
 import check.doors : worstDoorView;
 import check.escher : arriveInEscher, enterEscher, rainbowBelowView;
 import check.falls : Sky;
+import check.greattrees : stairView;
 import check.hollow : hollowAboveView, hollowCorridorView, hollowEdgeView, hollowFeatureView, hollowGardenAbove, hollowMarkView, hollowMazeView, hollowTerraceView, hollowView, isFountain, isLamp, mazeAbove, mazeWalk;
 import homesteads = check.homesteads;
 import check.library : LibraryScene, enterLibrary;
@@ -42,7 +41,6 @@ import common.perception : Channel;
 import common.worldgen.gardens : Garden;
 import plugins.blocks.parks : Feature;
 import plugins.canopy.plan : CanopyUse = Use;
-import plugins.canopy.ways : WayKind;
 import plugins.clones.clones : Use;
 import plugins.connector.settings : Routing, Style;
 import plugins.controls.keys : Key;
@@ -106,28 +104,32 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/hollowedge180", &hollowEdgeView!(180, 0)),
     NamedScript("view/hollowedge270", &hollowEdgeView!(270, 0)),
     NamedScript("view/hollowacross", &hollowEdgeView!(0, 0, -25)),
-    NamedScript("view/canopy", &canopy.overview),
-    NamedScript("view/canopyworlds", &canopyclimb.inWorlds),
-    NamedScript("view/canopyabove", &canopy.seenFrom!(44, 1.4f, 10)),
-    NamedScript("view/canopybelow", &canopy.seenFrom!(-30, 1.2f, 20)),
-    NamedScript("view/canopyaside", &canopy.seenFrom!(20, 1.9f, 20)),
+    NamedScript("view/canopyworlds", &canopy.inWorlds),
+    NamedScript("view/canopynear", &canopy.asideInWorlds!(4, 0.6f)),
+    NamedScript("view/canopyout", &canopy.asideInWorlds!(4, 1.4f)),
+    NamedScript("view/canopyfar", &canopy.asideInWorlds!(4, 2.4f)),
+    NamedScript("view/canopystars", &canopy.asideInWorlds!(9, 0.7f)),
+    NamedScript("view/canopystarsout", &canopy.asideInWorlds!(9, 2.6f)),
+    NamedScript("view/canopyabove", &canopy.seenFrom!(2, 10, 1.6f, 45, -20)),
+    NamedScript("view/canopybelow", &canopy.seenFrom!(0, -15, 1.0f, 45, 30)),
+    NamedScript("view/canopyaside", &canopy.seenFrom!(1, 0, 2.4f, 45, 0)),
+    NamedScript("view/canopyhigh", &canopy.seenFrom!(4, 6, 1.2f, 160, 0)),
     NamedScript("view/canopyfromland", &canopy.fromLand),
-    NamedScript("view/canopyvine", &canopy.vineView),
-    NamedScript("view/canopyvinetop", &canopy.vineTopView),
-    NamedScript("view/canopycottage", &canopy.useView!(CanopyUse.cottage)),
-    NamedScript("view/canopylookout", &canopy.useView!(CanopyUse.lookout)),
-    NamedScript("view/canopygrove", &canopy.useView!(CanopyUse.grove)),
-    NamedScript("view/canopyrope", &canopy.wayView!(WayKind.rope)),
-    NamedScript("view/canopybough", &canopy.wayView!(WayKind.bough)),
-    NamedScript("view/canopystones", &canopy.wayView!(WayKind.stones)),
-    NamedScript("view/canopytimber", &canopy.wayView!(WayKind.timber)),
-    NamedScript("view/treecreepers", &climbedtrees.creepersView),
-    NamedScript("view/treedeck", &climbedtrees.deckView),
+    NamedScript("view/canopycottage", &canopy.perchView!(CanopyUse.cottage)),
+    NamedScript("view/canopylookout", &canopy.perchView!(CanopyUse.lookout)),
+    NamedScript("view/canopycamp", &canopy.perchView!(CanopyUse.camp)),
+    NamedScript("view/canopygrove", &canopy.perchView!(CanopyUse.grove)),
+    NamedScript("view/canopypond", &canopy.perchView!(CanopyUse.pond)),
+    NamedScript("view/canopysteps", &canopy.wayView!(canopy.Way.stair)),
+    NamedScript("view/canopyvine", &canopy.wayView!(canopy.Way.vine)),
+    NamedScript("view/canopybridge", &canopy.wayView!(canopy.Way.bridge)),
+    NamedScript("view/canopybridgeon", &canopy.wayView!(canopy.Way.bridge, 0.55, 6, 175)),
+    NamedScript("view/canopyvinefoot", &canopy.wayView!(canopy.Way.vine, 0.05, 9, 150)),
+    NamedScript("view/treedeck", &canopy.deckView),
     NamedScript("view/treerainbow",&treebows.bowView!(treebows.enterScene)),
     NamedScript("view/treerainbowworlds", &treebows.bowView!(treebows.enterWorlds)),
     NamedScript("view/trailend", &trailEndView),
     NamedScript("view/trailcounter", &trailCounterView),
-    NamedScript("view/treesplit", &climbedtrees.splitView),
     NamedScript("view/worstdoor", &worstDoorView),
     NamedScript("view/maze", &mazeWalk),
     NamedScript("view/mazeabove", &mazeAbove),
@@ -175,8 +177,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/trellis", &looking!(inSky!(Sky.trellis), 0, -10)),
     NamedScript("view/arbor", &looking!(enterArbor, 0, -40)),
     NamedScript("view/arborcrown", &rising!(enterArbor, 0.9f, 3.5f, 60)),
-    NamedScript("view/arborclimb", &alongRoute!(enterArbor, 30, -30)),
-    NamedScript("view/arboronto", &alongRoute!(enterArbor, 74, 0)),
+    NamedScript("view/arborclimb", &stairView!40),
+    NamedScript("view/arbordeck", &stairView!92),
     NamedScript("view/arboraside", &besideAxis!(enterArbor, 4, 0.9f, 30)),
     NamedScript("view/babel", &looking!(enterBabel, 0, -30)),
     NamedScript("view/babeltop", &rising!(enterBabel, 1, 1.5f, 50)),

@@ -11,7 +11,7 @@ import client.declaring : declareWorld;
 import client.plugins : Worlds;
 import client.sowing : SownGround, skySlotOf;
 import client.structures : StructureHost, StructureProblem;
-import client.tiles : PaintTally, PaintedAs, TileHost, TileMode, makeTileHost;
+import client.tiles : KindTally, PaintTally, PaintedAs, TileHost, TileMode, addTally, makeTileHost;
 import client.tilework : AheadTally, TileWork;
 import common.graph : Graph, NodeId;
 import common.position : Position;
@@ -224,6 +224,17 @@ PaintTally[PaintedAs.max + 1] paintTallies(ref const Graph graph) {
         }
     }
     return tallies;
+}
+
+void collectKindTallies(ref const Graph graph, ref Array!KindTally into) {
+    const(StructureHost)* structures = worldHost(graph);
+    if (structures !is null) {
+        foreach (host; structures.tiles.hosts.slice()) {
+            foreach (tally; host.kinds.slice()) {
+                into.addTally(tally);
+            }
+        }
+    }
 }
 
 const(TileCalls)* tileCallsOf(ref const Graph graph) {

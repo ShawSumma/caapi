@@ -8,7 +8,7 @@ import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Ratio;
-import client.drawing : HudVertex, MOST_VERTICES, Marker, ScreenPoint;
+import client.drawing : Crosshair, HudVertex, MOST_VERTICES, Marker, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
 import common.finish : Finish;
 import common.material : ByteColor, tinted;
@@ -41,6 +41,7 @@ enum float PART_SHARE = 0.4f;
 enum uint QUAD_VERTICES = 6;
 enum uint CIRCLE_SEGMENTS = 48;
 enum uint BASE_HEIGHT = 360;
+enum float LEAST_TALL_SHARE = 0.75f;
 enum float MARGIN = 8;
 enum float TEXT_PADDING = 3;
 enum float COLUMN_SHARE = 0.5f;
@@ -453,6 +454,7 @@ struct Hud {
     GuideShown shownGuide;
     Maybe!uint shownPlace;
     Pointing pointing;
+    Crosshair aimed;
     Overruns overruns;
     ClientConfig config;
 
@@ -903,13 +905,16 @@ struct Hud {
         shownAdded = game.addedScreen;
         width = pixelsWide;
         height = pixelsHigh;
-        scale = higherOf(1u, pixelsHigh / BASE_HEIGHT);
-        atlas.ensure(emPixelsFor(pixelsHigh));
+        uint tall = cast(uint) lowerOf(height, width * LEAST_TALL_SHARE);
+        scale = higherOf(1u, tall / BASE_HEIGHT);
+        atlas.ensure(emPixelsFor(tall));
         if (game.screen == Screen.none) {
             buildCold(this, game);
         }
         float band = 0;
-        if (!game.isOutsideWorld()) {
+        aimed = Crosshair.hidden;
+        if (isWorldInView(game)) {
+            aimed = Crosshair.shown;
             band = buildHotbar(this, game);
             if (config.roundMap == Showing.shown || game.route().exists) {
                 buildPoincareDisk(this, game);
@@ -1026,6 +1031,10 @@ struct Hud {
         growth.release();
         atlas.release();
     }
+}
+
+bool isWorldInView(ref const Game game) {
+    return !game.isOutsideWorld() && (game.screen == Screen.none || isOverWorld(game.screen));
 }
 
 size_t lineEnd(const(char)[] text, size_t start, size_t room) {

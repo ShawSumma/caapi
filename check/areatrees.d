@@ -17,7 +17,7 @@ import common.worldgen.measure : ensureSegmentSite;
 import common.worldgen.structure : SiteFrame;
 import plugins.arbor.arbor : DECK_AREA, STAIR_AREA;
 import plugins.arbor.plugin : arborScene;
-import plugins.canopy.canopy : CANOPY_AREA;
+import plugins.canopy.plan : CANOPY_AREA;
 import plugins.grounds.tags : GREAT_TREE_AREA, TREE;
 import plugins.map.areas : AreaPath;
 import plugins.screens.hud : LINE_CAPACITY;

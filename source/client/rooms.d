@@ -14,14 +14,14 @@ import common.graph : Graph;
 import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.gravity : isGravityKnown;
-import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds, isWithinColumn;
+import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds, isWithinColumn, isWithinCrown;
 import common.worldgen.measure : ensureSegmentSite;
-import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, turnSite;
+import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, groundSite, turnSite;
 import common.worldgen.zones : eachColumnAt, gridSpotOf;
 import common.worldgen.grounds : GroundRooms;
 import common.worldgen.site : Spot, Turn;
 import common.worldgen.tags : RoomTag;
-import geometry.honeycomb : Corner, Face;
+import geometry.honeycomb : Corner, Face, faces;
 import geometry.lorentz : Point;
 
 struct RuledColumn {
@@ -85,6 +85,7 @@ struct Rooms {
 
     RoomTag groundRoomAt(ref Graph graph, uint slot, Point!float point) {
         RoomTag found;
+        Array!RuledColumn crowns;
         Array!RuledColumn columns;
         Array!RuledPlane planes;
         if (graph.horospheres.tagOf(ROOT).exists) {
@@ -95,6 +96,9 @@ struct Rooms {
         }
         foreach (near; graph.horospheres.horospheresAt(slot)) {
             GroundRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere));
+            if (rooms.crown !is null && graph.view.isWithinCrown(near)) {
+                crowns.append(RuledColumn(near, rooms));
+            }
             if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere) && graph.view.isWithinColumn(near)) {
                 columns.append(RuledColumn(near, rooms));
             } else if (rooms.rule !is null && !graph.horospheres.isUpright(near.horosphere)) {
@@ -102,6 +106,11 @@ struct Rooms {
             }
         }
         size_t index = 0;
+        while (index < crowns.length && !found.exists) {
+            found = askCrown(crowns.ptr[index].rooms, crowns.ptr[index].near.horosphere, slot, point);
+            index += 1;
+        }
+        index = 0;
         while (index < columns.length && !found.exists) {
             found = askColumn(graph, columns.ptr[index], slot, point);
             index += 1;
@@ -111,12 +120,20 @@ struct Rooms {
             found = askPlane(graph, planes.ptr[index], slot, point);
             index += 1;
         }
+        crowns.release();
         columns.release();
         planes.release();
         return found;
     }
 
-    RoomTag askColumn(ref Graph graph, RuledColumn column, uint slot, Point!float point) {
+    RoomTag askCrown(ref const GroundRooms rooms, HorosphereId tree, uint slot, Point!float point) {
+        Corner corner = chunkPointOf(point).corner;
+        SiteFrame vertex = groundSite(slot, corner, corner.faces[0]);
+        ColumnSpot spot = (*host.view).spotIn(vertex, slot, point);
+        return host.askRoom(rooms.crown, rooms.state, null, tree, vertex, 0, Spot(spot.x, spot.y, spot.z));
+    }
+
+    RoomTag askColumn(ref Graph graph,RuledColumn column, uint slot, Point!float point) {
         HorosphereRef near = column.near;
         int cells = edgeCells(graph.layout.dimension);
         int segment = cast(int) floorf(near.plane.distanceTo(point) / edgeLength(graph.layout).value);

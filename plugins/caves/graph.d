@@ -2,13 +2,16 @@ module plugins.caves.graph;
 
 import core.stdc.math : fabs, floor;
 import base.maybe : Maybe;
-import common.worldgen.grounds : HorosphereForm, Risen, Rising;
+import common.worldgen.api : Api;
+import common.worldgen.grounds : HorosphereForm, MemoKind, Risen, Rising;
 import common.worldgen.site : SitePart;
 import common.worldgen.tags : KindTag;
 import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
-import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
+import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CAVE_LAYER, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
 import plugins.turtle.turtle : Depth, Drawing, Found, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, lowerOf, opposite, probeBuilt, roll, wholeDepthOf;
 import plugins.turtle.vectors : Vec, dot;
+
+enum double TIED_FALL = 1e-3;
 
 struct Root {
     const(Caves)* caves;
@@ -22,27 +25,19 @@ enum Openness : ubyte {
 
 struct Known {
     ulong hash;
-    Openness openness;
+    Maybe!Openness openness;
 }
 
 struct Judged {
     Known[MOST_KNOWN] items;
-    uint count;
 
     void note(ulong hash, Openness openness) {
-        if (count < MOST_KNOWN) {
-            items[count] = Known(hash, openness);
-            count += 1;
-        }
+        items[hash % MOST_KNOWN] = Known(hash, Maybe!Openness.of(openness));
     }
 
     Maybe!Openness find(ulong hash) const {
-        uint index = 0;
-        while (index < count && items[index].hash != hash) {
-            index += 1;
-        }
-        if (index < count) {
-            return Maybe!Openness.of(items[index].openness);
+        if (items[hash % MOST_KNOWN].hash == hash) {
+            return items[hash % MOST_KNOWN].openness;
         } else {
             return Maybe!Openness.init;
         }
@@ -61,6 +56,13 @@ struct Bed {
     double top = 0;
     double bottom = MOST_DEPTH;
     Mouth mouth;
+    ulong ground;
+
+    static Bed ofTile(const(Api)* api, const(Root)* root, ref const Risen risen) {
+        Bed bed = Bed.ofGround(root, risen, cast(Memo*) api.memo(api, CAVE_LAYER, MemoKind.of!Memo()));
+        bed.ground = api.groundSeed(api);
+        return bed;
+    }
 
     static Bed ofSurface(const(Root)* root, Memo* memo) {
         return Bed(root, stackUnder(root.caves.materials, KindTag.init, Rising.none, Mouth.open), memo, 0, MOST_DEPTH, Mouth.open);
@@ -299,9 +301,9 @@ Entrance entranceOf(ref const Vertex at, ref Bed bed) {
     }
 }
 
-bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
+bool isRolled(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
-    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && roll(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, hash, bed);
+    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && roll(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)];
 }
 
 bool isRoofed(double relief, double height) {
@@ -325,28 +327,50 @@ double lowestReliefAround(ref const Vertex at) {
     return lowest;
 }
 
+bool isRoofedAround(ref const Vertex at) {
+    Way down = downOf(at);
+    uint index = 0;
+    while (index < WAY_COUNT && !(isLevelWay(WAYS[index], down) && !isRoofedToward(at, WAYS[index], down))) {
+        index += 1;
+    }
+    return index == WAY_COUNT;
+}
+
+bool isRoofedToward(ref const Vertex at, Way way, Way down) {
+    Turtle beside = carried(at.frame, way);
+    if (!isRoofed(beside.probeRelief(), at.height)) {
+        return false;
+    } else {
+        uint index = 0;
+        while (index < WAY_COUNT && !(isLevelWay(WAYS[index], down) && WAYS[index] != opposite(way) && !isRoofed(carried(beside, WAYS[index]).probeRelief(), at.height))) {
+            index += 1;
+        }
+        return index == WAY_COUNT;
+    }
+}
+
 bool hasHeadroom(ref const Vertex at, ulong hash, ref Bed bed) {
     if (bed.mouth != Mouth.open) {
         return true;
     } else if (!isRoofed(at.frame.probeRelief(), at.height)) {
         return false;
     } else {
-        Maybe!Openness known = bed.memo.roofs.find(hash);
+        Maybe!Openness known = bed.memo.roofs.find(hash ^ bed.ground);
         if (known.exists) {
             return known.value == Openness.open;
         } else {
             Openness judged = Openness.closed;
-            if (isRoofed(lowestReliefAround(at), at.height)) {
+            if (isRoofedAround(at)) {
                 judged = Openness.open;
             }
-            bed.memo.roofs.note(hash, judged);
+            bed.memo.roofs.note(hash ^ bed.ground, judged);
             return judged == Openness.open;
         }
     }
 }
 
 bool keepsInRock(ref const Vertex at, ulong hash, ref Bed bed) {
-    return isRolledKept(at, hash, bed) && depthOf(at) <= at.frame.probeCrust() - ROCK_MARGIN;
+    return isRolled(at, hash, bed) && depthOf(at) <= at.frame.probeCrust() - ROCK_MARGIN && hasHeadroom(at, hash, bed);
 }
 
 bool isUnderKept(ref const Vertex at, ref Bed bed) {
@@ -364,15 +388,15 @@ bool isAboveKept(ref const Vertex at, Way way, ref Bed bed) {
 }
 
 bool keeps(ref const Vertex at, ulong hash, ref Bed bed) {
-    if (!isRolledKept(at, hash, bed)) {
+    if (!isRolled(at, hash, bed)) {
         return false;
     } else {
         double depth = depthOf(at);
         double crust = at.frame.probeCrust();
         if (depth <= crust - ROCK_MARGIN) {
-            return true;
+            return hasHeadroom(at, hash, bed);
         } else if (bed.mouth == Mouth.open && depth <= crust + BREACH_BAND && roll(hash, BREACH_SALT) < bed.tuning.breachOdds) {
-            return isUnderKept(at, bed);
+            return hasHeadroom(at, hash, bed) && isUnderKept(at, bed);
         } else {
             return false;
         }
@@ -459,7 +483,7 @@ bool isOpenVertex(ref const Vertex at, ref Bed bed) {
         return false;
     } else {
         ulong hash = at.frame.probeHash(SitePart.vertex);
-        Maybe!Openness known = bed.memo.vertices.find(hash);
+        Maybe!Openness known = bed.memo.vertices.find(hash ^ bed.ground);
         if (known.exists) {
             return known.value == Openness.open;
         } else {
@@ -467,7 +491,7 @@ bool isOpenVertex(ref const Vertex at, ref Bed bed) {
             if (isJoined(at, hash, bed)) {
                 judged = Openness.open;
             }
-            bed.memo.vertices.note(hash, judged);
+            bed.memo.vertices.note(hash ^ bed.ground, judged);
             return judged == Openness.open;
         }
     }
@@ -612,9 +636,18 @@ Joint entranceJoint(ref const Vertex surface, ref const Vertex under, Way way, r
 Way downOf(ref const Vertex at) {
     Way lowest = Way.zPlus;
     foreach (way; WAYS) {
-        if (at.up.dot(axisOf(way)) < at.up.dot(axisOf(lowest))) {
+        if (isLowerWay(at, way, lowest)) {
             lowest = way;
         }
     }
     return lowest;
+}
+
+bool isLowerWay(ref const Vertex at, Way way, Way than) {
+    double fall = at.up.dot(axisOf(than)) - at.up.dot(axisOf(way));
+    if (fabs(fall) < TIED_FALL) {
+        return way != than && edgeHash(at.frame, way) < edgeHash(at.frame, than);
+    } else {
+        return fall > 0;
+    }
 }

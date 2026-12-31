@@ -1,19 +1,24 @@
 module plugins.map.walked;
 
+import core.stdc.math : coshf;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.units : Length, Time;
-import common.graph : NodeId;
+import common.character.controller : Grip, MovementMode;
+import common.graph : Graph, NodeId;
 import common.position : Position;
-import geometry.honeycomb : Face;
-import geometry.lorentz : Point;
+import common.traversal : NodeVisit, VisitQueue;
+import geometry.honeycomb : Face, NODE_RADIUS;
+import geometry.lorentz : Point, Vec4;
 import plugins.map.areas : Place, spotLedTo;
 import plugins.map.beacons : BeaconSighting, sightingOfPosition;
 import plugins.session.game : Game, System;
 import plugins.session.save : Reader, SavedPosition, Section, Writer, putPositions, readPositions, replayed;
 
-enum float CRUMB_APART = 0.2f;
+enum float CRUMB_APART = 0.1f;
+enum float GOAL_REACH = 1;
+enum uint MOST_CRUMB_NODES = 64;
 enum uint UNREACHED = uint.max;
 
 struct Crumb {
@@ -73,21 +78,29 @@ struct Walked {
         }
     }
 
-    MaybeIndex!uint crumbNear(Position at, float reach) const {
-        const(uint)* found = first.find(at.node);
-        MaybeIndex!uint crumb;
-        if (found !is null) {
-            crumb = MaybeIndex!uint.of(*found);
-        }
+    MaybeIndex!uint crumbNear(ref const Graph graph, Position at, float reach) const {
+        Vec4!float point = (at.local * Point!float.origin()).v;
+        float threshold = coshf(reach + NODE_RADIUS);
         MaybeIndex!uint nearest;
         float least = reach;
-        while (crumb.exists) {
-            float apart = apartIn(crumbs.ptr[crumb.value].at, at);
-            if (apart < least) {
-                least = apart;
-                nearest = crumb;
+        VisitQueue!MOST_CRUMB_NODES queue = VisitQueue!MOST_CRUMB_NODES.fromSlot(graph.slotOf(at.node).value);
+        while (queue.hasNext()) {
+            NodeVisit visit = queue.current();
+            Point!float here = Point!float(visit.inverse * point);
+            const(uint)* found = first.find(graph.idAt(visit.slot));
+            MaybeIndex!uint crumb;
+            if (found !is null) {
+                crumb = MaybeIndex!uint.of(*found);
             }
-            crumb = crumbs.ptr[crumb.value].beside;
+            while (crumb.exists) {
+                float apart = (crumbs.ptr[crumb.value].at.local * Point!float.origin()).distance(here);
+                if (apart < least) {
+                    least = apart;
+                    nearest = crumb;
+                }
+                crumb = crumbs.ptr[crumb.value].beside;
+            }
+            queue.expand(graph, visit, point, threshold);
         }
         return nearest;
     }
@@ -133,10 +146,6 @@ struct Walked {
     }
 }
 
-float apartIn(Position one, Position other) {
-    return (one.local.inverse() * other.local * Point!float.origin()).distanceFromOrigin();
-}
-
 uint keepCrumb(ref Game game, Position at) {
     Walked* walked = &game.walked;
     uint made = cast(uint) walked.crumbs.length;
@@ -152,20 +161,26 @@ uint keepCrumb(ref Game game, Position at) {
     return made;
 }
 
+bool isInLeap(ref const Game game) {
+    return game.mode == MovementMode.walk && !game.characterState.isOnGround && game.characterState.grip == Grip.free && !game.characterState.isFloating(game.character);
+}
+
 void stepWalked(ref Game game, Time) {
-    Walked* walked = &game.walked;
-    Position here = game.characterState.position;
-    MaybeIndex!uint near = walked.crumbNear(here, CRUMB_APART);
-    uint now = 0;
-    if (near.exists) {
-        now = near.value;
-    } else {
-        now = keepCrumb(game, here);
+    if (!isInLeap(game)) {
+        Walked* walked = &game.walked;
+        Position here = game.characterState.position;
+        MaybeIndex!uint near = walked.crumbNear(game.world.graph, here, CRUMB_APART);
+        uint now = 0;
+        if (near.exists) {
+            now = near.value;
+        } else {
+            now = keepCrumb(game, here);
+        }
+        if (walked.last.exists) {
+            walked.join(walked.last.value, now);
+        }
+        walked.last = MaybeIndex!uint.of(now);
     }
-    if (walked.last.exists) {
-        walked.join(walked.last.value, now);
-    }
-    walked.last = MaybeIndex!uint.of(now);
     settleWay(game);
 }
 
@@ -177,7 +192,7 @@ void settleWay(ref Game game) {
         walked.way.clear();
         Maybe!Position goal = spotLedTo(game);
         if (goal.exists && walked.last.exists) {
-            MaybeIndex!uint end = walked.crumbNear(goal.value, float.infinity);
+            MaybeIndex!uint end = walked.crumbNear(game.world.graph, goal.value, GOAL_REACH);
             if (end.exists) {
                 walked.findWay(walked.last.value, end.value);
             }

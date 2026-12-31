@@ -86,14 +86,26 @@ enum Membership : ubyte {
 enum ubyte FIRST_EDGE_FEATURE = FACE_COUNT + CORNER_COUNT;
 enum uint EDGE_FEATURES = CORNER_COUNT * 3;
 
+enum ubyte FIRST_FOOT_FEATURE = FIRST_EDGE_FEATURE + EDGE_FEATURES;
+enum ubyte FIRST_CROWN_FEATURE = FIRST_FOOT_FEATURE + CORNER_COUNT;
+
 static assert(EDGE_FEATURES <= ulong.sizeof * 8);
+static assert(CORNER_COUNT <= uint.sizeof * 8);
 
 bool isEdgeFeature(ubyte feature) {
-    return feature >= FIRST_EDGE_FEATURE;
+    return feature >= FIRST_EDGE_FEATURE && feature < FIRST_FOOT_FEATURE;
+}
+
+bool isCrownFeature(ubyte feature) {
+    return feature >= FIRST_CROWN_FEATURE;
 }
 
 ulong edgeBit(ubyte feature) {
     return 1UL << (feature - FIRST_EDGE_FEATURE);
+}
+
+uint crownBit(ubyte feature) {
+    return 1U << (feature - FIRST_CROWN_FEATURE);
 }
 
 struct NodeStructure {
@@ -101,10 +113,23 @@ struct NodeStructure {
     ulong blankEdges;
     MaybeIndex!uint building;
     MaybeIndex!uint tiles;
+    uint blankCrowns;
     Flags!NodeMark marks;
 
-    bool isBlankEdge(ubyte feature) const {
-        return (blankEdges & edgeBit(feature)) != 0;
+    bool isBlank(ubyte feature) const {
+        if (isEdgeFeature(feature)) {
+            return (blankEdges & edgeBit(feature)) != 0;
+        } else {
+            return (blankCrowns & crownBit(feature)) != 0;
+        }
+    }
+
+    void markBlank(ubyte feature) {
+        if (isEdgeFeature(feature)) {
+            blankEdges |= edgeBit(feature);
+        } else {
+            blankCrowns |= crownBit(feature);
+        }
     }
 
     bool isFinished() const {
