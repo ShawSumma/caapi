@@ -1,16 +1,57 @@
 module plugins.ship.blocks;
 
 import base.flags : Flags;
-import common.material : Material, MaterialSet, Materials, Trait;
-import plugins.base.blocks : CRACKS, PLAIN, lit, solid;
-import plugins.game.blocks : addHangingSign;
-import plugins.ship.materials : AURORA_COLORS, DECK_SIGNS, MAST_PLACES, SPINS, WAYS_DOWN;
+import common.material : Material, Materials, Trait;
+import plugins.crafting.blocks : addSign;
+import plugins.earth.blocks : CRACKS, PLAIN, lit, solid;
+import plugins.ship.materials : AURORA_COLORS, MAST_PLACES, SPINS, WAYS_DOWN;
+import plugins.ship.plan : DECK_SIGNS, DECK_USES, DeckUse, MOST_DECKS, deckSignOf;
+import plugins.ship.rooms : ROOM_SIGNS, Room;
 
 enum uint CHEST_COLOR = 0x8c6236;
 enum float CHEST_GRAIN = 0.1f;
-enum string WAY_SIGN = "little sign";
 immutable string[WAYS_DOWN] WAY_DOWN_LETTERINGS = ["Down to Ochre", "Down to toxic moon", "Down to Monu", "Down to the ground"];
-immutable string[DECK_SIGNS] DECK_LETTERINGS = ["Common rooms", "Homes", "Workshops", "Stores"];
+enum string DECK_NUMBERS = "12345";
+static assert(DECK_NUMBERS.length == MOST_DECKS);
+enum string[DECK_USES] USE_LETTERINGS = [DeckUse.meeting: "lounges", DeckUse.housing: "homes", DeckUse.working: "workrooms", DeckUse.storing: "stores"];
+enum string DECK_LETTERING(uint deck, DeckUse use) = "Deck " ~ DECK_NUMBERS[deck - 1 .. deck] ~ ": " ~ USE_LETTERINGS[use];
+immutable string[ROOM_SIGNS] ROOM_LETTERINGS = [
+    Room.none: "Homes",
+    Room.observation: "Observation room",
+    Room.relay: "Relay room",
+    Room.postings: "Job postings",
+    Room.commons: "Dining room",
+    Room.clinic: "Clinic",
+    Room.galley: "Kitchen",
+    Room.laundry: "Laundry",
+    Room.teaching: "Classroom",
+    Room.portCommon: "Window seats",
+    Room.trainer: "Training room",
+    Room.allocation: "Supply office",
+    Room.medicalBay: "Hospital",
+    Room.stores: "Storeroom",
+    Room.ringCommon: "Meeting hall",
+    Room.flightDeck: "Flight deck",
+    Room.lavatory: "Washroom",
+    Room.council: "Council room",
+    Room.noticeBoard: "Notice board",
+    Room.greensRacks: "Garden",
+    Room.machineShop: "Machine shop",
+    Room.pumpHall: "Pump room",
+    Room.archiveOffice: "Archive",
+    Room.readingRoom: "Reading room",
+    Room.deepStorage: "Cargo hold",
+    Room.anchorGallery: "Anchor room",
+    Room.assemblyTrack: "Assembly line",
+    Room.gym: "Gym",
+    Room.waterReclaim: "Water tanks",
+    Room.powerRoom: "Power room",
+    Room.lounge: "Lounge",
+    Room.foundry: "Foundry",
+    Room.laboratory: "Laboratory",
+    Room.workshop: "Workshop",
+    Room.landing: "Stairs",
+];
 
 struct ShipBlocks {
     Material hull;
@@ -49,6 +90,7 @@ struct ShipBlocks {
     Material hingeSign;
     Material shipSign;
     Material[DECK_SIGNS] deckSigns;
+    Material[ROOM_SIGNS] roomSigns;
     Material moonAltar;
     Material moonOffering;
     Material[SPINS] spinControls;
@@ -60,11 +102,6 @@ struct ShipBlocks {
     Material[AURORA_COLORS] auroras() const {
         return [nitrogenAurora, mixedAurora, oxygenAurora, faintOxygenAurora, duskAurora, thinOxygenAurora, nitrogenIonAurora];
     }
-
-    MaterialSet auroraSet() const {
-        Material[AURORA_COLORS] colors = auroras();
-        return MaterialSet.of(colors[]);
-    }
 }
 
 Material addAurora(ref Materials materials, string title, uint color) {
@@ -74,7 +111,7 @@ Material addAurora(ref Materials materials, string title, uint color) {
 ShipBlocks layShipBlocks(ref Materials materials) {
     enum Flags!Trait CUT = Flags!Trait.of(Trait.seeThrough);
     ShipBlocks blocks;
-    blocks.hull = materials.solid("hull", 0x606870, 0.03f);
+    blocks.hull = materials.solid("hull", 0xc6c4ba, 0.03f);
     layMoonBlocks(materials, blocks);
     blocks.nitrogenAurora = materials.addAurora("nitrogen aurora", 0xa85c8c);
     blocks.mixedAurora = materials.addAurora("mixed aurora", 0x8c9a92);
@@ -118,12 +155,17 @@ void layFittings(ref Materials materials, ref ShipBlocks blocks) {
     blocks.car = materials.solid("car", 0xd6a11e);
     blocks.launchCar = materials.solid("launch car", 0xc23a2a);
     foreach (index, lettering; WAY_DOWN_LETTERINGS) {
-        blocks.downSigns[index] = materials.addHangingSign(WAY_SIGN, lettering);
+        blocks.downSigns[index] = materials.addSign(lettering);
     }
-    blocks.hingeSign = materials.addHangingSign(WAY_SIGN, "Up to a hinge");
-    blocks.shipSign = materials.addHangingSign(WAY_SIGN, "Up to the Ship");
-    foreach (index, lettering; DECK_LETTERINGS) {
-        blocks.deckSigns[index] = materials.addHangingSign(WAY_SIGN, lettering);
+    blocks.hingeSign = materials.addSign("Up to the other modules");
+    blocks.shipSign = materials.addSign("Up to the Ship");
+    static foreach (deck; 1 .. MOST_DECKS + 1) {
+        static foreach (use; 0 .. DECK_USES) {
+            blocks.deckSigns[deckSignOf(deck, cast(DeckUse) use)] = materials.addSign(DECK_LETTERING!(deck, cast(DeckUse) use));
+        }
+    }
+    foreach (room, lettering; ROOM_LETTERINGS) {
+        blocks.roomSigns[room] = materials.addSign(lettering);
     }
     foreach (ref control; blocks.spinControls) {
         control = materials.solid("spin control", 0x2a3240);

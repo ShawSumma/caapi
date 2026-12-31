@@ -2,8 +2,8 @@ module plugins.worlds.areas;
 
 import base.array : Array;
 import common.worldgen.tags : KindTag;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.plugin : PlaceGroups;
+import plugins.map.areas : AreaId, AreaKind, addArea;
+import plugins.session.plugin : PlaceGroups;
 import plugins.worlds.tags : BOTTOM_ROCK, BOTTOM_ROCK_AREA, BUNKER, BUNKER_AREA, BURIED_LAB, CROWN_AREA, DEEP_VOID, GEODE, GEODE_AREA, LAB_AREA, MIDDLE_VOID, PALACE, PALACE_AREA, RUIN, RUIN_AREA, TEMPLE, TEMPLE_AREA, TOWER_RING, UPPER_VOID, WATCHTOWER, WATCHTOWER_AREA;
 
 void addVoidArea(ref Array!AreaKind kinds, ref const PlaceGroups places, string title, KindTag layer) {

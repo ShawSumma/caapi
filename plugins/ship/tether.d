@@ -155,7 +155,7 @@ void farmRacks(Turtle up, int floor, ref const Materials materials) {
     foreach (rack; 0 .. RACKS) {
         int shelf = floor + rack * RACK_PITCH;
         foreach (y; [deep.low, deep.high]) {
-            Material crop = materials.crops.items[(up.probeHash(SitePart.edge) + rack + y) % materials.crops.count];
+            Material crop = materials.crops.slice()[(up.probeHash(SitePart.edge) + rack + y) % materials.crops.count];
             up.paint(materials.soil, boxOf(Span(SHELL + 1, ANNEX_WALL - 1), at(y), at(shelf)));
             foreach (x; 0 .. (ANNEX_WALL - SHELL - 1) / CROP_SPACING + 1) {
                 int cell = SHELL + 1 + x * CROP_SPACING;

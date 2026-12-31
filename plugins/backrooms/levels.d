@@ -1,15 +1,8 @@
 module plugins.backrooms.levels;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.tags : RoomTag;
-
-enum size_t MOST_ROOM_FLOORS = 8;
-enum size_t MOST_BIOMES = 8;
-enum size_t MOST_LEVELS = 8;
-enum size_t MOST_RARE = 8;
-enum size_t MOST_USES = 8;
-enum size_t MOST_PLANS = 8;
 
 enum HallLayout : ubyte {
     none,
@@ -70,9 +63,9 @@ struct Biome {
     Material stair;
     Material shelf;
     Material boxes;
-    List!(Material, MOST_ROOM_FLOORS) roomFloors;
-    List!(Use, MOST_USES) uses;
-    List!(PlanRow, MOST_PLANS) plans;
+    Own!Material roomFloors;
+    Own!Use uses;
+    Own!PlanRow plans;
     double big = 0.25;
     double open = 0;
     double hallDoors = 0.35;
@@ -131,8 +124,8 @@ struct Level {
     double chapel = 0;
     double stairs = 0;
     Hall hall;
-    List!(Biome, MOST_BIOMES) biomes;
-    List!(Rare, MOST_RARE) rare;
+    Own!Biome biomes;
+    Own!Rare rare;
     RoomTag area;
 
     bool isMaze() const {
@@ -153,7 +146,8 @@ struct Rooms {
     Material trunk;
     Material leaves;
     Material sign;
-    List!(Level, MOST_LEVELS) levels;
+    Material ladder;
+    Own!Level levels;
 }
 
 struct Tuning {

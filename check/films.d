@@ -32,10 +32,10 @@ import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import geometry.honeycomb : cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.connector.settings : Routing, Style;
-import plugins.game.bindings : Rules;
-import plugins.game.finding : arriveAtSight, firstArrivalOf;
-import plugins.game.keys : Key;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : WILD;
+import plugins.map.finding : arriveAtSight, firstArrivalOf;
 
 enum Time FILM_STEP = Time(1.0f / 30);
 enum float BLOCK_EDGE = 1.0613f;
@@ -59,7 +59,6 @@ void cityLap(ref Script shot) {
     shot.setTimestep(FILM_STEP);
     shot.mode(MovementMode.noclip);
     shot.press(0.08f / NOCLIP_SPEED, Key.jump);
-    shot.resetCompass();
     shot.roll();
     foreach (_; 0 .. PENTAGON_LEGS) {
         shot.glide(Key.forward, BLOCK_EDGE, degrees(0), degrees(0), LEG_SECONDS);

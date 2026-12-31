@@ -57,7 +57,7 @@ Insight insightWorking(ref const Script world, Station station) {
         index += 1;
     }
     assert(index < insights.length);
-    return Insight(cast(ubyte) index);
+    return Insight(index);
 }
 
 Insight insightLanding(ref const Script world, KindTag ground) {
@@ -67,7 +67,7 @@ Insight insightLanding(ref const Script world, KindTag ground) {
         index += 1;
     }
     assert(index < insights.length);
-    return Insight(cast(ubyte) index);
+    return Insight(index);
 }
 
 Insight insightConfirming(ref const Script world, uint family) {
@@ -77,7 +77,7 @@ Insight insightConfirming(ref const Script world, uint family) {
         index += 1;
     }
     assert(index < insights.length);
-    return Insight(cast(ubyte) index);
+    return Insight(index);
 }
 
 Insight insightBreaking(ref const Script world, Item broken) {
@@ -95,5 +95,5 @@ Insight insightNoticing(ref const Script world, Trigger trigger, Item noticed) {
         index += 1;
     }
     assert(index < insights.length);
-    return Insight(cast(ubyte) index);
+    return Insight(index);
 }

@@ -16,7 +16,7 @@ enum int DECO_STORIES = 19;
 enum int GLASS_STORIES = 24;
 
 void show(Turtle corner, Span side, ref const Traits traits, int stories, ref const Buildings buildings) {
-    Spec spec = {stories: stories, story: traits.story, palette: traits.palettes.items[0], plot: Plot(side, side, Side.yHigh), seed: corner.probeHash(SitePart.vertex), materials: &buildings.materials};
+    Spec spec = {stories: stories, story: traits.story, palette: traits.palettes.slice()[0], plot: Plot(side, side, Side.yHigh), seed: corner.probeHash(SitePart.vertex), materials: &buildings.materials};
     build(traits, corner, spec);
 }
 

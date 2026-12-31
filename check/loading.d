@@ -45,10 +45,10 @@ import common.traversal : NearbyNode, NearbyScratch;
 import geometry.cube : Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeCenter, cubeToNode;
 import geometry.lorentz : Point, Vec4;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game, MOST_STEP_SECONDS;
-import plugins.game.keys : FrameInput, Key;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
+import plugins.controls.keys : FrameInput, Key;
+import plugins.session.game : ChunkSupply, Game, MOST_STEP_SECONDS;
+import plugins.session.restart : placeStructure;
 
 version (Windows) {
     enum string NULL_DEVICE = "NUL";

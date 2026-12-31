@@ -1,8 +1,0 @@
-road-materials materials {
-    surface -> base:basalt
-    stripe -> base:lime-brick
-    deck -> base:fired-brick
-    parapet -> base:concrete
-    masonry -> base:fired-brick
-    ring -> base:limestone
-}

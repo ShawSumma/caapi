@@ -6,14 +6,12 @@ const uint COORD_MASK = (1u << COORD_BITS) - 1u;
 const uint AXIS_SHIFT = 3u * COORD_BITS;
 const uint AXIS_MASK = 3u;
 const uint REVERSED_BIT = 1u << 2u;
-const uint MATERIAL_MASK = 0xFFu;
-const uint WINDOW_SHIFT = 16u;
+const uint MATERIAL_BITS = 16u;
+const uint MATERIAL_MASK = (1u << MATERIAL_BITS) - 1u;
 const uint WINDOW_MASK = 0xFFu;
-const uint SIGN_SHIFT = 24u;
+const uint SIGN_SHIFT = 16u;
 const uint COARSE_BIT = 1u << 4u;
 const uint COARSE_SIZE = 2u;
-const uint WATER_SHIFT = 5u;
-const uint WATER_MASK = 7u;
 const uint SURFACE_SHIFT = 8u;
 const uint RISE_SHIFT = 12u;
 const uint RISE_BIT = 1u << 14u;
@@ -25,7 +23,8 @@ const uint LETTERS_BLANK = 8u;
 
 struct Face {
     uint pos_axis;
-    uint material_window;
+    uint materials;
+    uint look;
     uint exposed;
     uint glow;
 };
@@ -80,16 +79,16 @@ uint face_code(Face face) {
 }
 
 uint face_water(Face face) {
-    return (face_code(face) >> WATER_SHIFT) & WATER_MASK;
+    return face.materials >> MATERIAL_BITS;
 }
 
 bool is_on_surface(Face face, uint corner) {
-    return ((face.material_window >> (SURFACE_SHIFT + corner)) & 1u) != 0u;
+    return ((face.look >> (SURFACE_SHIFT + corner)) & 1u) != 0u;
 }
 
 vec3 face_rise(Face face) {
-    vec3 upward = vec3(equal(uvec3((face.material_window >> RISE_SHIFT) & AXIS_MASK), uvec3(0u, 1u, 2u)));
-    if ((face.material_window & RISE_BIT) != 0u) {
+    vec3 upward = vec3(equal(uvec3((face.look >> RISE_SHIFT) & AXIS_MASK), uvec3(0u, 1u, 2u)));
+    if ((face.look & RISE_BIT) != 0u) {
         return upward;
     } else {
         return -upward;
@@ -97,19 +96,19 @@ vec3 face_rise(Face face) {
 }
 
 uint face_material(Face face) {
-    return face.material_window & MATERIAL_MASK;
+    return face.materials & MATERIAL_MASK;
 }
 
 uint face_window(Face face) {
-    return (face.material_window >> WINDOW_SHIFT) & WINDOW_MASK;
+    return face.look & WINDOW_MASK;
 }
 
 uint face_sign(Face face) {
-    return face.material_window >> SIGN_SHIFT;
+    return face.look >> SIGN_SHIFT;
 }
 
 bool is_lettered(Face face) {
-    return (face.material_window & LETTERED_BIT) != 0u;
+    return (face.look & LETTERED_BIT) != 0u;
 }
 
 vec2 letters_at(uint window, uvec2 corner, bool is_mirrored) {

@@ -3,9 +3,10 @@ module plugins.backrooms.rooms;
 import core.stdc.stdlib : free, realloc;
 import base.flags : Flags;
 import base.maybe : MaybeIndex;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Box, Span, Spot;
-import plugins.backrooms.levels : Biome, Hall, Level, MOST_LEVELS, Rooms, Tuning, Vents;
+import plugins.backrooms.levels : Biome, Hall, Level, Rooms, Tuning, Vents;
 import plugins.carve.carve : Choice;
 import plugins.connector.settings : Routing;
 import plugins.turtle.turtle : Cell, PERCENT, SIDES, Side, Turtle, at, boxOf, clamped, floorDiv, higherOf, lowerOf, middleCell, width;
@@ -22,6 +23,7 @@ enum int SHAFT = 3;
 enum int LIGHT_FROM = 2;
 enum int LIGHT_EVERY = 4;
 enum int ROOF = 1;
+enum int RUNGS_OVER_FLOOR = 2;
 immutable int[2] RINGS = [1, 3];
 enum int LEAST_ATTACHED_WALL = 4;
 enum int NOWHERE_STEPS = 2;
@@ -71,6 +73,7 @@ enum FrameMark : ubyte {
     skirting,
     well,
     wellDoor,
+    pitTop,
 }
 
 enum WellDoor : ubyte {
@@ -195,7 +198,7 @@ struct Floor {
 struct Backrooms {
     Rooms rooms;
     Tuning tuning;
-    Floor[MOST_LEVELS] floors;
+    Own!Floor floors;
 
     uint floorCount() const {
         return rooms.levels.count;
@@ -344,6 +347,10 @@ struct Frame {
 
     bool isTop() const {
         return marks.has(FrameMark.top);
+    }
+
+    bool isPitTop() const {
+        return marks.has(FrameMark.pitTop);
     }
 
     bool hasSkirting() const {
@@ -505,7 +512,7 @@ void slab(ref Frame f, Material material, Region area, int z) {
 }
 
 void lid(ref Frame f, Material material, Region area, int z) {
-    if (f.isTop() && f.hasWell()) {
+    if ((f.isTop() && f.hasWell()) || f.isPitTop()) {
         f.paint(material, boxOf(area.x, area.y, at(z)));
     } else {
         slab(f, material, area, z);
@@ -536,9 +543,23 @@ void shell(ref Frame f) {
     }
     if (f.isTop()) {
         lid(f, f.tables.rooms.roof, whole, ceilingZ(f) + ROOF);
+        skylights(f);
+        if (f.hasShaft()) {
+            f.paint(f.tables.rooms.ladder, boxOf(at(SHAFT), at(SHAFT), Span(f.base, f.base + RUNGS_OVER_FLOOR)));
+        }
+    } else if (f.isPitTop()) {
+        f.paint(Material.none, boxOf(Span(0, SHAFT), Span(0, SHAFT), Span(f.base, f.base + f.room)));
+        f.paint(f.tables.rooms.ladder, boxOf(at(SHAFT), at(SHAFT), Span(f.base, f.base + RUNGS_OVER_FLOOR)));
     } else if (f.hasShaft()) {
         f.paint(Material.none, boxOf(Span(0, SHAFT), Span(0, SHAFT), Span(f.base, ceilingZ(f) + SEPARATION)));
+        f.paint(f.tables.rooms.ladder, boxOf(at(SHAFT), at(SHAFT), Span(f.base, ceilingZ(f) + SEPARATION)));
     }
+}
+
+enum Span SKYLIGHT = Span(6, 8);
+
+void skylights(ref Frame f) {
+    f.paint(f.tables.rooms.window, boxOf(SKYLIGHT, SKYLIGHT, Span(ceilingZ(f), ceilingZ(f) + ROOF)));
 }
 
 int hallEdge(ref const Frame f, Axis axis) {
@@ -736,7 +757,7 @@ void furnish(ref Frame f, ref const Found found) {
     hallDoors(f, found);
     foreach (room; found.slice()) {
         if (f.biome.roomFloors.count > 0) {
-            f.paint(f.biome.roomFloors.items[f.tower.pick(f.biome.roomFloors.count)], boxOf(room.x, room.y, at(f.base)));
+            f.paint(f.biome.roomFloors.at(f.tower.pick(f.biome.roomFloors.count)), boxOf(room.x, room.y, at(f.base)));
         }
         light(f, f.biome.light, middleCell(room.x), middleCell(room.y));
         if (f.biome.damp != Material.none) {

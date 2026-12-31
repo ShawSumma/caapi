@@ -5,7 +5,6 @@ import check.bench : heldAt;
 import check.claims : Measure, Topic, claim, link;
 import check.doses : StarterDose, starterDose;
 import check.gene : ruleDoing, synthesisDoing;
-import check.machines : put;
 import check.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MOON_SEA_LANDING_SECONDS, MOON_SEA_LIFT, MoonWalker, STATION_SLOT, ensureShore, ontoMoonUnder, walkMoon;
 import check.plant : PLANTING_TURN, standWherePlantsFit;
 import check.recipes : MINING_SLACK_SECONDS;
@@ -18,7 +17,6 @@ import base.flags : Flags;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.numbers : higherOf, lowerOf;
-import base.readiness : Readiness;
 import base.units : Angle, Length, Ratio, Time;
 import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD;
@@ -34,19 +32,14 @@ import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite, turnSite;
 import geometry.cube : DIRECTIONS;
+import plugins.air.air : Air, airAround, airOver, enclosedOver, openShare, paceAt, tideOver, tidedOver;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind, itemOf;
-import plugins.game.air : Air, airAround, airOver, enclosedOver, openShare, paceAt, tideOver, tidedOver;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.beacons : Beacon, sightingOf, sightingOfPosition;
-import plugins.game.bindings : Rules;
-import plugins.game.game : Held;
-import plugins.game.gliding : ZOOM_REACH, glideReach, glideReachIn;
-import plugins.game.keys : Key;
-import plugins.game.needle : trimCompass;
-import plugins.game.spinning : SpinChange, changeSpin, isSpinControl;
-import plugins.game.ui : Screen;
-import plugins.game.weighing : weightAt;
+import plugins.lenses.gliding : ZOOM_REACH, glideReach, glideReachIn;
+import plugins.map.beacons : Beacon, sightingOf, sightingOfPosition;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, mark, pressLiving, synthesize;
 import plugins.pharmacology.genome : Genome, enzymesOf;
@@ -61,8 +54,12 @@ import plugins.pharmacology.pocket : PocketKind;
 import plugins.pharmacology.sowing : BASE_BREEDING_MUTATION, RADIATION_BREEDING_MUTATION;
 import plugins.pharmacology.state : LivingReading, Ripeness, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.synthesis : Ladder, Oxidant, Reaction, Synthesis, SynthesisRule, ladderOf, rungOf, synthesisBy, synthesized, synthesizedWith;
+import plugins.screens.ui : Screen;
+import plugins.session.game : Held;
 import plugins.pharmacology.wild : cellGenes, irradiated, speciesGenes;
+import plugins.ship.spinning : SpinChange, changeSpin, isSpinControl;
 import plugins.ship.tables : MoonDresses;
+import plugins.weight.weighing : weightAt;
 
 enum double MOONS_PITCH = 60;
 enum float MOONS_SLACK = 1e-3f;
@@ -277,7 +274,7 @@ float harmFromSettled(ref Script world, float settled) {
 void stagedAscent(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    ubyte ochre = dresses(world).ochre.value;
+    uint ochre = dresses(world).ochre.value;
     float ground = world.game.tables.atmosphere.airOver(ochre, 0).pressure;
     float foot = world.game.tables.atmosphere.enclosedOver(ochre, 0).pressure;
     float stage = world.game.tables.atmosphere.enclosedOver(ochre, STAGE_EDGES).pressure;
@@ -305,7 +302,7 @@ enum float HEIGHTS_EDGES = 3;
 void terraces(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    ubyte ochre = dresses(world).ochre.value;
+    uint ochre = dresses(world).ochre.value;
     float low = BASE_BREEDING_MUTATION + RADIATION_BREEDING_MUTATION * world.game.tables.atmosphere.airOver(ochre, 0).radiation;
     float terrace = BASE_BREEDING_MUTATION + RADIATION_BREEDING_MUTATION * world.game.tables.atmosphere.airOver(ochre, TERRACE_EDGES).radiation;
     float heights = BASE_BREEDING_MUTATION + RADIATION_BREEDING_MUTATION * world.game.tables.atmosphere.airOver(ochre, HEIGHTS_EDGES).radiation;
@@ -318,7 +315,7 @@ enum float SLOPE_EDGES = 0.5f;
 void tide(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    ubyte monu = dresses(world).monu.value;
+    uint monu = dresses(world).monu.value;
     float period = 0;
     float highest = 0;
     Time high = Time(0);
@@ -336,28 +333,6 @@ void tide(ref Script world) {
     Air flooded = world.game.tables.atmosphere.tidedOver(monu, VALLEY_EDGES, high);
     Air slope = world.game.tables.atmosphere.tidedOver(monu, SLOPE_EDGES, high);
     world.claim(Topic.air, "Monu's sea rises and falls: at high tide the valley floor is under it and nothing burns there, at low tide a furnace there burns faster than anywhere, and the slopes stay dry.", ebb.burn > 1 && !(ebb.flood > 0) && flooded.flood > 0 && !(flooded.burn > 0) && !(slope.flood > 0) && slope.burn > 0, Measure.of("seconds from one low tide to the next", period), Measure.of("edges the sea stands over the plane at high tide", highest), Measure.of("burn on the valley floor at low tide", ebb.burn), Measure.of("at high tide", flooded.burn));
-}
-
-enum double NEEDLE_TURN = 90;
-enum double NEEDLE_SECONDS = 1;
-enum float NEEDLE_LEAST = 0.002f;
-enum float NEEDLE_SAME = 1e-4f;
-
-void needle(ref Script world) {
-    world.plane(degrees(0));
-    walk.spawn(world);
-    world.resetCompass();
-    world.look(degrees(NEEDLE_TURN), degrees(MOONS_PITCH));
-    world.wait(NEEDLE_SECONDS);
-    float before = world.compassOff().value;
-    Maybe!Placement spot = world.game.world.placementTarget();
-    world.check(spot.exists && put(world, spot.value, world.content.laid.ship.wolfram), "the wolfram could not be set down beside the body");
-    world.wait(NEEDLE_SECONDS);
-    float beside = world.compassOff().value;
-    trimCompass(world.game);
-    world.step();
-    float trimmed = world.compassOff().value;
-    world.claim(Topic.movement, "Wolfram set down to one side turns the compass needle toward it, and once the compass has been trimmed against a beacon it reads as it did before the wolfram.", fabs(beside - before) > NEEDLE_LEAST && fabs(trimmed - before) < NEEDLE_SAME && world.game.compassTrim == Readiness.ready, Measure.of("needle turned by the wolfram, in radians", fabs(beside - before)), Measure.of("off its first reading once trimmed", fabs(trimmed - before)));
 }
 
 void vault(ref Script world) {

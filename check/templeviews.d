@@ -13,9 +13,9 @@ import check.tilt : setUnderFoot;
 import walk = check.walk : noclip;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Stack;
-import plugins.game.keys : Key;
-import plugins.game.marks : toggleMark;
+import plugins.map.marks : toggleMark;
 import plugins.turtle.vectors : Vec;
 import plugins.worlds.templedesign : Layout, altarSpotOf;
 

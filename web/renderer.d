@@ -1,6 +1,6 @@
 module web.renderer;
 
-import core.stdc.math : fabsf, lround;
+import core.stdc.math : lround;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array, grownCapacity;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
@@ -10,22 +10,23 @@ import base.parallel : Help;
 import base.units : Speed, Time;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
 import client.farlamps : FarLamp, FarLampPush;
-import client.farlands : LIT_NONE, LIT_PER_CHUNK, LandUniforms, MOST_LIT_PLANES;
 import client.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
 import client.graphics.matrices : determinant, matrixMultiply, transformed;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
+import client.graphics.materialtable : TableState, Texel;
+import client.graphics.scenetable : LitRun, SceneTable;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings;
 import client.graphics.voxels.drawlist : ClearPass, CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
-import client.graphics.voxels.textures : SIGN_BYTES, SignPainter, TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, materialLayers, textureLayers;
+import client.graphics.voxels.textures : SIGN_BYTES, SignPainter, TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, materialLayers;
 import client.meshing : Quad;
 import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXTURE_SIZE;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
 import common.detail : FaceDetail;
 import common.graph : NodeId;
-import common.material : Material, MaterialSet, Materials, without;
+import common.material : Materials;
 import common.node : ChunkLayout;
-import common.signs : SignStore;
+import common.signs : SignSlot, SignStore;
 import common.traversal : NearbyScratch;
 import common.worldgen.farmap : LAND_AZIMUTHS;
 import geometry.honeycomb : CORNER_COUNT, Corner;
@@ -46,8 +47,11 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[18] SHADER_HEADERS = [
+immutable ShaderHeader[21] SHADER_HEADERS = [
+    ShaderHeader("table.h", import("table.h")),
+    ShaderHeader("daylight.h", import("daylight.h")),
     ShaderHeader("hash.h", import("hash.h")),
+    ShaderHeader("materials.h", import("materials.h")),
     ShaderHeader("air.h", import("air.h")),
     ShaderHeader("water.h", import("water.h")),
     ShaderHeader("land.h", import("land.h")),
@@ -147,49 +151,24 @@ struct VisibleChunk {
     uint vertexCount;
     float reversed;
     uint detailStart;
-    uint[LIT_WORDS] lit;
+    LitRun lit;
 }
 
-enum uint LIT_WORDS = LIT_PER_CHUNK / uint.sizeof;
 static assert(VisibleChunk.sizeof == 22 * float.sizeof);
-
-uint[LIT_WORDS] groundsLighting(ref const LandUniforms lands, Vec4!float at) {
-    float[LIT_PER_CHUNK] reached = float.infinity;
-    ubyte[LIT_PER_CHUNK] found = LIT_NONE;
-    uint index = 0;
-    while (index < MOST_LIT_PLANES && Vec4!float(lands.litNormals[index]).dot(Vec4!float(lands.litNormals[index])) > 0) {
-        float apart = fabsf(Vec4!float(lands.litNormals[index]).minkowski(at));
-        uint place = LIT_PER_CHUNK;
-        while (place > 0 && reached[place - 1] > apart) {
-            if (place < LIT_PER_CHUNK) {
-                reached[place] = reached[place - 1];
-                found[place] = found[place - 1];
-            }
-            place -= 1;
-        }
-        if (place < LIT_PER_CHUNK) {
-            reached[place] = apart;
-            found[place] = cast(ubyte) index;
-        }
-        index += 1;
-    }
-    uint[LIT_WORDS] made;
-    foreach (place, plane; found) {
-        made[place / uint.sizeof] |= cast(uint) plane << (8 * (place % uint.sizeof));
-    }
-    return made;
-}
 
 extern (C) nothrow @nogc {
     void web_gl_program(uint program, const(char)* vertex, uint vertexLength, const(char)* fragment, uint fragmentLength);
-    void web_gl_setup(const(ubyte)* pixels, uint size, uint mips, uint filled, uint layers, const(ubyte)* grain, uint grainSize, uint grainMips, uint grainLayers, uint faceCapacity);
+    void web_gl_setup(const(ubyte)* pixels, uint size, uint mips, uint layers, const(ubyte)* grain, uint grainSize, uint grainMips, uint grainLayers, uint faceCapacity);
     void web_gl_sign(const(ubyte)* pixels, uint size, uint mips, uint layer);
+    void web_gl_sign_layers(const(ubyte)* pixels, uint size, uint mips, uint layers);
     void web_gl_grow_faces(uint capacity);
     void web_gl_upload_faces(uint offset, uint count, const(Quad)* faces);
     void web_gl_resize_details(uint capacity);
     void web_gl_upload_details(uint offset, uint count, const(FaceDetail)* details);
     void web_gl_begin(const(CommonUniforms)* uniforms, uint bytes);
-    void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed, uint clearPass);
+    void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, uint clearPass);
+    void web_gl_materials(const(Texel)* texels, uint count);
+    void web_gl_scene(const(Texel)* texels, uint count);
     void web_gl_compose();
     void web_gl_highlight(const(HighlightTarget)* target);
     void web_gl_marker(const(Marker)* marker, uint count);
@@ -276,7 +255,7 @@ struct WebMeshes {
         allocator.grow(capacity);
     }
 
-    void collectVisible(ref const CommonUniforms uniforms, ref Array!VisibleChunk visible, ref Array!uint blendedAt) const {
+    void collectVisible(ref const CommonUniforms uniforms, ref SceneTable scene, ref Array!VisibleChunk visible, ref Array!uint blendedAt) const {
         visible.clear();
         blendedAt.clear();
         foreach (drawable, record; drawableRecords.slice()) {
@@ -293,7 +272,7 @@ struct WebMeshes {
                     if (chunks.at(drawableChunks.ptr[drawable]).marks.has(ChunkMark.blended)) {
                         blendedAt.append(cast(uint) visible.length);
                     }
-                    visible.append(VisibleChunk(transform, record.faceOffset * VERTICES_PER_FACE, record.faceCount * VERTICES_PER_FACE, reversed, record.detailStart, groundsLighting(uniforms.lands, center)));
+                    visible.append(VisibleChunk(transform, record.faceOffset * VERTICES_PER_FACE, record.faceCount * VERTICES_PER_FACE, reversed, record.detailStart, scene.litRunAt(center)));
                 }
             }
         }
@@ -316,11 +295,20 @@ struct WebRenderer {
     SignPainter signPainter;
     ubyte* signPixels;
 
+    void growSigns(ref const Materials materials, const(SignSlot)[] slots) {
+        ubyte[] pixels = signPainter.makeLayers(materials, slots);
+        web_gl_sign_layers(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, signPainter.layers());
+        free(pixels.ptr);
+    }
+
     void uploadSign(ref const Materials materials, ref const SignStore signs) {
+        if (signPainter.isOutgrown(signs)) {
+            growSigns(materials, signs.slots.slice());
+        }
         MaybeIndex!uint slot = signPainter.next(signs);
         if (slot.exists) {
             signPainter.paint(materials, signs, slot.value, signPixels[0 .. SIGN_BYTES]);
-            web_gl_sign(signPixels, TEXTURE_SIZE, TEXTURE_MIPS, materials.materialLayers() + slot.value);
+            web_gl_sign(signPixels, TEXTURE_SIZE, TEXTURE_MIPS, slot.value);
         }
     }
 
@@ -334,9 +322,10 @@ struct WebRenderer {
         }
         ubyte[] pixels = materials.makeTexturePixels();
         ubyte[] grain = makeGrainPixels();
-        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, materials.materialLayers(), materials.textureLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
+        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, materials.materialLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
         free(pixels.ptr);
         free(grain.ptr);
+        growSigns(materials, null);
         signPixels = cast(ubyte*) malloc(SIGN_BYTES);
     }
 
@@ -411,25 +400,25 @@ struct WebRenderer {
         far.lamps.changedFrom = far.lamps.lamps.length;
         uint sceneTall = higherOf(cast(uint) lround(height * scale), 1u);
         FarLampPush lampPush = far.lamps.pushFor(halfTangentOf(world), sceneTall);
-        meshes.collectVisible(uniforms, visible, blendedAt);
+        meshes.collectVisible(uniforms, far.scene, visible, blendedAt);
+        uniforms.litRowsFrom = far.scene.layRows();
+        web_gl_scene(far.scene.texels.ptr, cast(uint) far.scene.texels.length);
         blended.clear();
         foreach (at; blendedAt.slice()) {
             blended.append(visible.ptr[at]);
         }
         web_gl_begin(&uniforms, CommonUniforms.sizeof);
-        MaterialSet unseen = unseenMaterials(world, uniforms);
+        if (far.tableState == TableState.changed) {
+            web_gl_materials(far.table.texels.ptr, cast(uint) far.table.texels.length);
+        }
         ChunkLayout layout = world.graph.layout;
-        const(Materials)* materials = &world.graph.materials();
-        const(uint)* glowing = materials.glowing.words.ptr;
-        MaterialSet windowed = materials.seeThrough.without(materials.leafy);
-        const(uint)* framed = windowed.words.ptr;
-        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.solid);
+        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, ClearPass.solid);
         if (far.lamps.lamps.length > 0) {
             web_gl_far_lamp_draw(cast(uint) far.lamps.lamps.length, &lampPush);
         }
-        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.absorbing);
+        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, ClearPass.absorbing);
         web_gl_compose();
-        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.reflecting);
+        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, ClearPass.reflecting);
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {
             HighlightTarget aimed = target.value;

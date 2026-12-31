@@ -23,7 +23,7 @@ import common.worldgen.sighting : Sighting;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, forwarded, frameOf, moveToLevel, rootSite, siteOf, turnSite;
 import common.worldgen.tags : KindTag;
-import plugins.game.areas : AreaId;
+import plugins.map.areas : AreaId;
 import plugins.worlds.tags : RUIN, TEMPLE_AREA;
 
 enum float PLINTH_BLOCKS = 5;

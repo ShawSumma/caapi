@@ -14,7 +14,7 @@ import common.graph : Graph;
 import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.gravity : isGravityKnown;
-import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds;
+import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds, isWithinColumn;
 import common.worldgen.measure : ensureSegmentSite;
 import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, turnSite;
 import common.worldgen.zones : eachColumnAt, gridSpotOf;
@@ -80,7 +80,7 @@ struct Rooms {
     }
 
     void* memoOf(ref const GroundRooms rooms) {
-        return memos.of(rooms.ground.bits, rooms.memoBytes, host.view.graph.climateEra);
+        return memos.of(rooms.ground.bits, rooms.memo,host.view.graph.climateEra);
     }
 
     RoomTag groundRoomAt(ref Graph graph, uint slot, Point!float point) {
@@ -95,9 +95,9 @@ struct Rooms {
         }
         foreach (near; graph.horospheres.horospheresAt(slot)) {
             GroundRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere));
-            if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere)) {
+            if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere) && graph.view.isWithinColumn(near)) {
                 columns.append(RuledColumn(near, rooms));
-            } else if (rooms.rule !is null) {
+            } else if (rooms.rule !is null && !graph.horospheres.isUpright(near.horosphere)) {
                 planes.append(RuledPlane(near.horosphere, rooms));
             }
         }

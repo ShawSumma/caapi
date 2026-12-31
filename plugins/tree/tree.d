@@ -1,13 +1,15 @@
 module plugins.tree.tree;
 
 import core.stdc.math : acosh, ceil, fabs, fmod, sin;
+import base.maybe : MaybeIndex;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.api : Api;
 import common.worldgen.greattree : GreatTree, Limbs, bough, forkedFrom, rootsOf;
 import common.worldgen.grounds : Heights, Risen;
 import common.worldgen.site : Limb, Pen, Profile;
 import plugins.turtle.lorentz : applied, inverted, minkowski;
-import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, RADIANS_PER_DEGREE, TIME_COLUMN, Turtle, clamped, higherOf, mixed, probeFootHash, roll;
+import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, RADIANS_PER_DEGREE, TIME_COLUMN, TURN_TREADS, Turtle, clamped, higherOf, mixed, probeFootHash, roll;
 
 enum Heights TREE_HEIGHTS = Heights(-double.infinity, 1.5);
 
@@ -15,14 +17,7 @@ enum double STEP = 3;
 enum double TRUNK_SINK = 12;
 enum double ROOT_HEIGHT = 3;
 enum double BARE_HEIGHT = 10;
-enum double LIMB_DRIFT = 15;
-enum uint MOST_TRACE_POINTS = 16;
-enum uint MOST_TRACED = 40;
-
-enum Trunk : ubyte {
-    bare,
-    climbed,
-}
+enum double OVER_STAIR = 8.5;
 
 enum Bough : ubyte {
     limb,
@@ -30,38 +25,29 @@ enum Bough : ubyte {
 }
 
 struct Reach {
-    double[4][MOST_TRACE_POINTS] points;
-    uint count;
+    Own!(double[4]) points;
     Bough bough;
-    double length;
-    double radius;
-    uint middle;
+    double length = 0;
+    double radius = 0;
+    double[4] middle = 0;
     double spread = 0;
 
     void keep(ref const Pen site, ref const Pen pen) {
-        if (count < MOST_TRACE_POINTS) {
-            points[count] = inSite(site, pen);
-            count += 1;
-        }
+        points.add(inSite(site, pen));
     }
 
     void measureSpread() {
-        middle = count / 2;
+        middle = points.at(points.count / 2);
         spread = 0;
-        foreach (ref point; points[0 .. count]) {
-            spread = higherOf(spread, acosh(higherOf(1.0, -minkowski(points[middle], point))));
+        foreach (ref point; points.slice()) {
+            spread = higherOf(spread, acosh(higherOf(1.0, -minkowski(middle, point))));
         }
     }
 }
 
 struct Plan {
     Pen site;
-    Reach[MOST_TRACED] reaches;
-    uint count;
-
-    const(Reach)[] slice() const return {
-        return reaches[0 .. count];
-    }
+    Own!Reach reaches;
 }
 
 double siteDistance(ref const double[4] point) {
@@ -184,7 +170,7 @@ struct Tracer {
     Drawing pen;
     Plan* plan;
     Bough bough;
-    Reach* reach;
+    MaybeIndex!uint reach;
 
     Tracer movedTo(Drawing moved) const {
         Tracer made = cast(Tracer) this;
@@ -218,8 +204,8 @@ struct Tracer {
 
     Tracer limb(Material material, double cells, double from, double to) const {
         Tracer made = movedTo(pen.forward(cells));
-        if (made.reach !is null) {
-            made.reach.keep(made.plan.site, made.pen.pen);
+        if (reach.exists) {
+            made.plan.reaches.reach(reach.value).keep(made.plan.site, made.pen.pen);
         }
         return made;
     }
@@ -235,14 +221,12 @@ struct Tracer {
 
     Tracer begun(double length, double radius) const {
         Tracer made = movedTo(pen);
-        assert(made.plan.count < MOST_TRACED);
-        made.reach = &made.plan.reaches[made.plan.count];
-        made.plan.count += 1;
-        *made.reach = Reach.init;
-        made.reach.bough = bough;
-        made.reach.length = length;
-        made.reach.radius = radius;
-        made.reach.keep(made.plan.site, made.pen.pen);
+        made.reach = MaybeIndex!uint.of(made.plan.reaches.count);
+        Reach* begun = &made.plan.reaches.reach(made.plan.reaches.count);
+        begun.bough = bough;
+        begun.length = length;
+        begun.radius = radius;
+        begun.keep(made.plan.site, made.pen.pen);
         return made;
     }
 
@@ -251,13 +235,7 @@ struct Tracer {
     }
 }
 
-enum ulong END_SALT = 0x454E4454;
-enum ulong END_AT_SALT = 0x454E4441;
 enum ulong SPLIT_SALT = 0x53504C54;
-enum ulong THIRD_SALT = 0x54485244;
-enum int LOWEST_END = 4;
-enum int END_CHOICES = 4;
-enum double THIRD_ODDS = 0.3;
 enum double SPLIT_ANGLE = 35;
 enum double SPLIT_RADIUS = 0.7;
 enum double SPLIT_LENGTH = 1.5;
@@ -282,32 +260,32 @@ int segmentAbove()(Growth growth, double edge) {
     return cast(int)(growth.ground / edge);
 }
 
-bool isEnding()(Growth growth) {
-    return !(roll(growth.tree, END_SALT) < growth.shape.endless);
-}
-
-int endSegment()(Growth growth, double edge) {
-    return segmentAbove(growth, edge) + LOWEST_END + cast(int)(mixed(growth.tree, END_AT_SALT) % END_CHOICES);
-}
-
-bool isGrownAt()(Growth growth, int index, double edge) {
-    return !isEnding(growth) || index <= endSegment(growth, edge);
-}
-
 bool isSplitAt()(Growth growth, int index, double edge) {
-    return index > segmentAbove(growth, edge) && roll(mixed(growth.tree, index), SPLIT_SALT) < growth.shape.splits && !(isEnding(growth) && index >= endSegment(growth, edge));
+    return index > segmentAbove(growth, edge) && roll(mixed(growth.tree, index), SPLIT_SALT) < growth.shape.splits;
 }
 
-bool hasThirdTrunk()(ulong salt) {
-    return roll(salt, THIRD_SALT) < THIRD_ODDS;
+double turnOverStair(double height) {
+    return (height - OVER_STAIR) * FULL_TURN / TURN_TREADS;
 }
 
-double limbRoll(Trunk trunk, Drawing pen, double firstRoll, uint limb, uint limbs) {
-    final switch (trunk) {
-        case Trunk.bare:
-            return firstRoll + (limb + 1) * GOLDEN_ANGLE;
-        case Trunk.climbed:
-            return limb * HALF_TURN / (limbs - 1) + pen.pickBetween(-LIMB_DRIFT, LIMB_DRIFT);
+struct Arc {
+    double turn = 0;
+    double half = 0;
+
+    bool holds(double other) const {
+        return rollsApart(turn, other) < half;
+    }
+}
+
+struct Room {
+    double clear = 0;
+    double bareFrom = 0;
+    double bareTo = 0;
+    Arc vine;
+    Arc rainbow;
+
+    bool isOpenAt(double height, double turn) const {
+        return !(height > bareFrom && height < bareTo) && !vine.holds(turn) && !rainbow.holds(turn);
     }
 }
 
@@ -315,34 +293,27 @@ void crown(Hand)(Hand top, double radius, double edge, ref const GreatTree shape
     double spin = FULL_TURN * top.unit();
     foreach (limb; 0 .. CROWN_LIMBS) {
         Hand fork = top.towards(Bough.crown).rolled(spin + (limb + 1) * GOLDEN_ANGLE).tilted(CROWN_ANGLE);
-        bough(fork, shape, 1, CROWN_LENGTH * edge, radius * shape.limbs.items[1].width);
+        bough(fork, shape, 1, CROWN_LENGTH * edge, radius * shape.limbs.at(1).width);
     }
 }
 
-void splitFrom(Hand)(Hand pen, double radius, double edge, ulong salt, ref const GreatTree shape) {
-    const(Limbs)* limbs = &shape.limbs.items[1];
-    uint trunks = 1;
-    if (hasThirdTrunk(salt)) {
-        trunks = 2;
-    }
-    double spin = FULL_TURN * pen.unit();
-    foreach (other; 0 .. trunks) {
-        double length = SPLIT_LENGTH * edge;
-        uint steps = cast(uint) ceil(length / STEP);
-        double from = radius * SPLIT_RADIUS;
-        Hand side = pen.rolled(spin + other * FULL_TURN / trunks).tilted(SPLIT_ANGLE).begun(length, from);
-        uint limb = 0;
-        foreach (index; 0 .. steps) {
-            double was = from * (1 - 0.5 * cast(double) index / steps);
-            double to = from * (1 - 0.5 * (index + 1.0) / steps);
-            side = side.limb(shape.wood, length / steps, was, to).steered(SPLIT_RISE, SPLIT_STEER);
-            while (limb < SPLIT_LIMBS && (limb + 1.0) / (SPLIT_LIMBS + 1) <= (index + 1.0) / steps) {
-                limb += 1;
-                bough(forkedFrom(side, *limbs, limb * limbs.around), shape, 1, limbs.length * edge * (1 - limbs.shorter * side.unit()), to * limbs.width);
-            }
+void splitFrom(Hand)(Hand pen, double turn, double radius, double edge, ref const GreatTree shape) {
+    const(Limbs)* limbs = &shape.limbs.slice()[1];
+    double length = SPLIT_LENGTH * edge;
+    uint steps = cast(uint) ceil(length / STEP);
+    double from = radius * SPLIT_RADIUS;
+    Hand side = pen.rolled(turn).wandered(SPLIT_ANGLE, 0).begun(length, from);
+    uint limb = 0;
+    foreach (index; 0 .. steps) {
+        double was = from * (1 - 0.5 * cast(double) index / steps);
+        double to = from * (1 - 0.5 * (index + 1.0) / steps);
+        side = side.limb(shape.wood, length / steps, was, to).steered(SPLIT_RISE, SPLIT_STEER);
+        while (limb < SPLIT_LIMBS && (limb + 1.0) / (SPLIT_LIMBS + 1) <= (index + 1.0) / steps) {
+            limb += 1;
+            bough(forkedFrom(side, *limbs, limb * limbs.around), shape, 1, limbs.length * edge * (1 - limbs.shorter * side.unit()), to * limbs.width);
         }
-        crown(side, from / 2, edge, shape);
     }
+    crown(side, from / 2, edge, shape);
 }
 
 double clearedLimb(double clear, double degrees) {
@@ -358,16 +329,6 @@ Hand cleared(Hand)(Hand fork, double length, double radius, Material bark) {
     return pen;
 }
 
-enum double KEEP_CLEAR = 40;
-
-bool isRollKept(double limb, const(double)[] keptRolls) {
-    size_t index = 0;
-    while (index < keptRolls.length && !(rollsApart(limb, keptRolls[index]) < KEEP_CLEAR)) {
-        index += 1;
-    }
-    return index < keptRolls.length;
-}
-
 double rollsApart(double one, double other) {
     double apart = fmod(fabs(one - other), FULL_TURN);
     if (apart > FULL_TURN / 2) {
@@ -378,24 +339,20 @@ double rollsApart(double one, double other) {
 }
 
 void sideLimb(Hand)(Hand pen, double turn, double tilt, double clear, double radius, double edge, ref const GreatTree shape) {
-    Hand fork = pen.rolled(turn).tilted(tilt);
-    if (clear > 0) {
-        fork = cleared(fork, clearedLimb(clear, tilt), radius, shape.wood);
-    }
-    bough(fork, shape, 1, shape.limbs.items[1].length * edge * (1 - shape.limbs.items[1].shorter * pen.unit()), radius);
+    Hand fork = cleared(pen.rolled(turn).wandered(tilt, 0), clearedLimb(clear, tilt), radius, shape.wood);
+    bough(fork, shape, 1, shape.limbs.at(1).length * edge * (1 - shape.limbs.at(1).shorter * pen.unit()), radius);
 }
 
-void segmentBy(Hand)(Hand foot, int index, Growth growth, double edge, Trunk trunk, double clear, const(double)[] keptRolls) {
+void segmentBy(Hand)(Hand foot, int index, Growth growth, double edge, ref const Room room) {
     const(GreatTree)* shape = growth.shape;
     int ground = growth.ground;
     double bottom = index * edge;
     double start = higherOf(0.0, ground - TRUNK_SINK - bottom);
-    if (start < edge && isGrownAt(growth, index, edge)) {
-        const(Limbs)* limbs = &shape.limbs.items[1];
+    if (start < edge) {
+        const(Limbs)* limbs = &shape.limbs.slice()[1];
         Hand pen = foot.towards(Bough.limb).forward(start);
         uint steps = cast(uint) ceil((edge - start) / STEP);
         double step = (edge - start) / steps;
-        double spin = FULL_TURN * pen.unit();
         uint limb = 0;
         foreach (stepIndex; 0 .. steps) {
             double height = start + stepIndex * step;
@@ -404,37 +361,33 @@ void segmentBy(Hand)(Hand foot, int index, Growth growth, double edge, Trunk tru
                 rootsOf(pen.deeper(), *shape, shape.girth);
             }
             pen = pen.limb(shape.wood, step, shape.girthAt(above), shape.girthAt(above + step));
-            if (height < edge / 2 && height + step >= edge / 2 && isSplitAt(growth, index, edge)) {
-                splitFrom(pen, shape.girthAt(above + step), edge, mixed(growth.tree, index), *shape);
+            double splitTurn = turnOverStair(height + step);
+            if (height < edge / 2 && height + step >= edge / 2 && isSplitAt(growth, index, edge) && room.isOpenAt(height + step, splitTurn)) {
+                splitFrom(pen, splitTurn, shape.girthAt(above + step), edge, *shape);
             }
             while (limb < limbs.count && (limb + 1.0) / (limbs.count + 1) * edge <= height + step) {
-                double along = (limb + 1.0) / (limbs.count + 1);
-                if (bottom + along * edge - ground >= BARE_HEIGHT) {
-                    double tilt = pen.pen.pickBetween(limbs.angle - limbs.spread, limbs.angle + limbs.spread);
-                    double limbTurn = limbRoll(trunk, pen.pen, spin, limb, limbs.count);
-                    if (!isRollKept(limbTurn, keptRolls)) {
-                        sideLimb(pen, limbTurn, tilt, clear, shape.girthAt(above + step) * limbs.width, edge, *shape);
-                    }
+                double along = (limb + 1.0) / (limbs.count + 1) * edge;
+                double turn = turnOverStair(along);
+                double tilt = pen.pen.pickBetween(limbs.angle - limbs.spread, limbs.angle + limbs.spread);
+                if (bottom + along - ground >= BARE_HEIGHT && room.isOpenAt(along, turn)) {
+                    sideLimb(pen, turn, tilt, room.clear, shape.girthAt(above + step) * limbs.width, edge, *shape);
                 }
                 limb += 1;
             }
         }
-        if (isEnding(growth) && index == endSegment(growth, edge)) {
-            crown(pen, shape.girthAt(bottom + edge - ground), edge, *shape);
-        }
     }
 }
 
-void segment(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls) {
-    segmentBy(Painter(base.openPen()), index, growth, base.edgeCells(), trunk, clear, keptRolls);
+void segment(Turtle base, int index, Growth growth, ref const Room room) {
+    segmentBy(Painter(base.openPen()), index, growth, base.edgeCells(), room);
 }
 
-Plan* planned(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls, Plan* plan) {
+Plan* planned(Turtle base, int index, Growth growth, ref const Room room, Plan* plan) {
     *plan = Plan.init;
     plan.site = base.openPen().pen;
-    segmentBy(Tracer(base.openPen(), plan), index, growth, base.edgeCells(), trunk, clear, keptRolls);
-    foreach (ref reach; plan.reaches[0 .. plan.count]) {
-        reach.measureSpread();
+    segmentBy(Tracer(base.openPen(), plan), index, growth, base.edgeCells(), room);
+    foreach (traced; 0 .. plan.reaches.count) {
+        plan.reaches.reach(traced).measureSpread();
     }
     return plan;
 }

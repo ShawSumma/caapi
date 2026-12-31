@@ -5,7 +5,7 @@ import common.material : Material;
 import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.site : Rhythm, Site, Span;
 import common.worldgen.world : Entered;
-import plugins.base.terrain : skyLook;
+import plugins.earth.terrain : skyLook;
 import plugins.turtle.turtle : Turtle, alongLine, at, boxOf, centered, higherOf;
 
 enum int HALF_WIDTH = 6;

@@ -131,6 +131,7 @@ struct PaintLane {
             case Heft.light:
                 final switch (task.span) {
                     case TileSpan.ground:
+                    case TileSpan.foot:
                         groundTasks.append(index);
                         break;
                     case TileSpan.edge:

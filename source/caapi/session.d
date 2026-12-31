@@ -10,7 +10,7 @@ import base.units : Time;
 import bindings.platform : VkExtent2D;
 import caapi.capture : CaptureWriter, captureHeaderOf;
 import caapi.content : Content;
-import caapi.drive : Drive, DriveHost, DriveInput;
+import caapi.drive : Drive, DriveHost, DriveInput, startsAtMenu;
 import caapi.files : Path, fileStore, picturePath, readCircuits, readStart;
 import caapi.options : Arguments, SCREENSHOT_HEIGHT, SCREENSHOT_WIDTH;
 import caapi.pictures : writePicture;
@@ -24,26 +24,26 @@ import client.spare : spendSpare;
 import client.structures : StructureProblem;
 import client.system : StopSignals, makeParentDirectories, pauseFor;
 import client.tasks : usableWorkers;
-import client.window : ButtonEvent, KeyAction, KeyEvent, PointerGrab, WindowEvents, WindowSize;
+import client.window : Button1, ButtonEvent, KeyAction, KeyEvent, PointerGrab, WindowEvents, WindowSize;
 import client.world : Arrival, DISPLAY_FRAME_MILLISECONDS, LocalWorld;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.generation : Worldgen, WorldgenKind;
-import plugins.game.bindings : Rules;
-import plugins.game.clicks : HudClick, clickHud, hudClickOf, pointHud;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : Game, MOST_STEP_SECONDS;
-import plugins.game.hud : Hud;
-import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, buttonName, typeText;
-import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
-import plugins.game.markers : buildMarkers;
-import plugins.game.menuscreen : settingOf, settingValueOf;
-import plugins.game.notes : NoteKind;
-import plugins.game.restart : pickOf, placeStructure, worldSavedAs, worldgenOf;
-import plugins.game.save : SaveHeader, entryOf;
-import plugins.game.session : Saved, SessionHooks, Standing, WorldFlow, tellSnapshot;
-import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
-import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, SaveState, Saving, WorldPick;
+import plugins.controls.bindings : Rules;
+import plugins.controls.clicks : HudClick, clickHud, hudClickOf, pointHud;
+import plugins.controls.config : ClientConfig;
+import plugins.controls.input : BUTTON_NAME_CAPACITY, Controls, buttonName, typeText;
+import plugins.controls.keys : FrameInput, KeyStroke, frameInputOf;
+import plugins.journal.notes : NoteKind;
+import plugins.screens.hud : Box, Hotspot, Hud;
+import plugins.screens.markers : buildMarkers;
+import plugins.screens.menuscreen : settingOf, settingValueOf;
+import plugins.screens.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
+import plugins.screens.ui : Screen, UiAction, UiKind;
+import plugins.session.game : Game, MOST_STEP_SECONDS;
+import plugins.session.restart : pickOf, placeStructure, worldSavedAs, worldgenOf;
+import plugins.session.save : SaveHeader, entryOf;
+import plugins.session.session : Saved, SessionHooks, Standing, WorldFlow, tellSnapshot;
+import plugins.session.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, SaveState, Saving, WorldPick;
 
 version (OSX) {
     import client.cocoa : PlatformWindow = CocoaWindow;
@@ -80,6 +80,7 @@ enum SessionMark : ubyte {
     circuitsRead,
     capturing,
     driven,
+    drivenFromMenu,
 }
 
 void menuOpened(void* host, MenuStage stage) {
@@ -168,7 +169,11 @@ struct Session {
 
     void startDrive(Drive chosen, FILE* report) {
         drive = DriveHost.start(chosen, report, config.mouseTurnPerCount.value);
-        flow.rules = Rules.creative;
+        if (startsAtMenu(chosen)) {
+            marks.set(SessionMark.drivenFromMenu);
+        } else {
+            flow.rules = Rules.creative;
+        }
         mouse = MouseCapture.captured;
         marks.set(SessionMark.driven);
     }
@@ -289,7 +294,7 @@ struct Session {
         marks.set(SessionMark.titleStale);
         if (arguments.savePath !is null) {
             return flow.startFrom(game, SaveName.of(sliceOf(arguments.savePath)));
-        } else if (isDriven()) {
+        } else if (isDriven() && !marks.has(SessionMark.drivenFromMenu)) {
             return standAtStart();
         } else if (!arguments.worldgen.exists) {
             flow.openMenu(game, MenuStage.opening);
@@ -387,17 +392,40 @@ struct Session {
         if (input.acted.exists) {
             flow.handle(game, controls.run(game, input.acted.value));
         }
+        if (input.tapped.length > 0) {
+            flow.handle(game, controls.keyDown(game, input.tapped, KeyStroke.first));
+            controls.keyUp(game, input.tapped);
+        }
+        if (input.clicked.exists) {
+            clickButton(input.clicked.value);
+        }
         mouseDx = input.moved.dx;
         mouseDy = input.moved.dy;
         double stepStart = nowSeconds();
         advance(dt);
         double stepEnd = nowSeconds();
         drive.record(now, dt.value, (stepEnd - stepStart) * MILLISECONDS_PER_SECOND, input.moved, game.world.cameraPosition, game.world.graph);
-        renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage());
+        renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage() || pictured.exists);
         draw(dt);
         FrameTimes times = renderer.frameTimes;
         RenderTimes rendered = RenderTimes((nowSeconds() - stepEnd) * MILLISECONDS_PER_SECOND, times.fenceWaitMs, times.chunkUpdateMs, times.acquireMs, times.presentMs, times.gpu.frameMs);
         drive.finishFrame(rendered, renderer.capturedImage(), renderer.capturedExtent.width, renderer.capturedExtent.height, renderer.capturedOrder());
+        settleSnapshot();
+    }
+
+    void clickButton(UiAction wanted) {
+        const(Hotspot)[] spots = hud.hotspots.slice();
+        size_t index = 0;
+        while (index < spots.length && !(spots[index].action.kind == wanted.kind && spots[index].action.index == wanted.index)) {
+            index += 1;
+        }
+        drive.tellClick(wanted, index < spots.length);
+        if (index < spots.length) {
+            Box box = spots[index].box;
+            pointScreen(ScreenPoint(box.x + box.w / 2, box.y + box.h / 2));
+            clickScreen(Button1);
+            hud.letGo();
+        }
     }
 
     void advance(Time dt) {

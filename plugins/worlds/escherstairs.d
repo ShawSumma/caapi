@@ -34,6 +34,7 @@ void escherStaircase(const(Api)* api, Site site, const(void)* data) {
     const(escher.Materials)* materials = &worlds.built.escher.materials;
     Turtle vertex = Turtle(api, site);
     Turtle tower = upright(vertex);
+    tower.keepZone(boxOf(tower.column(), tower.column(), Span(escher.FLOOR + 1, escher.CEILING - 1)));
     final switch (staircaseOf(vertex.probeHash(SitePart.vertex))) {
         case Staircase.alwaysUp:
             staircaseRoom(tower, stoneworkOf(vertex.probeHash(SitePart.vertex), *materials), materials.walk);

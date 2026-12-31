@@ -47,7 +47,7 @@ immutable Sky[1] OCHRE_SKIES = [Sky(62, 0.55, 0.62)];
 immutable Sky[2] MONU_SKIES = [Sky(34, 0, -0.2), Sky(52, 0.4, 0.1)];
 
 Material gasOf(Gas gas, ref const Materials materials) {
-    return materials.auroras.items[gas];
+    return materials.auroras.at(gas);
 }
 
 void auroras(Turtle face, const(Sky)[] skies, ref const Materials materials) {

@@ -6,8 +6,8 @@ import check.claims : Measure, Topic, claim;
 import check.script : Script, degrees;
 import walk = check.walk : AHEAD_DEGREES;
 import common.character.controller : MovementMode;
-import plugins.game.beacons : BeaconSighting, sightingOf;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
+import plugins.map.beacons : BeaconSighting, sightingOf;
 
 enum uint BEACON_SLOT = 9;
 enum float BEACON_AWAY = 6.0f;

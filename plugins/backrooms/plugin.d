@@ -1,20 +1,21 @@
 module plugins.backrooms.plugin;
 
 import base.array : Array;
+import common.material : Material;
 import common.worldgen.api : Declare;
-import common.worldgen.grounds : GroundRooms, typedTile;
+import common.worldgen.grounds : GroundRooms, MemoKind, typedTile;
 import common.worldgen.site : Site, SitePart, Spot;
 import common.worldgen.world : Entered, World;
 import plugins.backrooms.biomes : HOUSES_AREA, MAZES_AREA, OFFICES_AREA, WORKS_AREA, backroomsRooms;
 import layout = plugins.backrooms.layout;
 import plugins.backrooms.rooms : Backrooms;
-import plugins.base.blocks : BaseBlocks;
 import plugins.caves.plugin : undergroundWorld;
 import plugins.caves.tables : Caves;
 import plugins.connector.settings : Bridge, Dress, Ground;
-import plugins.game.areas : AreaId, AreaKind, addArea;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.grounds.grounds : backroomsLook, declareBackrooms;
 import plugins.grounds.tags : BACKROOMS;
+import plugins.map.areas : AreaId, AreaKind, addArea;
 import plugins.turtle.turtle : Turtle, upright;
 
 enum int BACKROOMS_LEVEL = -1;
@@ -28,8 +29,9 @@ Ground backroomsGround() {
     return Ground(BACKROOMS, BACKROOMS_LEVEL, Bridge.built, Dress.stairwell);
 }
 
-void backroomsFrom(ref Backrooms into, ref const BaseBlocks base) {
+void backroomsFrom(ref Backrooms into, ref const BaseBlocks base, Material ladder) {
     into.rooms = backroomsRooms(base);
+    into.rooms.ladder = ladder;
     layout.stackFloors(into);
 }
 
@@ -53,7 +55,7 @@ World backroomsWorld(const(BackroomsWorld)* state) {
 }
 
 GroundRooms backroomsAreaRooms(const(Backrooms)* tables) {
-    return GroundRooms(BACKROOMS, &layout.roomOf, 0, tables);
+    return GroundRooms(BACKROOMS, &layout.roomOf, MemoKind.init, tables);
 }
 
 void world(const(Declare)* declare, Site site, const(Entered)* entered) {

@@ -2,7 +2,7 @@ module plugins.pharmacology.blocks;
 
 import base.flags : Flags;
 import common.material : Material, Materials, Trait;
-import plugins.base.blocks : PLAIN, lit, solid;
+import plugins.earth.blocks : PLAIN, lit, solid;
 
 struct LabBlocks {
     Material tap;

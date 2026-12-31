@@ -20,8 +20,8 @@ import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureHorospher
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
 import common.worldgen.tags : KindTag;
+import plugins.controls.keys : Key;
 import plugins.footpath.plugin : footpathScene;
-import plugins.game.keys : Key;
 import plugins.grounds.tags : CITY;
 import plugins.pharmacology.collector : SEALED_GAIN, sealedGainAt;
 import plugins.road.plugin : roadScene;

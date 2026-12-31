@@ -7,9 +7,9 @@ import client.arguments : ArgumentCursor, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTI
 import client.plugins : Worlds;
 import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
-import plugins.game.bindings : Extra, Rules;
-import plugins.game.config : ClientConfig, ConfigEntry, PitchAxis, Setting;
-import plugins.game.menuscreen : DEFAULT_MOUSE_TURN;
+import plugins.controls.bindings : Extra, Rules;
+import plugins.controls.config : ClientConfig, ConfigEntry, PitchAxis, Setting;
+import plugins.screens.menuscreen : DEFAULT_MOUSE_TURN;
 
 enum string DEFAULT_CONFIG = "caapi.cfg";
 enum uint SCREENSHOT_WIDTH = 640;
@@ -54,7 +54,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.capture: OptionSpec("--capture", "<file>", "Record the session to a file."),
     Option.replay: OptionSpec("--replay", "<recording>", "Render a recorded session to numbered PNG files, 30 for each second, in the --film folder."),
     Option.film: OptionSpec("--film", "<folder>", "Where --replay writes its pictures."),
-    Option.drive: OptionSpec("--drive", "walk | fly | turn", "Play a scripted drive in the window and report how each frame went."),
+    Option.drive: OptionSpec("--drive", "walk | fly | turn | menus", "Play a scripted drive in the window and report how each frame went. The menus drive starts two new worlds and saves them."),
     Option.output: OUTPUT_OPTION,
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,

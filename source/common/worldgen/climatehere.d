@@ -43,7 +43,7 @@ struct ClimateHere {
     Climate raw;
     const(Palette)* palette;
 
-    Climate over(MaybeIndex!ubyte dress) const {
+    Climate over(MaybeIndex!uint dress) const {
         return raw.shaped(*palette, dress);
     }
 }
@@ -66,7 +66,7 @@ Foot ensureFootOf(ref GraphView view, uint slot, Point!float point, Plane surfac
     return Foot(view.slotOf(at.node).value, at.local * Point!float.origin());
 }
 
-Climate ensureClimateOver(ref GraphView view, uint slot, Point!float point, Plane surface, MaybeIndex!ubyte dress) {
+Climate ensureClimateOver(ref GraphView view, uint slot, Point!float point, Plane surface, MaybeIndex!uint dress) {
     if (isFooted(view.palette(), dress)) {
         Foot foot = view.ensureFootOf(slot, point, surface);
         return view.ensureClimateHere(foot.slot, foot.point).over(dress);
@@ -75,7 +75,7 @@ Climate ensureClimateOver(ref GraphView view, uint slot, Point!float point, Plan
     }
 }
 
-Climate loadedClimateOver(ref const Graph graph, uint slot, Point!float point, Plane surface, MaybeIndex!ubyte dress) {
+Climate loadedClimateOver(ref const Graph graph, uint slot, Point!float point, Plane surface, MaybeIndex!uint dress) {
     if (isFooted(graph.palette(), dress)) {
         Position at = graph.normalized(footPositionOf(graph.idAt(slot), point, surface));
         uint foot = graph.slotOf(at.node).value;

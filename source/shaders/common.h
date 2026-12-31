@@ -4,19 +4,7 @@
 #include "target.h"
 #include "pick.h"
 
-const int LENS_CELLS = 16;
-const int CELL_FACES = 6;
-const int MAP_VECTORS = 7;
-const int SET_VECTORS = 2;
 const int SPECTRUM_BANDS = 5;
-const uint NOISE_VECTORS = 64u;
-const uint MAKE_BITS = 5u;
-const uint MAKE_SLOTS = 32u;
-const uint DYE_SLOTS = 8u;
-const uint FINISHES_FROM = 256u;
-const uint LIT_PLANES = 64u;
-const uint LIT_PER_CHUNK = 8u;
-const uint LIT_NONE = 255u;
 const uint STAR_FRAMES = 8u;
 
 BOUND(0, 0) uniform Common {
@@ -59,16 +47,15 @@ BOUND(0, 0) uniform Common {
     float subpixels;
     uint subpixel_fit;
     float cube_scale;
-    uvec4 hazy_materials[2];
-    uvec4 clear_materials[2];
-    uvec4 faceted_materials[2];
-    uvec4 lens_only[SET_VECTORS];
-    vec4 body_seeing[SPECTRUM_BANDS];
-    vec4 lens_planes[LENS_CELLS * CELL_FACES];
-    vec4 lens_maps[LENS_CELLS * MAP_VECTORS];
-    uvec4 lens_reveals[LENS_CELLS * SET_VECTORS];
-    uvec4 lens_elements[LENS_CELLS / 4];
+    uint water_eye;
+    uint makes_from;
+    uint dyes_from;
+    uint lit_count;
+    uint lit_rows_from;
+    uint lens_from;
+    uint lens_stride;
     uint lens_count;
+    vec4 body_seeing[SPECTRUM_BANDS];
     mat4 far_from_world;
     vec4 far_directions[16];
     vec4 far_colors[16];
@@ -94,9 +81,6 @@ BOUND(0, 0) uniform Common {
     vec4 far_stone_color;
     float far_loaded;
     float far_hedge_height;
-    vec4 clear_absorptions[7];
-    vec4 clear_colors[7];
-    uint water_eye;
     vec4 land_normals[8];
     vec4 land_bottoms[8];
     vec4 land_unders[8];
@@ -116,17 +100,18 @@ BOUND(0, 0) uniform Common {
     uint land_map_rings;
     uint land_map_azimuths;
     float land_map_step;
-    vec4 lit_normals[LIT_PLANES];
-    vec4 lit_airs[LIT_PLANES];
-    vec4 lit_deeps[LIT_PLANES];
-    vec4 lit_bands[LIT_PLANES];
-    uvec4 noises[NOISE_VECTORS];
-    vec4 make_tints[MAKE_SLOTS];
-    vec4 dye_tints[DYE_SLOTS];
 };
 
 vec3 seen_color(vec3 linear) {
     return max(mat3(seeing) * linear, vec3(0.0));
+}
+
+vec3 seen_beyond(vec3 linear, vec2 beyond) {
+    return max(mat3(seeing) * linear + body_seeing[3].xyz * beyond.x + body_seeing[4].xyz * beyond.y, vec3(0.0));
+}
+
+float grey_of(vec3 linear) {
+    return (linear.r + linear.g + linear.b) / 3.0;
 }
 
 #endif

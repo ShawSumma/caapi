@@ -10,6 +10,7 @@ import common.worldgen.tags : KindTag;
 import plugins.ship.lattice : FIRST_CABIN_EDGE, FOOT_WEIGHTS, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, layLattice, trunkWeights;
 import plugins.ship.moons : Moon, monuSteps, ochreHeights, toxicVents;
 import plugins.ship.plan : CabinKind, Flight, HUB_FLOOR, deckCount, deckFloor, flightUpTo;
+import plugins.ship.rooms : doorOf;
 import plugins.ship.tables : Ship;
 import plugins.ship.tags : MONU, OCHRE, TOXIC;
 import plugins.ship.tether : tetherRoute;
@@ -83,7 +84,7 @@ void keelStructure(const(Api)* api, Site at, const(void)* data) {
     layLattice(Turtle(api, at), trunk.ends, trunk.foot);
 }
 
-void addMoon(const(Declare)* declare, KindTag tag, Tile tile, Look look, MaybeIndex!ubyte dress, const(Ship)* ship) {
+void addMoon(const(Declare)* declare, KindTag tag, Tile tile, Look look, MaybeIndex!uint dress, const(Ship)* ship) {
     Moon moon = Moon(&ship.materials);
     GroundKind kind = {tag: tag, form: HorosphereForm.dropped, tile: tile, data: &moon, size: Moon.sizeof};
     declare.horosphere(declare, &kind);
@@ -129,6 +130,9 @@ void shipRoute(Turtle ground) {
     }
     int edge = keel.edgeCells();
     foreach (back; 1 .. KEEL_EDGE - FIRST_CABIN_EDGE + 1) {
+        float door = middle(doorOf(KEEL_EDGE - FIRST_CABIN_EDGE + 1 - back));
+        keel.forward(1 - back).stop(door, HUB_FLOOR + 1, DOOR_BEFORE);
+        keel.forward(-back).stop(door, HUB_FLOOR + 1, edge - DOOR_BEFORE);
         keel.forward(-back).stop(MIDDLE_LANE, HUB_FLOOR + 1, edge / 2);
     }
     Turtle cabin = keel.forward(FIRST_CABIN_EDGE - KEEL_EDGE);

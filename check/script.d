@@ -20,31 +20,31 @@ import common.graph : Graph;
 import common.material : Material, MaterialSet, has, including, without;
 import common.node : ChunkSlot;
 import common.raycast.graph : rayCast;
-import plugins.game.around : BlockSpot, spotAt;
 import client.structures : StructureProblem;
 import common.character.controller : Footing, MovementMode;
 import common.perception : Sense, levelOf;
 import common.position : Position;
 import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.world : Choices, World;
-import plugins.base.blocks : BaseBlocks;
+import plugins.controls.bindings : Extra;
+import plugins.controls.input : letGo;
+import plugins.controls.keys : FrameInput, Key;
+import plugins.crafting.blocks : GameBlocks;
+import plugins.crafting.goods : GameWares;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, STACK_LIMIT, Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.bindings : Extra;
-import plugins.game.blocks : GameBlocks;
-import plugins.game.game : ChunkSupply, Game, RouteWaypoint;
-import plugins.game.hud : LINE_CAPACITY, hasSemicolon;
-import plugins.game.input : letGo;
-import plugins.game.goods : GameWares;
-import plugins.game.keys : FrameInput, Key;
-import plugins.game.notes : describe;
-import plugins.game.restart : restartGame;
-import plugins.game.senses : WayOfSeeing, perceive;
-import plugins.game.ui : Screen, UiAction, UiKind;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.journal.notes : describe;
+import plugins.lenses.senses : WayOfSeeing, perceive;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.pharmacology.bench : crossChosen, spliceChosen;
 import plugins.pharmacology.eating : EAT_TIME;
 import plugins.pharmacology.player : EAT;
 import plugins.pharmacology.state : organism;
+import plugins.screens.hud : LINE_CAPACITY, hasSemicolon;
+import plugins.screens.ui : Screen, UiAction, UiKind;
+import plugins.session.game : ChunkSupply, Game, RouteWaypoint;
+import plugins.session.restart : restartGame;
 
 enum Time DEFAULT_TIMESTEP = Time(0.016f);
 enum Time ONE_SECOND = Time(1.0f);
@@ -353,14 +353,6 @@ struct Script {
                 step();
             }
         }
-    }
-
-    void resetCompass() {
-        game.resetCompass();
-    }
-
-    Angle compassOff() const {
-        return game.compassOff();
     }
 
     MovementMode mode() const {

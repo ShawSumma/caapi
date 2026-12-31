@@ -1,8 +1,13 @@
 module plugins.ship.materials;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.greattree : GreatTree;
+
+enum size_t MAST_PLACES = 3;
+enum size_t SPINS = 2;
+enum size_t WAYS_DOWN = 4;
+enum size_t AURORA_COLORS = 7;
 
 struct Materials {
     Material door;
@@ -41,47 +46,39 @@ struct Materials {
     Material carRail;
     Material car;
     Material launchCar;
-    List!(Material, SPINS) spinControls;
-    List!(Material, WAYS_DOWN) downSigns;
+    Own!Material spinControls;
+    Own!Material downSigns;
     Material hingeSign;
     Material shipSign;
-    List!(Material, DECK_SIGNS) deckSigns;
+    Own!Material deckSigns;
+    Own!Material roomSigns;
     Material moonAltar;
     Material moonOffering;
     Material haze;
     Material templeStone;
     Material templeFlame;
-    List!(Material, AURORA_COLORS) auroras;
+    Own!Material auroras;
     Material roofChest;
     Material sulfurCrust;
     Material ventFire;
     Material ventBloom;
-    List!(Material, MOST_CROPS) crops;
+    Own!Material crops;
     Material locker;
     Material pamphlet;
-    List!(Material, MOST_SHOP_PIECES) lightShop;
-    List!(Material, MOST_SHOP_PIECES) middleShop;
-    List!(Material, CABIN_TRIMS) decks;
-    List!(Material, CABIN_TRIMS) furnitures;
-    List!(Material, CABIN_TRIMS) seats;
-    List!(Material, CABIN_TRIMS) metals;
-    List!(Material, CABIN_TRIMS) papers;
+    Own!Material lightShop;
+    Own!Material middleShop;
+    Own!Material decks;
+    Own!Material furnitures;
+    Own!Material seats;
+    Own!Material metals;
+    Own!Material papers;
     Material weightBand;
     GreatTree arch;
-    List!(Material, MOST_SHACK_WALLS) shackWalls;
+    Own!Material shackWalls;
     Material mastCounter;
     Material mastLamp;
-    List!(Material, MAST_PLACES) mastDigits;
+    Own!Material mastDigits;
 }
-
-enum size_t MOST_SHACK_WALLS = 6;
-enum size_t MAST_PLACES = 3;
-
-enum size_t CABIN_TRIMS = 3;
-enum size_t SPINS = 2;
-enum size_t WAYS_DOWN = 4;
-enum size_t DECK_SIGNS = 4;
-enum size_t AURORA_COLORS = 7;
 
 struct Trim {
     Material deck;
@@ -92,8 +89,5 @@ struct Trim {
 }
 
 Trim trimOf(uint cabin, ref const Materials materials) {
-    return Trim(materials.decks.items[cabin], materials.furnitures.items[cabin], materials.seats.items[cabin], materials.metals.items[cabin], materials.papers.items[cabin]);
+    return Trim(materials.decks.at(cabin), materials.furnitures.at(cabin), materials.seats.at(cabin), materials.metals.at(cabin), materials.papers.at(cabin));
 }
-
-enum size_t MOST_CROPS = 8;
-enum size_t MOST_SHOP_PIECES = 4;

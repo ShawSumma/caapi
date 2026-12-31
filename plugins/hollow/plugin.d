@@ -2,13 +2,13 @@ module plugins.hollow.plugin;
 
 import common.material : Material, Materials;
 import common.worldgen.world : World;
-import plugins.base.blocks : BaseBlocks, solid;
+import plugins.chests.storage : Find;
+import plugins.crafting.facts : Fact, Facts;
 import plugins.crafting.items : itemOf;
-import plugins.game.facts : Fact, Facts;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent;
-import plugins.game.storage : Find;
+import plugins.earth.blocks : BaseBlocks, solid;
 import plugins.hollow.hollow : Hedge, Hollow, world;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent;
 
 struct HollowBlocks {
     Material gardenChest;

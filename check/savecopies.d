@@ -2,8 +2,8 @@ module check.savecopies;
 
 import check.script : Script;
 import common.worldgen.generation : Worldgen;
-import plugins.game.restart : placeStructure;
-import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame;
+import plugins.session.restart : placeStructure;
+import plugins.session.save : SaveData, Writer, applyEdits, applyState, readGame;
 
 bool loadsBack(ref Script world, ref Writer writer) {
     SaveData data;

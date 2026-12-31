@@ -65,7 +65,7 @@ Default keys:
 - X opens your body: how you feel and each compound in you, how much of it, where, and how soon half is gone. Details unfolds the receptors at work with what they do to you, the signals of the last minute and your enzymes. In creative mode it also finds a compound by name. A button on each of the two opens the other, and E and X turn one into the other.
 - H opens the guide: a page for every system, and one for each thing you carry or look at.
 - J opens the journal, one view: on the left the quests, the current one first with what to do and each finished system folded to one line; on the right what you have noticed, what it earned you and the places you reached, newest first, then every message the game has shown you, kept in the save. What came since you last opened it is marked.
-- M opens and closes the map: the places you have been as cards, their rooms as rows, your marks on the rows they were made in and the passages you walked as lines. Beside the place you stand in it says the climate, the air and what grows best there. Space marks or unmarks where you stand. The movement or look keys choose a place or a mark; Enter leads the compass to a chosen mark and shows the way there, or shows the way to a chosen place. N renames the chosen mark and Delete removes it. Everything can also be clicked, and the map is dragged or wheeled. G moves the route on: off, home, each mark and off again.
+- M opens and closes the map: the places you have been as cards, their rooms as rows, your marks on the rows they were made in and the passages you walked as lines. Beside the place you stand in it says the climate, the air and what grows best there. Space marks or unmarks where you stand. The movement or look keys choose a place or a mark; Enter shows the way to it, on the round map and in the world. N renames the chosen mark and Delete removes it. Everything can also be clicked, and the map is dragged or wheeled. G shows the way to the next thing: where the world starts, each mark and then nothing.
 - With a glider equipped, hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
 - R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.
 - The game opens on the list of your saved worlds; nothing is generated until you continue one or start a new one. In play, Esc opens the same menu, and Esc again closes it. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
@@ -103,21 +103,22 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 - `texture_pixels`: texture pixels along a block: `off`, `2`, `4`, `8` or `16`.
 - `texture_pixel_shape`: `same` for the same count both ways, `square` for pixels as square as they fit.
 - `block_shape`: the shape of blocks in new worlds: `volume` for even volume, `edges` for even edges.
-- `compass`, `round_map`, `quest_panel` and `compound_effects`: `on` or `off`, what the view shows while you play.
+- `round_map`, `quest_panel` and `compound_effects`: `on` or `off`, what the view shows while you play.
 - `bind_<action> = <key>` for each key, such as `bind_inventory = i`.
 
 ## Where the code lives
 
 - `source/base`, `source/geometry`, `source/common` and `source/client` are the engine: the honeycomb, world generation, streaming, meshing, rendering and the character controller. It knows materials, the terrain palette, looks and perception; it does not know items, recipes or bodies. Two things it takes from plugins instead of naming them:
   - A hidden family of materials is its own sense. Perception holds one level for each family, beside the fixed channels the engine reads (speed, gravity, the view effects).
-  - A tree's shape is a function (`plugins/base/forms.d`). The engine frames the tree and asks the shape, cell by cell, whether it is wood, heart or leaves.
+  - A tree's shape is a function (`plugins/earth/forms.d`). The engine frames the tree and asks the shape, cell by cell, whether it is wood, heart or leaves.
 - `source/caapi/` is the game's program. `content.d` puts all content together, in order.
 - `plugins/turtle/` wraps the engine's building interface in a turtle that walks the honeycomb.
-- `plugins/base/` is the base content: materials, the terrain and the tree shapes.
+- `plugins/earth/` is the land: its stones, soils and woods, the terrain and the tree shapes.
 - The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build one kind of place.
-- The gameplay is four plugins. `game` stands on `crafting`, and the other two on both:
-  - `plugins/crafting/`: items, the inventory, stations, recipes and insights.
-  - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It offers extension points (`Extension` in `game.d`, screens, save sections, keys) and names no plugin above it.
+- The gameplay is a plugin for each feature. Among them:
+  - `plugins/session/`: a world being played and its saves. It offers extension points (`Extension` in `game.d`, screens, save sections, keys).
+  - `plugins/crafting/`: items, the inventory, stations, recipes, insights and the crafting queue.
+  - `plugins/controls/` and `plugins/screens/`: keys and settings, and everything drawn over the world.
   - `plugins/pharmacology/`: molecules, receptors, the body, genes and breeding, syntheses and doses, with its own screens, save section and keys.
   - `plugins/tilt/`: blocks and an item that turn a body's own down.
 - `check/` is the behavior tests, views, films and tools, which exercise everything together.

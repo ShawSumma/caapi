@@ -7,16 +7,16 @@ import base.numbers : lowerOf;
 import base.units : Time;
 import client.sights : sightAt, sightCount;
 import common.worldgen.sighting : SightKind;
+import plugins.controls.input : Controls;
 import plugins.crafting.crafting : IdSet, Insight;
 import plugins.crafting.inventory : Cycle;
-import plugins.game.game : Game;
-import plugins.game.guide : currentQuest, reach;
-import plugins.game.hud : Box, Column, Hud;
-import plugins.game.input : Controls;
-import plugins.game.journal : Freshness, foldTopic, glowOf, hasJournalNews, isTopicDone, topicStart;
-import plugins.game.landing : reachPlace;
-import plugins.game.save : SaveData, Writer, readGame, writeGame;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.journal.guide : currentQuest, reach;
+import plugins.journal.journal : Freshness, foldTopic, glowOf, hasJournalNews, isTopicDone, topicStart;
+import plugins.journal.landing : reachPlace;
+import plugins.screens.hud : Box, Column, Hud;
+import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.session.game : Game;
+import plugins.session.save : SaveData, Writer, readGame, writeGame;
 
 enum uint EARLY_QUESTS = 2;
 enum Time EARLY_PACE = Time(40);
@@ -51,7 +51,7 @@ void longInsights(ref Script world, uint from, uint to) {
     uint last = lowerOf(LONG_INSIGHTS, cast(uint) world.game.crafting.insights.length);
     foreach (step; from .. lowerOf(to, last)) {
         passTime(world.game, LONG_PACE);
-        world.game.learn(Insight(cast(ubyte)(last - 1 - step)));
+        world.game.learn(Insight(last - 1 - step));
     }
 }
 
@@ -140,7 +140,7 @@ void uiJournal(ref Script world) {
     world.game.closeScreen();
     uint next = LONG_INSIGHTS;
     world.check(next < world.game.crafting.insights.length, "the long journal leaves no insight to notice");
-    world.game.learn(Insight(cast(ubyte) next));
+    world.game.learn(Insight(next));
     bool told = hasJournalNews(world.game);
     world.game.openScreen(Screen.journal);
     uint marked = glowingVertices(world, hud, controls);

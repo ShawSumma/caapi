@@ -1,6 +1,6 @@
 module plugins.library.bookvoid;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Cover, Rhythm, SitePart, Span;
 import plugins.lattice.boulders : Boulder, layLump, lumpOf;
@@ -9,7 +9,6 @@ import plugins.lattice.room : Room, roomOf;
 import plugins.lattice.weave : probeOpen;
 import plugins.turtle.turtle : Axis, EVERY_HEIGHT, Found, Lie, Pass, Turtle, at, backOf, between, boxAcross, boxOf, centered, downOf, layLamp, lowerOf, mixed, near, roll, steeperAxisOf, verticalOf;
 
-enum size_t MOST_VOID_CHOICES = 16;
 enum int SHELF_HALF = 2;
 enum int SHELF_DEPTH = 2;
 enum int SHELF_EVERY = 6;
@@ -23,7 +22,7 @@ enum ulong ASTEROID_SIZE_SALT = 0x4153535A;
 enum ulong ASTEROID_ROCK_SALT = 0x4153524B;
 immutable ulong[2] BOOK_SALTS = [0x424F4F4B, 0x424F4F32];
 
-alias Choices = List!(Material, MOST_VOID_CHOICES);
+alias Choices = Own!Material;
 
 struct VoidMaterials {
     Material shelf;
@@ -58,7 +57,7 @@ struct Band {
 }
 
 Material pickOf(ref const Choices choices, ulong hash, ulong salt) {
-    return choices.items[mixed(hash, salt) % choices.count];
+    return choices.at(mixed(hash, salt) % choices.count);
 }
 
 bool isShelfClimbed(ulong edge, ref const VoidTuning tuning) {

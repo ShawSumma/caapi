@@ -13,7 +13,6 @@ import client.farfield : SurfaceColors;
 import client.farlands : LandPlanes, LandSample, LandUniforms, MOST_KEPT_SAMPLES, MOST_LAND_PLANES, groundIndexOf, hasPlaneOf, isLookKnown, landSampleOf;
 import client.world : LocalWorld;
 import common.graph : Graph, NodeId;
-import common.material : materialCount;
 import common.position : Position;
 import common.worldgen.farmap : CellBatch, CellInput, CellShape, FarMap, FarMoments, Filling, GenerationVariances, GroundFrame, LAND_ABSENT, LAND_AZIMUTHS, LAND_MAP_REACH, LAND_RING_STEP, LandMap, MOST_CELL_DEPTH, MOST_TABLED_GENERATIONS, MaterialColors, Refined, Refining, Shaping, apartOf, cellInputOf, cellMomentsJob, coveringCells, groundFrameOf, sampleAzimuth, settleHeights, startLandMap, startRootLandMap;
 import common.worldgen.generation : anchorMotionOf;
@@ -156,7 +155,7 @@ struct FarView {
     Array!CellInput inputs;
     Array!FarMoments moments;
     Array!uint covering;
-    MaterialColors colors = 0;
+    MaterialColors colors;
     LandMap land;
     double pixelAngle = 0;
     size_t summed;
@@ -164,10 +163,9 @@ struct FarView {
     FarStage stage;
 
     void begin(ref LocalWorld world, uint pixelsTall, float halfVerticalField, ref const SurfaceColors surfaces) {
-        foreach (id; 1 .. world.graph.materials().materialCount()) {
-            colors[id][0] = surfaces.colors.ptr[id].red;
-            colors[id][1] = surfaces.colors.ptr[id].green;
-            colors[id][2] = surfaces.colors.ptr[id].blue;
+        colors.clear();
+        foreach (color; surfaces.colors.slice()) {
+            colors.append([color.red, color.green, color.blue]);
         }
         pixelAngle = 2 * tan(halfVerticalField) / pixelsTall;
         if (world.graph.structures.blueprint.shell.exists) {
@@ -346,6 +344,7 @@ struct FarView {
         inputs.release();
         moments.release();
         covering.release();
+        colors.release();
         land.release();
     }
 }

@@ -13,10 +13,10 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.material : Material;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, turnSite;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.keys : Key;
-import plugins.game.mining : MiningRules, highestMiningTier, toolFor;
+import plugins.mining.mining : MiningRules, highestMiningTier, toolFor;
 import plugins.ship.trunk : KEEL_FIRST_LANDING, SEAM_FIRST_LANDING;
 
 enum uint TRUNK_BANDS = 4;

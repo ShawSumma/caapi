@@ -29,17 +29,17 @@ import common.worldgen.structure : SiteFrame, edgeCells, groundSite, sideAxis, t
 import common.worldgen.tags : RoomTag;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import plugins.caves.tables : CAVE_LAYER;
+import plugins.controls.keys : Key;
 import plugins.escher.escher : ESCHER_HALL_AREA = ROOM_AREA;
-import plugins.game.areas : AREA_QUIET, AreaId, AreaPath, Crossing, Discovery, Finding, areaPathAt, isCrossed, pathText, wayBetween;
-import plugins.game.game : Game, RouteWaypoint;
-import plugins.game.hud : LINE_CAPACITY;
-import plugins.game.keys : Key;
-import plugins.game.mapgraph : WAY_CAPACITY;
-import plugins.game.marks : toggleMark;
-import plugins.game.save : Writer, writeGame;
-import plugins.game.ui : Screen;
 import plugins.grounds.tags : WILD;
 import plugins.library.tags : COPY_ROOM_AREA, LIBRARY, STACKS_AREA;
+import plugins.map.areas : AREA_QUIET, AreaId, AreaPath, Crossing, Discovery, Finding, areaPathAt, isCrossed, pathText, wayBetween;
+import plugins.map.mapgraph : WAY_CAPACITY;
+import plugins.map.marks : toggleMark;
+import plugins.screens.hud : LINE_CAPACITY;
+import plugins.screens.ui : Screen;
+import plugins.session.game : Game, RouteWaypoint;
+import plugins.session.save : Writer, writeGame;
 import plugins.ship.tags : CABLE_AREA, HINGE_AREA, MODULE_AREA, TRUNK_AREA;
 import plugins.ship.trunk : KEEL_FLOOR, LANDINGS, StairStop, eachStairStop;
 import plugins.turtle.vectors : Vec;
@@ -374,7 +374,7 @@ void findsPlaces(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     Array!uint grounds = groundsAround(world, FIND_GROUNDS);
-    Material[FIND_AREAS.length] floors = [world.content.laid.worlds.crystal, world.base.steel, world.base.plaster];
+    Material[FIND_AREAS.length] floors = [world.content.laid.worlds.crystal, world.base.slate, world.base.plaster];
     FindTally tally;
     size_t searched = 0;
     while (searched < grounds.length && !tally.isWhole()) {
@@ -404,7 +404,7 @@ void findsPlaces(ref Script world) {
         searched += 1;
     }
     grounds.release();
-    world.claim(Topic.navigation, "The finds under Worlds' ground are places of their own: going down the vertical line under each ground vertex near the start, where the area first names a geode its crystal lies on that line within twelve cells, where it names a bunker its steel floor does, and where it names a lab its plaster walls do.", tally.isWhole() && tally.floored == tally.named, Measure.of("grounds searched", searched), Measure.of("geodes named", tally.named[0]), Measure.of("with crystal", tally.floored[0]), Measure.of("bunkers named", tally.named[1]), Measure.of("with steel", tally.floored[1]), Measure.of("labs named", tally.named[2]), Measure.of("with plaster", tally.floored[2]));
+    world.claim(Topic.navigation, "The finds under Worlds' ground are places of their own: going down the vertical line under each ground vertex near the start, where the area first names a geode its crystal lies on that line within twelve cells, where it names a bunker its slate floor does, and where it names a lab its plaster walls do.", tally.isWhole() && tally.floored == tally.named, Measure.of("grounds searched", searched), Measure.of("geodes named", tally.named[0]), Measure.of("with crystal", tally.floored[0]), Measure.of("bunkers named", tally.named[1]), Measure.of("with slate", tally.floored[1]), Measure.of("labs named", tally.named[2]), Measure.of("with plaster", tally.floored[2]));
 }
 
 void staircase(staircases.Staircase which, RoomTag area)(ref Script world) {

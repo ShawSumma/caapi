@@ -24,8 +24,8 @@ import common.position : Position;
 import common.worldgen.gravity : stepUpIn;
 import geometry.cube : CELL_STEPS, Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.lattice.weave : Rocks = Materials;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
 
 enum float LIT_REACH = 1.5f;
 enum float STREAMED_RADIUS = 4.5f;

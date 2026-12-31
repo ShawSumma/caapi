@@ -5,13 +5,13 @@ import common.worldgen.greattree : GreatTree, LimbMade, Limbs;
 import common.worldgen.grounds : HorosphereForm, RisingKind;
 import common.worldgen.tags : KindTag;
 import common.worldgen.world : World;
-import plugins.base.blocks : BaseBlocks;
 import plugins.connector.flight : footSpread;
 import plugins.connector.plugin : between, sharing;
 import plugins.connector.settings : Bridge, ConnectorMaterials = Materials, Ground, Style;
-import plugins.game.areas : AreaKind, addArea;
-import plugins.game.plugin : PlaceGroups;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.grounds.tags : WILD;
+import plugins.map.areas : AreaKind, addArea;
+import plugins.session.plugin : PlaceGroups;
 import plugins.skies.garden : GARDEN, GARDEN_ABOVE, GARDEN_BELOW, GARDEN_HEIGHTS, garden, gardenLook;
 import plugins.skies.skies : Biome, Palette, RISING_SHARE, Skies, foot, risenTile, world;
 import plugins.skies.terraces : TERRACES, TERRACES_ABOVE, TERRACES_BELOW, TERRACES_HEIGHTS, terraces, terracesLook;
@@ -34,11 +34,11 @@ void skiesFrom(ref Skies into, ref const BaseBlocks base, ref const ConnectorMat
     into.materials.terraces.add(Palette(base.marble, base.dolomite, base.limestone, base.sunlight));
     into.materials.terraces.add(Palette(base.sandstone, base.ferricSandstone, base.limestone, base.sunlight));
     into.materials.terraces.add(Palette(base.slate, base.diorite, base.marble, base.lightPanel));
-    into.materials.garden.add(Biome(base.slate, base.snow, base.gravel, base.diorite, base.steel, base.lightPanel, Plants.of(base.moss, base.moss, base.ice), bareSpruce(base)));
+    into.materials.garden.add(Biome(base.slate, base.snow, base.gravel, base.diorite, base.andesite, base.lightPanel, Plants.of(base.moss, base.moss, base.ice), bareSpruce(base)));
     into.materials.garden.add(Biome(base.basalt, base.mudGrass, base.sandyLoam, base.marble, base.olivine, base.lightPanel, Plants.of(base.fern, base.fern, base.moss, base.rockglow), capTree(base)));
     into.materials.garden.add(Biome(base.limestone, base.lushGrass, base.sandyLoam, base.marble, base.dolomite, base.sunlight, Plants.of(base.flower, base.flower, base.petals, base.fern), blossomTree(base)));
     into.materials.garden.add(Biome(base.sandstone, base.ferricSand, base.sand, base.basalt, base.ferricSandstone, base.sunlight, Plants.of(base.thornbush, base.thornbush, base.cactus), thornTree(base)));
-    into.materials.trellis.add(Palette(base.glass, base.woodPlanks, base.steel, base.sunlight));
+    into.materials.trellis.add(Palette(base.glass, base.woodPlanks, base.birchLog, base.sunlight));
     into.materials.trellis.add(Palette(base.glass, base.sprucePlanks, base.oakLog, base.lightPanel));
 }
 

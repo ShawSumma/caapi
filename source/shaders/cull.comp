@@ -1,10 +1,13 @@
 #version 450
 
+#define SCENE_BINDING 7
+
 #include "common.h"
 #include "scene.h"
 #include "pick.h"
 #include "draw.h"
 #include "air.h"
+#include "table.h"
 
 const uint VERTICES_PER_FACE = 6;
 const uint FRUSTUM_PLANES = 5;
@@ -36,6 +39,10 @@ layout(set = 0, binding = 6) writeonly restrict buffer ClearCommands {
     DrawCommand clear_commands[];
 };
 
+layout(set = 0, binding = 8) writeonly restrict buffer LitRows {
+    uint lit_rows[];
+};
+
 layout(push_constant) uniform PushConstants {
     uint drawable_count;
 };
@@ -48,29 +55,34 @@ bool is_in_frustum(vec4 center) {
     return plane == FRUSTUM_PLANES;
 }
 
-uvec4 grounds_lighting(vec4 at) {
-    float reached[LIT_PER_CHUNK];
-    uint found[LIT_PER_CHUNK];
-    for (uint place = 0; place < LIT_PER_CHUNK; place++) {
-        reached[place] = LAND_NONE;
-        found[place] = LIT_NONE;
-    }
-    for (uint index = 0; index < LIT_PLANES && lit_normals[index] != vec4(0.0); index++) {
-        float apart = abs(minkowski(lit_normals[index], at));
-        uint place = LIT_PER_CHUNK;
-        while (place > 0 && reached[place - 1] > apart) {
-            if (place < LIT_PER_CHUNK) {
-                reached[place] = reached[place - 1];
-                found[place] = found[place - 1];
-            }
-            place -= 1;
-        }
-        if (place < LIT_PER_CHUNK) {
-            reached[place] = apart;
-            found[place] = index;
+float distance_from_ground(uint plane, vec4 at) {
+    return abs(asinh(minkowski(lit_normal_of(plane), at)));
+}
+
+uvec4 grounds_lighting(uint draw, vec4 at) {
+    uint start = draw * lit_count;
+    uint closest = 0;
+    float nearest = LAND_NONE;
+    for (uint plane = 0; plane < lit_count; plane++) {
+        float apart = distance_from_ground(plane, at);
+        if (apart < nearest) {
+            nearest = apart;
+            closest = plane;
         }
     }
-    return uvec4(found[0] | found[1] << 8 | found[2] << 16 | found[3] << 24, found[4] | found[5] << 8 | found[6] << 16 | found[7] << 24, 0, 0);
+    uint found = 0;
+    if (lit_count > 0) {
+        lit_rows[start] = closest;
+        found = 1;
+    }
+    float reach = nearest + GROUNDS_BLEND + 2.0 * asinh(cull_sinh_radius);
+    for (uint plane = 0; plane < lit_count; plane++) {
+        if (plane != closest && distance_from_ground(plane, at) < reach) {
+            lit_rows[start + found] = plane;
+            found += 1;
+        }
+    }
+    return uvec4(start, found, 0, 0);
 }
 
 void main() {
@@ -91,7 +103,7 @@ void main() {
             transforms[index].reversed = vec4(reversed, float(drawable.detail_start), float(drawable.face_offset), 0.0);
             vec4 center = node * frame.center;
             if (is_in_frustum(camera_inverse * center)) {
-                transforms[index].lit = grounds_lighting(center);
+                transforms[index].lit = grounds_lighting(index, center);
                 command = DrawCommand(drawable.face_count * VERTICES_PER_FACE, 1, drawable.face_offset * VERTICES_PER_FACE, index);
                 if (drawable.blended != 0u) {
                     clear_command = command;

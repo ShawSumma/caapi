@@ -1,11 +1,11 @@
 module plugins.caves.themes;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.tags : KindTag;
-import plugins.base.blocks : BaseBlocks;
 import plugins.caves.plugin : CaveBlocks;
-import plugins.caves.tables : Caves, Growing, Growth, MOST_GROWTHS, MOST_LAYERS, Over, Rules, Stack, Well;
+import plugins.caves.tables : Caves, Growing, Growth, Over, Rules, Stack, Well;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.grounds.tags : BACKROOMS, CITY, WILD;
 import plugins.vaults.tags : VAULTS;
 
@@ -20,8 +20,8 @@ enum double CRYSTAL_FROM = 2.2;
 enum double EMBER_FROM = 2.8;
 enum double TALL_DOME = 10.8;
 
-alias Growths = List!(Growth, MOST_GROWTHS);
-alias Layers = List!(Rules, MOST_LAYERS);
+alias Growths = Own!Growth;
+alias Layers = Own!Rules;
 
 Caves cavesFrom(ref const BaseBlocks base, ref const CaveBlocks blocks) {
     Caves made;
@@ -29,10 +29,10 @@ Caves cavesFrom(ref const BaseBlocks base, ref const CaveBlocks blocks) {
     made.materials.lining = base.firedBrick;
     made.materials.drain = base.sprucePlanks;
     made.materials.rubble = base.gravel;
-    made.materials.wells.add(Well(CITY, base.steel, base.concrete, 12));
+    made.materials.wells.add(Well(CITY, base.limeBrick, base.concrete, 12));
     made.materials.wells.add(Well(BACKROOMS, base.concrete, base.wetConcrete, 31));
     made.materials.wells.add(Well(VAULTS, base.marble, base.sandstone, 10));
-    Rules opening = {floorThreshold: 1, lit: base.lightPanel};
+    Rules opening = {floorThreshold: 1, lit: base.rockglow};
     made.materials.opening = opening;
     made.materials.open = openStack(base, blocks);
     made.materials.sealed = sealedStack(base, blocks);
@@ -94,7 +94,7 @@ Growth stalks(ref const BaseBlocks base) {
 }
 
 Stack cityStack(ref const BaseBlocks base, ref const CaveBlocks blocks) {
-    Rules culvert = {floorThreshold: 0.45, patched: base.wetConcrete, elsewhere: base.gravel, ceilingOdds: 0.05, veinOdds: 0.08, lit: base.lightPanel, veined: base.firedBrick, formations: Growths.of(beams(base.steel))};
+    Rules culvert = {floorThreshold: 0.45, patched: base.wetConcrete, elsewhere: base.gravel, ceilingOdds: 0.05, veinOdds: 0.08, lit: base.lightPanel, veined: base.firedBrick, formations: Growths.of(beams(base.clay))};
     Growth quartzPoints = Growth(Growing.standing, blocks.quartz, 4, 7, 2, 6, 1, 1.8);
     Growth quartzSpears = Growth(Growing.beam, blocks.quartz, 2, 4, 7, 14, 0.9, 1.5);
     Rules quartz = {floorThreshold: 0.7, patched: blocks.quartz, ceilingOdds: 0.03, veinOdds: 0.12, patchiness: 1, lit: blocks.fluorite, veined: blocks.quartz, formations: Growths.of(quartzPoints, quartzSpears)};
@@ -116,7 +116,7 @@ Stack cityStack(ref const BaseBlocks base, ref const CaveBlocks blocks) {
 Stack backroomsStack(ref const BaseBlocks base) {
     Rules damp = {floorThreshold: 0.4, patched: base.dampCarpet, elsewhere: base.wetConcrete, ceilingOdds: 0.3, patchiness: 1, veinOdds: 0.3, lit: base.lightPanel, veined: base.ceilingTile, formations: Growths.of(pillars(base.concrete))};
     Rules flooded = {floorThreshold: 0.35, patched: base.water, elsewhere: base.carpet, ceilingOdds: 0.12, veinOdds: 0.2, lit: base.lightPanel, veined: base.stainedWallpaper, formations: Growths.of(pillars(base.plaster))};
-    Rules boiler = {floorThreshold: 0.6, patched: base.lava, elsewhere: base.concrete, ceilingOdds: 0.04, veinOdds: 0.1, lit: base.sunlight, veined: base.mistStone, formations: Growths.of(beams(base.steel))};
+    Rules boiler = {floorThreshold: 0.6, patched: base.lava, elsewhere: base.concrete, ceilingOdds: 0.04, veinOdds: 0.1, lit: base.sunlight, veined: base.mistStone, formations: Growths.of(beams(base.clay))};
     return Stack(BACKROOMS, Over.anywhere, Layers.of(damp, flooded.beginning(BUILT_SECOND), boiler.beginning(BUILT_THIRD)));
 }
 
@@ -128,15 +128,15 @@ Stack vaultsStack(ref const BaseBlocks base) {
 }
 
 Stack wildStack(ref const BaseBlocks base) {
-    Rules rooted = {floorThreshold: 0.4, patched: base.moss, elsewhere: base.dirt, ceilingOdds: 0.02, lit: base.lightPanel, formations: Growths.of(roots(base.oakLog), stalks(base)), dome: TALL_DOME};
-    Rules fungal = {floorThreshold: 0.45, patched: base.caveGrass, elsewhere: base.mud, ceilingOdds: 0.15, patchiness: 1, veinOdds: 0.1, lit: base.lightPanel, veined: base.mushroomCap, formations: Growths.of(roots(base.flowerStem), stalks(base))};
+    Rules rooted = {floorThreshold: 0.4, patched: base.moss, elsewhere: base.dirt, ceilingOdds: 0.02, lit: base.rockglow, formations: Growths.of(roots(base.oakLog), stalks(base)), dome: TALL_DOME};
+    Rules fungal = {floorThreshold: 0.45, patched: base.caveGrass, elsewhere: base.mud, ceilingOdds: 0.15, patchiness: 1, veinOdds: 0.1, lit: base.rockglow, veined: base.mushroomCap, formations: Growths.of(roots(base.flowerStem), stalks(base))};
     return Stack(WILD, Over.risen, Layers.of(rooted, fungal.beginning(FUNGAL_FROM)));
 }
 
 Stack openStack(ref const BaseBlocks base, ref const CaveBlocks blocks) {
-    Rules frost = {floorThreshold: -1, patched: base.iceSlush, ceilingOdds: 0.015, lit: base.lightPanel, formations: Growths.of(icicles(base)), dome: TALL_DOME};
-    Rules glow = {floorThreshold: 0.5, patched: base.caveGrass, elsewhere: base.silt, ceilingOdds: 0.22, patchiness: 1, lit: base.lightPanel, formations: Growths.of(drips(base.tideStone), stumps(base.dolomite))};
-    Rules gypsum = {floorThreshold: 0.42, patched: base.siltyLoam, ceilingOdds: 0.03, lit: base.lightPanel, formations: Growths.of(chandelier(base.snow), spikes(base.marble))};
+    Rules frost = {floorThreshold: -1, patched: base.iceSlush, ceilingOdds: 0.015, lit: base.rockglow, formations: Growths.of(icicles(base)), dome: TALL_DOME};
+    Rules glow = {floorThreshold: 0.5, patched: base.caveGrass, elsewhere: base.silt, ceilingOdds: 0.22, patchiness: 1, lit: base.rockglow, formations: Growths.of(drips(base.tideStone), stumps(base.dolomite))};
+    Rules gypsum = {floorThreshold: 0.42, patched: base.siltyLoam, ceilingOdds: 0.03, lit: base.rockglow, formations: Growths.of(chandelier(base.snow), spikes(base.marble))};
     Rules crystal = {floorThreshold: 0.6, patched: base.silt, ceilingOdds: 0.012, lit: base.tideLight, formations: Growths.of(beams(blocks.selenite))};
     Rules ember = {floorThreshold: 0.58, patched: base.lava, ceilingOdds: 0.03, veinOdds: 0.12, lit: base.emberLight, veined: base.emberStone, formations: Growths.of(columns(base.basalt), teeth(base.emberStone))};
     return Stack(KindTag.init, Over.anywhere, Layers.of(frost, glow.beginning(GLOW_FROM), gypsum.beginning(GYPSUM_FROM), crystal.beginning(CRYSTAL_FROM), ember.beginning(EMBER_FROM)));

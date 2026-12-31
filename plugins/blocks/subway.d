@@ -209,7 +209,7 @@ bool isKeptStation(Turtle face, ref const Root root) {
 StationPalette paletteOf(Turtle face, Upkeep upkeep, ref const Materials materials) {
     final switch (upkeep) {
         case Upkeep.kept:
-            return materials.palettes.items[mixed(face.probeHash(SitePart.face), PALETTE_SALT) % materials.palettes.count];
+            return materials.palettes.slice()[mixed(face.probeHash(SitePart.face), PALETTE_SALT) % materials.palettes.count];
         case Upkeep.abandoned:
             return materials.abandoned;
     }
@@ -245,7 +245,7 @@ int pickIn(ulong rolled, Span span) {
 
 void graffiti(ref const Arm arm, Span wall, Span height, Span reach, ref const Materials materials) {
     ulong rolled = mixed(arm.hash, GRAFFITI_SALT);
-    Material color = materials.graffiti.items[(rolled >> 16) % materials.graffiti.count];
+    Material color = materials.graffiti.slice()[(rolled >> 16) % materials.graffiti.count];
     int z = pickIn(rolled >> 8, height);
     int from = pickIn(rolled, Span(reach.low, reach.high - GRAFFITI_LENGTH + 1));
     arm.paint(color, wall, Span(from, from + GRAFFITI_LENGTH - 1), at(z));

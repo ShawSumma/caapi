@@ -2,16 +2,16 @@ module plugins.ship.properties;
 
 import base.flags : Flags;
 import common.material : Material;
+import plugins.chests.storage : Find;
+import plugins.circuits.signals : SignalPart;
+import plugins.crafting.equipment : Power;
+import plugins.crafting.facts : Fact, Facts, ProgramLine;
+import plugins.crafting.goods : counted, told;
 import plugins.crafting.inventory : Wears;
 import plugins.crafting.items : itemOf;
-import plugins.game.equipment : Power;
-import plugins.game.facts : Fact, Facts, ProgramLine;
-import plugins.game.goods : counted, told;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent;
-import plugins.game.properties : breaksIn, marks, pickaxe, restsAs, tells;
-import plugins.game.signals : SignalPart;
-import plugins.game.storage : Find;
+import plugins.crafting.properties : breaksIn, marks, pickaxe, restsAs, tells;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent;
 import plugins.ship.blocks : ShipBlocks;
 import plugins.ship.goods : BARS_PER_WOLFRAM, METEOR_TIER, ShipWares;
 import plugins.ship.lattice : TURN_SECONDS;
@@ -53,9 +53,8 @@ void describeMoons(ref Facts known, ref const ShipBlocks blocks) {
     with (known.of(blocks.wolfram)) {
         breakSeconds = 4.5f;
         tier = 3;
-        deflects = 0.05f;
         facts.set(Fact.shields);
-        about = told!("Metal that fell on Monu. A furnace makes " ~ counted!BARS_PER_WOLFRAM ~ " iron bars from 1. It pulls compass needles toward itself and stops radiation.");
+        about = told!("Metal that fell on Monu. A furnace makes " ~ counted!BARS_PER_WOLFRAM ~ " iron bars from 1. It stops radiation.");
     }
     with (known.of(blocks.moonAltar)) {
         breakSeconds = 8;
@@ -82,8 +81,8 @@ void describeAuroras(ref Facts known, ref const ShipBlocks blocks) {
 
 void describeWaySign(ref Facts known, ref const GameContent game, Material sign) {
     with (known.of(sign)) {
-        breakSeconds = 0.3f;
-        rests = game.blocks.littleSign;
+        breakSeconds = 0.5f;
+        rests = game.blocks.sign;
         about = "Shows the way through the Ship. Use it to write something else on it.";
     }
 }
@@ -110,6 +109,9 @@ void describeFittings(ref Facts known, ref const GameContent game, ref const Shi
         known.describeWaySign(game, sign);
     }
     foreach (sign; blocks.deckSigns) {
+        known.describeWaySign(game, sign);
+    }
+    foreach (sign; blocks.roomSigns) {
         known.describeWaySign(game, sign);
     }
     known.describeWaySign(game, blocks.hingeSign);

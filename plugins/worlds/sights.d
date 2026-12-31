@@ -6,8 +6,8 @@ import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.sighting : Leg, MOST_SIGHT_LEGS, Sight, SightKind, SightRule, Sighting;
 import common.worldgen.site : Site, SitePart, Spot;
 import common.worldgen.tags : KindTag;
-import plugins.arbor.arbor : ARBOR;
-import plugins.canopy.canopy : CANOPY, arrivalOver;
+import plugins.arbor.arbor : Planted, probeIslands;
+import plugins.canopy.canopy : CANOPY;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : CAVE_LAYER;
 import plugins.grounds.tags : CITY, TREE, WILD;
@@ -24,7 +24,7 @@ import plugins.skies.trellis : TRELLIS;
 import plugins.turtle.turtle : CORNER_WAYS, Found, Turtle, aroundCorner, higherOf, middle, reversed, upright;
 import plugins.vaults.tags : VAULTS;
 import plugins.worlds.finds : Find, Housed, housedUnder, standIn, towardIn;
-import plugins.worlds.homesteads : Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
+import plugins.worlds.homesteads : Homestead, homesteadAt, isCrownFace, isPalaceDoor, isPalaceFace;
 import plugins.worlds.layers : VOID_LAYERS;
 import plugins.worlds.ruins : isRuinVertex, overRock;
 import plugins.worlds.tags : BOTTOM_ROCK, BUNKER, BURIED_LAB, GEODE, PALACE, RUIN, TEMPLE, TOWER_RING, WATCHTOWER;
@@ -61,8 +61,8 @@ struct GroundSight {
     KindTag over;
 }
 
-immutable GroundSight[11] GROUND_SIGHTS = [
-    GroundSight("Wilderness", WILD, WILD),
+immutable GroundSight[10] GROUND_SIGHTS = [
+    GroundSight("Earth", WILD, WILD),
     GroundSight("City", CITY, CITY),
     GroundSight("Library", LIBRARY, LIBRARY),
     GroundSight("Library stacks", STACKS, STACKS, LIBRARY),
@@ -71,7 +71,6 @@ immutable GroundSight[11] GROUND_SIGHTS = [
     GroundSight("Sculpture garden", GARDEN, GARDEN),
     GroundSight("Trellis", TRELLIS, TRELLIS),
     GroundSight("Great tree", TREE, TREE),
-    GroundSight("Tree stairs", ARBOR, ARBOR),
     GroundSight("Hanging maze", MAZE, MAZE),
 ];
 
@@ -250,10 +249,10 @@ bool probeShipCable(const(Api)* api, Site site, Sighting* seen, const(void)* dat
 void declareShips(const(Declare)* declare) {
     seek(declare, "Ship", SHIP, &probeShipDoor);
     seek(declare, "Ship hinge", SHIP_HINGE, &probeShipPivot);
-    seek(declare, "Module over the ground", SHIP_MODULE, &probeHomeModule);
-    seekModule(declare, "Module over Ochre", OCHRE_MODULE, CabinKind.light);
-    seekModule(declare, "Module over the toxic moon", TOXIC_MODULE, CabinKind.middle);
-    seekModule(declare, "Module over Monu", MONU_MODULE, CabinKind.heavy);
+    seek(declare, "Ship module", SHIP_MODULE, &probeHomeModule);
+    seekModule(declare, "Ochre module", OCHRE_MODULE, CabinKind.light);
+    seekModule(declare, "Toxic moon module", TOXIC_MODULE, CabinKind.middle);
+    seekModule(declare, "Monu module", MONU_MODULE, CabinKind.heavy);
     seek(declare, "Ship cable", SHIP_CABLE, &probeShipCable);
     seekMoon(declare, "Ochre", OCHRE, CabinKind.light);
     seekMoon(declare, "Toxic moon", TOXIC, CabinKind.middle);
@@ -272,7 +271,7 @@ bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) 
     const(Land)* land = &dataOf!Land(data);
     Turtle[CORNER_WAYS] around = aroundCorner(Turtle(api, site));
     uint index = 0;
-    while (index < CORNER_WAYS && !(isPalaceFace(around[index], *land) && isDoorCorner(around[index]))) {
+    while (index < CORNER_WAYS && !isPalaceDoor(around[index], *land)) {
         index += 1;
     }
     if (index < CORNER_WAYS) {
@@ -325,12 +324,7 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
 
 bool probeCanopy(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Turtle vertex = Turtle(api, site);
-    if (vertex.probeRising() != CANOPY) {
-        return false;
-    } else {
-        *seen = arrivalOver(vertex, *dataOf!(const(Worlds)*)(data).built.canopy);
-        return true;
-    }
+    return vertex.probeRising() == TREE && probeIslands(vertex, Planted(dataOf!(const(Worlds)*)(data).built.arbor), *seen);
 }
 
 struct Sought {

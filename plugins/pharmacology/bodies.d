@@ -13,14 +13,14 @@ import common.settings : CHUNK_DIMENSION;
 import common.worldgen.horospheres : Grounds;
 import geometry.cube : AXIS_COUNT, Axis, CELL_STEPS, Cell, Direction, Sign;
 import plugins.branching.branching : Body, BodyCell, Flesh, Frame, MOST_LIMBS, Tissue, bodyOf, eachCell, frameOf, generatedOf, hasChildren, hasLimb, isGenerated, placeSeedOf, placedOf, planOf;
-import plugins.game.game : Game;
-import plugins.game.records : CUT_RECORD, PLANTED_RECORD;
 import plugins.pharmacology.breeding : Habits, branchingPlantOf, budOf, isBodyOf;
 import plugins.pharmacology.cycles : Rooted, WildBranched, WildChunk;
 import plugins.pharmacology.lifecells : NodeGrounds, cellAt, coordsOf, isEditedCell, isGroundIn, isLayeredChunk, placementOf, recordAgeOf, risingAt, risingOf, upOfRising;
 import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
 import plugins.pharmacology.state : pharma, pharmacy;
 import plugins.pharmacology.wild : FORM_GENE;
+import plugins.session.game : Game;
+import plugins.session.records : CUT_RECORD, PLANTED_RECORD;
 
 enum uint CLAIM_BITS = 64;
 enum uint OCTANTS = 8;

@@ -10,7 +10,7 @@ import common.view : GraphView;
 import common.worldgen.blueprint : Brush, CellBox, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintResult, Rhythm, SiteLine, Zone, canonicalBox, canonicalRhythm, canonicalZone, edgeOf, probeLineAhead;
 import common.worldgen.burial : isOnFootLine, probePaintedBy, probeReachedBy;
 import common.worldgen.gravity : probeBelowBottom;
-import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, TileReach, edgeOf, ensureGroundNode, ensureGrounds, ensureHorospheresAt, isInFootCorridor;
+import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, TileReach, edgeOf, ensureGroundNode, ensureGrounds, ensureHorospheresAt, isInFootCorridor, isWithinColumn;
 import common.worldgen.measure : RiseMeasure, ensureSegmentSite, ensureSegmentsNear;
 import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.store : TileKey, holdsTouch;
@@ -29,9 +29,10 @@ enum int CORNER_LINE_LEVELS = 8;
 enum TileSpan : ubyte {
     ground,
     edge,
+    foot,
 }
 
-immutable string[TileSpan.max + 1] SPAN_NAMES = [TileSpan.ground: "a ground's", TileSpan.edge: "the edge"];
+immutable string[TileSpan.max + 1] SPAN_NAMES = [TileSpan.ground: "a ground's", TileSpan.edge: "the edge", TileSpan.foot: "a trunk's foot"];
 
 enum TilePass : ubyte {
     first,
@@ -187,6 +188,7 @@ struct TilePainter {
     TileOutput current;
     TileReach reach;
     HorosphereId ground;
+    TileSpan span;
     TilePass pass;
     Array!ulong corners;
     int lineSlack;
@@ -206,10 +208,11 @@ struct TilePainter {
         reaches.clear();
     }
 
-    void begin(uint task, TilePass chosen, HorosphereId over, TileReach bound) {
+    void begin(uint task, TilePass chosen, HorosphereId over, TileSpan spanned, TileReach bound) {
         known.clear();
         reached.clear();
         ground = over;
+        span = spanned;
         reach = bound;
         pass = chosen;
         current = TileOutput.init;
@@ -291,7 +294,7 @@ struct TilePainter {
                         strays += 1;
                     }
                 }
-                brushes.append(BrushOutput(found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), 0, Paint(MaybeIndex!ubyte.init, cover)), material));
+                brushes.append(BrushOutput(found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), 0, Paint(MaybeIndex!ushort.init, cover)), material));
                 return PaintResult.painted;
             }
         }
@@ -404,7 +407,7 @@ struct TilePainter {
         while (index < near.length && near[index].horosphere != ground) {
             index += 1;
         }
-        return index < near.length;
+        return index < near.length && (span == TileSpan.foot || !view.horospheres.isUpright(ground) || view.isWithinColumn(near[index]));
     }
 
     void stroke(ref GraphView view, PlacedStroke drawn) {
@@ -530,7 +533,7 @@ bool isTiledBy(ref const Graph graph, ref const TileCalls calls, HorosphereId ho
 }
 
 const(TileCall)* callFor(ref const Graph graph, ref const TileCalls calls, HorosphereId horosphere) {
-    MaybeIndex!ubyte kind = graph.horospheres.kindOf(horosphere);
+    MaybeIndex!uint kind = graph.horospheres.kindOf(horosphere);
     if (kind.exists) {
         return &calls.kinds.ptr[kind.value];
     } else {
@@ -551,10 +554,16 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
         foreach (near; around.slice()) {
             if (!view.isBlocked && isTiledBy(*view.graph, calls, near.horosphere)) {
                 if (view.horospheres.isUpright(near.horosphere)) {
-                    Span segments = view.ensureSegmentsNear(near);
-                    foreach (segment; segments.low .. segments.high + 1) {
-                        SiteFrame site = view.ensureSegmentSite(near.horosphere, segment);
-                        onTile(view.segmentKey(site), site, near.horosphere, segment, TileSpan.ground);
+                    if (view.isWithinColumn(near)) {
+                        Span segments = view.ensureSegmentsNear(near);
+                        foreach (segment; segments.low .. segments.high + 1) {
+                            SiteFrame site = view.ensureSegmentSite(near.horosphere, segment);
+                            onTile(view.segmentKey(site), site, near.horosphere, segment, TileSpan.ground);
+                        }
+                    }
+                    if (calls.footCallOf(view.horospheres.tagOf(near.horosphere)).exists && view.horospheres.isInFootCorridor(near, view.edgeOf())) {
+                        SiteFrame foot = view.horospheres.horosphere(near.horosphere).foot;
+                        onTile(view.footKey(foot), foot, near.horosphere, 0, TileSpan.foot);
                     }
                 } else {
                     if (callFor(*view.graph, calls, near.horosphere).tile !is null && view.probePaintedBy(slot, near)) {
@@ -617,7 +626,9 @@ bool isFootOwner(ref GraphView view, SiteFrame face, SiteFrame foot) {
 }
 
 Heft heftOf(ref GraphView view, ref const TileCalls calls, SiteFrame site, HorosphereId horosphere, TileSpan span) {
-    if (span == TileSpan.ground && horosphere != ROOT && calls.footCallOf(view.horospheres.tagOf(horosphere)).exists && isFootOwner(view, site, view.horospheres.horosphere(horosphere).foot)) {
+    if (span == TileSpan.foot) {
+        return Heft.heavy;
+    } else if (span == TileSpan.ground && horosphere != ROOT && calls.footCallOf(view.horospheres.tagOf(horosphere)).exists && isFootOwner(view, site, view.horospheres.horosphere(horosphere).foot)) {
         return Heft.heavy;
     } else {
         return Heft.light;
@@ -710,6 +721,12 @@ TileKey segmentKey(ref const GraphView view, SiteFrame site) {
     return TileKey(view.idAt(site.node), cast(ubyte)(FACE_COUNT + site.corner));
 }
 
+enum uint CORNER_EDGES = 3;
+
+TileKey footKey(ref const GraphView view, SiteFrame foot) {
+    return TileKey(view.idAt(foot.node), cast(ubyte)(FACE_COUNT + CORNER_COUNT + CORNER_COUNT * CORNER_EDGES + foot.corner));
+}
+
 TileKey edgeKey(ref const GraphView view, SiteFrame site) {
-    return TileKey(view.idAt(site.node), cast(ubyte)(FACE_COUNT + CORNER_COUNT + site.corner * 3 + sideAxis(site.corner, site.zSide())));
+    return TileKey(view.idAt(site.node), cast(ubyte)(FACE_COUNT + CORNER_COUNT + site.corner * CORNER_EDGES + sideAxis(site.corner, site.zSide())));
 }

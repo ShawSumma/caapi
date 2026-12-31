@@ -1,11 +1,11 @@
 module common.signs;
 
+import base.array : Array;
 import base.maybe : MaybeIndex;
 import common.cells : CellStore;
 import common.material : Material;
 import common.node : ChunkId;
 
-enum uint SIGN_SLOTS = 64;
 enum uint NO_SIGN = 0;
 enum size_t SIGN_LETTERS = 48;
 
@@ -44,7 +44,7 @@ struct Sign {
 
 struct SignStore {
     CellStore!Sign cells;
-    SignSlot[SIGN_SLOTS] slots;
+    Array!SignSlot slots;
     uint revision;
 
     uint shownAt(ChunkId chunk, uint cell) const {
@@ -59,39 +59,38 @@ struct SignStore {
     void write(ChunkId chunk, uint cell, SignText written) {
         const(Sign)* before = cells.at(chunk, cell);
         if (before !is null && before.slot.exists) {
-            slots[before.slot.value].uses -= 1;
+            slots.ptr[before.slot.value].uses -= 1;
         }
         if (written.length > 0) {
-            cells.put(chunk, cell, Sign(written, take(written)));
+            cells.put(chunk, cell, Sign(written, MaybeIndex!uint.of(take(written))));
         } else {
             cells.drop(chunk, cell);
         }
     }
 
-    MaybeIndex!uint take(ref const SignText written) {
+    uint take(ref const SignText written) {
         uint index = 0;
-        while (index < SIGN_SLOTS && !(slots[index].uses > 0 && slots[index].shown == written)) {
+        while (index < slots.length && !(slots.ptr[index].uses > 0 && slots.ptr[index].shown == written)) {
             index += 1;
         }
-        if (index == SIGN_SLOTS) {
+        if (index == slots.length) {
             index = 0;
-            while (index < SIGN_SLOTS && slots[index].uses > 0) {
+            while (index < slots.length && slots.ptr[index].uses > 0) {
                 index += 1;
             }
-            if (index < SIGN_SLOTS) {
-                revision += 1;
-                slots[index].shown = written;
-                slots[index].revision = revision;
+            if (index == slots.length) {
+                slots.append(SignSlot.init);
             }
+            revision += 1;
+            slots.ptr[index].shown = written;
+            slots.ptr[index].revision = revision;
         }
-        if (index < SIGN_SLOTS) {
-            slots[index].uses += 1;
-        }
-        return MaybeIndex!uint.within(index, SIGN_SLOTS);
+        slots.ptr[index].uses += 1;
+        return index;
     }
 
     void release() {
         cells.release();
-        slots = SignSlot.init;
+        slots.release();
     }
 }

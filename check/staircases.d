@@ -12,10 +12,10 @@ import common.position : Position;
 import common.worldgen.structure : nodeToNode;
 import common.worldgen.world : World;
 import geometry.lorentz : Point, Shift = Motion;
-import plugins.game.beacons : sightingOfPosition;
-import plugins.game.clones : Clone, toggleRecording;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
+import plugins.clones.clones : Clone, toggleRecording;
+import plugins.controls.keys : Key;
+import plugins.map.beacons : sightingOfPosition;
+import plugins.session.game : RouteWaypoint;
 import plugins.staircases.plugin : addStaircaseScenes;
 
 enum Staircase : uint {
@@ -56,6 +56,11 @@ bool walkTo(ref Script world, size_t stop, uint most) {
         }
     }
     world.release(Key.forward, Key.jump);
+    if (!there) {
+        RouteWaypoint left = world.needWaypoint(stop);
+        const(char)[] below = walk.nameOf(world, walk.lookBelow(world));
+        world.fail("stuck before stop %zu, %.4f away and %.4f up, on %.*s, footing %d", stop, cast(double) left.horizontal.value, cast(double) left.rise.value, cast(int) below.length, below.ptr, cast(int) world.footing());
+    }
     return there;
 }
 
@@ -196,13 +201,13 @@ void mobius(ref Script world) {
     Position from = bodyOf(world);
     float top = world.altitude().value;
     const(char)[] stood = walk.nameOf(world, walk.lookBelow(world));
-    bool walking = walkThrough(world, 2, 5);
+    bool walking = walkThrough(world, 2, 6);
     float under = world.altitude().value;
     const(char)[] hung = walk.nameOf(world, walk.lookBelow(world));
     double below = world.game.sightingOfPosition(from).distance.value / block;
     Maybe!Position wire = walk.nearestAround(world, bodyOf(world), world.blocks.thinWire);
-    walking = walking && walkThrough(world, 6, 9);
+    walking = walking && walkThrough(world, 7, 11);
     double back = world.game.sightingOfPosition(from).distance.value / block;
-    world.claim(Topic.structures, "One lap of the Mobius walkway ends on its underside: a body that walks out along the plate, off its end and back comes to stand on the same plate from below, under where it began with the plate's wire by it, and a second lap brings it back on top.", walking && wire.exists && stood == hung && (top - under) / block > UNDER_BY && below < UNDER_WITHIN && back < BACK_WITHIN, Measure.of("stood on", stood), Measure.of("after a lap stood on", hung), Measure.of("blocks lower", (top - under) / block), Measure.of("blocks from the start", below), Measure.of("wire in reach", wire.exists), Measure.of("blocks from the start after two laps", back));
+    world.claim(Topic.structures, "One lap of the Mobius walkway ends on its underside: a body that walks off the plate's end, along the floor and up the corner stairs over the end wall comes to stand on the same plate from below, under where it began with the plate's wire by it, and a second lap brings it back on top.", walking && wire.exists && stood == hung && (top - under) / block > UNDER_BY && below < UNDER_WITHIN && back < BACK_WITHIN, Measure.of("stood on", stood), Measure.of("after a lap stood on", hung), Measure.of("blocks lower", (top - under) / block), Measure.of("blocks from the start", below), Measure.of("wire in reach", wire.exists), Measure.of("blocks from the start after two laps", back));
 }
 

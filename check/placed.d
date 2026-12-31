@@ -4,6 +4,7 @@ import core.stdc.math : floor;
 import core.stdc.stdio : FILE, fprintf;
 import base.array : Array;
 import base.maybe : Maybe;
+import base.own : Own;
 import caapi.content : Content;
 import check.reach : Reach, Tables, checkReach, checkUses, terrainMaterials;
 import check.scenes : StairScene, Stairs, stairSceneOf, stairWorld;
@@ -31,9 +32,8 @@ import geometry.cube : AXIS_COUNT;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion, Point;
 import plugins.connector.settings : Style;
-import plugins.game.mining : highestMiningTier;
 import plugins.grounds.tags : WILD;
-import plugins.lattice.weave : MOST_REGIONS;
+import plugins.mining.mining : highestMiningTier;
 
 enum uint CHECKED_GROWTH_ROUNDS = 120;
 enum size_t MOST_BOTTOM_SITES = 160;
@@ -171,7 +171,7 @@ MaterialSet placedBy(ref const Worlds worlds, const(World)* world, ubyte dimensi
             if (kind.dress.exists) {
                 const(GroundDress)* dress = &worlds.loaded.palette.dresses.ptr[kind.dress.value];
                 placed = placed.including(dress.cover).including(dress.soil).including(dress.sea);
-                foreach (ref rule; dress.covers[0 .. dress.coverCount]) {
+                foreach (ref rule; dress.covers.slice()) {
                     if (rule.relief.low < dress.highestEver() && rule.relief.high > dress.lowestEver()) {
                         placed = placed.including(rule.material);
                     }
@@ -212,11 +212,11 @@ MaterialSet inVoidPlaces(const(Content)* content, ubyte dimension, FILE* output)
             Array!Sample samples;
             sampleVoid(graph, seed.value, MOST_PLACE_SAMPLES, samples);
             RegionRule rule = RegionRule.make(&content.places.lattice);
-            uint[MOST_REGIONS + 1] read;
+            Own!uint read;
             foreach (ref sample; samples.slice()) {
                 Regioned region = rule.regionOf(graph, sample.at, sample.vertex);
-                if ((region.kind == rule.lattice.regions.kinds.count || region.distance <= PLACE_CORE_EDGES) && read[region.kind] < PLACE_VERTICES) {
-                    read[region.kind] += 1;
+                if ((region.kind == rule.lattice.regions.kinds.count || region.distance <= PLACE_CORE_EDGES) && read.at(region.kind) < PLACE_VERTICES) {
+                    read.reach(region.kind) += 1;
                     found = found.joined(aroundVertex(graph, sample.up));
                 }
             }

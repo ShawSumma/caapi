@@ -6,7 +6,7 @@ import common.worldgen.grounds : GroundKind, HorosphereForm, PortRule, Risen, Ti
 import common.worldgen.site : Down, Site, SitePart, Span, Weight;
 import common.worldgen.tags : KindTag, kindTag;
 import common.worldgen.world : Entered, World;
-import plugins.base.blocks : BaseBlocks;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.turtle.turtle : Turtle, at, boxOf, centered, mixed, ownerAround, roll;
 
 enum uint VERTEX_MARK_CELLS = 4;

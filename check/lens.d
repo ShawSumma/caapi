@@ -15,13 +15,13 @@ import common.perception : Lens;
 import common.position : Position;
 import geometry.cube : Cell;
 import geometry.lorentz : Shift = Motion;
+import plugins.crafting.crafts : craft;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.beacons : Beacon;
-import plugins.game.crafts : craft;
-import plugins.game.hud : LINE_CAPACITY;
-import plugins.game.overlays : craftWait;
+import plugins.map.beacons : Beacon;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.screens.hud : LINE_CAPACITY;
+import plugins.screens.overlays : craftWait;
 
 enum float LENS_AHEAD = 2.5f;
 enum float LENS_LIFT = 0.5f;
@@ -85,7 +85,7 @@ void lensAurora(ref Script world) {
     Bench bench = benchUnder(world);
     if (!world.isFailed) {
         BlockSpot anvil = bench.set(world, Cell(1, 3, 3), world.blocks.anvil);
-        world.game.usedStations[world.content.game.stations.anvil.id] = Maybe!Beacon.of(Beacon(anvil.chunk, anvil.cell));
+        world.game.usedStations.reach(world.content.game.stations.anvil.id) =Maybe!Beacon.of(Beacon(anvil.chunk, anvil.cell));
         world.game.inventory = Inventory.init;
         world.game.store(Stack(itemOf(world.base.glass), 3));
         world.game.store(Stack(world.wares.ironBar, 1));

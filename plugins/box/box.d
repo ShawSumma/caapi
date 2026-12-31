@@ -1,7 +1,7 @@
 module plugins.box.box;
 
 import core.stdc.math : floor;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Rhythm, Span;
 import plugins.turtle.turtle : STORY, Turtle, at, boxOf, boxesAround, centered, higherOf, lowerOf;
@@ -26,7 +26,6 @@ enum int LOW = -HALF_WIDTH;
 enum int HIGH = HALF_WIDTH - 1;
 enum int HUT_STORIES = 2;
 enum int HUT_TOP = HUT_STORIES * STORY;
-enum size_t MOST_PALETTES = 16;
 
 struct Palette {
     Material wall;
@@ -35,7 +34,7 @@ struct Palette {
 }
 
 struct Palettes {
-    List!(Palette, MOST_PALETTES) palettes;
+    Own!Palette palettes;
     Palette timber;
     Material bench;
     Material lamp;
@@ -45,7 +44,7 @@ immutable int[2] SIDES = [LOW, HIGH];
 immutable int[2] WINDOW_STARTS = [LOW + 1 + WINDOW_INSET, HIGH - WINDOW_INSET - WINDOW_WIDTH];
 
 Palette palette(Turtle site, ref const Palettes palettes) {
-    return palettes.palettes.items[site.pick(palettes.palettes.count)];
+    return palettes.palettes.at(site.pick(palettes.palettes.count));
 }
 
 int top(Turtle site, int edges) {

@@ -383,9 +383,9 @@ void furnishStory(Turtle quarter, ulong spot, int level, ref const Materials mat
     uint kind = cast(uint)(mixed(spot, cast(ulong) level) % ROOM_KINDS);
     if (kind == 0) {
         quarter.paint(materials.soil, stand);
-        quarter.paint(materials.crops.items[mixed(spot, cast(ulong) level + 1) % materials.crops.count], over);
+        quarter.paint(materials.crops.slice()[mixed(spot, cast(ulong) level + 1) % materials.crops.count], over);
     } else if (kind == 1) {
-        quarter.paint(materials.lightShop.items[mixed(spot, cast(ulong) level + 1) % materials.lightShop.count], stand);
+        quarter.paint(materials.lightShop.slice()[mixed(spot, cast(ulong) level + 1) % materials.lightShop.count], stand);
     } else if (kind == 2) {
         quarter.paint(materials.furniture, stand);
         quarter.paint(materials.lamp, over);

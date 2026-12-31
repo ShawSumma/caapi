@@ -9,11 +9,11 @@ import common.graph : Graph;
 import common.worldgen.horospheres : Fill, ROOT;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
-import plugins.game.game : Game;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_MOLECULES, airOf;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.organism : Dose;
 import plugins.pharmacology.state : Pharma, Told, pharma;
+import plugins.session.game : Game;
 
 enum Time MOST_COLLECTED_SECONDS = Time(120);
 enum Rate COLLECTION_RATE = Rate(0.02f);

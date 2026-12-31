@@ -4,47 +4,44 @@ import core.stdc.math : ceilf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
+import base.own : Own;
 import base.units : Time;
-import common.finish : USUAL_MAKE;
+import common.finish : Finish, USUAL_MAKE;
 import common.material : Material, MaterialSet, Materials, has;
 import common.worldgen.tags : KindTag;
 import plugins.crafting.inventory : Inventory, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, Items, itemOf, titleOf;
 
-enum uint MOST_INGREDIENTS = 2;
-enum uint MOST_OPTIONS = 32;
 enum uint MOST_PLAN_DEPTH = 4;
-enum uint MOST_MAKERS = 8;
-enum uint SET_WORDS = 8;
 enum uint BITS_PER_SET_WORD = 32;
 
 struct Station {
-    ubyte id;
+    uint id;
 }
 
 struct Upgrade {
-    ubyte id;
+    uint id;
 }
 
 struct Insight {
-    ubyte id;
+    uint id;
 }
 
 enum Station HAND = Station(0);
 
 struct IdSet {
-    uint[SET_WORDS] words;
+    Own!uint words;
 
     bool has(uint id) const {
-        return (words[id / BITS_PER_SET_WORD] & (1u << (id % BITS_PER_SET_WORD))) != 0;
+        return (words.at(id / BITS_PER_SET_WORD) & (1u << (id % BITS_PER_SET_WORD))) != 0;
     }
 
     void set(uint id) {
-        words[id / BITS_PER_SET_WORD] |= 1u << (id % BITS_PER_SET_WORD);
+        words.reach(id / BITS_PER_SET_WORD) |= 1u << (id % BITS_PER_SET_WORD);
     }
 
     void flip(uint id) {
-        words[id / BITS_PER_SET_WORD] ^= 1u << (id % BITS_PER_SET_WORD);
+        words.reach(id / BITS_PER_SET_WORD) ^= 1u << (id % BITS_PER_SET_WORD);
     }
 }
 
@@ -88,10 +85,9 @@ struct Reward {
 }
 
 struct Recipe {
-    Ingredient[MOST_INGREDIENTS] needs;
+    const(Ingredient)[] needs;
     Time time;
     Reward made;
-    uint needed;
     uint yield;
     Station station;
     MaterialSet within;
@@ -171,14 +167,16 @@ struct Making {
     float seconds = 1;
     Reward made;
     uint yield = 1;
-    MaterialSet within;
+    const(Material)[] within;
     string withinLabel;
 }
 
 struct CraftingTables {
     Items items;
+    Item dye;
     Array!Recipe recipes;
     Array!(Array!Item) pool;
+    Array!(Array!Ingredient) needed;
     Array!StationInfo stations;
     Array!UpgradeInfo upgrades;
     Array!InsightRule insights;
@@ -192,21 +190,20 @@ struct CraftingTables {
 
     Station addStation(Material block) {
         stations.append(StationInfo(block));
-        return Station(cast(ubyte)(stations.length - 1));
+        return Station(cast(uint) stations.length - 1);
     }
 
     Upgrade addUpgrade(string title, uint enough = 0) {
         upgrades.append(UpgradeInfo(title, enough));
-        return Upgrade(cast(ubyte)(upgrades.length - 1));
+        return Upgrade(cast(uint) upgrades.length - 1);
     }
 
     Insight addInsight(InsightRule rule) {
         insights.append(rule);
-        return Insight(cast(ubyte)(insights.length - 1));
+        return Insight(cast(uint) insights.length - 1);
     }
 
     Group group(string label, const(Item)[] members...) {
-        assert(members.length <= MOST_OPTIONS);
         Array!Item kept;
         kept.appendAll(members);
         pool.append(kept);
@@ -218,7 +215,6 @@ struct CraftingTables {
     }
 
     Group blocksBeside(string label, const(Material)[] added, const(Material)[] members...) {
-        assert(members.length + added.length <= MOST_OPTIONS);
         Array!Item kept;
         foreach (member; members) {
             kept.append(itemOf(member));
@@ -251,18 +247,20 @@ struct CraftingTables {
     }
 
     uint addRecipe(Making making, const(Need)[] needs...) {
-        assert(needs.length > 0 && needs.length <= MOST_INGREDIENTS);
+        assert(needs.length > 0);
         Recipe recipe;
         recipe.time = Time(making.seconds);
         recipe.station = making.station;
         recipe.made = making.made;
         recipe.yield = making.yield;
-        recipe.within = making.within;
+        recipe.within = MaterialSet.of(making.within);
         recipe.withinLabel = making.withinLabel;
+        Array!Ingredient kept;
         foreach (need; needs) {
-            recipe.needs[recipe.needed] = Ingredient(othersThan(recipe, need), need.group.label, need.count);
-            recipe.needed += 1;
+            kept.append(Ingredient(othersThan(recipe, need), need.group.label, need.count));
         }
+        needed.append(kept);
+        recipe.needs = kept.slice();
         recipes.append(recipe);
         return cast(uint) recipes.length - 1;
     }
@@ -287,6 +285,10 @@ struct CraftingTables {
             kept.release();
         }
         pool.release();
+        foreach (ref kept; needed.slice()) {
+            kept.release();
+        }
+        needed.release();
         items.wares.release();
         recipes.release();
         stations.release();
@@ -301,14 +303,28 @@ Maybe!Station stationOf(ref const CraftingTables tables, Material material) {
         index += 1;
     }
     if (index < tables.stations.length) {
-        return Maybe!Station.of(Station(cast(ubyte) index));
+        return Maybe!Station.of(Station(index));
     } else {
         return Maybe!Station.init;
     }
 }
 
+struct Take {
+    Item item;
+    uint count;
+    uint need;
+}
+
 struct Taken {
-    ushort[MOST_OPTIONS][MOST_INGREDIENTS] counts;
+    Own!Take takes;
+
+    void add(Take take) {
+        takes.add(take);
+    }
+
+    const(Take)[] slice() const return {
+        return takes.slice();
+    }
 }
 
 enum Step : ubyte {
@@ -323,10 +339,10 @@ struct Job {
 
 Shortfall shortOf(ref const Inventory inventory, ref const Recipe recipe) {
     uint index = 0;
-    while (index < recipe.needed && inventory.countAmong(recipe.needs[index].accepted) >= recipe.needs[index].count) {
+    while (index < recipe.needs.length && inventory.countAmong(recipe.needs[index].accepted) >= recipe.needs[index].count) {
         index += 1;
     }
-    if (index < recipe.needed) {
+    if (index < recipe.needs.length) {
         return Shortfall(recipe.needs[index].label, recipe.needs[index].count - inventory.countAmong(recipe.needs[index].accepted));
     } else {
         return Shortfall.init;
@@ -339,10 +355,10 @@ bool canCraft(ref const Inventory inventory, ref const Recipe recipe) {
 
 bool isConsumedBy(Item item, ref const Recipe recipe) {
     uint need = 0;
-    while (need < recipe.needed && !item.isAmong(recipe.needs[need].accepted)) {
+    while (need < recipe.needs.length && !item.isAmong(recipe.needs[need].accepted)) {
         need += 1;
     }
-    return need < recipe.needed;
+    return need < recipe.needs.length;
 }
 
 Maybe!Taken takeIngredients(ref Inventory inventory, ref const Recipe recipe) {
@@ -350,13 +366,15 @@ Maybe!Taken takeIngredients(ref Inventory inventory, ref const Recipe recipe) {
         return Maybe!Taken.init;
     } else {
         Taken taken;
-        foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
+        foreach (need, ref ingredient; recipe.needs) {
             uint left = ingredient.count;
             foreach (option, item; ingredient.accepted) {
                 uint spent = lowerOf(left, inventory.countAmong(ingredient.accepted[option .. option + 1]));
-                inventory.spend(item, spent);
-                taken.counts[need][option] = cast(ushort) spent;
-                left -= spent;
+                if (spent > 0) {
+                    inventory.spend(item, spent);
+                    taken.add(Take(item, spent, cast(uint) need));
+                    left -= spent;
+                }
             }
         }
         return Maybe!Taken.of(taken);
@@ -367,13 +385,21 @@ Stack madeBy(ref const CraftingTables tables, ref const Recipe recipe, ref const
     const(Materials)* materials = tables.items.materials;
     Stack made = Stack(recipe.made.item, recipe.yield);
     if (made.item.kind == ItemKind.block && materials.takesMake.has(made.item.block)) {
-        foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
-            foreach (option, item; ingredient.accepted) {
-                if (taken.counts[need][option] > 0 && item.kind == ItemKind.block && materials.makeOf[item.block.id] != USUAL_MAKE) {
-                    made.finish.make = materials.makeOf[item.block.id];
-                }
+        foreach (take; taken.slice()) {
+            if (take.item.kind == ItemKind.block && materials.makeOf.ptr[take.item.block.id] != USUAL_MAKE) {
+                made.finish.make = materials.makeOf.ptr[take.item.block.id];
             }
         }
+    } else {
+        made.finish = tables.finishOf(recipe);
+    }
+    return made;
+}
+
+Finish finishOf(ref const CraftingTables tables, ref const Recipe recipe) {
+    Finish made;
+    if (recipe.made.product == Product.item && recipe.made.item == tables.dye) {
+        made.dye = tables.items.materials.dyeOf.ptr[recipe.needs[0].options[0].block.id];
     }
     return made;
 }
@@ -388,7 +414,7 @@ Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)
     Inventory coming;
     foreach (step, index; plan) {
         const(Recipe)* recipe = &tables.recipes.ptr[index];
-        foreach (ref need; recipe.needs[0 .. recipe.needed]) {
+        foreach (ref need; recipe.needs) {
             uint made = lowerOf(need.count, coming.countAmong(need.accepted));
             coming.spendAmong(need.accepted, made);
             inventory.moveAmong(job.held, need.accepted, need.count - made, null);
@@ -400,34 +426,31 @@ Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)
     return job;
 }
 
-uint makersOf(ref const CraftingTables tables, Item item, ref uint[MOST_MAKERS] makers) {
-    uint count = 0;
+void gatherMakers(ref const CraftingTables tables, Item item, ref Array!uint makers) {
     foreach (index, ref recipe; tables.recipes.slice()) {
-        if (count < MOST_MAKERS && recipe.made.product == Product.item && recipe.made.item == item) {
-            uint at = count;
-            while (at > 0 && tables.recipes.ptr[makers[at - 1]].yield < recipe.yield) {
-                makers[at] = makers[at - 1];
+        if (recipe.made.product == Product.item && recipe.made.item == item) {
+            size_t at = makers.length;
+            makers.append(cast(uint) index);
+            while (at > 0 && tables.recipes.ptr[makers.ptr[at - 1]].yield < recipe.yield) {
+                makers.ptr[at] = makers.ptr[at - 1];
                 at -= 1;
             }
-            makers[at] = cast(uint) index;
-            count += 1;
+            makers.ptr[at] = cast(uint) index;
         }
     }
-    return count;
 }
 
 Shortfall planNeed(ref const CraftingTables tables, ref Inventory stock, ref const Ingredient need, uint wanted, ref Array!uint plan, uint depth, ref const IdSet usable) {
-    uint[MOST_MAKERS] makers;
-    uint count = 0;
+    Array!uint makers;
     if (depth < MOST_PLAN_DEPTH) {
-        count = tables.makersOf(need.options[0], makers);
+        tables.gatherMakers(need.options[0], makers);
     }
     uint missing = wanted - stock.countAmong(need.accepted);
     Shortfall reported = Shortfall(need.label, missing);
     uint reportedFrom = cast(uint) tables.recipes.length;
     uint index = 0;
-    while (index < count && reported.count > 0) {
-        uint maker = makers[index];
+    while (index < makers.length && reported.count > 0) {
+        uint maker = makers.ptr[index];
         if (usable.has(tables.recipes.ptr[maker].station.id)) {
             Inventory trial = stock;
             size_t mark = plan.length;
@@ -450,6 +473,7 @@ Shortfall planNeed(ref const CraftingTables tables, ref Inventory stock, ref con
         }
         index += 1;
     }
+    makers.release();
     return reported;
 }
 
@@ -457,7 +481,7 @@ Shortfall planRecipe(ref const CraftingTables tables, ref Inventory stock, uint 
     const(Recipe)* chosen = &tables.recipes.ptr[recipe];
     Shortfall missing;
     uint index = 0;
-    while (index < chosen.needed && missing.count == 0) {
+    while (index < chosen.needs.length && missing.count == 0) {
         const(Ingredient)* need = &chosen.needs[index];
         uint wanted = need.count * times;
         if (stock.countAmong(need.accepted) < wanted) {

@@ -1,12 +1,10 @@
 module common.worldgen.greattree;
 
 import core.stdc.math : ceil, cos, exp;
-import base.list : List;
 import base.numbers : RADIANS_PER_DEGREE;
+import base.own : Own;
 import common.material : Material;
 
-enum uint MOST_LIMB_ORDERS = 5;
-enum uint MOST_FORKS = 12;
 enum double GROWN_STEP = 3;
 enum double THINNEST_LIMB = 0.95;
 enum double SUNK_CELLS = 2;
@@ -61,10 +59,9 @@ struct GreatTree {
     double flare = 0;
     double flareHeight = 1;
     double uneven = 0;
-    double endless = 0;
     double splits = 0;
-    List!(Limbs, MOST_LIMB_ORDERS) limbs;
-    List!(Limbs, 1) roots;
+    Own!Limbs limbs;
+    Own!Limbs roots;
 
     Material of(LimbMade made) const {
         final switch (made) {
@@ -177,19 +174,18 @@ double apartFrom(double middle, double away, double unit) {
 }
 
 struct Forks {
-    double[MOST_FORKS] places;
-    uint count;
+    Own!double places;
     double spin = 0;
 
     static Forks of(Hand)(Hand pen, ref const GreatTree tree, uint order) {
         Forks made;
         if (order < tree.limbs.count) {
-            const(Limbs)* shape = &tree.limbs.items[order];
+            const(Limbs)* shape = &tree.limbs.slice()[order];
             made.spin = WHOLE_TURN * pen.unit();
-            made.count = shape.count;
+            made.places = Own!double.sized(shape.count);
             foreach (fork; 0 .. shape.count) {
                 double early = FORK_EARLY + (FORK_LATE - FORK_EARLY) * pen.unit();
-                made.places[fork] = shape.from + (shape.to - shape.from) * (fork + 1 - early) / shape.count;
+                made.places.reach(fork) =shape.from + (shape.to - shape.from) * (fork + 1 - early) / shape.count;
             }
         }
         return made;
@@ -211,7 +207,7 @@ Hand bentBy(Hand)(Hand pen, ref const Limbs shape) {
 }
 
 void bough(Hand)(Hand start, ref const GreatTree tree, uint order, double length, double radius) {
-    const(Limbs)* shape = &tree.limbs.items[order];
+    const(Limbs)* shape = &tree.limbs.slice()[order];
     uint steps = stepsOf(*shape, length);
     double tip = thicker(radius * shape.tip);
     Forks forks = Forks.of(start, tree, order + 1);
@@ -229,9 +225,9 @@ void bough(Hand)(Hand start, ref const GreatTree tree, uint order, double length
             }
             from.forward(bare * length).leafy(tree.leaves, (done - before - bare) * length, apartFrom(shape.twigLeaves, shape.twigLeaves * tree.uneven, pen.unit()));
         }
-        while (fork < forks.count && !(forks.places[fork] > done)) {
-            const(Limbs)* next = &tree.limbs.items[order + 1];
-            double place = forks.places[fork];
+        while (fork < forks.places.count && !(forks.places.at(fork) > done)) {
+            const(Limbs)* next = &tree.limbs.slice()[order + 1];
+            double place = forks.places.at(fork);
             fork += 1;
             typeof(from.deeper()) side = forkedFrom(from.forward((place - before) * length).deeper(), *next, forks.spin + fork * next.around);
             bough(side, tree, order + 1, length * next.length * (1 - next.shorter * place), thicker((radius + (tip - radius) * place) * next.width));

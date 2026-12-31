@@ -6,12 +6,12 @@ import check.clone : USE_LOOK_DOWN;
 import check.savecopies : loadsBack;
 import check.script : Script, degrees;
 import walk = check.walk;
+import plugins.clones.clones : toggleRecording;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.around : BlockSpot;
-import plugins.game.clones : toggleRecording;
-import plugins.game.save : Writer, writeGame;
-import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
+import plugins.mining.around : BlockSpot;
+import plugins.session.save : Writer, writeGame;
+import plugins.tags.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
 
 enum uint TAGGED_BLOCKS = 3;
 enum double TAG_RECORD_SECONDS = 0.5;

@@ -13,8 +13,6 @@ program is one executable with every plugin compiled in.
 - `plugins/`: gameplay, worlds and shared building code.
 - `source/`: the engine. Outside `source/caapi/` it imports no plugin.
 - `tool/`: the builder. `web/`: the browser front end.
-- `app/` and `contract/`: the earlier programs and plugin boundary. Nothing
-  builds them, and what they did is in `check/` and `source/caapi/`.
 - `build/`: everything generated: executables, `obj/`, `tool/build`, `web/`,
   `caapi.html`.
 - `wiki.md` lists the laws the tests state. `check --tool wiki` writes such a
@@ -37,10 +35,10 @@ dub build -q -b release --compiler=ldc2 :web         # build/caapi.html, build/w
 build/caapi                                          # play, from the menu
 build/caapi --worldgen world worlds [--creative]     # play one world
 build/caapi --worldgen scene tower --screenshot <png> # render the start and quit
-build/caapi --save <file> --set compass=on           # play one save, with a setting
+build/caapi --save <file> --set round_map=on         # play one save, with a setting
 build/caapi --capture <file>                         # play and record the session
 build/caapi --replay <file> --film <folder>          # render a recorded session
-build/caapi --drive walk|fly|turn [--out <file>]     # a scripted drive, frame by frame
+build/caapi --drive walk|fly|turn|menus [--out <file>] # a scripted drive, frame by frame
 build/caapi --help
 
 build/check [<prefix> ...]                           # only scripts whose names start so
@@ -166,7 +164,7 @@ build/check --help                                   # every option and tool
 - A ground is a plane with a kind. The root ground is the world's own; others
   rise from it, drop under it or hang under it (`horospheres.d`).
 - The root land's climate, covers, rocks, plants and trees are in
-  `plugins/base/terrain.d`, laid into the `Palette` (`palette.d`).
+  `plugins/earth/terrain.d`, laid into the `Palette` (`palette.d`).
 - A dropped ground's `GroundDress` shapes its relief and chooses its cover,
   plants and great trees. Its crust, thin crust and abyss bound the rock under it. A
   bare ground has no rock of its own, but an abyss gives it a bottom too.
@@ -180,10 +178,16 @@ build/check --help                                   # every option and tool
   their own down and weight (`zones.d`). Close to an upright ground's trunk it
   points along the trunk. Beside the line a ground was dropped down, that
   ground pulls all the way up (`drawnToDropped`), so a body that falls beside a
-  moon's trunk lands on the moon. A kind's `crownEdges` widens that pull high up, so that
-  what hangs round a crown is level. Where zones overlap, the one declared
-  last wins (`isZoneOver`). A finished node whose zones went with a dropped tile
-  gets them back when its pull is asked for (`isUnzoned`).
+  moon's trunk lands on the moon. A kind's `crownEdges` widens that pull high up,
+  so that what hangs round a crown is level. Where zones overlap, the one
+  declared last wins (`isZoneOver`). A finished node whose zones went with a
+  dropped tile gets them back when its pull is asked for (`isUnzoned`).
+- A zone's `PullRule` says when it acts. An `inside` zone gives its down to
+  whatever is in it. In a `keeping` zone a body keeps the down it came with,
+  held to the nearest side of the cells (`keptGravity`). A `standing` zone lies
+  on a stair and turns only a body that walks on it. So in the Escher halls down
+  changes by walking a stair and never by being at a place. A body that leaves
+  is turned back slowly to the down of where it is (`upEaseRate`).
 - `burial.d` proves nodes buried or clear, so streaming can skip them.
 
 ## Structures and tiles
@@ -214,7 +218,9 @@ build/check --help                                   # every option and tool
   a box or a stroke. Every brush and stroke knows who laid it (`LaidBy`), and a
   structure's outrank all tiles (`PLACED_RANK`, `isKeptFrom`).
 - Every node a tile's strokes reach must know the ground that owns the tile.
-  `penKnown` asks. A foot tile may be given a spread along its foot line.
+  `penKnown` asks. A foot tile may be given a spread along its foot line. An
+  upright ground, such as a tree's trunk, may have a foot tile too
+  (`TileSpan.foot`), whose spread is a corridor over the ground it stands on.
 - A pen draws strokes: `limb` in the rock, `limbBuilt` over structures,
   `limbFilled` in open cells, `limbBoxed` with a box section. `overgrown`
   leaves fill the air over structures. A stroke's
@@ -227,6 +233,7 @@ build/check --help                                   # every option and tool
   stay away (`isCleared`), so nothing grows through what stands there. The tile
   of a risen ground asks `probeLowerTaken` whether anything stands at a vertex
   of the ground under it: a rising, a port, something sown or a clearing.
+  `probeLowerRising` says which kind rises there.
 - Lamps have tiles of their own (`lampEdges`, `lampKind`, `emitVoid`), which
   must emit exactly the lamp cells their painter lays (`--tool farLamps`). One
   function does both, given a `Pass`: `layLamp` in `turtle` paints a lamp in the
@@ -236,7 +243,8 @@ build/check --help                                   # every option and tool
 - `api.room` and room rules say which named place a position is in.
 - A room rule or a void's edge rule may ask for a memo, which the engine keeps
   for it between calls (`Memos` in `hosting.d`, `rooms.d`). It is emptied when
-  the climates change, a view blocked or the world is left (`Areas.leave`). A
+  the climates change, a view blocked or the world is left (`Areas.leave`).
+  `MemoKind.of` gives its size and, for one that owns memory, how to empty it. A
   void's edge rule is also given the seed of the ground it runs for, to key
   what depends on that ground.
 - Before using a glowing material, check that no hidden family holds it.
@@ -265,10 +273,11 @@ build/check --help                                   # every option and tool
   cast through the cells.
 - A surface is lit by the ground nearest to it, and others join as they come
   about as near (`day_on`, `GROUNDS_BLEND`), so its light depends on its own
-  place and not on the eye's. Up to 64 grounds are kept (`LandPlanes`,
-  `settleLit`), and each chunk is given the eight nearest to it, in `cull.comp`
-  and in `groundsLighting` for the browser. The sky and the sea read only the
-  eight nearest to the eye (`near`).
+  place and not on the eye's. Every ground that can light something loaded is in
+  the scene table (`litReachOf`, `SceneTable`), and each chunk has a list of
+  those that reach it, nearest first, from `cull.comp` or, in the browser,
+  `litRunAt`. The sky and the sea read only the eight nearest to the eye
+  (`near`).
 - The light field says how much of that reaches a cell
   (`common/lightfield.d`, `client/lightpass.d`). Each open cell keeps its room
   (distance to the nearest solid, up to `MOST_ROOM`), its share of the sky and
@@ -300,7 +309,11 @@ build/check --help                                   # every option and tool
 - The eye does not adapt. Every face gets a small dark light, scaled by night
   sight, and loses colour where little else reaches it (`dark_light`,
   `drawn_in_dark`).
-- The eye has three directions in five-dimensional colour (`common/color.d`).
+- Colour has five channels, and the eye is three directions in that space
+  (`common/color.d`). A substance has the part a plain eye sees and the part
+  `beyond` it (`Beyond`), which shows once the eye is turned.
+- `lightAround(place)` is the one rule for a colour by its place from 0 to 4
+  among the five channels. The bands of a rainbow and every dye come from it.
 - A ground that declares no look has the world's, and a world that declares none
   has the palette's `sky` (`placeWorldStructure`).
 
@@ -352,12 +365,14 @@ build/check --help                                   # every option and tool
 - A material's `lettering` is written into its texture with the game's font
   (`lettering.d`), so a sign is one block. The mesher turns it upright on the
   sides of the block (`letteringWindow`) and leaves the top and bottom blank.
-  On a `writable` material the words are kept for each block (`SignStore`). Up
-  to 64 different texts are drawn at once, each on a texture layer of its own
-  behind those of the materials (`SignPainter`).
+  On a `writable` material the words are kept for each block (`SignStore`). Each
+  different text has a layer in a texture array of the signs' own, which grows
+  with them (`SignPainter`).
 - What a block was made from and what it was dyed with are its `Finish`, kept
   for each placed block (`graph.finishes`) and in each stack. `Materials.addMake`
-  and `addDye` give their light, which the shader multiplies in.
+  and `addDye` give their light, which the shader multiplies in. A dye is a place
+  among the channels and what it is made from, and has no name of its own. There
+  is one ware, "dye", whose finish says which place it holds.
 - A `leafy` material has holes in its texture but hides nothing behind it, so a
   body can be inside one without seeing through the blocks beside it.
 - A `faceted` material is drawn as crystal faces inside the block, taking the
@@ -369,7 +384,9 @@ build/check --help                                   # every option and tool
   corners of a face that lie on the open surface (`surfaceOf`). Every face that
   shares such a corner lowers it alike, so a body of water stays closed. A wall
   beside water uses the same marks to tell which part of it is wet
-  (`over_water`).
+  (`over_water`). A top face reflects level with the gravity of the nearest
+  ground (`level_normal`), and its ripples are waves of the place in the chunk
+  that agree across every border (`ripple_slope`).
 - The `through` attachment sums the water each ray crosses: a face it enters by
   takes its distance away, a face it leaves by or a solid under water adds it.
   The order of the faces does not matter. `veil.frag` dims what was drawn by
@@ -379,6 +396,9 @@ build/check --help                                   # every option and tool
   `farlands.d`, `land.h`) and far lamps (`farlamps.d`) are off (`STAND_INS`).
 - Lens blocks act on the rays through them (`lens.h`), in every shader that
   draws the world.
+- The scene table (`scenetable.d`, `table.h`) is sent each frame: the grounds
+  that light what is loaded, then the lens blocks in view, those that touch and
+  are of one cut in a row, each with the materials it reveals.
 - `shaderchecks.d` reads the GLSL at compile time. The build fails when the
   `Common` block, `face.h`'s layout or a shared constant differs from the D code.
 - The browser rewrites the same GLSL at compile time, from the
@@ -393,12 +413,15 @@ build/check --help                                   # every option and tool
 - `Content.make` in `source/caapi/content.d` is the one place that runs them, in
   order: blocks, terrain, goods, places, areas, then the tables. The order fixes
   every id, so changing it changes what a save means.
-- `Facts` (`plugins/game/facts.d`) gathers what is true of each block and ware
+- `Facts` (`plugins/crafting/facts.d`) gathers what is true of each block and ware
   while content is added. `buildGame` turns it into `GameTables`.
 - `Linkage` hands a `Game` its tables, systems, extensions and save sections.
-- A material is a byte. A title is only for showing.
-- The `.content`, `.decl` and `settings.conf` files beside the plugins, and
-  `source/common/content/`, are left from the earlier loader and unused.
+- A material is 16 bits, and an item is a block's number or, past those, a
+  ware's. What is known of each item is kept in a `PerItem`, which holds blocks
+  and wares apart. A title is only for showing.
+- What the shaders need of each material is a table sent as a texture or buffer
+  (`materialtable.d`, `materials.h`), read by the material's number. The dyes'
+  and makes' light follows it in rows of its own (`TintRow`).
 
 ## Engine modules
 
@@ -429,28 +452,92 @@ The game's program, in `source/caapi/`:
   to numbered pictures. `pictures.d` draws a settled frame offscreen and writes
   it, for the game and for `check`.
 - `drive.d`: scripted drives in the window. A drive is a list of typed steps, and
-  the report tells how each frame went.
+  the report tells how each frame went. `menus` starts at the menu and plays with
+  keys and clicks: two new worlds, a snapshot, and back into the first save. It
+  writes real saves, so give it a data folder of its own (`XDG_DATA_HOME`).
 
 ## Gameplay plugins
 
-Joined in `Content.link`. `crafting` imports the engine alone
-and `game` imports `crafting`. `pharmacology` and `tilt` import both, and neither
-knows the other.
+Joined in `Content.link`. The features listed from `session` to `circuits` are
+parts of the session, and import `session` as it imports them. `pharmacology`
+and `tilt` come after all of these, and neither knows the other.
 
-- `crafting`: items, inventories, stations and recipes.
+- `session`: a world being played, and its saves. `Game.step(FrameInput, dt)` in
+  `game.d` is the one function every front end and script drives. Its own parts
+  register a `System` (what runs each step, when a block breaks, when one is
+  placed) in `SYSTEMS`. A field of `Game` marked `@(Lasts.world)` or
+  `@(Lasts.run)` is emptied with the world or the run. Later plugins add to it
+  through `Extension`, `Work`, `Display`, `Section`, `addScreen` and
+  `addAction`. An extension is asked first when a held item is used on a block
+  (`offer`), used on the body (`consume`) or dropped on another in the inventory
+  (`combine`). `plugin.d` holds `GameContent`, `save.d` the format of a save,
+  `restart.d` starts a world again, and `session.d` says which save is played
+  and when it is written. A snapshot is a save of its own beside a picture.
+  Opening one goes on under a new name, so the snapshot stays as it was.
+- `controls`: the keys and what they do (`bindings.d`, `keys.d`, `input.d`),
+  clicks on a screen and the settings file (`config.d`).
+- `crafting`: items, inventories, stations and recipes. `blocks.d` and `goods.d`
+  are the things a body makes, `facts.d` and `properties.d` what is known of
+  each block and ware. `crafts.d` queues what is being made and `craftable.d`
+  says what can be. `slots.d` moves stacks, `equipment.d` is what is worn, and
+  `dropping.d` and `thrown.d` what lies on the ground.
+- `using`: what using a block does (`usables.d`), and the blocks that turn into
+  another when used, as a door does (`turning.d`).
 - `tilt`: blocks and an item that turn a body's own down.
-- `game`: the session. `Game.step(FrameInput, dt)` is the one function every
-  front end and script drives. Its own parts register a `System` (what runs
-  each step, when a block breaks, when one is placed) in `SYSTEMS`. A field of
-  `Game` marked `@(Lasts.world)` or `@(Lasts.run)` is emptied with the world or
-  the run. Later plugins add to it through `Extension`, `Work`, `Display`,
-  `Section`, `addScreen` and `addAction`. An extension is asked first when a
-  held item is used on a block (`offer`), used on the body (`consume`) or
-  dropped on another in the inventory (`combine`). `clones.d` plays each
-  recording by the time that has passed, so its pace does not follow the frame
-  rate (`clone/pace`). `chipping.d` holds the tools that take pieces off a block
-  and leave it standing: a chisel for rock, shears for cloth.
-- A logic block's rule has three fields: the signal it sends, its worth and the
+- `journal`: quests and the guide (`guide.d`, whose text is in `guidebook.d`),
+  the insights noticed, what is earned by reaching a place (`landing.d`), the
+  rumors pamphlets hold, and the messages told to the player (`notes.d`, kept
+  by `chat.d`).
+- `mining`: how long blocks take, and which tool they need. `chipping.d` holds
+  the tools that take pieces off a block and leave it standing: a chisel for
+  rock, shears for cloth. `around.d` finds a block at a spot and the blocks
+  joined to it.
+- `air`: what a body breathes at a place, whether fire burns there, and the
+  tides. `surroundings.d` puts it in words.
+- `weight`: scales, and a body growing used to being heavy (`conditioning.d`).
+- `lenses`: zooming and gliding to what is seen, measuring how far it is, and
+  seeing ore through rock. `senses.d` turns the channels of what is seen.
+- `finishes`: dyes, and what a block was made from. `signs`: the words on signs.
+  `tags`: who placed a block and when, for the tag reader.
+- `cheats`: moving, taking, tuning and going to places, each list sorted.
+  `destinations.d` has the places a body can go to or start at. The list is made
+  from the areas: each `listed` one is a place, under the group (`PlaceGroups`)
+  it or an area around it is listed in. An area without a sight of its own is
+  searched for round the nearest sight that has one (`arriveInArea`, `near`). A
+  `scene` area is only in a debug world. The tests `creative/areas-*` go to every
+  place.
+- `map`: the places a body has been. `areas.d` says which named place a body is
+  in and remembers what it found and crossed. `visited.d`, `mapgraph.d` and
+  `maplayout.d` draw the graph of areas and the ways walked between them. Every
+  card lists all its rooms. The wheel zooms about the pointer
+  (`Panning.zoomAbout`), which draws everything on the map, text included, at
+  another scale (`Hud.zoomTo`). `mapabout.d` is the panel beside it and `disk.d`
+  the round map in the corner. In `marks.d` the first mark is where the world
+  starts, and is always there. `beacons.d` finds the direction and distance of a
+  place. `finding.d` puts a body at a sight, a mark or home and settles what is
+  around it (`arriveAt`). A body that would arrive or start inside something is
+  lifted out of it (`liftClear`).
+- There is one way of showing the way: a place is chosen on the map, and the way
+  to it is drawn on the round map and as markers in the world. `walked.d` keeps
+  a crumb wherever a body has been and which crumbs were walked between, so the
+  way is one that was walked (`findWay`). Where none was, it points at the
+  place. None is shown until one is asked for. A crumb, like a beacon, holds its
+  node in the graph, so its direction is known from anywhere. The chunks there
+  still unload.
+- `altars`: what a votive does. `altarscreen.d` lists the marks it can take the
+  body to, a click on each. At an altar that is any mark, and with the votive in
+  the hand only the start (`Offering`). If none is picked it is the start.
+- `chests`: what a chest holds, what is found in one the first time it is opened
+  (`Find`), and its screen.
+- `pipes`: parcels carried from inlets to outlets (`PipeWork`).
+- `clockworks`: a clockwork set on a station works its recipe from the chests
+  beside it.
+- `clones`: spools, the clones that play them and their screens. `clones.d` plays
+  each recording by the time that has passed, so its pace does not follow the
+  frame rate (`clone/pace`). `found.d` makes the recordings found in the world,
+  and `figure.d` is the body a clone is drawn with.
+- `circuits`: signals, the blocks that carry them and the circuits built of them.
+  A logic block's rule has three fields: the signal it sends, its worth and the
   condition it waits for (`RulePart` in `signals.d`). `signalscreen.d` writes
   them by typing or by clicking words, and lists each kind of wire with what it
   carries, grayed where none touches. The blocks of a circuit a place was made
@@ -464,8 +551,12 @@ knows the other.
   long for a rule becomes a signal of its own, a table or a memory is read by
   rules of which one holds, and everything kept changes together when a counter
   of ticks comes round (`phase`). `circuits.d` folds the blocks into one chunk
-  ahead of the body (`Plan`, `Stand`). The sources are in `plugins/game/circuits/`, and
+  ahead of the body (`Plan`, `Stand`). The sources are in `sources/`, and
   a player's own `.circuit` files are read from `circuits/` in the data folder.
+- `standing.d` turns a source into blocks that generation can lay: a material for
+  each part with rules, whose `program` is those rules, stood on end so that it
+  reads the same from either hand. The machine at the end of a trail is one
+  (`layCounter` in `trails.d`). Its parts join in once its lever is used.
 - The language has one statement a line, and `#` starts a comment. `in` names
   a lever, `reg` a number that is kept, `ram` a row of them, `rom` a table and
   `let` a value worked out. `name <- value when condition` says what a `reg` or a
@@ -479,39 +570,19 @@ knows the other.
   collects them slowly (`taps.d`). A body holds any number of compounds
   (`Body`), and each is gone once almost nothing of it is left.
 
-Screens in `plugins/game/`:
+Screens, in `plugins/screens/`:
 
 - `hud.d` is the toolkit and `widgets.d` what screens share: titled windows,
   headings with a rule, sections that fold, grids of choices, slots.
-- `itemscreen.d`: the inventory, stations and the catalog. Recipes that
+- `overlays.d` is what lies over the world while playing, and `markers.d` what is
+  drawn in it: the way, marks, clones, parcels and dropped things.
+- `menuscreen.d`: saves, new world, settings and controls. Mouse sensitivity is
+  on the controls screen. The round map, the quest and the list of what
+  compounds do are each switched on or off in the settings (`Showing`).
+- `crafting/itemscreen.d`: the inventory, stations and the catalog. Recipes that
   were never possible yet are folded away (`neverMade`), except while a carried
   item filters the list. The catalog is grouped by kind of thing and
   scrolls beside the player's slots.
-- `visited.d`, `mapgraph.d`, `maplayout.d`: the map, a graph of the areas found
-  and the ways walked between them. Every card lists all its rooms. The wheel
-  zooms about the pointer (`Panning.zoomAbout`), which draws everything on the
-  map, text included, at another scale (`Hud.zoomTo`). `mapabout.d` is the panel
-  beside it.
-- `marks.d`: the first mark is where the world starts, and is always there.
-  `game.leading` is the mark the compass leads to.
-- `altarscreen.d`: the marks a votive can take the body to, a click on each. At
-  an altar that is any mark, and with the votive in the hand only the start
-  (`Offering` in `altars.d`). If none is picked it is the start.
-- `session.d`: which save is played and when it is written. A snapshot is a
-  save of its own beside a picture. Opening one goes on under a new name, so
-  the snapshot stays as it was.
-- `menuscreen.d`: saves, new world, settings and controls. Mouse sensitivity is
-  on the controls screen. The compass, the round map, the quest and the list of
-  what compounds do are each switched on or off in the settings (`Showing`).
-- `cheats.d`: moving, taking, tuning and going to places, each list sorted.
-- `destinations.d`: the places a body can go to or start at. The list is made
-  from the areas: each `listed` one is a place, under the group (`PlaceGroups`)
-  it or an area around it is listed in. An area without a sight of its own is searched for
-  round the nearest sight that has one (`arriveInArea`, `near`). A `scene` area
-  is only in a debug world. The tests `creative/areas-*` go to every place.
-- `finding.d`: `arriveAt` puts a body at a sight, a mark or home and settles
-  what is around it. A body that would arrive or start inside something is
-  lifted out of it (`liftClear`).
 
 ## World plugins
 
@@ -540,9 +611,14 @@ in `Places.fill` and `Places.list`.
   exact corner columns the backrooms and the vaults are built on.
 - `branching`: the body of a branching plant, for the void and for growth in
   play.
-- `grounds`: the kinds of ground that rise in more than one world (wild land,
-  city, backrooms and great trees), with their heights, looks, ports and the
-  connector at their foot (`addKinds`).
+- `grounds`: the kinds of ground that rise in more than one world (Earth, city
+  and backrooms), with their heights, looks, ports and the connector at their
+  foot (`addKinds`).
+- `arbor`: the great tree. Its trunk has no end. What a tree has is drawn from
+  hashes by its `Habits`: a spiral stair, a hanging vine, a rainbow down to the
+  Earth or the garden, and storeys that are plank decks or islands
+  (`storeyAt`). `roomFor` keeps its limbs clear of all of these. A plank deck is
+  furnished as a camp, a workplace or a place to read (`furnished`).
 - `box`: square towers and huts of plain rooms, with footings, doors and stairs,
   which the debug structures are built from.
 - `city`: a world of streets alone, made from `blocks`.
@@ -562,13 +638,15 @@ in `Places.fill` and `Places.list`.
   ground (`probeTakenAlong`). Its doors open on dry land. Where no way is free
   and dry, a spiral stands instead. The sky grounds leave the corners a
   walkway may land on empty (`probeUnderFlight`). A rainbow bridge takes the same
-  way, with glass walls and a floor of six glowing bands (`bandsBetween`), whose
-  blocks are in `rainbow.d`.
+  way. It is six bands of mist lying one over the other, each as thick as the
+  next, with no walls (`bandsBetween`). Their colours go round all five channels
+  (`rainbow.d`). `leap` lays one from the side of a trunk down to the ground.
 - `caves`: a graph of kept vertices and the tubes between them. A cave is
   entered by a sinkhole in the ground or a tunnel in a hillside (`routes.d`), and
   a well goes down from a port. On wild ground wells are the rare way in
-  (`structure/ways-in`). Galleries stay under roofed ground
-  (`isRoofed`), clear of the water. What a cave is made of is in `themes.d`: a
+  (`structure/ways-in`). Passages bow away from the straight line between two
+  vertices, so they do not follow the grid. Galleries have a level floor and
+  stay under roofed ground (`isRoofed`), clear of the water. What a cave is made of is in `themes.d`: a
   theme (`Rules`) lists what grows in it (`Growth`), and one `grow` lays them
   all. A `Stack` orders themes by depth under one kind of ground, and those that
   begin at one depth take turns between caves.
@@ -606,13 +684,19 @@ in `Places.fill` and `Places.list`.
 - `backrooms`: levels of rooms on exact corner columns. Its tree court is a
   lawn that steps down into the floor, and a chapel on the top level has a low
   ceiling, so the roof over them stays flat.
-  `streets.d` says which edges are streets.
+  `streets.d` says which edges are streets. Every shaft has ladders in its
+  corners, and the ones in the pit down to Escher's first room join them
+  (`cornerLadders` in `plugins/worlds/underground.d`), so there is a way out.
+  The pit lies aside of the connector (`PIT_ASIDE`), not under it.
 - `escher`: halls whose floor, wall and ceiling are each walked, with their own
   down, joined by passages and shafts, over a void of beams and floating halls.
   `halls.d` chooses from hashes the stones of a hall and what stands on its
   floor and hangs from its ceiling: a court, stage, pool, grove or balcony.
-  Half the balconies hold a chest at their far corner. A hall is painted by the edge over its vertex and the edge under it, so all of
-  it is laid from boxes, which clip exactly where the two meet.
+  Half the balconies hold a chest at their far corner. A hall is painted by the
+  edge over its vertex and the edge under it, so all of it is laid from boxes,
+  which clip exactly where the two meet. The lowest hall of a column
+  (`isLowest`) has a rainbow up through its floor from the floor of the void, so
+  a body that falls off a passage can walk back in (`escher/way-out`).
 - `staircases`: three impossible staircases, sown in Escher halls.
 - `ship`: a lattice of modules (`cabin` in the code) on cables, with trunks
   down to moons. A module is a place named for what is under its trunk
@@ -621,9 +705,15 @@ in `Places.fill` and `Places.list`.
   `outside.d` gives the air round modules and cables the weight of the moon
   under them, with the module's own down, easing off to the pull beyond.
   `rooms.d` holds the modules' rooms: some have a set place (`ROOMS`), and every
-  other one is picked by what its deck is for (`DECK_USES`): meeting, housing,
-  working or storing. Housing decks are rows of compartments (`lattice.d`).
-  Power rooms are ordinary circuits. `moons.d` lays what stands on the moons,
+  other one is picked by what its deck is for (`DeckUse`): meeting, housing,
+  working or storing. `roomOn` says which room an edge of a deck holds. Beside
+  every door a sign names the room behind it (`doorSign`), and the signs at a
+  stair name the deck and where the stairs lead. Housing decks are lined with
+  small cabins, each of a layout picked by hash (`quarters.d`). The doors between
+  rooms open left and right of the middle in turn (`doorOf`), so no aisle runs
+  straight through. The decks are lit by a bar over each window of the hull.
+  Power rooms are ordinary circuits. `spinning.d` is the control that sets how
+  fast the Ship turns, and `riding.d` carries a body on a car. `moons.d` lays what stands on the moons,
   and `clouds.d` and `auroras.d` what hangs over them. An aurora is a
   curtain of rows, each aimed at its own height, with the gas that glows there
   (`gasAt`). Monu is settled by height: `towns.d` lays the short houses and
@@ -632,7 +722,7 @@ in `Places.fill` and `Places.list`.
   circuit that counts, and stands where no ravine (`ravines.d`) runs. `arches.d`
   grows Ochre's groves: great limbs that rise from the ground, arch over and go
   back into it.
-- `library`, `vaults`, `arbor`, `palace`, `skies`: places.
+- `library`, `vaults`, `palace`, `skies`: places.
   `skies` holds the terraces (`terraces.d`, stepped along the contours of a
   noise), the sculpture garden (`garden.d`, winding paths between beds that each
   grow their biome's plants) and the trellis. Shelves in the library keep to
@@ -642,22 +732,23 @@ in `Places.fill` and `Places.list`.
   which `worlds` is given as a `VoidWorld`. Faces of the library near each other
   tend to be of one kind (`kindAt`), and a wooden sill lies where two floors meet
   (`sill`). Its small rooms are listed in `rooms.d`, among them stock rooms with
-  racks of one biome's blocks. The arbor's
-  vines are climbed by a ladder of pads, and its stair stops at the highest deck
-  (`isLeadingToDeck`).
-- `canopy`: a kind of great tree of its own (`CANOPY`), found by chance as the
-  others are (`canopyOdds` in `plugins/worlds/tuning.d`). High up, each segment of its trunk
-  is a tier (`isTier`): a deck round the trunk, and islands at the ends of limbs
-  one edge out and in the middles of the faces between. `plan.d` says from hashes
+  racks of one biome's blocks.
+- `canopy`: a storey of islands in a great tree: a deck round the trunk, and
+  islands at the ends of limbs one edge out and in the middles of the faces
+  between. `plan.d` says from hashes
   what each island is for and how far it hangs above or below its deck. The tile
   of a segment lays its whole tier (`growTier`), in the level plane at that
   height. `islets.d` lays the islands, `houses.d` their buildings, `ways.d` the
   four kinds of way between them and `limbs.d` the limbs. Pens measured against
   each other share a node, so a face is laid from within one (`withinOneNode`). A
-  vine beside the trunk climbs from the ground to the last deck (`BesideTrunk`),
-  and the air over each deck is kept clear of leaves (`openedOver`).
+  vine beside the trunk climbs from the ground (`climbingVine`), and the air over
+  each deck is kept clear of leaves (`openedOver`).
 - `hollow`: a debug world inside a shell with a maze on it.
-- `base`: materials, terrain and tree forms.
+- `earth`: the land the Earth is made of: its climate, covers, soils, rocks,
+  plants and trees (`terrain.d`) and the shapes of the small trees (`forms.d`).
+  `blocks.d` has the stones, soils, woods and other natural and plain blocks
+  that places are built from (`BaseBlocks`), the patterns of their grain and the
+  dyes got from them.
 - `worlds`: the default world, which puts the rest in one space. It adds
   homesteads, trails, finds, temples and what the cheats can go to
   (`sights.d`). Nothing is laid at a fixed place by the start: `start.d` walks
@@ -668,14 +759,17 @@ in `Places.fill` and `Places.list`.
   finds where they stand, `templedesign.d` shapes them and `temples.d` lays
   them. `relay.d` is a turtle that remembers its frame against where it began.
   `ruins.d` stands broken halls, towers and rings of columns on the bottom rock,
-  clear of the temples, each round a crystal. `finds.d` buries geodes, bunkers and labs in
-  the column of a vertical edge between two cave-free vertices. `towers.d` lays
+  clear of the temples, each round a crystal. `finds.d` buries geodes, bunkers
+  and labs in the column of a vertical edge between two cave-free vertices. A
+  bunker's ladder goes up to a hatch in the land (`shaftOver`). `towers.d` lays
   the watchtowers and the rings of towers, whose gates are cut to the height of
   the land outside (`gateGround`). `trails.d` lays trodden ways over the land,
-  with a cairn at every end that leads to nothing (`isBare`). `homesteads.d`
-  says where the towers stand,
-  away from where a cave opens or its tunnel comes out (`hasAditBeside`).
-  Both choose the part of each cell from a rule, and the same rule answers which
+  each from one place a body can enter to another nearby (`trailFrom`), sometimes
+  with a counting machine by the end. `homesteads.d` says where the towers and
+  the palace stand, away from where a cave opens or its tunnel comes out
+  (`hasAditBeside`). A palace covers a face and the five around it
+  (`palaceOver`).
+  `finds.d` and `towers.d` choose the part of each cell from a rule, and the same rule answers which
   room a body is in.
 - `babel`, `tower`, `bastion`, `road`, `footpath`, `fixtures`: debug structures.
   None of them stands in the default world.
@@ -733,7 +827,9 @@ Pictures:
 - A film is a script under `film/` in `films.d`. `filming.d` draws it frame by
   frame. One that aims at a spot measures its light and writes only the frames
   where that jumps.
-- `pictures.d` sets up the offscreen renderer and the game for both.
+- `pictures.d` sets up the offscreen renderer and the game for both. The world is
+  settled before the HUD is built, so the round map and markers are in the
+  picture.
 
 Loading:
 
@@ -796,7 +892,9 @@ Tools, run by `tools.d` and named by `Tool` in `options.d`:
   one-field struct.
 - A quantity with a dimension is a `base/units.d` type in character, biology,
   crafting and game code. Worldgen geometry and tests compute in bare floats.
-- A small bounded set is a fixed array with a count and a named capacity.
+- What content adds to has no capacity: it is an `Array`, or an `Own` where it
+  is copied as a value (`base/own.d`). A fixed array is for what geometry or the
+  shader's layout bounds.
 - Constructors are `static make`, `of`, `ofX` or `fromX`; "none" is `T.init`.
   Struct literals are positional, so moving a field means checking them all.
 - Large values are passed `ref const`; a method that changes nothing is `const`.

@@ -22,9 +22,9 @@ import client.images : copyAsRgba;
 import common.color : LUMA;
 import common.graph : NodeId;
 import geometry.lorentz : Motion, Vec4;
-import plugins.game.hud : Hud;
-import plugins.game.input : Controls;
-import plugins.game.markers : buildMarkers;
+import plugins.controls.input : Controls;
+import plugins.screens.hud : Hud;
+import plugins.screens.markers : buildMarkers;
 
 enum uint SHIMMER_FRAMES = 8;
 enum Angle SHIMMER_TURN = Angle(0.002f);

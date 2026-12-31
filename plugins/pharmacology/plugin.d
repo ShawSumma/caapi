@@ -5,18 +5,14 @@ import common.loaded : Loaded;
 import common.material : MaterialSet, joined, materialCount;
 import common.perception : Perception;
 import common.worldgen.palette : Palette;
-import plugins.base.blocks : BaseBlocks;
+import plugins.cheats.cheats : Cheat, CheatGroup, fixedName;
+import plugins.controls.bindings : Action, Extra;
 import plugins.crafting.crafting : CraftingTables, Group;
+import plugins.crafting.facts : Facts;
+import plugins.crafting.goods : counted, told;
 import plugins.crafting.items : itemOf;
-import plugins.game.bindings : Action, Extra;
-import plugins.game.cheats : Cheat, CheatGroup, fixedName;
-import plugins.game.facts : Facts;
-import plugins.game.goods : counted, told;
-import plugins.game.guide : GuidePage, GuideTables, Quest, QuestId, extraKeyFor, keyFor;
-import plugins.game.hud : Display;
-import plugins.game.plugin : GameContent;
-import plugins.game.save : Section;
-import plugins.game.screens : LinkedScreen;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.journal.guide : GuidePage, GuideTables, Quest, QuestId, extraKeyFor, keyFor;
 import plugins.pharmacology.assay : ReagentTest;
 import plugins.pharmacology.blocks : LabBlocks;
 import plugins.pharmacology.breeding : Habits, Strand, Thrives, coreFor;
@@ -33,6 +29,10 @@ import plugins.pharmacology.pocket : PocketKind;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, Syntheses, SynthesisRule;
 import plugins.pharmacology.tables : PharmacologyTables;
+import plugins.screens.hud : Display;
+import plugins.screens.screens : LinkedScreen;
+import plugins.session.plugin : GameContent;
+import plugins.session.save : Section;
 
 enum LabExtra : uint {
     eat,
@@ -88,8 +88,8 @@ void addLenses(ref Loaded loaded, ref const BaseBlocks base, ref const LabBlocks
 }
 
 void growOnRock(ref Palette palette, ref const BaseBlocks base) {
-    palette.plantGrounds[base.manyhead.id] = base.rockGround();
-    palette.plantGrounds[base.hangvine.id] = base.stones().joined(MaterialSet.of(base.ironOre, base.copperOre, base.sulfur, base.woodPlanks, base.firedBrick, base.limeBrick, base.concrete));
+    palette.rootPlant(base.manyhead, base.rockGround());
+    palette.rootPlant(base.hangvine, base.stones().joined(MaterialSet.of(base.ironOre, base.copperOre, base.sulfur, base.woodPlanks, base.firedBrick, base.limeBrick, base.concrete)));
 }
 
 void addLife(ref PharmacologyTables tables, ref const BaseBlocks base) {

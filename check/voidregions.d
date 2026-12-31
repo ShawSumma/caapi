@@ -8,6 +8,7 @@ import check.voidsites : AXES, Regioned, Sample, axesAt, nextVertex;
 import check.walk : ensureVertex;
 import base.array : Array;
 import base.numbers : higherOf, lowerOf;
+import base.own : Own;
 import common.graph : Graph;
 import common.material : Material;
 import common.worldgen.climatehere : ensureUndersideAt;
@@ -15,11 +16,11 @@ import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.site : SitePart;
 import common.worldgen.structure : SiteFrame, ensureSiteHash;
 import common.worldgen.tags : RoomTag;
-import plugins.base.blocks : BaseBlocks;
-import plugins.game.areas : areaTitle;
-import plugins.game.game : Game;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.lattice.regions : REGION_REACH;
-import plugins.lattice.weave : MOST_REGIONS, Regions;
+import plugins.lattice.weave : Regions;
+import plugins.map.areas : areaTitle;
+import plugins.session.game : Game;
 
 enum size_t BUILT_KINDS = 16;
 enum uint SHARE_FROM_EDGES = 2;
@@ -42,9 +43,9 @@ struct RegionSeen {
 struct RegionTally {
     uint kinds;
     double seedOdds = 0;
-    size_t[MOST_REGIONS + 1] vertices;
-    size_t[MOST_REGIONS + 1] pieces;
-    size_t[MOST_REGIONS + 1] solid;
+    Own!size_t vertices;
+    Own!size_t pieces;
+    Own!size_t solid;
     size_t[REGION_REACH + 2] byDistance;
     Array!RegionSeen regions;
     size_t[REGION_REACH + 1] ringed;
@@ -148,7 +149,7 @@ void tallyRegions(ref Graph graph, const(Sample)[] samples, const(Regioned)[] re
 
 RoomTag areaOfKind(ref const Regions regions, uint kind) {
     if (kind < regions.kinds.count) {
-        return regions.kinds.items[kind].area;
+        return regions.kinds.slice()[kind].area;
     } else {
         return regions.between.area;
     }
@@ -160,7 +161,7 @@ double builtShareAt(ref const RegionTally tally, size_t ring) {
 
 void printRegions(FILE* output, ref const Game game, ref const Regions regions, ref const RegionTally tally) {
     size_t sampled = 0;
-    foreach (count; tally.vertices) {
+    foreach (count; tally.vertices.slice()) {
         sampled += count;
     }
     sampled = higherOf(sampled, cast(size_t) 1);
@@ -171,8 +172,8 @@ void printRegions(FILE* output, ref const Game game, ref const Regions regions, 
         if (kind == tally.kinds) {
             seeded = " (no seed within reach)";
         }
-        size_t count = higherOf(tally.vertices[kind], cast(size_t) 1);
-        fprintf(output, "    %.*s%.*s: %zu vertices (%.2f), %.1f pieces and %.0f solid cells a vertex\n", cast(int) name.length, name.ptr, cast(int) seeded.length, seeded.ptr, tally.vertices[kind], cast(double) tally.vertices[kind] / sampled, cast(double) tally.pieces[kind] / count, cast(double) tally.solid[kind] / count);
+        size_t count = higherOf(tally.vertices.at(kind), cast(size_t) 1);
+        fprintf(output, "    %.*s%.*s: %zu vertices (%.2f), %.1f pieces and %.0f solid cells a vertex\n", cast(int) name.length, name.ptr, cast(int) seeded.length, seeded.ptr, tally.vertices.at(kind), cast(double) tally.vertices.at(kind) / sampled, cast(double) tally.pieces.at(kind) / count, cast(double) tally.solid.at(kind) / count);
     }
     fprintf(output, "  edges from each vertex sampled to its region's seed:");
     foreach (distance, count; tally.byDistance) {

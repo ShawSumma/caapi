@@ -21,7 +21,7 @@ import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.turtle.turtle : MOST_WELL_EDGES, PORT, TRUNK_EDGES, WELL_EDGES, WELL_HIGHEST, WELL_LOWEST;
 
 enum int WELL = 4;

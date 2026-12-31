@@ -6,10 +6,8 @@ import base.stdio : printed;
 import common.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : Item, ItemKind;
-import plugins.game.around : BlockSpot;
-import plugins.game.game : Game;
-import plugins.game.names : itemName;
-import plugins.game.notes : NOTE_CAPACITY;
+import plugins.journal.notes : NOTE_CAPACITY;
+import plugins.mining.around : BlockSpot;
 import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, screeningOf, turnsOn;
 import plugins.pharmacology.compounds : doseBy, knownCompound, moleculeName, tellDosed;
 import plugins.pharmacology.drips : isDrip, loadDrip;
@@ -17,6 +15,8 @@ import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
 import plugins.pharmacology.state : Compound, Knowledge, NAME_CAPACITY, Told, organism, pharmacy;
 import plugins.pharmacology.synthesis : DoseRoute;
+import plugins.screens.names : itemName;
+import plugins.session.game : Game;
 
 enum uint DROPS = 9;
 

@@ -109,18 +109,35 @@ struct RisingKind {
     const(void)* state;
 }
 
+struct MemoKind {
+    size_t bytes;
+    void function(void* memo) empty;
+
+    static MemoKind of(T)() {
+        static if (__traits(isPOD, T)) {
+            return MemoKind(T.sizeof);
+        } else {
+            return MemoKind(T.sizeof, &emptied!T);
+        }
+    }
+}
+
+void emptied(T)(void* memo) {
+    *cast(T*) memo = T.init;
+}
+
 struct VoidWorld {
     KindTag tag;
     VoidEdge edge;
     VoidEdge lamps;
-    size_t memoBytes;
+    MemoKind memo;
     const(void)* state;
 }
 
 struct GroundRooms {
     KindTag ground;
     RoomRule rule;
-    size_t memoBytes;
+    MemoKind memo;
     const(void)* state;
 }
 

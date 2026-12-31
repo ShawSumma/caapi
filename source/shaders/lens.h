@@ -2,20 +2,22 @@
 #define LENS_H
 
 #include "common.h"
+#include "materials.h"
+#include "table.h"
 
-bool is_in_set(uvec4 low, uvec4 high, uint material) {
-    uvec4 words = low;
-    if (material >= 128u) {
-        words = high;
-    }
-    return ((word_of(words, (material % 128u) / 32u) >>(material % 32u)) & 1u) != 0u;
+const float LENS_BEYOND = 2.0;
+const float LENS_ON_SURFACE = 0.999;
+const uint WORD_BITS = 32u;
+
+uint lens_texel(uint cell) {
+    return lens_from + cell * lens_stride;
 }
 
-float lens_entry(int cell, vec4 point) {
+float lens_entry(uint cell, vec4 point) {
     float low = 0.0;
     float high = 1.0;
-    for (int face = 0; face < CELL_FACES; face++) {
-        vec4 plane = lens_planes[cell * CELL_FACES + face];
+    for (uint face = 0u; face < CELL_FACES; face++) {
+        vec4 plane = scene_vector(lens_texel(cell) + face);
         float from = dot(plane, eye);
         float to = dot(plane, point);
         if (from < 0.0 && to < 0.0) {
@@ -26,70 +28,84 @@ float lens_entry(int cell, vec4 point) {
             high = min(high, from / (from - to));
         }
     }
-    if (low < high) {
+    if (low < min(high, LENS_ON_SURFACE)) {
         return low;
     } else {
         return -1.0;
     }
 }
 
-float lens_map_at(int cell, int index) {
-    return part_of(lens_maps[cell * MAP_VECTORS + index / 4], uint(index % 4));
+uint lens_run(uint cell) {
+    return scene_texel(lens_texel(cell) + LENS_HEAD).x;
+}
+
+bool is_revealed_by(uint material, uint cell) {
+    uint word = material / WORD_BITS;
+    return ((word_of(scene_texel(lens_texel(cell) + LENS_REVEALS + word / 4u), word % 4u) >> (material % WORD_BITS)) & 1u) != 0u;
 }
 
 bool is_lens_only(uint material) {
-    return is_in_set(lens_only[0], lens_only[1], material);
+    return is_shown(material, SHOWN_LENS_ONLY);
 }
 
 bool is_lens_revealed(uint material, vec4 point) {
     bool revealed = false;
-    for (int cell = 0; cell < int(lens_count); cell++) {
-        if (is_in_set(lens_reveals[cell * SET_VECTORS], lens_reveals[cell * SET_VECTORS + 1], material) && lens_entry(cell, point) >= 0.0) {
+    for (uint cell = 0u; cell < lens_count; cell++) {
+        if (is_revealed_by(material, cell) && lens_entry(cell, point) >= 0.0) {
             revealed = true;
         }
     }
     return revealed;
 }
 
-vec3 seen_through_lenses(vec3 linear, vec4 point) {
-    float entries[LENS_CELLS];
-    int chosen[LENS_CELLS];
-    for (int element = 0; element < LENS_CELLS; element++) {
-        entries[element] = -1.0;
-        chosen[element] = 0;
-    }
-    int count = int(lens_count);
-    for (int cell = 0; cell < count; cell++) {
-        float entry = lens_entry(cell, point);
-        int element = int(word_of(lens_elements[cell / 4], uint(cell % 4)));
-        if (entry >= 0.0 && (entries[element] < 0.0 || entry < entries[element])) {
-            entries[element] = entry;
-            chosen[element] = cell;
-        }
-    }
-    float grey = (linear.r + linear.g + linear.b) / 3.0;
-    float bands[SPECTRUM_BANDS] = float[SPECTRUM_BANDS](linear.r, linear.g, linear.b, grey, grey);
-    int far = 0;
-    while (far >= 0) {
-        far = -1;
-        for (int element = 0; element < count; element++) {
-            if (entries[element] >= 0.0 && (far < 0 || entries[element] > entries[far])) {
-                far = element;
+struct Passed {
+    uint element;
+    uint cell;
+    float entry;
+};
+
+Passed next_passed(Passed last, vec4 point) {
+    Passed next = Passed(0u, 0u, -1.0);
+    uint element = 0u;
+    while (element < lens_count) {
+        uint run = lens_run(element);
+        Passed found = Passed(element, element, -1.0);
+        for (uint cell = element; cell < element + run; cell++) {
+            float entry = lens_entry(cell, point);
+            if (entry >= 0.0 && (found.entry < 0.0 || entry < found.entry)) {
+                found.entry = entry;
+                found.cell = cell;
             }
         }
-        if (far >= 0) {
-            int cell = chosen[far];
-            float passed[SPECTRUM_BANDS];
-            for (int row = 0; row < SPECTRUM_BANDS; row++) {
-                float sum = 0.0;
-                for (int band = 0; band < SPECTRUM_BANDS; band++) {
-                    sum += lens_map_at(cell, band * SPECTRUM_BANDS + row) * bands[band];
-                }
-                passed[row] = sum;
-            }
-            bands = passed;
-            entries[far] = -1.0;
+        bool is_nearer = found.entry < last.entry || (found.entry == last.entry && element > last.element);
+        if (found.entry >= 0.0 && is_nearer && found.entry > next.entry) {
+            next = found;
         }
+        element += run;
+    }
+    return next;
+}
+
+float[SPECTRUM_BANDS] mapped_by(uint cell, float bands[SPECTRUM_BANDS]) {
+    float passed[SPECTRUM_BANDS];
+    for (int row = 0; row < SPECTRUM_BANDS; row++) {
+        float sum = 0.0;
+        for (int band = 0; band < SPECTRUM_BANDS; band++) {
+            uint index = uint(band * SPECTRUM_BANDS + row);
+            sum += part_of(scene_vector(lens_texel(cell) + CELL_FACES + index / 4u), index % 4u) * bands[band];
+        }
+        passed[row] = sum;
+    }
+    return passed;
+}
+
+vec3 seen_through_lenses(vec3 linear, vec2 beyond, vec4 point) {
+    float grey = grey_of(linear);
+    float bands[SPECTRUM_BANDS] = float[SPECTRUM_BANDS](linear.r, linear.g, linear.b, grey + beyond.x, grey + beyond.y);
+    Passed passed = next_passed(Passed(0u, 0u, LENS_BEYOND), point);
+    while (passed.entry >= 0.0) {
+        bands = mapped_by(passed.cell, bands);
+        passed = next_passed(passed, point);
     }
     vec3 seen = vec3(0.0);
     for (int band = 0; band < SPECTRUM_BANDS; band++) {

@@ -100,7 +100,7 @@ struct Plot {
     }
 
     ref const(Biome) biomeAt(int x, int y, ref const Materials materials) const return {
-        return materials.garden.items[biomes.choiceAt(x + 0.5, y + 0.5, cells, materials.garden.count)];
+        return materials.garden.slice()[biomes.choiceAt(x + 0.5, y + 0.5, cells, materials.garden.count)];
     }
 
     ulong hashAt(int x, int y) const {
@@ -127,7 +127,7 @@ void lay(ref const Plot plot, ref const Tuning tuning, ref const Materials mater
                 case Ground.bed:
                     plot.quarter.paint(biome.cover, boxOf(at(x), at(y), at(FLOOR)));
                     if (roll(own, PLANT_SALT) < tuning.plantOdds) {
-                        plot.quarter.fill(biome.plants.items[mixed(own, SPOT_SALT) % biome.plants.count], boxOf(at(x), at(y), at(0)));
+                        plot.quarter.fill(biome.plants.slice()[mixed(own, SPOT_SALT) % biome.plants.count], boxOf(at(x), at(y), at(0)));
                     }
                     break;
             }

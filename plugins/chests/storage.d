@@ -1,0 +1,257 @@
+module plugins.chests.storage;
+
+import base.array : Array;
+import base.hashmap : FIBONACCI_MULTIPLIER;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : lowerOf;
+import base.splitmix : SplitMix;
+import common.material : Material, MaterialSet, has, materialAt;
+import common.node : ChunkSlot;
+import plugins.circuits.signalscreen : openSignals;
+import plugins.clones.found : FOUND_CORNER_SHIFT;
+import plugins.controls.input : CLOSE_LABEL;
+import plugins.crafting.facts : Fact, Facts;
+import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
+import plugins.crafting.items : Item;
+import plugins.crafting.itemscreen : SORT_COLUMNS;
+import plugins.crafting.slots : clickStack, moveStack, sortOf;
+import plugins.mining.around : BlockSpot;
+import plugins.screens.hud : Box, DIM, GOLD, Hud, LINE_CAPACITY, Panel;
+import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.screens.widgets : HINT_ROWS, WIDE_COLUMNS, acrossHint, actOn, slotGrid, stackTooltip, titledIn, windowOf;
+import plugins.session.game : Game, System;
+import plugins.session.save : Reader, Section, Writer;
+
+enum uint SIGNALS_COLUMNS = 9;
+
+struct Chest {
+    BlockSpot at;
+    Inventory held;
+}
+
+enum ulong CHEST_SALT = 0x43_4845_5354;
+
+struct Find {
+    Item item;
+    uint count = 1;
+    float share = 1;
+}
+
+struct ChestFinds {
+    Material chest;
+    uint draws;
+    Array!Find finds;
+}
+
+struct Storage {
+    MaterialSet containers;
+    Array!ChestFinds chestFinds;
+}
+
+bool isContainer(ref const Storage storage, Material material) {
+    return storage.containers.has(material);
+}
+
+void buildStorage(ref const Facts facts, ref Storage made) {
+    foreach (index, ref block; facts.blocks.slice()) {
+        if (block.facts.has(Fact.container)) {
+            Material material = materialAt(index);
+            made.containers.include(material);
+            if (block.draws > 0 && block.finds.length > 0) {
+                ChestFinds listed = ChestFinds(material, block.draws);
+                listed.finds.appendAll(block.finds);
+                made.chestFinds.append(listed);
+            }
+        }
+    }
+}
+
+Material blockAt(ref const Game game, BlockSpot spot) {
+    uint slot = game.world.graph.slotOf(spot.chunk.node).value;
+    return game.world.graph.chunks.at(ChunkSlot(slot, spot.chunk.corner)).voxels.at(spot.cell);
+}
+
+void stockFound(ref const Storage storage, ref Inventory held, BlockSpot spot, Material chest) {
+    const(ChestFinds)[] chestFinds = storage.chestFinds.slice();
+    size_t index = 0;
+    while (index < chestFinds.length && chestFinds[index].chest != chest) {
+        index += 1;
+    }
+    if (index < chestFinds.length) {
+        const(ChestFinds)* listed = &chestFinds[index];
+        float total = 0;
+        foreach (ref find; listed.finds.slice()) {
+            total += find.share;
+        }
+        ulong place = (cast(ulong) spot.chunk.corner << FOUND_CORNER_SHIFT) | spot.cell;
+        SplitMix draw = SplitMix(spot.chunk.node.spice() ^ CHEST_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER));
+        foreach (slot; 0 .. lowerOf(listed.draws, cast(uint) SLOT_COUNT)) {
+            float left = draw.roll() * total;
+            size_t picked = 0;
+            while (picked + 1 < listed.finds.length && !(left < listed.finds.ptr[picked].share)) {
+                left -= listed.finds.ptr[picked].share;
+                picked += 1;
+            }
+            held.slots[slot] = Stack(listed.finds.ptr[picked].item, listed.finds.ptr[picked].count);
+        }
+    }
+}
+
+MaybeIndex!uint chestAt(ref const Game game, BlockSpot spot) {
+    uint index = 0;
+    while (index < game.chests.length && game.chests.ptr[index].at != spot) {
+        index += 1;
+    }
+    if (index < game.chests.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+uint ensureChest(ref Game game, BlockSpot spot, Material material) {
+    MaybeIndex!uint found = chestAt(game, spot);
+    if (found.exists) {
+        return found.value;
+    } else {
+        Chest made = Chest(spot);
+        if (game.placingOf.find(spot) is null) {
+            game.tables.storage.stockFound(made.held, spot, material);
+        }
+        game.chests.append(made);
+        return cast(uint) game.chests.length - 1;
+    }
+}
+
+void openChest(ref Game game) {
+    BlockSpot spot = BlockSpot(game.machine, game.machineCell);
+    ensureChest(game, spot, blockAt(game, spot));
+    game.openAdded(&buildChest);
+}
+
+MaybeIndex!uint openedChest(ref const Game game) {
+    if (game.screen == Screen.added && game.addedScreen is &buildChest) {
+        return chestAt(game, BlockSpot(game.machine, game.machineCell));
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+void clickChestSlot(ref Game game, uint slot, Click click) {
+    MaybeIndex!uint chest = openedChest(game);
+    if (chest.exists && click == Click.quick) {
+        moveStack(game.chests.ptr[chest.value].held.slots[slot], game.inventory, game.tables.worn());
+    } else if (chest.exists) {
+        game.clickStack(game.chests.ptr[chest.value].held.slots[slot], slot, click);
+    }
+}
+
+void emptyChest(ref Game game, ref Inventory into, BlockSpot spot) {
+    MaybeIndex!uint found = chestAt(game, spot);
+    if (found.exists) {
+        Chest kept = game.chests.ptr[found.value];
+        game.chests.ptr[found.value] = game.chests.ptr[game.chests.length - 1];
+        game.chests.length -= 1;
+        foreach (ref stack; kept.held.slots) {
+            if (!stack.isEmpty) {
+                game.storeInto(into, stack);
+            }
+        }
+    }
+}
+
+uint stacksIn(ref const Inventory held) {
+    uint count = 0;
+    foreach (ref stack; held.slots) {
+        if (!stack.isEmpty) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+void openChestSignals(ref Game game, uint index) {
+    openSignals(game);
+}
+
+void buildChest(ref Hud hud, ref const Game game, Box area) {
+    UiAction closing = {kind: UiKind.close};
+    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "Chest", CLOSE_LABEL, closing);
+    MaybeIndex!uint found = openedChest(game);
+    if (found.exists) {
+        float pad = hud.padding();
+        float row = hud.rowHeight();
+        float wide = (content.w - 4 * pad) / 2;
+        float cell = lowerOf(hud.hotbarSide(), wide / HOTBAR_SLOTS - pad);
+        float signals = hud.columns(SIGNALS_COLUMNS);
+        char[LINE_CAPACITY] hinted;
+        Panel hint = Panel(content.x, content.y, row, content.w, HINT_ROWS);
+        hud.row(hint, acrossHint(hud, hinted[]), DIM);
+        Maybe!Stack hovered;
+        float top = content.y + HINT_ROWS * row;
+        float right = content.x + wide + 4 * pad;
+        float sorting = hud.columns(SORT_COLUMNS);
+        hud.clippedText(content.x, top, wide - signals - sorting - 2 * pad, "In the chest", GOLD);
+        hud.button(Box(content.x + wide - signals - pad - sorting, top, sorting, row - hud.scale), "Sort", Maybe!UiAction.of(actOn(&sortOf, UiKind.chestSlot)));
+        hud.button(Box(content.x + wide - signals, top, signals, row - hud.scale), "Signals", Maybe!UiAction.of(actOn(&openChestSignals, 0)));
+        slotGrid(hud, game.chests.ptr[found.value].held, UiKind.chestSlot, content.x, top + row, cell, hovered);
+        hud.clippedText(right, top, wide, "Your inventory", GOLD);
+        slotGrid(hud, game.inventory, UiKind.slot, right, top + row, cell, hovered);
+        if (hovered.exists && !hovered.value.isEmpty) {
+            stackTooltip(hud, game, hovered.value);
+        }
+    }
+}
+
+void writeChests(ref const Game game, ref Writer writer) {
+    uint count = cast(uint) game.chests.length;
+    writer.put(count);
+    foreach (ref chest; game.chests.slice()) {
+        uint stacks = stacksIn(chest.held);
+        writer.put(chest.at);
+        writer.put(stacks);
+        foreach (slot, ref stack; chest.held.slots) {
+            if (!stack.isEmpty) {
+                uint at = cast(uint) slot;
+                writer.put(at);
+                writer.put(stack);
+            }
+        }
+    }
+}
+
+void readChests(ref Game game, const(ubyte)[] bytes) {
+    Reader reader = Reader(bytes);
+    uint count;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        Chest chest;
+        uint stacks;
+        whole = reader.take(chest.at) && reader.take(stacks) && stacks <= SLOT_COUNT;
+        uint read = 0;
+        while (whole && read < stacks) {
+            uint at;
+            Stack stack;
+            whole = reader.take(at) && reader.take(stack) && at < SLOT_COUNT;
+            if (whole) {
+                chest.held.slots[at] = stack;
+            }
+            read += 1;
+        }
+        if (whole) {
+            game.chests.append(chest);
+        }
+        taken += 1;
+    }
+}
+
+void chestBroke(ref Game game, ref Inventory into, BlockSpot at, Material broken) {
+    if (game.tables.storage.isContainer(broken)) {
+        ensureChest(game, at, broken);
+        emptyChest(game, into, at);
+    }
+}
+
+immutable System CHESTS_SYSTEM = {broke: &chestBroke};
+immutable Section CHESTS = Section(&writeChests, &readChests);

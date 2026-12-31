@@ -8,8 +8,8 @@ import client.graphics.renderer : Renderer;
 import client.images : copyAsRgba;
 import client.png : writePng;
 import client.streaming : Pacing;
-import plugins.game.game : Game;
-import plugins.game.hud : Hud;
+import plugins.screens.hud : Hud;
+import plugins.session.game : Game;
 
 enum uint MOST_STALLED_RENDERS = 600;
 

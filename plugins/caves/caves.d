@@ -2,11 +2,12 @@ module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, fabs, floor, sin, sqrt, tanh;
 import base.maybe : MaybeIndex;
+import base.own : Own;
 import common.material : Material, Surface;
 import common.worldgen.site : Pen, SitePart;
 import plugins.carve.carve : Cell3, Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
-import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, neighborOf, placeOf, probeWell, themeOf;
-import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, Caves, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Materials, Mouth, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, Tuning, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn;
+import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, lowestReliefAround, neighborOf, placeOf, probeWell, themeOf;
+import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BOW_ROOM, BOW_SALT, BOW_SIDE_SALT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, Caves, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BOW, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_SPREAD, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BOW, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_RADIUS, MOST_SPREAD, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Materials, Mouth, NOISE_SCALE, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, SPREAD_SALT, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, Tuning, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn;
 import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, WAYS, WAY_COUNT, Way, along, between, clamped, hashedAround, higherOf, lowerOf, opposite, roll, signOf, smoothed;
 import plugins.turtle.vectors : Vec, crossed, dot, latticeHash, length, minus, mixed, noiseAt, normalized, plus, rejected, scaled, squared;
 
@@ -21,6 +22,7 @@ struct Tube {
     double radius = 0;
     double bulge = 0;
     double sway = 0;
+    double bow = 0;
     double lift = 0;
     double rim = 0;
     double reach = 0;
@@ -89,7 +91,7 @@ struct Scene {
     Triad triad;
     Tube[WAY_COUNT] tubes;
     Bends[WAY_COUNT] bends;
-    Formation[MOST_FORMATIONS] formations;
+    Own!Formation formations;
     WellPass well;
     Relief relief;
     Cut cut;
@@ -104,11 +106,11 @@ struct Scene {
     double low = 0;
     double high = 0;
     double wide = 0;
+    double spread = CUT_SPREAD;
     double beams = 0;
     double roof = 0;
     Skin skin;
     uint count;
-    uint formationCount;
     MaybeIndex!uint landing;
     Place place;
     Entrance entrance;
@@ -116,13 +118,10 @@ struct Scene {
     const(Caves)* caves;
 
     void add(Formation formation) {
-        if (formationCount < MOST_FORMATIONS) {
-            formations[formationCount] = formation;
-            formationCount += 1;
-            double far = sqrt(formation.base.squared) + formation.length + formation.width + SKIN;
-            if (formation.shape == Shape.beam && far > beams) {
-                beams = far;
-            }
+        formations.add(formation);
+        double far = sqrt(formation.base.squared) + formation.length + formation.width + SKIN;
+        if (formation.shape == Shape.beam && far > beams) {
+            beams = far;
         }
     }
 }
@@ -179,9 +178,7 @@ void shapePassage(ref Tube tube, ref const Vertex at, ref const Vertex to, Way w
         tube.radius = CAVERN_RADIUS;
     } else {
         double chosen = roll(along(at.frame, way).probeHash(SitePart.line), STYLE_SALT);
-        if (chosen >= tuning.riftOdds && chosen < tuning.riftOdds + tuning.ledgeOdds + tuning.burrowOdds) {
-            tube.side = handed(crossed(tube.axis, mixed(at.up, to.up, 0.5)).normalized, at, way);
-        }
+        tube.side = handed(crossed(tube.axis, mixed(at.up, to.up, 0.5)).normalized, at, way);
         if (chosen < tuning.riftOdds) {
             tube.form = Form.rift;
             tube.radius = RIFT_HALF;
@@ -195,6 +192,17 @@ void shapePassage(ref Tube tube, ref const Vertex at, ref const Vertex to, Way w
             tube.radius = radiusOf(at, to, tuning);
             tube.bulge = clamped(between(hash, BULGE_SALT, LEAST_BULGE, MOST_BULGE), LEAST_RADIUS - tube.radius, MOST_RADIUS - tube.radius);
         }
+        tube.bow = bowOf(tube, hash);
+    }
+}
+
+double bowOf(ref const Tube tube, ulong hash) {
+    double room = clamped(BOW_ROOM - tube.radius - higherOf(tube.bulge, 0.0) - fabs(tube.sway), 0.0, MOST_BOW);
+    double bow = room * between(hash, BOW_SALT, LEAST_BOW, 1);
+    if (roll(hash, BOW_SIDE_SALT) < 0.5) {
+        return -bow;
+    } else {
+        return bow;
     }
 }
 
@@ -358,9 +366,9 @@ void aimAtDaylight(ref Tube tube, ref const Vertex surface) {
 
 double reachOf(ref const Tube tube) {
     if (tube.form == Form.rift) {
-        return RIFT_TALL + tube.radius + fabs(tube.lift) + SKIN;
+        return RIFT_TALL + tube.radius + fabs(tube.bow) + fabs(tube.lift) + SKIN;
     } else {
-        return TUBE_HEIGHT * (tube.radius + fabs(tube.bulge)) + fabs(tube.sway) + fabs(tube.lift) + SKIN;
+        return TUBE_HEIGHT * (tube.radius + fabs(tube.bulge)) + fabs(tube.sway) + fabs(tube.bow) + fabs(tube.lift) + SKIN;
     }
 }
 
@@ -520,6 +528,7 @@ void shapeMouth(ref Scene scene) {
     Way[2] level = levelWaysOf(downOf(scene.at));
     scene.relief = reliefAround(scene.at.pen, scene.at.up, level[0], level[1], Vec(0, 0, 0));
     scene.ground = scene.at.pen.surface();
+    scene.spread = between(scene.seed, SPREAD_SALT, LEAST_SPREAD, MOST_SPREAD);
     foreach (index; 0 .. RIM_WAVES) {
         scene.sways[index] = RIM_SWAYS[index] * roll(scene.seed, RIM_SALT + index);
         scene.phases[index] = 2 * PI * roll(scene.seed, RIM_SALT + RIM_WAVES + index);
@@ -539,45 +548,9 @@ double rimAt(ref const Scene scene, double turn) {
     return rim;
 }
 
-enum uint ROOF_VERTICES = 1 + 4 + 4 * 3;
-
-struct RoofProbes {
-    ulong[ROOF_VERTICES] seen;
-    uint count;
-    double lowest = double.infinity;
-
-    void consider(Turtle vertex) {
-        ulong hash = vertex.probeHash(SitePart.vertex);
-        uint index = 0;
-        while (index < count && seen[index] != hash) {
-            index += 1;
-        }
-        if (index == count) {
-            seen[count] = hash;
-            count += 1;
-            lowest = lowerOf(lowest, vertex.probeRelief());
-        }
-    }
-}
-
 void roofOver(ref Scene scene, ref const Vertex at) {
-    RoofProbes probes;
-    probes.consider(at.frame);
-    Way down = downOf(at);
-    foreach (way; WAYS) {
-        if (isLevelWay(way, down)) {
-            Turtle beside = carried(at.frame, way);
-            probes.consider(beside);
-            foreach (onward; WAYS) {
-                if (isLevelWay(onward, down) && onward != opposite(way)) {
-                    probes.consider(carried(beside, onward));
-                }
-            }
-        }
-    }
-    double lowest = probes.lowest;
     scene.skin = Skin.kept;
-    scene.roof = lowest - RELIEF_SLACK - at.height - SURFACE_KEPT;
+    scene.roof = lowestReliefAround(at) - RELIEF_SLACK - at.height - SURFACE_KEPT;
 }
 
 Vec horizontalOf(ref const Scene scene, ulong salt) {
@@ -603,7 +576,7 @@ bool isClear(ref const Scene scene, Vec floorPoint) {
 }
 
 bool isBesideTube(ref const Tube tube, Vec floorPoint) {
-    return rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + fabs(tube.sway) + fabs(tube.lift) + CLEARANCE;
+    return rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + fabs(tube.sway) + fabs(tube.bow) + fabs(tube.lift) + CLEARANCE;
 }
 
 bool isClearOverhead(ref const Scene scene, Vec foot) {
@@ -715,8 +688,8 @@ void grow(ref Scene scene, ulong salt, ref const Growth growth) {
             break;
         case Growing.chandelier:
             uint attempt = 0;
-            uint before = scene.formationCount;
-            while (attempt < CHANDELIER_ATTEMPTS && scene.formationCount == before) {
+            uint before = scene.formations.count;
+            while (attempt < CHANDELIER_ATTEMPTS && scene.formations.count == before) {
                 chandelier(scene, salt + attempt * CHANDELIER_SALT_STEP, count, growth);
                 attempt += 1;
             }
@@ -747,7 +720,7 @@ double floorHeight(ref const Tube tube, Vec point, Vec up, double edge) {
 
 Vec strayAt(ref const Tube tube, Vec up, double along, double edge) {
     double share = clamped(along / edge, 0.0, 1.0);
-    return tube.side.scaled(tube.sway * sin(2 * PI * share)).plus(liftedAt(tube, up, share).scaled(4 * tube.lift * share * (1 - share)));
+    return tube.side.scaled(tube.sway * sin(2 * PI * share) + tube.bow * sin(PI * share) * sin(PI * share)).plus(liftedAt(tube, up, share).scaled(4 * tube.lift * share * (1 - share)));
 }
 
 Vec straightened(ref const Tube tube, Vec point, Vec up, double edge) {
@@ -916,7 +889,11 @@ uint entranceTubeOf(ref const Scene scene) {
     return index;
 }
 
-Space laneAt(ref const Tube tube, double x, double y, double height, double surface) {
+double openDeepest(double spread) {
+    return (MOST_ROW / 2 - GULLY_WIDE) / spread + CUT_WALL;
+}
+
+Space laneAt(ref const Scene scene, ref const Tube tube, double x, double y, double height, double surface) {
     if (!isOverGully(x, y)) {
         return Space.rock;
     } else {
@@ -927,7 +904,7 @@ Space laneAt(ref const Tube tube, double x, double y, double height, double surf
             } else {
                 return Space.rock;
             }
-        } else if (surface - floor < OPEN_DEEPEST || height < lowerOf(floor + GULLY_HEADROOM, surface - ROOF_KEEP)) {
+        } else if (surface - floor < openDeepest(scene.spread) || height < lowerOf(floor + GULLY_HEADROOM, surface - ROOF_KEEP)) {
             return Space.air;
         } else {
             return Space.rock;
@@ -937,12 +914,12 @@ Space laneAt(ref const Tube tube, double x, double y, double height, double surf
 
 Space bankAt(ref const Scene scene, ref const Tube tube, double x, double y, double height, double surface) {
     double lane = -gullyFloor(tube.rim, clamped(x, -GULLY_LONG, GULLY_LONG), GULLY_MIDDLE);
-    if (!(surface - lane < OPEN_DEEPEST)) {
+    if (!(surface - lane < openDeepest(scene.spread))) {
         return Space.rock;
     } else {
         double off = higherOf(0.0, fabs(y - GULLY_MIDDLE) - GULLY_MIDDLE) + higherOf(0.0, x - GULLY_LONG);
         double sway = rimAt(scene, (x + GULLY_LONG) * TURN_TREADS / (2 * GULLY_LONG)) - RIM_MEAN;
-        double ground = lane + higherOf(0.0, CUT_WALL + sway) + off / CUT_SPREAD;
+        double ground = lane + higherOf(0.0, CUT_WALL + sway) + off / scene.spread;
         if (height > ground && ground < surface - LOWERED) {
             return Space.air;
         } else {
@@ -955,7 +932,7 @@ Space gullyAt(ref const Scene scene, ref const Tube tube, Vec point, double heig
     Vec side = acrossOf(tube, point);
     double x = side.dot(tube.start);
     double y = side.dot(tube.turn);
-    Space lane = laneAt(tube, x, y, height, surface);
+    Space lane = laneAt(scene, tube, x, y, height, surface);
     if (lane != Space.rock) {
         return lane;
     } else {
@@ -1345,22 +1322,24 @@ Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Cell3 cell) {
         case Space.ramp:
             return Choice.of(scene.caves.materials.rubble);
         case Space.air:
+            const(Formation)[] formations = scene.formations.slice();
             uint formation = 0;
-            while (formation < scene.formationCount && !isInside(scene.formations[formation], point)) {
+            while (formation < formations.length && !isInside(formations[formation], point)) {
                 formation += 1;
             }
-            if (formation < scene.formationCount) {
-                return Choice.dress(scene.formations[formation].material);
+            if (formation < formations.length) {
+                return Choice.dress(formations[formation].material);
             } else {
                 return Choice.of(Material.none);
             }
         case Space.rock:
+            const(Formation)[] beams = scene.formations.slice();
             uint beam = 0;
-            while (beam < scene.formationCount && !(scene.formations[beam].shape == Shape.beam && isInside(scene.formations[beam], point))) {
+            while (beam < beams.length && !(beams[beam].shape == Shape.beam && isInside(beams[beam], point))) {
                 beam += 1;
             }
-            if (beam < scene.formationCount) {
-                return Choice.dress(scene.formations[beam].material);
+            if (beam < beams.length) {
+                return Choice.dress(beams[beam].material);
             } else {
                 return rockAt(scene, grid, cell, point);
             }

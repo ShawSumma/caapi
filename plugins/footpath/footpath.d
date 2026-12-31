@@ -4,8 +4,8 @@ import common.material : Material;
 import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.site : Site, SitePart, Span;
 import common.worldgen.world : Entered;
-import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
+import plugins.earth.terrain : skyLook;
 import plugins.turtle.turtle : Turtle, at, boxOf, centered;
 
 struct Trail {

@@ -6,11 +6,11 @@ import check.bench : turnAt;
 import check.claims : Measure, Topic, claim;
 import check.script : Script, degrees;
 import walk = check.walk;
-import plugins.game.bindings : Rules;
-import plugins.game.circuitlang : Circuit, CircuitRun, NameKind, circuitOf;
-import plugins.game.circuits : BUILT_IN_CIRCUITS, LaidCircuit, layCircuit;
-import plugins.game.signallang : signalCalled;
-import plugins.game.signals : signalAt;
+import plugins.circuits.circuitlang : Circuit, CircuitRun, NameKind, circuitOf;
+import plugins.circuits.circuits : BUILT_IN_CIRCUITS, LaidCircuit, layCircuit;
+import plugins.circuits.signallang : signalCalled;
+import plugins.circuits.signals : signalAt;
+import plugins.controls.bindings : Rules;
 
 enum Time FINE_STEP = Time(1.0f / 128);
 enum uint MOST_STEPS_WAITED = 60 * 128;

@@ -8,23 +8,16 @@ import base.numbers : LN_TWO, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Ratio, Time;
 import client.drawing : ScreenPoint;
-import common.material : Material, materialCount;
-import common.perception : DIALS, Dial, MOST_SENSES, Sense, SenseKind;
+import common.material : Material, materialAt, materialCount;
+import common.perception : DIALS, Dial, Sense, SenseKind;
 import common.worldgen.climate : Climate;
 import common.worldgen.lineage : Lineage;
+import plugins.controls.bindings : Action, Rules;
+import plugins.controls.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
 import plugins.crafting.crafting : Station;
 import plugins.crafting.inventory : MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : ItemKind;
-import plugins.game.bindings : Action, Rules;
-import plugins.game.game : Game;
-import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, compoundColor, faded, geneStrip, letterColor, rgba, stackName;
-import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
-import plugins.game.itemscreen : CRAFT_COLUMNS, buildQueue, buildRecipes, recipeTooltip;
-import plugins.game.names : NAME_CAPACITY, itemName, materialName;
-import plugins.game.naming : NameOwner;
-import plugins.game.overlays : EFFECT_COLUMNS, Effect, climbText, effectLabel, effectsOf, targetLines;
-import plugins.game.ui : Act, UiAction, UiKind;
-import plugins.game.widgets : Choice, TOLD_CAPACITY, WINDOW_COLUMNS, barRow, buttonRow, centered, choiceGrid, foldRow, foldingOf, frame, heading, markOf, typedName;
+import plugins.crafting.itemscreen : CRAFT_COLUMNS, buildQueue, buildRecipes, recipeTooltip;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
 import plugins.pharmacology.assay : SCREENING_TEXTS, screeningOf;
 import plugins.pharmacology.bench : choose, crossChosen, isBreedable, isChosenBreedable, mutationOddsAt, runOfPick, slotOfPick, spliceChosen, strainPick;
@@ -49,6 +42,13 @@ import plugins.pharmacology.state : CHOSEN_PLANTS, Compound, HISTORY_SAMPLES, Li
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 import plugins.pharmacology.taps : TAP_HOLDS, Tapped;
+import plugins.screens.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, compoundColor, faded, geneStrip, letterColor, rgba, stackName;
+import plugins.screens.names : NAME_CAPACITY, itemName, materialName;
+import plugins.screens.naming : NameOwner;
+import plugins.screens.overlays : EFFECT_COLUMNS, Effect, climbText, effectLabel, effectsOf, targetLines;
+import plugins.screens.ui : Act, UiAction, UiKind;
+import plugins.screens.widgets : Choice, TOLD_CAPACITY, WINDOW_COLUMNS, barRow, buttonRow, centered, choiceGrid, foldRow, foldingOf, frame, heading, markOf, typedName;
+import plugins.session.game : Game;
 
 enum float PLOT_SHARE = 0.1f;
 enum uint TARGET_COLUMNS = 34;
@@ -720,8 +720,8 @@ void buildBody(ref Hud hud, ref const Game game, Box content) {
 void feelingRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     heading(hud, panel, "How you feel");
-    Effect[MOST_SENSES] effects;
-    uint count = effectsOf(game, effects[]);
+    Array!Effect effects = effectsOf(game);
+    uint count = cast(uint) effects.length;
     const(Organism)* body = &game.organism;
     if (count == 0 && !(body.harm.value > HARM_SHOWN.value)) {
         hud.row(panel, "Normal", WHITE);
@@ -740,13 +740,14 @@ void feelingRows(ref Hud hud, ref const Game game, ref Panel panel) {
         if (panel.takes(1)) {
             foreach (index; first .. lowerOf(first + across, count)) {
                 float x = panel.x + (index - first) * (cell + 2 * pad);
-                hud.clippedOpening(x, panel.y, label, effectLabel(game, effects[index], buffer[]), WHITE);
-                hud.fillBar(x + label, panel.y, cell - label, effects[index].share, CYAN);
+                hud.clippedOpening(x, panel.y, label, effectLabel(game, effects.ptr[index], buffer[]), WHITE);
+                hud.fillBar(x + label, panel.y, cell - label, effects.ptr[index].share, CYAN);
             }
             panel.advance();
         }
         first += across;
     }
+    effects.release();
     if (body.harm.value > HARM_SHOWN.value) {
         barRow(hud, panel, "Injury", body.harm.value, GOLD, "heals");
     }
@@ -934,7 +935,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
     float[PLANTS_SHOWN] fits = 0;
     uint count = 0;
     foreach (id; 1 .. game.loaded.materials.materialCount()) {
-        Material plant = Material(cast(ubyte) id);
+        Material plant = materialAt(id);
         if ((*habits).isPlant(plant)) {
             float fit = (*habits).expressionIn(game.world.graph.palette, plant, climate);
             uint at = lowerOf(count, PLANTS_SHOWN - 1);

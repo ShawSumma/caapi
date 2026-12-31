@@ -9,7 +9,8 @@ import common.graph : ParentList;
 import common.view : GraphView, SlotKey;
 import common.worldgen.climate : Climate, CoverRoll, DRIFT_SALTS, NodeClimate, coverOf, noiseOf, openAt, reliefOf, roughenedBy;
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
-import common.material : MOST_MATERIALS, Material;
+import base.own : Own;
+import common.material : Material;
 
 NodeClimate coarseClimate(ref GraphView view, uint slot, uint generations) {
     ParentList parents = view.parents(slot);
@@ -203,11 +204,17 @@ Climate drawnClimate(ref const Palette palette, ClimateSpread spread, ref SplitM
     return drawn.climate(palette);
 }
 
-void addSurfaceShares(ref const Palette palette, ClimateSpread spread, ulong seed, double weight, ref double[MOST_MATERIALS] shares) {
+struct Share {
+    double value = 0;
+}
+
+alias MaterialShares = Own!Share;
+
+void addSurfaceShares(ref const Palette palette, ClimateSpread spread, ulong seed, double weight, ref MaterialShares shares) {
     SplitMix draws = SplitMix(seed ^ SURFACE_SALT);
     foreach (draw; 0 .. SURFACE_DRAWS) {
         Climate drawn = palette.drawnClimate(spread, draws);
-        shares[palette.surfaceOf(drawn, CoverRoll(draws.next())).id] += weight / SURFACE_DRAWS;
+        shares.reach(palette.surfaceOf(drawn, CoverRoll(draws.next())).id).value += weight / SURFACE_DRAWS;
     }
 }
 

@@ -10,7 +10,7 @@ import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, Help;
 import base.units : Length;
 import base.vector3 : Vec3, scaled;
-import client.meshing : Mesher, Quad, WINDOW_SHIFT;
+import client.meshing : Mesher, Quad;
 import client.meshpass : MeshBatch, MeshRecord;
 import client.structures : StructureProblem;
 import client.world : LocalWorld;
@@ -29,11 +29,11 @@ import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : Vec4;
 import lorentz = geometry.lorentz;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.keys : Key;
-import plugins.game.restart : placeStructure;
-import plugins.game.save : Writer, entryOf, writeGame;
-import plugins.game.worldmenu : SaveEntry;
+import plugins.controls.keys : Key;
+import plugins.mining.around : BlockSpot, spotAt;
+import plugins.session.restart : placeStructure;
+import plugins.session.save : Writer, entryOf, writeGame;
+import plugins.session.worldmenu : SaveEntry;
 
 enum double GRAIN_WINDOW_SHADE = 0.002;
 enum double SAME_POINT = 1e-6;
@@ -104,7 +104,7 @@ KeptTiles keptTiles(const(Quad)[] before, const(Quad)[] after) {
         }
         if (index < before.length) {
             made.compared += 1;
-            if (before[index].materialWindow != quad.materialWindow) {
+            if (before[index].look != quad.look) {
                 made.changed += 1;
             }
         } else {
@@ -394,7 +394,7 @@ void meshGrain(ref Script world) {
                     at[(axis + 2) % 3] += corner >> 1;
                     corners[corner] = around.toOwn * geometry.point(at);
                 }
-                uint tile = (quad.materialWindow >> WINDOW_SHIFT) & (GRAIN_TILES - 1);
+                uint tile = quad.look & (GRAIN_TILES - 1);
                 foreach (rim, ends; RIM_CORNERS) {
                     edges.append(GrainEdge(corners[ends[0]], corners[ends[1]], tile, cast(Rim) rim, faces, cast(uint) index, around.chunk.slot, axis));
                 }

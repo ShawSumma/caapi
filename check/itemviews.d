@@ -2,7 +2,7 @@ module check.itemviews;
 
 import core.stdc.string : memcpy;
 import base.maybe : Maybe, MaybeIndex;
-import base.units : Length, Time;
+import base.units : Length, Ratio, Time;
 import check.aiming : aimAt;
 import check.bench : fillChest, turnAt;
 import check.circuits : BuiltIn, laidOnPlane;
@@ -23,35 +23,36 @@ import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.finish : Finish, UNDYED, USUAL_MAKE;
 import common.material : Material;
+import common.perception : Channel;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.lineage : Lineage;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Motion;
+import plugins.cheats.cheats : CheatSection, foldCheats;
+import plugins.circuits.circuits : BUILT_IN_CIRCUITS, LaidCircuit;
+import plugins.circuits.signals : RulePart, fieldOf, keepField;
+import plugins.circuits.signalscreen : addRule, openSignals, setField;
+import plugins.clones.clones : toggleRecording;
+import plugins.clones.figure : ArmWork, STRIDE_SWING;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
+import plugins.crafting.crafts : craft;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, spotOf;
-import plugins.game.bindings : Rules;
-import plugins.game.cheats : CheatSection, foldCheats;
-import plugins.game.circuits : BUILT_IN_CIRCUITS, LaidCircuit;
-import plugins.game.clones : toggleRecording;
-import plugins.game.crafts : craft;
-import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.game : Held;
-import plugins.game.keys : Key;
-import plugins.game.marks : leadToNextMark, toggleMark;
-import plugins.game.menuscreen : unfold;
-import plugins.game.naming : Label;
-import plugins.game.signals : RulePart, fieldOf, keepField;
-import plugins.game.signalscreen : addRule, openSignals, setField;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
-import plugins.game.widgets : actOn;
-import plugins.game.worldmenu : DEFAULT_WORLD, SaveEntry, SaveName, SaveState, Unfolded;
+import plugins.map.marks : leadToNextMark, toggleMark;
+import plugins.mining.around : BlockSpot, spotOf;
 import plugins.pharmacology.compounds : chooseCompound, keepCompound;
 import plugins.pharmacology.doses : dropsFor;
 import plugins.pharmacology.panels : acting, buildBody;
 import plugins.pharmacology.state : ReceptorsShown, organism, pharma;
 import plugins.pharmacology.synthesis : Reaction;
+import plugins.screens.menuscreen : unfold;
+import plugins.screens.naming : Label;
+import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.screens.widgets : actOn;
+import plugins.session.game : Held;
+import plugins.session.worldmenu : DEFAULT_WORLD, SaveEntry, SaveName, SaveState, Unfolded;
 
 enum double SEEN_PITCH = 10;
 
@@ -329,18 +330,50 @@ ubyte makeOf(ref const Script view, Material block) {
 void finishView(ref Script view) {
     ubyte birch = makeOf(view, view.base.birchPlanks);
     ubyte cherry = makeOf(view, view.base.cherryPlanks);
-    Finish[4] finishes = [Finish(USUAL_MAKE, UNDYED), Finish(birch, UNDYED), Finish(cherry, UNDYED), Finish(USUAL_MAKE, view.base.dyes.verdigris)];
-    ubyte[4] dyes = [view.base.dyes.berry, view.base.dyes.petal, view.base.dyes.pollen, view.base.dyes.moss];
+    Finish[4] finishes = [Finish(USUAL_MAKE, UNDYED), Finish(birch, UNDYED), Finish(cherry, UNDYED), Finish(USUAL_MAKE, 1)];
     Stack[4] planks;
     foreach (index, finish; finishes) {
         planks[index] = Stack.ofFinish(itemOf(view.base.woodPlanks), 1, finish);
     }
     rowOf(view, planks[], FINISH_ROW);
-    foreach (index, dye; dyes) {
-        view.game.inventory.slots[index] = Stack.ofFinish(itemOf(view.base.carpet), 1, Finish(USUAL_MAKE, dye));
+    holdDyes(view, itemOf(view.base.carpet));
+}
+
+void holdDyes(ref Script view, Item item) {
+    foreach (index; 0 .. view.game.loaded.materials.dyePlaces.length) {
+        view.game.inventory.slots[index] = Stack.ofFinish(item, 1, Finish(USUAL_MAKE, cast(ubyte)(index + 1)));
     }
     view.step();
 }
+
+enum float EYE_TURNED = 2;
+
+void dyeView(ref Script view) {
+    Material[4] pigments = [view.base.berries, view.base.moss, view.base.rockglow, view.base.manyheadBud];
+    Stack[4] bricks;
+    foreach (index, ref brick; bricks) {
+        brick = Stack.ofFinish(itemOf(view.base.limeBrick), 1, Finish(USUAL_MAKE, view.game.loaded.materials.dyeOf.ptr[pigments[index].id]));
+    }
+    rowOf(view, bricks[], FINISH_ROW);
+    holdDyes(view, view.wares.dye);
+}
+
+void turnEye(ref Script view) {
+    foreach (channel; [Channel.firstEyeFourth, Channel.secondEyeFifth]) {
+        view.game.dialed[channel] = Ratio(EYE_TURNED);
+    }
+    foreach (channel; [Channel.firstEyeRed, Channel.secondEyeGreen]) {
+        view.game.dialed[channel] = Ratio(-1);
+    }
+    view.step();
+}
+
+void eyeTurned(alias scene)(ref Script view) {
+    scene(view);
+    turnEye(view);
+}
+
+alias dyeTurnedView = eyeTurned!dyeView;
 
 enum double FIXTURE_TURN = 60;
 enum double FIXTURE_PITCH = 40;

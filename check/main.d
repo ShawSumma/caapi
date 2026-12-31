@@ -24,28 +24,29 @@ import check.views : VIEWS;
 import client.arguments : ExitStatus, StartupError, exitStatus, sliceOf;
 import client.structures : StructureProblem;
 import common.material : Material;
+import plugins.altars.altars : offerInHand, travelToMark;
+import plugins.chests.storage : ensureChest;
+import plugins.clockworks.clockworks : chooseRecipe, clockworkAt, listedRecipe, recipesAt, setClockwork;
+import plugins.controls.bindings : Rules;
+import plugins.controls.config : ClientConfig;
+import plugins.controls.keys : FrameInput, Key;
+import plugins.crafting.craftable : Listing, QuestUse, listingsAt;
 import plugins.crafting.crafting : HAND, Recipe, Station, isConsumedBy;
+import plugins.crafting.goods : PLANKS_PER_CHISEL;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.altars : offerInHand, travelToMark;
-import plugins.game.areas : AreaId, AreaPath;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.bindings : Rules;
-import plugins.game.clockworks : chooseRecipe, clockworkAt, listedRecipe, recipesAt, setClockwork;
-import plugins.game.config : ClientConfig;
-import plugins.game.craftable : Listing, QuestUse, listingsAt;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.goods : PLANKS_PER_CHISEL;
-import plugins.game.keys : FrameInput, Key;
-import plugins.game.mapgraph : areaPlace, placeCode, showWayTo;
-import plugins.game.marks : START_MARK, route;
-import plugins.game.naming : Label;
-import plugins.game.restart : placeStructure, worldgenOf;
-import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
-import plugins.game.session : SaveStore, Saved;
-import plugins.game.signs : keepSign, writtenAt;
-import plugins.game.storage : ensureChest;
-import plugins.game.worldmenu : SaveName, WorldPick;
+import plugins.map.areas : AreaId, AreaPath;
+import plugins.map.mapgraph : areaPlace, placeCode, showWayTo;
+import plugins.map.marks : START_MARK;
+import plugins.map.walked : route;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
+import plugins.screens.naming : Label;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure, worldgenOf;
+import plugins.session.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
+import plugins.session.session : SaveStore, Saved;
+import plugins.session.worldmenu : SaveName, WorldPick;
+import plugins.signs.signs : keepSign, writtenAt;
 
 enum string PROGRAM = "check";
 enum uint WORKERS = 1;
@@ -116,7 +117,7 @@ void checkQuestOrder(ref Checks checks, ref Game game) {
     uint unsorted = 0;
     foreach (quest; 0 .. cast(uint) game.tables.guide.quests.length) {
         foreach (station; 0 .. cast(uint) game.crafting.stations.length) {
-            Array!Listing listings = listingsAt(game, Station(cast(ubyte) station));
+            Array!Listing listings = listingsAt(game, Station(station));
             if (!isByUse(listings.slice())) {
                 unsorted += 1;
             }

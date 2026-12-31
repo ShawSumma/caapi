@@ -6,14 +6,14 @@ import areamap = check.areamap;
 import areas = check.areas;
 import canopy = check.canopy;
 import canopyclimb = check.canopyclimb;
-import check.caves : MouthKind, Over, enterCaves;
+import check.caves : MouthKind, Over, drainPathView, enterCaves;
 import check.caveviews;
 import check.citysides;
 import check.circuits : BuiltIn;
 import check.cityviews;
 import climbedtrees = check.climbedtrees;
 import check.doors : worstDoorView;
-import check.escher : arriveInEscher, enterEscher;
+import check.escher : arriveInEscher, enterEscher, rainbowBelowView;
 import check.falls : Sky;
 import check.hollow : hollowAboveView, hollowCorridorView, hollowEdgeView, hollowFeatureView, hollowGardenAbove, hollowMarkView, hollowMazeView, hollowTerraceView, hollowView, isFountain, isLamp, mazeAbove, mazeWalk;
 import homesteads = check.homesteads;
@@ -31,7 +31,8 @@ import check.shippaths : SHIP_HEAVY, SHIP_LIGHT, SHIP_MIDDLE;
 import check.skyviews;
 import check.stairs : HOUSES_ABOVE, OFFICES_ABOVE, enterBackroomsStair;
 import check.templeviews;
-import check.trails : trailEndView;
+import check.trails : trailCounterView, trailEndView;
+import treebows = check.treebows;
 import check.truths : lensTruth;
 import check.voidsites : Sought;
 import check.voidviews;
@@ -42,13 +43,13 @@ import common.worldgen.gardens : Garden;
 import plugins.blocks.parks : Feature;
 import plugins.canopy.plan : CanopyUse = Use;
 import plugins.canopy.ways : WayKind;
+import plugins.clones.clones : Use;
 import plugins.connector.settings : Routing, Style;
-import plugins.game.clones : Use;
-import plugins.game.keys : Key;
-import plugins.game.ui : Screen;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : BACKROOMS, CITY, TREE, WILD;
 import plugins.lattice.tags : GARDENS_AREA, GROVE_AREA, ISLANDS_AREA, OPEN_AREA, ROCKS_AREA, WORKS_AREA;
 import plugins.pharmacology.state : ReceptorsShown;
+import plugins.screens.ui : Screen;
 import plugins.ship.tags : TOXIC;
 import plugins.worlds.tags : BUNKER, BURIED_LAB, CROWN_AREA, GEODE, PALACE_AREA, RUIN, UPPER_VOID, WATCHTOWER_AREA;
 
@@ -120,14 +121,12 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/canopybough", &canopy.wayView!(WayKind.bough)),
     NamedScript("view/canopystones", &canopy.wayView!(WayKind.stones)),
     NamedScript("view/canopytimber", &canopy.wayView!(WayKind.timber)),
-    NamedScript("view/arborhut", &climbedtrees.hutView),
-    NamedScript("view/arborvines", &climbedtrees.vinesView),
-    NamedScript("view/arborbalcony", &climbedtrees.balconyView),
-    NamedScript("view/arborbalconyside", &climbedtrees.balconySideView),
-    NamedScript("view/arborbalconystand", &climbedtrees.balconyStandView),
-    NamedScript("view/arborladder", &climbedtrees.ladderView),
-    NamedScript("view/arboronward", &climbedtrees.onwardView),
+    NamedScript("view/treecreepers", &climbedtrees.creepersView),
+    NamedScript("view/treedeck", &climbedtrees.deckView),
+    NamedScript("view/treerainbow",&treebows.bowView!(treebows.enterScene)),
+    NamedScript("view/treerainbowworlds", &treebows.bowView!(treebows.enterWorlds)),
     NamedScript("view/trailend", &trailEndView),
+    NamedScript("view/trailcounter", &trailCounterView),
     NamedScript("view/treesplit", &climbedtrees.splitView),
     NamedScript("view/worstdoor", &worstDoorView),
     NamedScript("view/maze", &mazeWalk),
@@ -177,6 +176,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/arbor", &looking!(enterArbor, 0, -40)),
     NamedScript("view/arborcrown", &rising!(enterArbor, 0.9f, 3.5f, 60)),
     NamedScript("view/arborclimb", &alongRoute!(enterArbor, 30, -30)),
+    NamedScript("view/arboronto", &alongRoute!(enterArbor, 74, 0)),
     NamedScript("view/arboraside", &besideAxis!(enterArbor, 4, 0.9f, 30)),
     NamedScript("view/babel", &looking!(enterBabel, 0, -30)),
     NamedScript("view/babeltop", &rising!(enterBabel, 1, 1.5f, 50)),
@@ -225,7 +225,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/connectorpaired", &connectorFromAside!wildToBackrooms),
     NamedScript("view/connectortrunk", &connectorFromAside!(betweenWilds!(Style.paired))),
     NamedScript("view/trunkfoot", &connectorFoot!(betweenWilds!(Style.paired), 0.7f, 0.08f)),
-    NamedScript("view/trunkaside", &connectorFoot!(betweenWilds!(Style.paired), 1.5f, 0.3f)),
+    NamedScript("view/trunkaside", &fromRouteStart!(betweenWilds!(Style.paired), 1.3f, 1.6f, 15)),
     NamedScript("view/pairedfoot", &connectorFoot!(wildToBackrooms, 0.7f, 0.08f)),
     NamedScript("view/straightfoot", &connectorFoot!(betweenWilds!(Style.straight), 1.5f, 0.3f)),
     NamedScript("view/hallfoot", &connectorFoot!(wildToCity!(Style.hall), 1.5f, 0.3f)),
@@ -390,7 +390,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/sinkholeinside", &mouthInside!(MouthKind.sinkhole, 3, 20)),
     NamedScript("view/tunnelinside", &mouthInside!(MouthKind.tunnel, 3, 5)),
     NamedScript("view/cavesdeep", &mouthInside!(MouthKind.sinkhole, 11, 0)),
-    NamedScript("view/watertank", &waterTank!(0, 0, 0)),
+    NamedScript("view/drainpath", &drainPathView),
+    NamedScript("view/watertank",&waterTank!(0, 0, 0)),
     NamedScript("view/watertankabove", &waterTank!(8, 4, 40)),
     NamedScript("view/lake", &lakeView!(0.3f, 60, 50)),
     NamedScript("view/lakelow", &lakeView!(0.12f, 60, 6)),
@@ -466,6 +467,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/escheraround", &looking!(enterEscher, 120, 0)),
     NamedScript("view/escherhall", &hallView),
     NamedScript("view/eschervoid", &escherVoid),
+    NamedScript("view/escherrainbow", &rainbowBelowView),
     NamedScript("view/escherworlds", &arriveInEscher),
     NamedScript("view/escherstaircase", &sownStaircaseView),
     NamedScript("view/lamp", &beaconLit),
@@ -514,7 +516,6 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/shipworking", &shipAcross!(SHIP_MIDDLE, 4, 15)),
     NamedScript("view/shiplanding", &shipAcross!(SHIP_MIDDLE, 4, 9)),
     NamedScript("view/shipstoring", &shipAcross!(SHIP_LIGHT, 5, 17)),
-    NamedScript("view/shipgarden", &shipGardenView),
     NamedScript("view/shippower", &shipPowerView),
     NamedScript("view/shipdoor", &shipDoorView!(Use.none)),
     NamedScript("view/shipdooropen", &shipDoorView!(Use.used)),
@@ -527,6 +528,9 @@ immutable NamedScript[] VIEWS = [
     NamedScript("view/grainrow", &grainRow),
     NamedScript("view/grainrowedited", &grainRowEdited),
     NamedScript("view/finishes", &finishView),
+    NamedScript("view/dyes", &dyeView),
+    NamedScript("view/dyesturned", &dyeTurnedView),
+    NamedScript("view/rainbowturned", &eyeTurned!(treebows.bowView!(treebows.enterScene))),
     NamedScript("view/blocks", &stockView),
     NamedScript("view/corner", &corner),
     NamedScript("view/cubes", &cubes),

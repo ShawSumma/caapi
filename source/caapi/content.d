@@ -1,17 +1,15 @@
 module caapi.content;
 
-import core.stdc.stdlib : free, malloc;
+import core.stdc.stdlib : calloc, free;
 import client.plugins : Worlds;
 import common.loaded : Loaded;
 import common.material : Material, Materials, including;
 import plugins.arbor.arbor : Arbor;
-import plugins.arbor.plugin : addArborAreas, addArborRooms, arborFrom, arborKind, arborScene;
+import plugins.arbor.plugin : addArborAreas, arborFrom, arborRooms, arborScene;
 import plugins.babel.babel : BabelMaterials = Materials;
 import plugins.babel.plugin : addBabel, babelMaterials, babelScene;
 import plugins.backrooms.plugin : BackroomsWorld, addBackroomsAreas, backroomsAreaRooms, backroomsFrom, backroomsGround, backroomsOver, backroomsWorld;
 import plugins.backrooms.rooms : Backrooms;
-import plugins.base.blocks : BaseBlocks, layBase;
-import plugins.base.terrain : layTerrain;
 import plugins.bastion.plugin : bastionScene;
 import plugins.blocks.blocks : Blocks;
 import plugins.blocks.plugin : CityBlocks, addCityAreas, addCityBlocks, blocksFrom, cityGround, layCityBlocks;
@@ -19,7 +17,7 @@ import plugins.box.box : Palettes;
 import plugins.box.plugin : boxPalettes;
 import plugins.buildings.plugin : BuildingBlocks, Buildings, addBuildings, buildingsFrom, layBuildingBlocks;
 import plugins.canopy.plan : Canopy;
-import plugins.canopy.plugin : CanopyBlocks, addCanopy, addCanopyAreas, canopyFrom, canopyRooms, canopyScene, layCanopyBlocks;
+import plugins.canopy.plugin : CanopyBlocks, addCanopy, addCanopyAreas, canopyFrom, layCanopyBlocks;
 import plugins.caves.plugin : CaveBlocks, addCaveAreas, addCaveScenes, cavesWorld, layCaveBlocks;
 import plugins.caves.tables : Caves;
 import plugins.caves.themes : cavesFrom;
@@ -28,29 +26,27 @@ import plugins.city.plugin : cityOver, cityRooms, cityWorld;
 import plugins.connector.plugin : connectorMaterials;
 import plugins.connector.rainbow : RainbowBlocks, addRainbow, layRainbowBlocks;
 import plugins.connector.settings : ConnectorMaterials = Materials;
+import plugins.crafting.blocks : GameBlocks, layGameBlocks;
 import plugins.crafting.crafting : CraftingTables, Group;
+import plugins.crafting.facts : Facts;
+import plugins.crafting.goods : AlsoCounted;
+import plugins.earth.blocks : BaseBlocks, layBase;
+import plugins.earth.terrain : layTerrain;
 import plugins.escher.escher : Escher;
 import plugins.escher.plugin : EscherBlocks, addEscher, addEscherAreas, escherFrom, escherWorld, layEscherBlocks;
 import plugins.fixtures.plugin : hamletScene, showcaseScene;
 import plugins.footpath.footpath : Trail;
 import plugins.footpath.plugin : footpathScene;
-import plugins.game.areas : AreaId;
-import plugins.game.blocks : GameBlocks, layGameBlocks;
-import plugins.game.facts : Facts;
-import plugins.game.game : Extension, Linkage;
-import plugins.game.goods : AlsoCounted;
-import plugins.game.guide : QuestTopic;
-import plugins.game.plugin : GameContent, SECTIONS, SYSTEMS, addGame, buildGame;
-import plugins.game.save : Section;
-import plugins.game.tables : GameTables;
 import plugins.grounds.grounds : GroundTables;
-import plugins.grounds.plugin : GroundAreas, addGroundAreas, greatTree;
+import plugins.grounds.plugin : GroundAreas, addGroundAreas;
 import plugins.hollow.hollow : Hollow;
 import plugins.hollow.plugin : HollowBlocks, addHollow, hollowFrom, hollowScene, layHollowBlocks;
+import plugins.journal.guide : QuestTopic;
 import plugins.lattice.plugin : addLatticeAreas, latticeFrom, latticeWorld, regionsVoid;
 import plugins.lattice.weave : Lattice;
 import plugins.library.library : Library;
 import plugins.library.plugin : LibraryBlocks, addLibrary, addLibraryAreas, addLibraryKinds, addLibraryRooms, addLibraryScenes, booksVoid, layLibraryBlocks, libraryFrom, libraryGroundRule, libraryWorld;
+import plugins.map.areas : AreaId;
 import plugins.palace.palace : PalaceMaterials = Materials;
 import plugins.palace.plugin : palaceMaterials, palaceScene;
 import plugins.pharmacology.blocks : LabBlocks, layLabBlocks;
@@ -59,6 +55,10 @@ import plugins.pharmacology.plugin : CHEATS, DISPLAYS, EXTRAS, LAB_SECTIONS = SE
 import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.road.plugin : roadMaterials, roadScene;
 import plugins.road.road : RoadMaterials = Materials;
+import plugins.session.game : Extension, Linkage;
+import plugins.session.plugin : GameContent, SECTIONS, SYSTEMS, addGame, buildGame;
+import plugins.session.save : Section;
+import plugins.session.tables : GameTables;
 import plugins.ship.blocks : ShipBlocks, layShipBlocks;
 import plugins.ship.plugin : addShip, addShipAreas, shipScene;
 import plugins.ship.tables : Ship;
@@ -111,7 +111,7 @@ AllBlocks layBlocks(ref Materials materials) {
     laid.hollow = layHollowBlocks(materials);
     laid.ship = layShipBlocks(materials);
     laid.tilt = layTiltBlocks(materials);
-    laid.worlds = layWorldsBlocks(materials);
+    laid.worlds = layWorldsBlocks(materials, laid.game);
     laid.escher = layEscherBlocks(materials);
     laid.rainbow = layRainbowBlocks(materials);
     return laid;
@@ -148,17 +148,17 @@ struct Places {
         buildings = buildingsFrom(*base, laid.buildings);
         blocks.blocksFrom(game, laid.caves, laid.city, buildings, connector);
         city = cityOver(&blocks, &caves);
-        backrooms.backroomsFrom(*base);
+        backrooms.backroomsFrom(*base, laid.city.ladder);
         backroomsWorld = backroomsOver(&backrooms, &caves);
         lattice.latticeFrom(*base);
         palace = palaceMaterials(*base);
         staircases = staircaseMaterials(game);
-        escher = escherFrom(*base, laid.escher);
+        escher = escherFrom(*base, laid.escher, laid.rainbow);
         library.libraryFrom(game, laid.labs, laid.library, connector);
         vaults.vaultsFrom(*base, connector);
         vaultsWorld = vaultsOver(&vaults, &caves);
         skies.skiesFrom(*base, connector);
-        arbor = arborFrom(*base, laid.labs);
+        arbor = arborFrom(*base, laid.labs, &canopy, connector);
         canopy.canopyFrom(game, laid.labs, laid.library, laid.canopy);
         hollow.hollowFrom(*base, laid.hollow);
         road = roadMaterials(*base);
@@ -169,8 +169,8 @@ struct Places {
     }
 
     void fillWorlds(ref const GameContent game, ref const AllBlocks laid) {
-        worlds.groundTables = GroundTables(&blocks, &backrooms, greatTree(game.base));
-        worlds.built = Built(&caves, &lattice, &palace, &ship, &canopy, &escher, &staircases);
+        worlds.groundTables = GroundTables(&blocks, &backrooms);
+        worlds.built = Built(&caves, &lattice, &palace, &ship, &arbor, &escher, &staircases);
         worlds.finds = findsFrom(game, laid.labs, laid.city.ladder, laid.worlds);
         worlds.ruins = ruinsFrom(game.base, laid.worlds);
         worlds.temples = templesFrom(game, laid.worlds);
@@ -195,7 +195,6 @@ struct Places {
         into.scenes.append(palaceScene(&palace));
         into.scenes.addStaircaseScenes(&staircases);
         into.scenes.append(arborScene(&arbor));
-        into.scenes.append(canopyScene(&canopy));
         into.scenes.append(hollowScene(&hollow));
         into.scenes.append(roadScene(&road));
         into.scenes.append(footpathScene(&trail));
@@ -208,12 +207,10 @@ struct Places {
         into.kinds.addLibraryKinds(&library);
         into.kinds.append(vaultsKind(&vaults));
         into.kinds.addSkiesKinds(&skies);
-        into.kinds.append(arborKind(&arbor));
         into.rooms.append(cityRooms(&blocks));
         into.rooms.append(backroomsAreaRooms(&backrooms));
         into.rooms.addLibraryRooms(&library);
-        into.rooms.addArborRooms(&arbor);
-        into.rooms.append(canopyRooms(&canopy));
+        into.rooms.append(arborRooms(&arbor));
     }
 }
 
@@ -257,7 +254,7 @@ struct Content {
     Linkage linkage;
 
     static Content* make() {
-        Content* made = cast(Content*) malloc(Content.sizeof);
+        Content* made = cast(Content*) calloc(1, Content.sizeof);
         *made = Content.init;
         made.gather();
         return made;
@@ -306,7 +303,7 @@ struct Content {
         Group crystals = addCrystals(craft, laid.caves);
         describeWorlds(known, game, laid.caves, laid.worlds, wares);
         addWorldsRecipes(craft, game, laid.caves, laid.ship, laid.worlds, wares, stations, lab.stations.lab);
-        addWorldsInsights(craft, game, crystals);
+        addWorldsInsights(craft, game, laid.worlds, crystals);
         addWorldsQuests(tables.guide, game, laid.worlds, crystals, built);
         tables.roles.altarBlocks = tables.roles.altarBlocks.including(laid.worlds.altar);
     }
@@ -329,6 +326,7 @@ struct Content {
         pharmacy.release();
         craft.release();
         worlds.release();
+        laid.worlds.counter.release();
     }
 }
 

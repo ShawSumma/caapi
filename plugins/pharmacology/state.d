@@ -8,10 +8,9 @@ import base.units : Ratio, Time;
 import common.material : Material;
 import common.node : ChunkId;
 import common.worldgen.lineage : Lineage;
+import plugins.air.air : airAround;
+import plugins.controls.bindings : Rules;
 import plugins.crafting.inventory : Stack;
-import plugins.game.air : airAround;
-import plugins.game.bindings : Rules;
-import plugins.game.game : Game;
 import plugins.pharmacology.air : GAS_COUNT;
 import plugins.pharmacology.drips : Drip;
 import plugins.pharmacology.cycles : WildChunk;
@@ -25,6 +24,7 @@ import plugins.pharmacology.signaling : SIGNAL_COUNT;
 import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.pharmacology.taps : Tapped;
 import plugins.pharmacology.wild : Mixture;
+import plugins.session.game : Game;
 
 enum uint MOST_SCANNED_RECEPTORS = 45;
 enum uint CHOSEN_PLANTS = 2;
@@ -170,11 +170,11 @@ struct Pharma {
 }
 
 ref inout(Pharma) pharma(ref inout Game game) {
-    return *cast(inout(Pharma)*) game.guests[game.guestOf(&EXTENSION)];
+    return *cast(inout(Pharma)*) game.guests.ptr[game.guestOf(&EXTENSION)];
 }
 
 ref const(PharmacologyTables) pharmacy(ref const Game game) {
-    return *cast(const(PharmacologyTables)*) game.guestTables[game.guestOf(&EXTENSION)];
+    return *cast(const(PharmacologyTables)*) game.linkage.guestTables[game.guestOf(&EXTENSION)];
 }
 
 ref inout(Organism) organism(ref inout Game game) {

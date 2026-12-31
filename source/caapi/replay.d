@@ -16,10 +16,10 @@ import client.growing : growthProblem;
 import client.system : makeDirectory, makeParentDirectories;
 import client.tasks : usableWorkers;
 import common.settings : CHUNK_DIMENSION;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.markers : buildMarkers;
-import plugins.game.restart : worldgenOf;
-import plugins.game.worldmenu : WorldPick;
+import plugins.screens.markers : buildMarkers;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : worldgenOf;
+import plugins.session.worldmenu : WorldPick;
 
 enum double REPLAY_FRAME_SECONDS = 1.0 / 30;
 

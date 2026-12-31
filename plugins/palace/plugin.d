@@ -5,8 +5,8 @@ import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.grounds : Risen;
 import common.worldgen.site : Site, SitePart, Turn;
 import common.worldgen.world : Entered, World;
-import plugins.base.blocks : BaseBlocks;
-import plugins.base.terrain : skyLook;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.earth.terrain : skyLook;
 import plugins.palace.palace : DOOR_X, FaceHashes, GROUND, Halls, Materials, halls;
 import plugins.turtle.turtle : Turtle, grass, middle;
 
@@ -16,7 +16,7 @@ struct Lawn {
 }
 
 Materials palaceMaterials(ref const BaseBlocks base) {
-    Materials made = {stone: base.limestone, floor: base.marble, tread: base.limeBrick, window: base.glass, ceiling: base.plaster, rod: base.steel, lamp: base.lightPanel, carpet: base.dyedCarpet, water: base.water, lawn: base.grass};
+    Materials made = {stone: base.limestone, floor: base.marble, tread: base.limeBrick, window: base.glass, ceiling: base.plaster, rod: base.slate, lamp: base.lightPanel, carpet: base.dyedCarpet, water: base.water, lawn: base.grass};
     return made;
 }
 

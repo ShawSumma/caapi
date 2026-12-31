@@ -1,14 +1,11 @@
 module plugins.canopy.plan;
 
 import core.stdc.math : acosh, atanh, cosh, tan;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.greattree : GreatTree;
-import plugins.tree.tree : Growth, endSegment, isEnding, segmentAbove;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, lowerOf, mixed, roll;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, FULL_TURN, Found, PI, QUARTER_TURN, Turtle, between, floorDiv, floorMod, mixed, roll;
 
-enum int FIRST_TIER = 3;
-enum int MOST_TIERS = 5;
 enum int DECK_HEIGHTS = 7;
 enum double DECK_RADIUS = 11;
 enum double PLATEAU_SHARE = 0.8;
@@ -31,10 +28,6 @@ enum ulong HEIGHT_SALT = 0x48454947;
 enum ulong USE_SALT = 0x5553_4531;
 enum ulong ASIDE_SALT = 0x4153_4944;
 enum ulong TURN_SALT = 0x5455_524E;
-
-enum uint MOST_TREES = 8;
-enum uint MOST_PLANTS = 8;
-enum uint MOST_WOODS = 6;
 
 struct Timber {
     Material wall;
@@ -66,9 +59,9 @@ struct Materials {
     Material shelf;
     Material books;
     Material pamphlet;
-    List!(Material, MOST_PLANTS) plants;
-    List!(Timber, MOST_WOODS) timbers;
-    List!(GreatTree, MOST_TREES) trees;
+    Own!Material plants;
+    Own!Timber timbers;
+    Own!GreatTree trees;
     GreatTree crown;
 }
 
@@ -80,7 +73,6 @@ struct Tuning {
 struct Canopy {
     Materials materials;
     Tuning tuning;
-    GreatTree tree;
 }
 
 enum Use : ubyte {
@@ -160,23 +152,6 @@ Islet faceIslet()(ulong face, ref const Islet deck, ref const Tuning tuning) {
 
 bool isBearing()(int segment, uint way) {
     return floorMod(segment + cast(int) way, 2) == 0;
-}
-
-int firstTier()(Growth growth, double edge) {
-    return segmentAbove(growth, edge) + FIRST_TIER;
-}
-
-int lastTier()(Growth growth, double edge) {
-    int last = firstTier(growth, edge) + MOST_TIERS - 1;
-    if (isEnding(growth)) {
-        return lowerOf(last, endSegment(growth, edge));
-    } else {
-        return last;
-    }
-}
-
-bool isTier()(Growth growth, int segment, double edge) {
-    return segment >= firstTier(growth, edge) && segment <= lastTier(growth, edge);
 }
 
 double cellOf(Turtle at) {

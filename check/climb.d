@@ -11,8 +11,8 @@ import common.position : Position;
 import common.worldgen.gravity : Hold;
 import common.worldgen.structure : nodeToNode;
 import geometry.lorentz : Point;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
+import plugins.session.game : RouteWaypoint;
 
 enum float REACHED_DISTANCE = 0.02f;
 enum float REACHED_RISE = 0.02f;

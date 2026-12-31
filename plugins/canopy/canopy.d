@@ -2,18 +2,13 @@ module plugins.canopy.canopy;
 
 import core.stdc.math : atan2, atanh, ceil, sqrt;
 import common.material : Material;
-import common.worldgen.api : Api, Declare, dataOf;
-import common.worldgen.greattree : GreatTree;
-import common.worldgen.grounds : GroundKind, HorosphereForm, Risen, typedTile;
-import common.worldgen.sighting : Sighting;
-import common.worldgen.site : Limb, Site, SitePart, Spot;
+import common.worldgen.site : Limb, SitePart, Span;
 import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
 import plugins.canopy.islets : Ground, groundOf, layIslet, layVertexIslet;
 import plugins.canopy.limbs : limb;
-import plugins.canopy.plan : Canopy, Islet, Materials, cellOf, deckIslet, faceIslet, faceSeat, firstTier, heightOf, isBearing, isTier, isletJoint, lastTier, trunkJoint, vertexIslet;
+import plugins.canopy.plan : Canopy, Islet, Materials, cellOf, faceIslet, faceSeat, isBearing, isletJoint, trunkJoint, vertexIslet;
 import plugins.canopy.ways : End, way;
-import plugins.tree.tree : Growth, TREE_HEIGHTS, Trunk, growthOf, segment, segmentAbove;
-import plugins.turtle.turtle : CORNER_WAYS, DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, FULL_TURN, QUARTER_TURN, Turtle, aroundCorner, cornersOf, higherOf, laidFlat, roll, upright;
+import plugins.turtle.turtle : CORNER_WAYS, DEGREES_PER_RADIAN, Drawing, FACE_CORNERS, QUARTER_TURN, Rows, Turtle, aroundCorner, cornersOf, ringRows, roll, upright;
 
 struct IslandTree {
 }
@@ -23,54 +18,16 @@ struct AmongIslands {
 
 enum KindTag CANOPY = kindTag!IslandTree;
 enum RoomTag CANOPY_AREA = roomTag!AmongIslands;
-enum double CROWN_EDGES = 1.13;
-enum int ROOM_UNDER = 16;
-enum int ROOM_OVER = 8;
-enum double VINE_AWAY = 7;
-enum double VINE_ASIDE = 3;
+enum double VINE_AHEAD = 4;
+enum double VINE_AWAY = 10;
 enum double VINE_GIRTH = 1.6;
 enum double VINE_PIECE = 2;
 enum double VINE_OVERLAP = 0.3;
 enum double VINE_BURIED = 1;
-enum double OPEN_HEADWAY = 5;
-enum uint OPEN_COLUMNS = 14;
-enum double OPEN_AWAY = 6.8;
+enum int OPEN_HEADWAY = 5;
+enum double OPEN_OUT = 9;
 enum double OPEN_RADIUS = 2.2;
 enum ulong WAY_ODDS_SALT = 0x5741_594F;
-enum float ARRIVAL_OUT = 7.5f;
-enum float ARRIVAL_TOWARD = 12;
-enum int ARRIVAL_OVER = 4;
-
-void declareCanopyTree(const(Declare)* declare, double odds, const(Canopy)* canopy) {
-    GroundKind kind = {tag: CANOPY, form: HorosphereForm.upright, odds: odds, tile: &typedTile!(canopyTile, const(Canopy)*), data: &canopy, size: canopy.sizeof, crownEdges: CROWN_EDGES};
-    declare.horosphere(declare, &kind);
-    declare.heights(declare, CANOPY, TREE_HEIGHTS);
-}
-
-void canopyTile(const(Api)* api, Site base, ref const Risen risen, ref const(Canopy*) canopy) {
-    Turtle trunk = Turtle(api, base);
-    double edge = trunk.edgeCells();
-    Growth growth = growthOf(api, risen, &canopy.tree);
-    int first = firstTier(growth, edge);
-    int last = lastTier(growth, edge);
-    GreatTree shape = canopy.tree;
-    if (risen.segment >= first - 1 && risen.segment <= last) {
-        shape.limbs.items[1].count = 0;
-        shape.splits = 0;
-    }
-    segment(trunk, risen.segment, Growth(growth.tree, growth.ground, &shape), Trunk.bare, 0, null);
-    Turtle flat = laidFlat(trunk);
-    Islet deck;
-    if (isTier(growth, risen.segment, edge)) {
-        deck = deckIslet(flat.probeHash(SitePart.vertex));
-        openedOver(trunk, flat, deck);
-        growTier(flat, deck, risen.segment, *canopy);
-    }
-    if (risen.segment >= segmentAbove(growth, edge) && risen.segment <= last) {
-        double from = higherOf(0.0, growth.ground - risen.segment * edge);
-        climbingVine(trunk, flat, deck, from, risen.segment == last, canopy.materials);
-    }
-}
 
 void growTier(Turtle flat, ref const Islet deck, int tier, ref const Canopy canopy) {
     layVertexIslet(upright(flat), groundOf(flat, flat.openPen(), deck), deck, canopy.materials);
@@ -147,9 +104,9 @@ struct BesideTrunk {
     double away;
 
     static BesideTrunk of(Turtle trunk) {
-        double ahead = trunk.gridKlein(VINE_ASIDE);
-        double out_ = trunk.gridKlein(VINE_AWAY);
-        return BesideTrunk(trunk.openPen().roll(-atan2(out_, ahead) * DEGREES_PER_RADIAN), atanh(sqrt(ahead * ahead + out_ * out_)) / cellOf(trunk));
+        double ahead = trunk.gridKlein(VINE_AHEAD);
+        double aside = trunk.gridKlein(VINE_AWAY);
+        return BesideTrunk(trunk.openPen().roll(vineTurn()), atanh(sqrt(ahead * ahead + aside * aside)) / cellOf(trunk));
     }
 
     Drawing at(double height) const {
@@ -165,44 +122,22 @@ struct BesideTrunk {
     }
 }
 
-void openedOver(Turtle trunk, Turtle flat, ref const Islet deck) {
-    double top = heightOf(flat, deck.top + 1);
-    foreach (index; 0 .. OPEN_COLUMNS) {
-        BesideTrunk(trunk.openPen().roll(index * FULL_TURN / OPEN_COLUMNS), OPEN_AWAY).column(Material.none, top, top + OPEN_HEADWAY, OPEN_RADIUS, 0);
-    }
+double vineTurn() {
+    return -atan2(VINE_AWAY, VINE_AHEAD) * DEGREES_PER_RADIAN;
 }
 
-void climbingVine(Turtle trunk, Turtle flat, ref const Islet deck, double from, bool isTopmost, ref const Materials materials) {
+void openedOver(Turtle trunk, double girth, ref const Islet deck) {
+    Rows rows = ringRows(trunk.column(), girth, OPEN_OUT);
+    trunk.paintRows(Material.none, rows, Span(deck.top + 1, deck.top + OPEN_HEADWAY));
+}
+
+void climbingVine(Turtle trunk, double from, Material vine) {
     BesideTrunk beside = BesideTrunk.of(trunk);
     double edge = trunk.edgeCells();
-    double end = edge;
-    if (deck.isThere() && isTopmost) {
-        end = heightOf(flat, deck.top + 1) + 1;
-    }
     double start = 0;
     if (from > 0) {
         start = from - VINE_BURIED;
     }
-    beside.column(Material.none, from, end, OPEN_RADIUS, 0);
-    beside.column(materials.vine, start, end, VINE_GIRTH, VINE_OVERLAP);
-}
-
-Sighting arrivalOver(Turtle vertex, ref const Canopy canopy) {
-    int edge = vertex.edgeCells();
-    Growth growth = Growth(vertex.probeHash(SitePart.vertex), cast(int) ceil(vertex.probeRelief()), &canopy.tree);
-    Turtle trunk = upright(vertex).forward(firstTier(growth, edge)).rebased();
-    float stand = deckIslet(laidFlat(trunk).probeHash(SitePart.vertex)).top + ARRIVAL_OVER;
-    return Sighting(trunk.site, Spot(ARRIVAL_OUT, 0.5f, stand), Spot(ARRIVAL_TOWARD, 0.5f, stand));
-}
-
-RoomTag canopyRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at, const(void)* state, void* memo) {
-    const(Canopy)* canopy = &dataOf!Canopy(state);
-    double edge = Turtle(api, site).edgeCells();
-    Growth growth = growthOf(api, *risen, &canopy.tree);
-    int tier = risen.segment;
-    if (isTier(growth, tier, edge) || (isTier(growth, tier + 1, edge) && at.z > edge - ROOM_UNDER) || (isTier(growth, tier - 1, edge) && at.z < ROOM_OVER)) {
-        return CANOPY_AREA;
-    } else {
-        return RoomTag.init;
-    }
+    beside.column(Material.none, from, edge, OPEN_RADIUS, 0);
+    beside.column(vine, start, edge, VINE_GIRTH, VINE_OVERLAP);
 }

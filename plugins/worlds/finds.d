@@ -6,7 +6,7 @@ import common.worldgen.site : Box, SitePart, Span, Spot;
 import common.worldgen.tags : RoomTag;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Mouth;
-import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, Winding, boxOf, eachPartRun, flightAt, floorDiv, higherOf, lowerOf, roll, upright, wound;
+import plugins.turtle.turtle : Flight, Found, PI, Tread, Turtle, Winding, boxOf, centered, eachPartRun, flightAt, floorDiv, higherOf, lowerOf, oneCell = at, roll, surfaceCell, upright, wound;
 import plugins.turtle.vectors : Vec, dot;
 import plugins.worlds.tags : BUNKER_AREA, GEODE_AREA, LAB_AREA;
 
@@ -39,7 +39,9 @@ enum double LAST_ROW = 9;
 enum double TANK_HIGH = 3;
 enum double CONSOLE_HALF = 1;
 enum double SHAFT_HIGH = 13;
-enum double PLUG_FROM = 6;
+enum int SHAFT_WIDE = 1;
+enum double CONSOLE_ASIDE = 3;
+enum double HALL_LAMP_ASIDE = 2;
 enum double HEAP_FROM = 6.5;
 enum uint ALCOVES = 3;
 enum double RING_INNER = 3;
@@ -90,7 +92,7 @@ enum Find : ubyte {
 }
 
 enum Wing : ubyte {
-    wayOut,
+    fallen,
     bunks,
     stores,
     plant,
@@ -217,13 +219,8 @@ bool isRow(double at, double from) {
     return at > from && at < from + 1;
 }
 
-Part wayOutPart(Along along, double height) {
-    bool last = along.out_ > LAST_ROW;
-    if (last && isRow(along.aside, 0) && height < PLUG_FROM) {
-        return Part.ladder;
-    } else if (last && fabs(along.aside) < DOOR_HALF && height > PLUG_FROM) {
-        return Part.madeGround;
-    } else if (!last && along.aside < 0 && height < (along.out_ - HEAP_FROM) * -along.aside / 2) {
+Part fallenPart(Along along, double height) {
+    if (along.out_ > LAST_ROW || (along.aside < 0 && height < (along.out_ - HEAP_FROM) * -along.aside / 2)) {
         return Part.madeGround;
     } else {
         return Part.room;
@@ -277,8 +274,8 @@ Part wingPart(Wing wing, Along along, double height) {
         return Part.floor;
     } else {
         final switch (wing) {
-            case Wing.wayOut:
-                return wayOutPart(along, height);
+            case Wing.fallen:
+                return fallenPart(along, height);
             case Wing.bunks:
                 return bunksPart(along, height);
             case Wing.stores:
@@ -293,8 +290,12 @@ bool isOnConsole(Vec at) {
     return fabs(at.x) < CONSOLE_HALF && fabs(at.y) < CONSOLE_HALF;
 }
 
-bool isInShaft(Along along, double grown) {
-    return along.out_ > LAST_ROW - grown && along.out_ < WING_LENGTH + grown && fabs(along.aside) < DOOR_HALF + grown;
+bool isInShaft(Vec at, double grown) {
+    return fabs(at.x) < SHAFT_WIDE + grown && fabs(at.y) < SHAFT_WIDE + grown;
+}
+
+bool isHallLamp(Vec at) {
+    return isRow(at.z, HALL_LAMP - 1) && isRow(fabs(at.x), HALL_LAMP_ASIDE) && isRow(fabs(at.y), HALL_LAMP_ASIDE);
 }
 
 Part bunkerPart(ref const Plan plan, Vec at) {
@@ -310,19 +311,21 @@ Part bunkerPart(ref const Plan plan, Vec at) {
         } else {
             return Part.wall;
         }
-    } else if (inHall && isOnConsole(at) && at.z < 1) {
+    } else if (isRow(at.x, 0) && isRow(at.y, 0)) {
+        return Part.ladder;
+    } else if (inHall && isOnConsole(Vec(at.x + CONSOLE_ASIDE, at.y + CONSOLE_ASIDE, at.z)) && at.z < 1) {
         return Part.spool;
-    } else if (inHall && isOnConsole(at) && at.z < 2) {
+    } else if (inHall && isOnConsole(Vec(at.x + CONSOLE_ASIDE, at.y + CONSOLE_ASIDE, at.z)) && at.z < 2) {
         return Part.pamphlet;
-    } else if (inHall) {
+    } else if (inHall || isInShaft(at, 0)) {
         return Part.room;
-    } else if (inWing || (wing == Wing.wayOut && isInShaft(along, 0))) {
+    } else if (inWing) {
         return wingPart(wing, along, at.z);
-    } else if (isRow(at.z, HALL_LAMP) && isOnConsole(at)) {
+    } else if (isHallLamp(at)) {
         return Part.lamp;
     } else if (isRow(at.z, WING_LAMP) && fabs(along.aside) < DOOR_HALF && isRow(along.out_, WING_MIDDLE - 0.5)) {
         return Part.lamp;
-    } else if (covered || (wing == Wing.wayOut && isInShaft(along, WALL))) {
+    } else if (covered || isInShaft(at, WALL)) {
         return Part.wall;
     } else {
         return Part.outside;
@@ -623,6 +626,33 @@ void finds(Turtle at, Turtle edge, int depth, ref caves.Bed bed, ref const Finds
         }
         eachPartRun!(laidAt, layPart)(ACROSS, Part.outside);
     }
+    if (housed.find == Find.bunker && depth <= housed.placed.level && isRoomed(at, housed, bed)) {
+        int cells = at.edgeCells();
+        Shaft shaft = shaftOver(edge.pitchUp(), housed.placed.level - depth);
+        int low = -cells;
+        if (depth == housed.placed.level) {
+            low = housed.placed.floor + depth * cells + cast(int) SHAFT_HIGH;
+        }
+        shaft.lay(Span(low, lowerOf(surfaceCell(at.probeRelief()) + depth * cells + 1, -1)), materials.ladder);
+    }
+}
+
+struct Shaft {
+    Turtle line;
+    Winding winding;
+
+    void lay(Span along, Material ladder) const {
+        if (along.low <= along.high) {
+            Tread rung = wound(Tread(oneCell(0), oneCell(0)), winding);
+            line.paint(Material.none, boxOf(centered(SHAFT_WIDE), centered(SHAFT_WIDE), along));
+            line.paint(ladder, boxOf(rung.x, rung.y, along));
+        }
+    }
+}
+
+Shaft shaftOver(Turtle post, int edges) {
+    Flight flight = flightAt(post.forward(-edges));
+    return Shaft(flight.frame.forward(edges), flight.winding);
 }
 
 Spot standIn(Find find, int floorCell) {

@@ -1,7 +1,7 @@
 module plugins.crafting.items;
 
 import base.array : Array;
-import common.material : ByteColor, MOST_MATERIALS, Material, Materials, materialCount;
+import common.material : ByteColor, MATERIAL_NUMBERS, Material, Materials, materialAt, materialCount;
 
 struct WareInfo {
     string title;
@@ -15,12 +15,12 @@ enum ItemKind : ubyte {
 }
 
 struct Item {
-    ushort id;
+    uint id;
 
     ItemKind kind() const {
         if (id == 0) {
             return ItemKind.nothing;
-        } else if (id < MOST_MATERIALS) {
+        } else if (id < MATERIAL_NUMBERS) {
             return ItemKind.block;
         } else {
             return ItemKind.ware;
@@ -29,12 +29,12 @@ struct Item {
 
     Material block() const {
         assert(kind == ItemKind.block);
-        return Material(cast(ubyte) id);
+        return materialAt(id);
     }
 
     uint ware() const {
         assert(kind == ItemKind.ware);
-        return id - MOST_MATERIALS;
+        return id - MATERIAL_NUMBERS;
     }
 }
 
@@ -53,15 +53,36 @@ Item itemOf(Material material) {
 }
 
 Item wareItem(uint ware) {
-    return Item(cast(ushort)(MOST_MATERIALS + ware));
+    return Item(MATERIAL_NUMBERS + ware);
 }
 
 Item itemAt(ref const Items items, uint index) {
     uint blocks = (*items.materials).materialCount();
     if (index < blocks) {
-        return Item(cast(ushort) index);
+        return Item(index);
     } else {
         return wareItem(index - blocks);
+    }
+}
+
+struct PerItem(T) {
+    Array!T blocks;
+    Array!T wares;
+
+    T at(Item item) const {
+        final switch (item.kind) {
+            case ItemKind.nothing:
+                return T.init;
+            case ItemKind.block:
+                return blocks.ptr[item.block.id];
+            case ItemKind.ware:
+                return wares.ptr[item.ware];
+        }
+    }
+
+    void release() {
+        blocks.release();
+        wares.release();
     }
 }
 

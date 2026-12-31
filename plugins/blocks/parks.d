@@ -492,7 +492,7 @@ void trees(ref const Lie lie, ref const Materials materials) {
         int x = TREE_LOW + cast(int)(mixed(own, SPOT_SALT) % TREE_CHOICES);
         int y = TREE_LOW + cast(int)(mixed(own, SPOT_SALT + 1) % TREE_CHOICES);
         if (isRoomForTree(lie, x, y)) {
-            grownTree(Painter(lifter.lifted(x + 0.5, y + 0.5, lie.columnAt(x, y).top + 1), Rooting.inBuilt), materials.parkTrees.items[own % materials.parkTrees.count]);
+            grownTree(Painter(lifter.lifted(x + 0.5, y + 0.5, lie.columnAt(x, y).top + 1), Rooting.inBuilt), materials.parkTrees.slice()[own % materials.parkTrees.count]);
             planted += 1;
         }
         tried += 1;
@@ -510,7 +510,7 @@ void plants(ref const Lie lie, ref const Materials materials) {
         foreach (y; 0 .. lie.cells) {
             ulong own = mixed(lie.hash, PLANT_SALT + x * lie.cells + y);
             if (roll(own, PLANT_SALT) < odds && isGrassy(lie, Verge(x, y))) {
-                Material plant = materials.shrubs.items[mixed(own, SPOT_SALT) % materials.shrubs.count];
+                Material plant = materials.shrubs.slice()[mixed(own, SPOT_SALT) % materials.shrubs.count];
                 if (lie.feature == Feature.meadow) {
                     plant = materials.flower;
                 }
@@ -555,8 +555,8 @@ void pavilion(ref const Lie lie, ref const Materials materials) {
 void flowerBeds(ref const Lie lie, ref const Materials materials) {
     int bed = 1 - lie.sunk;
     ulong vertex = lie.corner.probeHash(SitePart.vertex);
-    paintRing(lie, materials.beds.items[mixed(vertex, PLANT_SALT) % materials.beds.count], BED_INNER, (BED_INNER + BED_OUTER) / 2, at(bed));
-    paintRing(lie, materials.beds.items[mixed(vertex, PLANT_SALT + 1) % materials.beds.count], (BED_INNER + BED_OUTER) / 2, BED_OUTER, at(bed));
+    paintRing(lie, materials.beds.slice()[mixed(vertex, PLANT_SALT) % materials.beds.count], BED_INNER, (BED_INNER + BED_OUTER) / 2, at(bed));
+    paintRing(lie, materials.beds.slice()[mixed(vertex, PLANT_SALT + 1) % materials.beds.count], (BED_INNER + BED_OUTER) / 2, BED_OUTER, at(bed));
     lie.tower.paint(materials.basin, boxOf(at(0), at(0), Span(bed, bed + JET)));
 }
 

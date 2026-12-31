@@ -19,7 +19,7 @@ import common.position : Position;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.lattice.plugin : latticeWorld;
 import plugins.turtle.turtle : WELL_TREADS;
 

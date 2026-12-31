@@ -73,11 +73,17 @@ struct Array(T) {
 
     void append(T value) {
         reserve(length + 1);
-        ptr[length] = value;
+        static if (__traits(isPOD, T)) {
+            ptr[length] = value;
+        } else {
+            memset(ptr + length, 0, T.sizeof);
+            ptr[length] = value;
+        }
         publishLength(length + 1);
     }
 
-    void appendAll(const(T)[] values) {
+    void appendAll()(const(T)[] values) {
+        static assert(__traits(isPOD, T));
         reserve(length + values.length);
         memcpy(ptr + length, values.ptr, values.length * T.sizeof);
         publishLength(length + values.length);
@@ -92,7 +98,26 @@ struct Array(T) {
     }
 
     void clear() {
+        dropAll();
         length = 0;
+    }
+
+    void dropAll() {
+        static if (!__traits(isPOD, T)) {
+            foreach (ref value; ptr[0 .. length]) {
+                value = T.init;
+            }
+        }
+    }
+
+    void removeAt(size_t index) {
+        foreach (later; index + 1 .. length) {
+            ptr[later - 1] = ptr[later];
+        }
+        static if (!__traits(isPOD, T)) {
+            ptr[length - 1] = T.init;
+        }
+        length -= 1;
     }
 
     void shrink() {
@@ -117,6 +142,7 @@ struct Array(T) {
     void release() {
         final switch (readers) {
             case Readers.owner:
+                dropAll();
                 free(ptr);
                 break;
             case Readers.concurrent:

@@ -14,14 +14,14 @@ import base.vector3 : Vec3, dot, scaled;
 import client.streaming : Pacing;
 import client.world : Placement;
 import common.character.controller : MovementMode;
-import common.graph : Graph, NodeId;
+import common.graph : Graph;
 import common.material : Material;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.horospheres : ROOT, ensurePlaneIn;
 import geometry.lorentz : Shift = Motion;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
+import plugins.mining.around : BlockSpot, spotAt;
 
 enum double ONSET_STEP_SECONDS = 0.5;
 enum double DRIFT_CLIMB_SECONDS = 2;
@@ -148,16 +148,15 @@ void liveEditKept(ref Script world) {
     Maybe!Placement target = world.game.world.placementTarget();
     world.check(target.exists && world.placeBlock(), "could not place the block to keep");
     if (!world.isFailed) {
-        NodeId edited = target.value.chunk.node;
         Maybe!Material placed = world.targetMaterial();
         world.look(degrees(0), degrees(-EDIT_AHEAD_DEGREES));
         travel(world, Key.back);
         double waited = 0;
-        while (!world.isFailed && world.game.world.graph.slotOf(edited).exists && waited < MOST_EVICTION_SECONDS) {
+        while (!world.isFailed && storedAt(world, target.value).exists && waited < MOST_EVICTION_SECONDS) {
             world.wait(ONSET_STEP_SECONDS);
             waited += ONSET_STEP_SECONDS;
         }
-        world.check(!world.game.world.graph.slotOf(edited).exists, "the edited node is still loaded %.0f s after going %.0f back toward the root, so nothing was evicted", MOST_EVICTION_SECONDS, EDIT_AWAY);
+        world.check(!storedAt(world, target.value).exists, "the edited cell is still loaded %.0f s after going %.0f back toward the root, so nothing was unloaded", MOST_EVICTION_SECONDS, EDIT_AWAY);
         travel(world, Key.forward);
         Maybe!Material back = storedAt(world, target.value);
         const(char)[] before = walk.nameOf(world, placed);

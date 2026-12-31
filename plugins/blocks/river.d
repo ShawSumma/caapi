@@ -20,7 +20,6 @@ enum Span LANDING_WIDTH = Span(CHANNEL - 2, CHANNEL - 1);
 enum int CHORD = 4;
 enum int CHORD_END = 4;
 enum int PARAPET_PIER = 3;
-enum int GIRDER_POSTS = 3;
 enum int RAIL = 2;
 enum int LAMP_POST = 4;
 
@@ -130,13 +129,8 @@ void timber(ref const Arm arm, Span edge, ref const Materials materials) {
 }
 
 void girder(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
-    arm.paint(materials.frame, wide, edge, at(1));
-    int post = 0;
-    while (post <= CHANNEL) {
-        arm.paint(materials.frame, at(post), edge, Span(1, RAIL));
-        post += GIRDER_POSTS;
-    }
-    arm.paint(materials.tunnelLight, at(CHANNEL), edge, at(RAIL + 1));
+    arm.paint(materials.frame, wide, edge, Span(1, RAIL));
+    arm.paint(materials.tunnelLight, at(CHANNEL), edge, at(RAIL));
 }
 
 void truss(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {

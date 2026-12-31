@@ -25,11 +25,11 @@ import common.worldgen.gravity : ensureGravityAt, lookOfGround;
 import common.worldgen.horospheres : ROOT;
 import common.worldgen.site : SitePart, Spot, Turn;
 import common.worldgen.structure : SiteFrame, ensureSiteHash, forwarded, siteOf, turnSite;
-import plugins.base.blocks : BaseBlocks;
-import plugins.game.air : airAt;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.signallang : Signal;
-import plugins.game.signals : signalAt;
+import plugins.air.air : airAt;
+import plugins.circuits.signallang : Signal;
+import plugins.circuits.signals : signalAt;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.ship.ravines : RAVINE_EDGES, RAVINE_ODDS, RAVINE_SALT;
 import plugins.ship.settlements : MAST_ODDS, MAST_SALT, isShrineRolled;
 import plugins.turtle.turtle : roll;
@@ -52,9 +52,9 @@ Band[BAND_COUNT] monuBands(ref const Script world) {
     const(BaseBlocks)* base = &world.content.game.base;
     return [
         Band("the peroxide sea", -60, -6, world.content.laid.ship.peroxide),
-        Band("the short houses on the valley floor", 0, 1, base.steel, base.concrete),
-        Band("the city", 12, 40, base.steel, base.concrete),
-        Band("the run-down houses", 49, 55, base.steel, base.concrete),
+        Band("the short houses on the valley floor", 0, 1, base.limeBrick, base.concrete),
+        Band("the city", 12, 40, base.limeBrick, base.concrete),
+        Band("the run-down houses", 49, 55, base.limeBrick, base.concrete),
         Band("the near-space slum", 61, 78, base.lightPanel),
         Band("the barren plateau", 98, 130, base.regolith),
     ];

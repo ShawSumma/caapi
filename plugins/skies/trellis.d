@@ -1,13 +1,13 @@
 module plugins.skies.trellis;
 
-import base.list : List;
+import base.own : Own;
 import common.look : Look, Sky;
 import common.material : ByteColor, Material;
 import common.worldgen.api : Api;
 import common.worldgen.grounds : Heights, Risen;
 import common.worldgen.site : Box, Site, SitePart, Span;
 import common.worldgen.tags : KindTag, kindTag;
-import plugins.skies.skies : FLOOR, MOST_PALETTES, Palette, Root, Tuning, probeKept;
+import plugins.skies.skies : FLOOR, Palette, Root, Tuning, probeKept;
 import plugins.turtle.turtle : Along, Turtle, at, boxOf, cornersOf, line, mixed, roll, strongestAround, upright;
 
 struct Trellis {
@@ -30,8 +30,8 @@ enum ulong DECK_SALT = 0x4445434B;
 enum ulong STAIR_SALT = 0x53544149;
 enum ulong LANTERN_SALT = 0x4C414E54;
 
-Palette paletteOf(ref const List!(Palette, MOST_PALETTES) palettes, Turtle face) {
-    return palettes.items[mixed(strongestAround(face), PALETTE_SALT) % palettes.count];
+Palette paletteOf(ref const Own!Palette palettes, Turtle face) {
+    return palettes.at(mixed(strongestAround(face), PALETTE_SALT) % palettes.count);
 }
 
 Box bay(int low, int far, Span z) {

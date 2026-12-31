@@ -22,19 +22,19 @@ import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.lineage : Heft, Lineage;
 import geometry.cube : DIRECTIONS, Direction;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.game : Held;
-import plugins.game.keys : Key;
-import plugins.game.records : PLANTED_RECORD;
-import plugins.game.save : Writer, writeGame;
-import plugins.game.tags : Placer;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
 import plugins.pharmacology.breeding : isHanging, strandOf;
 import plugins.pharmacology.cycles : Growing, Life, WildPlant, cycleTimeOf, hangingGrowingOf, lifeTimeOf;
 import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, tendWild;
 import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt, opposite;
 import plugins.pharmacology.state : pharma, pharmacy;
+import plugins.session.game : Held;
+import plugins.session.records : PLANTED_RECORD;
+import plugins.session.save : Writer, writeGame;
+import plugins.tags.tags : Placer;
 
 enum float CRUST_UNDER_EDGES = 0.25f;
 enum float CRUST_ROOT_CELLS = 3;
@@ -606,7 +606,7 @@ void snapshotOf(ref Script world, ref Snapshot snapshot) {
             if (held.exists) {
                 snapshot.cells.append(held.value);
             } else {
-                snapshot.cells.append(Material(ubyte.max));
+                snapshot.cells.append(Material(ushort.max));
             }
         }
     }

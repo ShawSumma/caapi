@@ -1,6 +1,6 @@
 module plugins.city.plugin;
 
-import common.worldgen.grounds : GroundRooms;
+import common.worldgen.grounds : GroundRooms, MemoKind;
 import common.worldgen.world : World;
 import plugins.blocks.blocks : Blocks;
 import plugins.caves.plugin : undergroundWorld;
@@ -17,5 +17,5 @@ World cityWorld(const(City)* state) {
 }
 
 GroundRooms cityRooms(const(Blocks)* tables) {
-    return GroundRooms(CITY, &buildingRoom, KeptTiles.sizeof, tables);
+    return GroundRooms(CITY, &buildingRoom, MemoKind.of!KeptTiles, tables);
 }

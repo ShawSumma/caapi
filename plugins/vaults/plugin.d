@@ -3,13 +3,13 @@ module plugins.vaults.plugin;
 import base.array : Array;
 import common.worldgen.grounds : HorosphereForm, RisingKind;
 import common.worldgen.world : World;
-import plugins.base.blocks : BaseBlocks;
 import plugins.carve.geometry : UPPER_COLUMN_REACH;
 import plugins.caves.plugin : undergroundWorld;
 import plugins.caves.tables : Caves;
 import plugins.connector.settings : Bridge, ConnectorMaterials = Materials, Ground;
-import plugins.game.areas : AreaKind, addArea;
-import plugins.game.plugin : PlaceGroups;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.map.areas : AreaKind, addArea;
+import plugins.session.plugin : PlaceGroups;
 import plugins.vaults.tags : VAULTS;
 import plugins.vaults.vaults : CRYPT_BELOW, Palette, RISING_HEIGHTS, RISING_SHARE, Vaults, VaultsWorld, foot, hall, portAt, portShare, risenVaults, vaultsLook, world;
 

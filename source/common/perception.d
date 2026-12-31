@@ -6,7 +6,8 @@ import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Blocks, Length, Ratio, Time;
 import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum, SpectrumMap, directionOf, dotOf, spectrumOf;
-import common.material : MOST_FAMILIES, Material, MaterialSet, Materials, has, including, joined, within, without;
+import base.own : Own;
+import common.material : Material, MaterialSet, Materials, has, joined, within, without;
 import common.settings : CharacterConfig;
 
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
@@ -335,22 +336,20 @@ enum SenseKind : ubyte {
 
 struct Sense {
     SenseKind kind;
-    ubyte index;
+    uint index;
 
     static Sense of(Channel channel) {
         return Sense(SenseKind.channel, channel);
     }
 
     static Sense ofFamily(uint family) {
-        return Sense(SenseKind.family, cast(ubyte) family);
+        return Sense(SenseKind.family, family);
     }
 }
 
-enum uint MOST_SENSES = CHANNEL_COUNT + MOST_FAMILIES;
-
 struct Perception {
     Ratio[CHANNEL_COUNT] level;
-    Ratio[MOST_FAMILIES] reveal;
+    Own!Ratio reveal;
 
     Perception with_(Channel channel, float wanted) const {
         return leveled(this, Sense.of(channel), Ratio(wanted));
@@ -501,7 +500,7 @@ struct Reveal {
 
     void update(ref const Perception perception, ref const Materials materials) {
         foreach (index, ref family; materials.families.slice()) {
-            float level = perception.reveal[index].value;
+            float level = perception.reveal.at(index).value;
             if (level > REVEAL_ON_LEVEL) {
                 revealed = revealed.joined(family.members);
             } else if (level < REVEAL_OFF_LEVEL) {
@@ -526,7 +525,7 @@ struct Lenses {
             lenses.resize(material.id + 1);
         }
         lenses.ptr[material.id] = lensOf(seen, all);
-        materials = materials.including(material);
+        materials.include(material);
     }
 
     void release() {
@@ -540,7 +539,7 @@ Lens lensOf(ref const Perception perception, ref const Materials materials) {
     SpectralFilter filter = perception.spectrumFilterOf();
     made.map = SpectrumMap.of(eye, filter);
     foreach (index, ref family; materials.families.slice()) {
-        if (perception.reveal[index].value > REVEAL_ON_LEVEL) {
+        if (perception.reveal.at(index).value > REVEAL_ON_LEVEL) {
             made.reveals = made.reveals.joined(family.members);
         }
     }
@@ -556,7 +555,7 @@ Ratio levelOf(ref const Perception perception, Sense sense) {
         case SenseKind.channel:
             return perception.level[sense.index];
         case SenseKind.family:
-            return perception.reveal[sense.index];
+            return perception.reveal.at(sense.index);
     }
 }
 
@@ -567,7 +566,7 @@ Perception leveled(Perception perception, Sense sense, Ratio level) {
             made.level[sense.index] = level;
             break;
         case SenseKind.family:
-            made.reveal[sense.index] = level;
+            made.reveal.reach(sense.index) = level;
             break;
     }
     return made;
@@ -578,8 +577,8 @@ Perception joinedWith(Perception perception, ref const Perception other) {
     foreach (index, ref level; made.level) {
         level = Ratio(level.value + other.level[index].value);
     }
-    foreach (index, ref reveal; made.reveal) {
-        reveal = Ratio(higherOf(reveal.value, other.reveal[index].value));
+    foreach (index; 0 .. other.reveal.count) {
+        made.reveal.reach(index) = Ratio(higherOf(made.reveal.at(index).value, other.reveal.at(index).value));
     }
     return made;
 }

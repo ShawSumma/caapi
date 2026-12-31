@@ -12,7 +12,7 @@ import client.growing : growthProblem, placeWorldStructure;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : MOST_MATERIALS, Material, materialCount;
+import common.material : Material, materialCount;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.view : SlotKey;
 import common.worldgen.generation : Worldgen;
@@ -110,7 +110,8 @@ ExitStatus printSurfaceCensus(ref const Worlds worlds, FILE* output, float radiu
     StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
-        size_t[MOST_MATERIALS] counts;
+        Array!size_t counts;
+        counts.resize(graph.materials().materialCount());
         foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
             const(Chunk)* chunk = graph.chunks.at(ChunkSlot.fromIndex(index));
             if (chunk.state == ChunkState.populated && !chunk.voxels.isUniform()) {
@@ -119,14 +120,15 @@ ExitStatus printSurfaceCensus(ref const Worlds worlds, FILE* output, float radiu
                         foreach (z; 0 .. dimension) {
                             Material material = chunk.voxels.at(cellIndex(dimension, x, y, z));
                             if (material != Material.none && touchesAir(chunk, dimension, Vec3!int(x, y, z))) {
-                                counts[material.id] += 1;
+                                counts.ptr[material.id] += 1;
                             }
                         }
                     }
                 }
             }
         }
-        printCounts(output, graph.materials().titles.slice(), counts[1 .. graph.materials().materialCount()], 1);
+        printCounts(output, graph.materials().titles.slice(), counts.slice()[1 .. $], 1);
+        counts.release();
         problem = growthProblem(graph);
     }
     printProblem(output, problem);

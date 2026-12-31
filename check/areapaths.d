@@ -14,8 +14,8 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, turnSite;
 import common.worldgen.tags : KindTag, RoomTag;
-import plugins.game.areas : AreaId, AreaPath, Finding, Toast, areaOfGround, areaOfRoom, areaPathAt, areaUnder, chainOf, crossingIndex, pathText, withChain;
-import plugins.game.game : Game;
+import plugins.map.areas : AreaId, AreaPath, Finding, Toast, areaOfGround, areaOfRoom, areaPathAt, areaUnder, chainOf, crossingIndex, pathText, withChain;
+import plugins.session.game : Game;
 
 Maybe!AreaId areaOf(ref const Game game, RoomTag room) {
     return game.tables.areaKinds.slice().areaOfRoom(room);

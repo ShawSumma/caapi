@@ -62,7 +62,7 @@ void archLimb(Turtle corner, ulong hash, double heading, ref const GreatTree tre
     double relief = corner.probeRelief();
     Drawing pen = corner.openPen().lift(QUARTER_TURN).forward(relief - SUNK).roll(heading).turn(0, QUARTER_TURN - LEAVES_AT);
     uint steps = cast(uint)(between(hash, LENGTH_SALT, LEAST_ARCH, MOST_ARCH) / ARCH_STEP);
-    const(Limbs)* shape = &tree.limbs.items[1];
+    const(Limbs)* shape = &tree.limbs.slice()[1];
     uint index = 0;
     while (index < steps && !(index > steps / 2 && pen.height() < pen.relief() - SUNK)) {
         double before = cast(double) index / steps;

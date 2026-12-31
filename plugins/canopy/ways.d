@@ -4,7 +4,7 @@ import core.stdc.math : ceil, sin;
 import common.material : Material;
 import common.worldgen.site : Limb, Section;
 import plugins.canopy.islets : Ground;
-import plugins.canopy.plan : Islet, Materials, isBuilt, raised;
+import plugins.canopy.plan : Islet, Materials, Use, isBuilt, raised;
 import plugins.turtle.patch : Aimed, aimedAt;
 import plugins.turtle.turtle : Drawing, HALF_TURN, PI, QUARTER_TURN, higherOf, mixed;
 
@@ -15,6 +15,7 @@ enum double WAY_HEAD = 4;
 enum double JUMPED_HEAD = 8;
 enum double FROM_SHARE = 0.6;
 enum double FROM_BUILT = 7.5;
+enum double FROM_STAIR = 8.7;
 enum double RIM_SHARE = 1.15;
 enum double ROPE_SAG = 1.6;
 enum double ROPE_THICK = 1;
@@ -23,9 +24,6 @@ enum double STONE_EVERY = 4.4;
 enum double STONE_RADIUS = 1.8;
 enum double STONE_DEEP = 1.6;
 enum double ARCH_RISE = 1.2;
-enum uint LANTERN_EVERY = 4;
-enum double POST_TALL = 2;
-enum double POST_GIRTH = 0.72;
 enum ulong WAY_SALT = 0x5741_5953;
 
 enum WayKind : ubyte {
@@ -42,7 +40,9 @@ struct End {
 
     static End of(Ground ground, ref const Islet islet) {
         double from = islet.radius * FROM_SHARE;
-        if (isBuilt(islet.use)) {
+        if (islet.use == Use.landing) {
+            from = higherOf(from, FROM_STAIR);
+        } else if (isBuilt(islet.use)) {
             from = higherOf(from, FROM_BUILT);
         }
         return End(ground, from / ground.stretch, higherOf(from, islet.radius * RIM_SHARE) / ground.stretch);
@@ -136,7 +136,7 @@ void laid(ref const Course course, uint pieces, WayKind kind, double cell, ref c
         double length = aim.cells + PIECE_OVERLAP;
         bool over = course.isOverGap((piece + 0.5) / pieces);
         if (over) {
-            besideFloor(aim.pen, length, kind, piece, materials);
+            besideFloor(aim.pen, length, kind, materials);
         }
         if (!over || kind != WayKind.stones) {
             aim.pen.limbBoxed(floorOf(kind, materials), length, Section(-WAY_HALF, WAY_HALF, -1, 0));
@@ -144,7 +144,7 @@ void laid(ref const Course course, uint pieces, WayKind kind, double cell, ref c
     }
 }
 
-void besideFloor(Drawing pen, double length, WayKind kind, uint piece, ref const Materials materials) {
+void besideFloor(Drawing pen, double length, WayKind kind, ref const Materials materials) {
     final switch (kind) {
         case WayKind.rope:
             rails(pen, length, materials.vine);
@@ -156,24 +156,13 @@ void besideFloor(Drawing pen, double length, WayKind kind, uint piece, ref const
             break;
         case WayKind.timber:
             rails(pen, length, materials.rail);
-            if (piece % LANTERN_EVERY == LANTERN_EVERY / 2) {
-                lamps(pen, materials);
-            }
             break;
     }
 }
 
 void rails(Drawing pen, double length, Material rail) {
-    pen.limbBoxed(rail, length, Section(-WAY_HALF - ROPE_THICK, -WAY_HALF, -1, 1));
-    pen.limbBoxed(rail, length, Section(WAY_HALF, WAY_HALF + ROPE_THICK, -1, 1));
-}
-
-void lamps(Drawing pen, ref const Materials materials) {
-    foreach (index; 0 .. 2) {
-        Drawing foot = pen.turn(QUARTER_TURN + index * HALF_TURN, 0).forward(WAY_HALF + ROPE_THICK / 2).turn(0, QUARTER_TURN);
-        Drawing top = foot.limbBuilt(materials.rail, POST_TALL, POST_GIRTH, POST_GIRTH);
-        top.limbBuilt(materials.lantern, 0, POST_GIRTH, POST_GIRTH);
-    }
+    pen.limbBoxed(rail, length, Section(-WAY_HALF - ROPE_THICK, -WAY_HALF, -1, 0));
+    pen.limbBoxed(rail, length, Section(WAY_HALF, WAY_HALF + ROPE_THICK, -1, 0));
 }
 
 void stones(ref const Course course, uint count, ref const Materials materials) {

@@ -1,6 +1,8 @@
 module check.greattrees;
 
 import check.areatrees : TreeColumn, treeNear;
+import check.canopy : towerSpot;
+import check.climbedtrees : Deck, plankDeck;
 import check.claims : Measure, Topic, claim;
 import check.going : goTo;
 import check.library : CATALOG_LIFT, ENDLESS_SPOTS;
@@ -12,12 +14,12 @@ import common.character.controller : MovementMode;
 import common.material : Material;
 import common.position : Position;
 import plugins.arbor.plugin : arborScene;
-import plugins.game.screens : isAddedShown;
 import plugins.grounds.tags : TREE;
 import plugins.pharmacology.bench : mutationOddsAt;
 import plugins.pharmacology.panels : buildBench;
+import plugins.screens.screens : isAddedShown;
 
-enum float ARBOR_DECK_UP = 3.2f;
+enum float LEAST_BENCH_UP = 1.6f;
 enum uint ARBOR_RINGS = 3;
 
 float oddsHere(ref Script world) {
@@ -25,13 +27,15 @@ float oddsHere(ref Script world) {
 }
 
 void structureArborBench(ref Script world) {
-    world.scene(arborScene(&world.content.places.arbor));
-    world.step();
+    Maybe!Deck deck = plankDeck(world);
+    world.check(deck.exists, "no deck of planks on the scene's tree");
     float below = oddsHere(world);
     world.mode(MovementMode.noclip);
-    world.enterStructure(Length(ARBOR_DECK_UP));
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.content.laid.labs.bench, ARBOR_RINGS);
-    world.check(found.exists, "no bench lies within %u hops of the arbor's axis %.1f up", ARBOR_RINGS, ARBOR_DECK_UP);
+    Maybe!Position found;
+    if (!world.isFailed) {
+        found = walk.ensureNearest(world, towerSpot(world, deck.value.site, 0, 0, deck.value.z), world.content.laid.labs.bench, ARBOR_RINGS);
+        world.check(found.exists, "no bench lies within %u hops of the great tree's first deck of planks", ARBOR_RINGS);
+    }
     if (!world.isFailed) {
         world.game.placeAt(found.value, Length(CATALOG_LIFT));
         float up = world.altitude().value;
@@ -39,35 +43,27 @@ void structureArborBench(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.interact();
         world.step();
-        world.claim(Topic.structures, "The arbor's decks hold a breeding bench: the nearest one to a deck stands high over the ground and opens where it stands.", isAddedShown(world.game, &buildBench) && up > ARBOR_DECK_UP / 2, Measure.of("searched from this far up the axis", ARBOR_DECK_UP), Measure.of("bench this far over the ground", up), Measure.of("mutation odds at the bench", aloft), Measure.of("at the foot of the tree", below));
+        world.claim(Topic.structures, "A great tree's decks of planks hold a breeding bench: the nearest one to a deck stands high over the ground and opens where it stands.", isAddedShown(world.game, &buildBench) && up > LEAST_BENCH_UP, Measure.of("bench this far over the ground", up), Measure.of("mutation odds at the bench", aloft), Measure.of("at the foot of the tree", below));
     }
 }
 
 enum int TRUNK_LOOKED_CELLS = 72;
-enum uint ALWAYS_TRUNK = 2;
 
 void structureArborTop(ref Script world) {
     world.scene(arborScene(&world.content.places.arbor));
     world.mode(MovementMode.noclip);
     Material[2] grown = [world.base.oakLog, world.base.oakLeaves];
     uint present = 0;
-    bool ended = false;
-    bool returned = false;
     foreach (height; ENDLESS_SPOTS) {
         world.enterStructure(Length(height));
         world.step();
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-        bool tree = walk.isAnyOf(world.targetMaterial(), grown[]);
-        if (tree && ended) {
-            returned = true;
-        } else if (tree) {
+        if (walk.isAnyOf(world.targetMaterial(), grown[])) {
             present += 1;
-        } else {
-            ended = true;
         }
         world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     }
-    world.claim(Topic.structures, "The arbor's tree either goes on without end or ends: looking down the line of its trunk from heights up to forty units, there is trunk or leaves at every height below where it ends and none above.", present >= ALWAYS_TRUNK && !returned, Measure.of("heights tried", ENDLESS_SPOTS.length), Measure.of("heights with trunk or leaves", present), Measure.of("ends", ended));
+    world.claim(Topic.structures, "A great tree goes on without end: looking down the line of its trunk from heights up to forty units, there is trunk or leaves at every one.", present == ENDLESS_SPOTS.length, Measure.of("heights tried", ENDLESS_SPOTS.length), Measure.of("heights with trunk or leaves", present));
 }
 
 void structureTreetrunk(ref Script world) {

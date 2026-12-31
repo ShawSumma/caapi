@@ -186,7 +186,7 @@ MaterialSet groundLaid(ref const Palette palette) {
     }
     foreach (ref dress; palette.dresses.slice()) {
         ground = ground.including(dress.cover).including(dress.soil);
-        foreach (ref rule; dress.covers[0 .. dress.coverCount]) {
+        foreach (ref rule; dress.covers.slice()) {
             ground = ground.including(rule.material);
         }
     }

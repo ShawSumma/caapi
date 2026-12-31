@@ -3,11 +3,11 @@ module plugins.ship.grounds;
 import common.material : has, including;
 import common.worldgen.greattree : GreatTree, LimbMade, Limbs;
 import common.worldgen.palette : Bounds, ClimeRule, GrownRule, GroundDress, LandFrom, Palette, Ramps, Step;
-import plugins.base.blocks : BaseBlocks;
-import plugins.base.terrain : ANY;
+import plugins.air.air : Air, Atmosphere, addAir, addTide;
 import plugins.caves.tables : CaveMaterials = Materials, Over, Rules, Stack;
 import plugins.caves.themes : Growths, Layers, beams, beginning, chandelier, columns, drips, spikes, stumps, teeth;
-import plugins.game.air : Air, Atmosphere, addAir, addTide;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.earth.terrain : ANY;
 import plugins.ship.blocks : ShipBlocks;
 import plugins.ship.ship : MONU_PRESSURE, OCHRE_PRESSURE, TOXIC_PRESSURE;
 import plugins.ship.tables : MoonDresses;
@@ -28,7 +28,7 @@ MoonDresses dressMoons(ref Palette palette, ref Atmosphere atmosphere, ref const
 }
 
 void plantOnTurf(ref Palette palette, ref const BaseBlocks base, ref const ShipBlocks blocks) {
-    foreach (ref ground; palette.plantGrounds) {
+    foreach (ref ground; palette.plantGrounds.slice()) {
         if (ground.has(base.dirt)) {
             ground = ground.including(blocks.turf).including(blocks.dryTurf);
         }

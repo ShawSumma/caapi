@@ -60,7 +60,7 @@ struct PaintTally {
 }
 
 PaintedAs paintedAs(TileSpan span, ref const TileOutput output) {
-    if (span == TileSpan.ground) {
+    if (span != TileSpan.edge) {
         return PaintedAs.ground;
     } else if (output.isBlank) {
         return PaintedAs.blankEdge;
@@ -138,7 +138,7 @@ struct TileHost {
         if (task.span == TileSpan.ground) {
             reach = graph.horospheres.reachOf(task.horosphere);
         }
-        painter.begin(index, task.pass, task.horosphere, reach);
+        painter.begin(index, task.pass, task.horosphere, task.span, reach);
         random = SplitMix(task.key.node.spice() ^ task.key.feature);
         bool failedBefore = failure[0] != 0;
         horosphere = task.horosphere;
@@ -174,6 +174,12 @@ struct TileHost {
                     runOverGrounds(graph, &call, site);
                 }
                 break;
+            case TileSpan.foot:
+                Risen trunk = risenOf(graph, task.horosphere, task.segment);
+                const(TileCall)* footing = &running.feet.ptr[running.footCallOf(trunk.tag).value].call;
+                footing.tile(&api, siteOf(site), &trunk, footing.data.ptr);
+                takeRefusal();
+                break;
         }
         if (view.isBlocked) {
             view.forget();
@@ -206,6 +212,10 @@ struct TileHost {
             case TileSpan.edge:
                 painter.corners.append((*view).ensureSiteHash(site, SitePart.vertex));
                 painter.corners.append((*view).ensureSiteHash(forwarded(site, 1), SitePart.vertex));
+                break;
+            case TileSpan.foot:
+                painter.corners.append((*view).ensureSiteHash(site, SitePart.vertex));
+                painter.lineSlack = CORNER_LINE_LEVELS;
                 break;
         }
     }
@@ -556,6 +566,15 @@ struct TileHost {
         }
     }
 
+    KindTag probeLowerRisingAt(Site vertex) {
+        if (horosphere == ROOT) {
+            refuse(ONLY_RISEN_HAS_LOWER);
+            return KindTag.init;
+        } else {
+            return (*view).ensureRisingTag(vertex, view.horospheres.horosphere(horosphere).parent);
+        }
+    }
+
     bool isClearedAt(Site vertex) {
         return calls.clearing.rule !is null && askClearing(calls.clearing, horosphere, frameOf(vertex));
     }
@@ -705,6 +724,7 @@ Api tileApi(TileHost* host) {
     api.entrance = &tileEntrance;
     api.probeBalance = &tileBalance;
     api.probeLowerTaken = &passed!(tileHost, "probeLowerTaken", "probeLowerTakenAt");
+    api.probeLowerRising = &passed!(tileHost, "probeLowerRising", "probeLowerRisingAt");
     api.probeSpot = &passed!(tileHost, "probeSpot", "spotAt");
     api.retrace = &passed!(tileHost, "retrace");
     api.emit = &passed!(tileHost, "emit");

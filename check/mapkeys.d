@@ -3,14 +3,14 @@ module check.mapkeys;
 import check.script : Script;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import plugins.game.areas : Place;
-import plugins.game.bindings : ACTIONS, Action;
-import plugins.game.clicks : HudClick, Pressed, clickHud;
-import plugins.game.hud : Box, Hud;
-import plugins.game.input : Controls;
-import plugins.game.keys : KeyStroke;
-import plugins.game.mapgraph : MapGraph, graphOf;
-import plugins.game.ui : Act, Click, UiKind;
+import plugins.controls.bindings : ACTIONS, Action;
+import plugins.controls.clicks : HudClick, Pressed, clickHud;
+import plugins.controls.input : Controls;
+import plugins.controls.keys : KeyStroke;
+import plugins.map.areas : Place;
+import plugins.map.mapgraph : MapGraph, graphOf;
+import plugins.screens.hud : Box, Hud;
+import plugins.screens.ui : Act, Click, UiKind;
 
 Place chosenPlace(ref Script world) {
     MapGraph graph = graphOf(world.game);

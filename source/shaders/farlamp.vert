@@ -6,6 +6,7 @@
 #include "warp.h"
 #include "scene.h"
 #include "air.h"
+#include "materials.h"
 
 struct FarLamp {
     vec4 point;
@@ -67,7 +68,7 @@ vec3 kept_by_water(vec4 at, float apart) {
     for (uint plane = 0u; plane < LAND_PLANES; plane++) {
         float crossed = water_crossed(plane, at, apart);
         if (crossed > 0.0) {
-            absorbed += clear_absorptions[water_under(plane) - 1u].rgb * crossed;
+            absorbed += liquid_absorption(water_under(plane)).rgb * crossed;
         }
     }
     return exp(-absorbed);

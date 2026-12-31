@@ -11,12 +11,12 @@ import common.worldgen.lineage : Heft;
 import common.worldgen.palette : Palette, isGroundForPlant;
 import geometry.cube : DIRECTIONS, Direction;
 import geometry.lorentz : Motion;
+import plugins.air.air : paceAt;
 import plugins.crafting.items : Item, ItemKind;
-import plugins.game.air : paceAt;
-import plugins.game.game : Game;
-import plugins.game.records : CUT_RECORD, MENDING_RECORD, PICKED_RECORD, PLANTED_RECORD;
 import plugins.pharmacology.breeding : isLiving, isPlant;
 import plugins.pharmacology.state : pharmacy;
+import plugins.session.game : Game;
+import plugins.session.records : CUT_RECORD, MENDING_RECORD, PICKED_RECORD, PLANTED_RECORD;
 
 enum uint CELL_HASH_SHIFT = 40;
 enum Time GROWN_SECONDS = Time(240);

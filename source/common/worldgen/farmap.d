@@ -11,13 +11,13 @@ import common.graph : Graph, NodeId;
 import common.position : Position;
 import common.view : GraphView, SlotKey;
 import common.worldgen.climate : NodeClimate;
-import common.worldgen.climatestats : ClimateSpread, ReliefMoments, addInnovationWeights, addSurfaceShares, climateSpread, innovationVariance, reliefMoments, reliefMomentsExact;
+import common.worldgen.climatestats : ClimateSpread, MaterialShares, ReliefMoments, addInnovationWeights, addSurfaceShares, climateSpread, innovationVariance, reliefMoments, reliefMomentsExact;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : Crust, HorosphereId, ROOT, UndersideSpread, ensureGroundNode, ensureGrounds, undersideSpread;
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
 import common.worldgen.plane : Plane, footOn;
 import common.worldgen.structure : GROUND_RING, ensureGroundRing, isBeyond, preciseNodeToNode;
-import common.material : MOST_MATERIALS, Material;
+import common.material : Material, materialAt;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Vec4;
 
@@ -32,7 +32,7 @@ struct MaterialShare {
 
 enum uint COLOR_PARTS = 3;
 
-alias MaterialColors = float[COLOR_PARTS][MOST_MATERIALS];
+alias MaterialColors = Array!(float[COLOR_PARTS]);
 
 struct FarMoments {
     double relief = 0;
@@ -86,10 +86,10 @@ struct FarNode {
     uint besideCount;
 }
 
-MaterialShare[FAR_SHARES] leadingShares(ref const double[MOST_MATERIALS] shares) {
+MaterialShare[FAR_SHARES] leadingShares(ref const MaterialShares shares) {
     MaterialShare[FAR_SHARES] leading;
-    foreach (id; 0 .. MOST_MATERIALS) {
-        float share = cast(float) shares[id];
+    foreach (id; 0 .. shares.count) {
+        float share = cast(float) shares.at(id).value;
         uint place = FAR_SHARES;
         while (place > 0 && leading[place - 1].share < share) {
             place -= 1;
@@ -98,7 +98,7 @@ MaterialShare[FAR_SHARES] leadingShares(ref const double[MOST_MATERIALS] shares)
             foreach_reverse (moved; place + 1 .. FAR_SHARES) {
                 leading[moved] = leading[moved - 1];
             }
-            leading[place] = MaterialShare(Material(cast(ubyte) id), share);
+            leading[place] = MaterialShare(materialAt(id), share);
         }
     }
     return leading;
@@ -121,7 +121,7 @@ FarNode farNodeAt(ref GraphView view, uint slot, uint generations) {
     made.own.undersideSquare = under.depthSquare;
     made.own.nodes = 1;
     made.roof = leadingShares(under.shares);
-    double[MOST_MATERIALS] surface = 0;
+    MaterialShares surface;
     view.palette.addSurfaceShares(spread, view.idAt(slot).spice(), 1, surface);
     made.surface = leadingShares(surface);
     return made;
@@ -277,12 +277,12 @@ FarMoments cellMoments(ref const CellInput input, ref const GenerationVariances 
             made.undersideSquare += members * under.depthSquare;
             made.nodes += members;
             if (colors !is null) {
-                double[MOST_MATERIALS] surface = 0;
+                MaterialShares surface;
                 (*input.palette).addSurfaceShares(spread, input.spice, 1, surface);
-                foreach (id; 0 .. MOST_MATERIALS) {
+                foreach (id, color; colors.slice()) {
                     foreach (part; 0 .. COLOR_PARTS) {
-                        made.surface[part] += members * surface[id] * (*colors)[id][part];
-                        made.roof[part] += members * under.shares[id] * (*colors)[id][part];
+                        made.surface[part] += members * surface.at(id).value * color[part];
+                        made.roof[part] += members * under.shares.at(id).value * color[part];
                     }
                 }
             }

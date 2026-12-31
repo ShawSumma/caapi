@@ -36,6 +36,13 @@ enum DeckUse : ubyte {
     storing,
 }
 
+enum uint DECK_USES = DeckUse.max + 1;
+enum size_t DECK_SIGNS = MOST_DECKS * DECK_USES;
+
+size_t deckSignOf(int deck, DeckUse use) {
+    return (deck - 1) * DECK_USES + use;
+}
+
 enum Layout : ubyte {
     ahead,
     swapped,
@@ -45,13 +52,12 @@ struct CabinPlan {
     int decks;
     int[MOST_DECKS] levels;
     DeckUse[MOST_DECKS] uses;
-    Span court;
 }
 
 immutable CabinPlan[CABIN_KINDS] PLANS = [
-    CabinKind.light: CabinPlan(5, [0, 1, 2, 3, 4], [DeckUse.meeting, DeckUse.housing, DeckUse.housing, DeckUse.working, DeckUse.storing], Span(3, 4)),
-    CabinKind.middle: CabinPlan(4, [0, 1, 2, 4, 4], [DeckUse.meeting, DeckUse.housing, DeckUse.housing, DeckUse.working, DeckUse.working], Span(0, -1)),
-    CabinKind.heavy: CabinPlan(3, [0, 2, 4, 4, 4], [DeckUse.meeting, DeckUse.working, DeckUse.storing, DeckUse.storing, DeckUse.storing], Span(8, 9)),
+    CabinKind.light: CabinPlan(5, [0, 1, 2, 3, 4], [DeckUse.meeting, DeckUse.housing, DeckUse.housing, DeckUse.working, DeckUse.storing]),
+    CabinKind.middle: CabinPlan(4, [0, 1, 2, 4, 4], [DeckUse.meeting, DeckUse.housing, DeckUse.housing, DeckUse.working, DeckUse.working]),
+    CabinKind.heavy: CabinPlan(3, [0, 2, 4, 4, 4], [DeckUse.meeting, DeckUse.working, DeckUse.storing, DeckUse.storing, DeckUse.storing]),
 ];
 
 int deckCount(CabinKind kind) {
@@ -94,10 +100,6 @@ int plannedEdge(Layout layout, int within) {
 
 bool isStairEdge(int within) {
     return within % STAIR_EDGE_EVERY == FIRST_STAIR_EDGE;
-}
-
-bool isCourt(CabinKind kind, int planned) {
-    return planned >= PLANS[kind].court.low && planned <= PLANS[kind].court.high;
 }
 
 bool isBeforeHatch(CabinKind kind, int deck, int within) {

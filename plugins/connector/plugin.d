@@ -2,9 +2,9 @@ module plugins.connector.plugin;
 
 import common.worldgen.greattree : GreatTree, Limbs;
 import common.worldgen.tags : KindTag;
-import plugins.base.blocks : BaseBlocks;
 import plugins.connector.rainbow : RainbowBlocks;
 import plugins.connector.settings : Bridge, Dress, Ground, Materials, Pair, Palette, Sea, Style;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.grounds.tags : BACKROOMS, CITY, WILD;
 import plugins.library.tags : LIBRARY;
 
@@ -17,9 +17,9 @@ GreatTree stairTree(ref const BaseBlocks base) {
     Limbs root = {count: 6, around: 60, angle: 105, spread: 12, length: 1.8, width: 0.34, tip: 0.5, wander: 10, elevation: -90, steer: 9};
     tree.roots.add(root);
     tree.limbs.add(Limbs.init);
-    Limbs limb = {angle: 62, spread: 16, length: 0.5, shorter: 0.35, width: 0.36, tip: 0.5, wander: 6, elevation: 20, steer: 4};
+    Limbs limb = {angle: 68, spread: 8, length: 0.6, shorter: 0.5, width: 0.36, tip: 0.4, wander: 9, elevation: 14, steer: 5, tipLeaves: 2.6};
     tree.limbs.add(limb);
-    Limbs twig = {count: 3, from: 0.5, angle: 45, spread: 10, length: 0.45, width: 0.6, tip: 0.7, twigLeaves: 2, tipLeaves: 3.2};
+    Limbs twig = {count: 3, from: 0.5, angle: 46, spread: 12, length: 0.34, shorter: 0.3, width: 0.55, tip: 0.6, tipLeaves: 2.4};
     tree.limbs.add(twig);
     return tree;
 }
@@ -40,18 +40,17 @@ Pair indoors(KindTag lower, KindTag upper) {
 
 Materials connectorMaterials(ref const BaseBlocks base, ref const RainbowBlocks rainbow, double waterLevel) {
     Materials made;
-    made.rainbow = Palette(base.glass, base.glass, base.glass);
-    made.bands = rainbow.bandsWith(base);
+    made.rainbow = Palette(rainbow.bands[0], rainbow.bands[0], rainbow.bands[0]);
+    made.bands = rainbow.bands;
     made.landing = base.concrete;
     made.window = base.glass;
     made.light = base.lightPanel;
-    made.knot = base.spruceLog;
+    made.glowmoss = base.rockglow;
     made.tree = stairTree(base);
-    made.rock = base.andesite;
     made.sea = Sea(waterLevel);
     made.palettes.add(Palette(base.limeBrick, base.limestone, base.limestone));
     made.palettes.add(Palette(base.ferricSandstone, base.limeBrick, base.sandstone));
-    made.palettes.add(Palette(base.limestone, base.steel, base.concrete));
+    made.palettes.add(Palette(base.limestone, base.slate, base.concrete));
     made.palettes.add(Palette(base.firedBrick, base.limeBrick, base.concrete));
     made.hidden = Palette(base.mistStone, base.mistLight, base.mistStone);
     made.trunk = Palette(base.oakLog, base.oakLeaves, base.woodPlanks);

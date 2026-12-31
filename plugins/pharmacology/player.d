@@ -14,12 +14,9 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.lorentz : Motion;
-import plugins.game.air : Air, PLAIN_AIR, airAround;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.bindings : ActionInfo, Extra, Rules;
-import plugins.game.game : AimKind, Extension, Game;
-import plugins.game.screens : isAddedShown, toggleLinked;
-import plugins.game.ui : Screen;
+import plugins.air.air : Air, PLAIN_AIR, airAround;
+import plugins.controls.bindings : ActionInfo, Extra, Rules;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.pharmacology.bench : chooseFirstPlants, mutationOddsAt;
 import plugins.pharmacology.collector : gatheredBy, machineFilled, machineGathered;
 import plugins.pharmacology.compounds : assay, assayAll, dosing, taped;
@@ -41,6 +38,9 @@ import plugins.pharmacology.sowing : quicken, spreadLife;
 import plugins.pharmacology.state : Bite, Eating, LivingReading, Pharma, ReceptorsShown, Sight, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.pharmacology.taps : drain, tappedAt;
+import plugins.screens.screens : isAddedShown, toggleLinked;
+import plugins.screens.ui : Screen;
+import plugins.session.game : AimKind, Extension, Game;
 
 enum Ratio LEAST_CLEARING = Ratio(0.25f);
 
@@ -52,7 +52,7 @@ void attach(ref Game game) {
     Pharma* made = cast(Pharma*) malloc(Pharma.sizeof);
     *made = Pharma.init;
     made.organism = game.starterOf();
-    game.guests[game.guestOf(&EXTENSION)] = made;
+    game.guests.ptr[game.guestOf(&EXTENSION)] = made;
 }
 
 void detach(ref Game game) {
@@ -63,7 +63,7 @@ void detach(ref Game game) {
     own.ripened.release();
     releaseWilds(*own);
     free(own);
-    game.guests[game.guestOf(&EXTENSION)] = null;
+    game.guests.ptr[game.guestOf(&EXTENSION)] = null;
 }
 
 void startOver(ref Game game) {

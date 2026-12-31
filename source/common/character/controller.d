@@ -12,7 +12,7 @@ import common.node : ChunkLayout;
 import common.perception : Bend;
 import common.position : Position;
 import common.settings : CharacterConfig;
-import common.worldgen.gravity : Gravity, Hold, gravityAt, isGravityKnown;
+import common.worldgen.gravity : Bearing, Gravity, Hold, Standing, gravityAt, isGravityKnown;
 import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
 import base.flags : Flags;
 import common.worldgen.site : Spin;
@@ -22,6 +22,13 @@ enum uint MOST_CONTACT_PLANES = 5;
 enum uint MOST_SLIDE_PLANES = MOST_CONTACT_PLANES + 1;
 enum float MOST_INPUT_LENGTH = 1.0f;
 enum uint MOST_GRIP_SECTIONS = 64;
+enum float EASED_BACK = 0.9999f;
+
+enum Keeping : ubyte {
+    none,
+    holding,
+    leaving,
+}
 
 enum Grip : ubyte {
     free,
@@ -169,9 +176,36 @@ struct CharacterState {
     Grip grip;
     Length climbed;
     Blocks bent;
+    Maybe!(Vec3!float) held;
+    Keeping keeping;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
+    }
+
+    Bearing bearing() const {
+        Bearing made = Bearing(held);
+        if (!held.exists) {
+            made.up = Maybe!(Vec3!float).of(up);
+        }
+        if (isOnGround) {
+            made.standing = Standing.afoot;
+        }
+        return made;
+    }
+
+    Gravity eased(Gravity there, ref const CharacterConfig character, Time dt) {
+        Gravity made = there;
+        if (there.hold == Hold.kept) {
+            keeping = Keeping.holding;
+        } else if (keeping != Keeping.none && up.dot(there.up) > EASED_BACK) {
+            keeping = Keeping.none;
+        } else if (keeping != Keeping.none) {
+            keeping = Keeping.leaving;
+            made.up = turnedToward(up, there.up, (character.upEaseRate * dt).value);
+        }
+        held = Maybe!(Vec3!float).of(made.up);
+        return made;
     }
 
     Length mostLift(ref const CharacterConfig character, ref const ChunkLayout layout) const {
@@ -209,7 +243,7 @@ struct CharacterState {
         foreach (_; 0 .. substeps) {
             Gravity gravity = Gravity(up, 0);
             if (graph.isGravityKnown(graph.slotOf(position.node).value)) {
-                gravity = graph.gravityAt(position);
+                gravity = eased(graph.gravityAt(position, bearing()), character, dt);
             }
             gravity = graph.shifted(gravity, shift, position);
             Vec3!float turned = up;

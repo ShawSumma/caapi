@@ -24,7 +24,7 @@ import common.worldgen.strokes : BoxSection, StrokeForm;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, pathBetween, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
 import common.material : Material, Surface;
 import common.worldgen.api : Api;
-import common.worldgen.grounds : VoidWorld;
+import common.worldgen.grounds : MemoKind, VoidWorld;
 import common.worldgen.site : Box, ColumnCell, Limb, Pen, Profile, Repeat, Section, Site, SitePart, SiteRhythm = Rhythm, Span, Turn;
 import common.worldgen.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, faces, nodeToCorner;
@@ -182,8 +182,14 @@ mixin template Refusing() {
 
 struct Memo {
     uint tag;
-    size_t size;
+    MemoKind kind;
     void* bytes;
+
+    void empty() {
+        if (kind.empty !is null) {
+            kind.empty(bytes);
+        }
+    }
 }
 
 struct Memos {
@@ -192,11 +198,12 @@ struct Memos {
 
     void forget() {
         foreach (memo; items.slice()) {
-            memset(memo.bytes, 0, memo.size);
+            memo.empty();
+            memset(memo.bytes, 0, memo.kind.bytes);
         }
     }
 
-    void* of(uint tag, size_t size, uint era) {
+    void* of(uint tag, MemoKind kind, uint era) {
         if (climateEra != era) {
             forget();
             climateEra = era;
@@ -206,13 +213,14 @@ struct Memos {
             index += 1;
         }
         if (index == items.length) {
-            items.append(Memo(tag, size, calloc(1, size)));
+            items.append(Memo(tag, kind, calloc(1, kind.bytes)));
         }
         return items.ptr[index].bytes;
     }
 
     void release() {
         foreach (memo; items.slice()) {
+            memo.empty();
             free(memo.bytes);
         }
         items.release();
@@ -500,12 +508,12 @@ bool apiOwns(alias hostOf)(const(Api)* api, Site site, SitePart part) {
 }
 
 void apiVoid(alias hostOf)(const(Api)* api, const(VoidWorld)* world, Site edge, double near, double far, double abyss) {
-    world.edge(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memoBytes, hostOf(api).hostView.graph.climateEra));
+    world.edge(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memo,hostOf(api).hostView.graph.climateEra));
 }
 
 void apiEmitVoid(alias hostOf)(const(Api)* api, const(VoidWorld)* world, Site edge, double near, double far, double abyss) {
     if (world.lamps !is null) {
-        world.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memoBytes, hostOf(api).hostView.graph.climateEra));
+        world.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), world.state, hostOf(api).memos.of(world.tag.bits, world.memo,hostOf(api).hostView.graph.climateEra));
     }
 }
 

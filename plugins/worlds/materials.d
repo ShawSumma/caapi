@@ -1,9 +1,9 @@
 module plugins.worlds.materials;
 
 import common.material : Material;
-import plugins.base.blocks : BaseBlocks;
-import plugins.game.plugin : GameContent;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.pharmacology.blocks : LabBlocks;
+import plugins.session.plugin : GameContent;
 import plugins.worlds.blocks : WorldsBlocks;
 import plugins.worlds.finds : FindsMaterials;
 import plugins.worlds.ruins : RuinMaterials, RuinStone;
@@ -12,7 +12,7 @@ import plugins.worlds.towers : TowerMake, TowerMaterials;
 import plugins.worlds.tuning : Fixtures;
 
 Fixtures fixturesFrom(ref const GameContent game, Material ladder, ref const WorldsBlocks blocks) {
-    Fixtures made = {watchLamp: blocks.watchLamp, trail: game.base.gravel, cairn: game.base.andesite, ladder: ladder, mazeChest: game.blocks.chest, collatingDesk: game.blocks.collatingDesk};
+    Fixtures made = {watchLamp: blocks.watchLamp, trail: blocks.packedDirt, cairn: game.base.andesite, ladder: ladder, mazeChest: game.blocks.chest, collatingDesk: game.blocks.collatingDesk, counter: &blocks.counter, counterNotice: blocks.counterNotice};
     return made;
 }
 
@@ -20,7 +20,7 @@ FindsMaterials findsFrom(ref const GameContent game, ref const LabBlocks labs, M
     const(BaseBlocks)* base = &game.base;
     FindsMaterials made;
     made.wall = base.concrete;
-    made.floor = base.steel;
+    made.floor = base.slate;
     made.lamp = base.lightPanel;
     made.sieve = game.blocks.sieve;
     made.pamphlet = game.blocks.pamphlet;

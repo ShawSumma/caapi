@@ -20,57 +20,43 @@ import base.units : Ratio;
 import client.sights : sightCount;
 import client.structures : StructureProblem;
 import common.character.controller : MovementMode;
-import common.material : Material, materialCount;
+import common.material : Material, materialAt, materialCount;
 import common.perception : Channel;
 import common.position : Position;
 import common.worldgen.world : Choices, Parameter, World;
 import geometry.cube : Cell;
+import plugins.air.surroundings : surroundingRows;
+import plugins.altars.altars : offerAtAltar;
+import plugins.cheats.cheats : BUILT_IN_CHEATS, CheatSection;
+import plugins.chests.storage : Chest, buildChest;
+import plugins.circuits.circuits : circuitCount;
+import plugins.circuits.signallang : signalName, signalOfItem;
+import plugins.circuits.signals : keepSignalBlock;
+import plugins.circuits.signalscreen : buildSignalScreen;
+import plugins.clones.clones : toggleRecording;
+import plugins.clones.clonescreen : buildSpoolEditor;
+import plugins.controls.bindings : ACTIONS, Action, Rules;
+import plugins.controls.clicks : HudClick, Pressed, clickHud, pointHud;
+import plugins.controls.config : ClientConfig;
+import plugins.controls.input : Controls, ESCAPE_KEY, Request;
+import plugins.controls.keys : FrameInput, Key, KeyStroke;
+import plugins.crafting.craftable : CRAFTABLE, Craftable, Listing, listingsAt, standingOf;
 import plugins.crafting.crafting : HAND, IdSet, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount, itemOf;
-import plugins.game.altars : offerAtAltar;
-import plugins.game.areas : AreaId, AreaKind, AreaPath, Finding, MapPlace = Place, Toast, chainOf;
-import plugins.game.around : BlockSpot;
-import plugins.game.bindings : ACTIONS, Action, Rules;
-import plugins.game.chat : CHAT;
-import plugins.game.cheats : BUILT_IN_CHEATS, CheatSection;
-import plugins.game.circuits : circuitCount;
-import plugins.game.clicks : HudClick, Pressed, clickHud, pointHud;
-import plugins.game.clones : toggleRecording;
-import plugins.game.clonescreen : buildSpoolEditor;
-import plugins.game.config : ClientConfig;
-import plugins.game.craftable : CRAFTABLE, Craftable, Listing, listingsAt, standingOf;
-import plugins.game.game : ChunkSupply, Game, MOST_NOTES;
-import plugins.game.guide : KEY_OPENS, QUESTS, Quest, TEXT_CAPACITY, currentQuest, showItem, showPage, withKeys;
-import plugins.game.hud : Box, COLUMN_COUNT, Column, Hud, LINE_CAPACITY, Panel;
-import plugins.game.icons : Icon, iconOf;
-import plugins.game.input : Controls, ESCAPE_KEY, Request;
-import plugins.game.itemscreen : clearTrash, foldNeverMade, miningLine;
-import plugins.game.keys : FrameInput, Key, KeyStroke;
-import plugins.game.mapabout : aboutArea;
-import plugins.game.mapgraph : markPlace, renameMark, unmark, visitMark;
-import plugins.game.markers : buildMarkers;
-import plugins.game.marks : START_MARK, toggleMark;
-import plugins.game.menuscreen : unfold;
-import plugins.game.mining : highestMiningTier, toolFor;
-import plugins.game.names : NAME_CAPACITY, itemName;
-import plugins.game.notes : NoteKind, describe;
-import plugins.game.restart : restartGame, worldgenOf;
-import plugins.game.save : Writer;
-import plugins.game.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
-import plugins.game.senses : WayOfSeeing, toggleSense;
-import plugins.game.session : SaveStore, Saved, WorldFlow;
-import plugins.game.signals : keepSignalBlock;
-import plugins.game.signalscreen : buildSignalScreen;
-import plugins.game.slots : moveOneAt, sortOf;
-import plugins.game.spinning : buildSpinControl;
-import plugins.game.storage : Chest, buildChest;
-import plugins.game.surroundings : surroundingRows;
-import plugins.game.turning : restingForm;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
-import plugins.game.visited : ABOUT_COLUMNS;
-import plugins.game.widgets : Folding, TOLD_CAPACITY, actOn;
-import plugins.game.worldmenu : DEFAULT_WORLD, MOST_CHOICES, MenuStage, PickKind, SaveName, Unfolded, WorldPick;
+import plugins.crafting.itemscreen : clearTrash, foldNeverMade, miningLine;
+import plugins.crafting.slots : moveOneAt, sortOf;
+import plugins.journal.chat : CHAT;
+import plugins.journal.guide : KEY_OPENS, QUESTS, Quest, TEXT_CAPACITY, currentQuest, showItem, showPage, withKeys;
+import plugins.journal.notes : NoteKind, describe;
+import plugins.lenses.senses : WayOfSeeing, toggleSense;
+import plugins.map.areas : AreaId, AreaKind, AreaPath, Finding, MapPlace = Place, Toast, chainOf;
+import plugins.map.mapabout : aboutArea;
+import plugins.map.mapgraph : markPlace, renameMark, unmark, visitMark;
+import plugins.map.marks : START_MARK, toggleMark;
+import plugins.map.visited : ABOUT_COLUMNS;
+import plugins.mining.around : BlockSpot;
+import plugins.mining.mining : highestMiningTier, toolFor;
 import plugins.pharmacology.air : GAS_MOLECULES;
 import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, moleculeName;
 import plugins.pharmacology.doses : consume, doseOf, dosesHeld;
@@ -83,6 +69,21 @@ import plugins.pharmacology.player : BODY, toggleReceptors;
 import plugins.pharmacology.search : FoundCompound, gatherCompounds, isFoundBy, isWithinText, takeFound;
 import plugins.pharmacology.state : ReceptorsShown, chosenCompound, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
+import plugins.screens.hud : Box, COLUMN_COUNT, Column, Hud, LINE_CAPACITY, Panel;
+import plugins.screens.icons : Icon, iconOf;
+import plugins.screens.markers : buildMarkers;
+import plugins.screens.menuscreen : unfold;
+import plugins.screens.names : NAME_CAPACITY, itemName;
+import plugins.screens.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
+import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.screens.widgets : Folding, TOLD_CAPACITY, actOn;
+import plugins.session.game : ChunkSupply, Game, MOST_NOTES;
+import plugins.session.restart : restartGame, worldgenOf;
+import plugins.session.save : Writer;
+import plugins.session.session : SaveStore, Saved, WorldFlow;
+import plugins.session.worldmenu : DEFAULT_WORLD, MOST_CHOICES, MenuStage, PickKind, SaveName, Unfolded, WorldPick;
+import plugins.ship.spinning : buildSpinControl;
+import plugins.using.turning : restingForm;
 
 enum uint CHAT_POSTED = 10;
 immutable ScreenBuild[8] ADDED_SCREENS = [&buildSpinControl, &buildSignalScreen, &buildSpoolEditor, &buildChest, &buildBench, &buildCollector, &buildCatalog, &buildBody];
@@ -440,18 +441,25 @@ void uiCatalog(ref Script world) {
     world.game.apply(drink, Click.primary);
     uint states = 0;
     foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
-        Material material = Material(cast(ubyte) id);
+        Material material = materialAt(id);
         if (world.game.tables.turning.restingForm(material) != material) {
             states += 1;
         }
     }
     world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them, but no block that is only a state another block is in, such as a lever that is on, and no ware that exists only with a compound in it.", states > 0 && offered == world.game.crafting.items.itemCount() - 1 - states - world.game.tables.filledItems.length && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", world.game.crafting.items.itemCount() - 1), Measure.of("states among them", states), Measure.of("water taken", world.game.carried.count));
     uint unmarked = 0;
+    uint misnamed = 0;
     foreach (index; 1 .. world.game.crafting.items.itemCount()) {
-        if (iconOf(*world.game.tables, world.game.crafting.items.itemAt(index)) == Icon.none) {
+        Item item = world.game.crafting.items.itemAt(index);
+        char[NAME_CAPACITY] named;
+        if (iconOf(*world.game.tables, item) == Icon.none) {
             unmarked += 1;
         }
+        if (signalName(world.game, signalOfItem(item), named[]) != world.game.itemName(item)) {
+            misnamed += 1;
+        }
     }
+    world.claim(Topic.signals, "The signal of every block and every ware is called by that item's name.", misnamed == 0, Measure.of("items", world.game.crafting.items.itemCount() - 1), Measure.of("called something else", misnamed));
     world.claim(Topic.screens, "Every block and every ware has an icon that tells its kind.", unmarked == 0, Measure.of("items", world.game.crafting.items.itemCount() - 1), Measure.of("without one", unmarked));
     hud.release();
 }
@@ -804,7 +812,7 @@ void uiFits(ref Script world) {
     world.game.storeInto(world.game.chests.ptr[0].held, Stack(itemOf(world.base.dirt), STACK_LIMIT));
     foreach (_; 0 .. Folding.max + 1) {
         foreach (station; 0 .. world.game.crafting.stations.length) {
-            world.game.workstation = Station(cast(ubyte) station);
+            world.game.workstation = Station(cast(uint) station);
             world.game.openScreen(Screen.station);
             measureFit(world, hud, controls, broken);
             measured += 1;

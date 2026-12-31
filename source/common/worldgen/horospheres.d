@@ -20,11 +20,11 @@ import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
 import common.view : Foresight, GraphView, PlaneKey, SlotCorner, WantedHorosphere, applyStates;
 import common.worldgen.climate : AROUND, Climate, UNDERSIDE_SWING, ensureNodesAround, smoothRamp, subsoilAt, swellBound;
-import common.worldgen.climatestats : ClimateSpread, SURFACE_DRAWS, drawnClimate;
+import common.worldgen.climatestats : ClimateSpread, MaterialShares, SURFACE_DRAWS, drawnClimate;
 import common.worldgen.palette : Palette;
 import common.worldgen.plane : Plane, PlaneMeasure, footOn, logCosh;
 import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteOrigin, forwarded, groundSite, mixedSeed, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
-import common.material : MOST_MATERIALS, Material;
+import common.material : Material;
 import common.worldgen.grounds : Heights, HorosphereForm, Thickness;
 import common.worldgen.site : SitePart, Turn;
 import common.worldgen.tags : KindTag;
@@ -130,12 +130,13 @@ struct HorosphereKind {
     TileReach reach;
     ubyte hang;
     float weight = 1;
-    MaybeIndex!ubyte dress;
+    MaybeIndex!uint dress;
     Heights heights;
     float bears = 1;
     ubyte leastRise = LOWEST_RISE_EDGES;
-    MaybeIndex!ubyte dropsKind;
+    MaybeIndex!uint dropsKind;
     ubyte dropsEdges;
+    ubyte dropsAside;
     float footSpread = 0;
     float crown = 0;
     float knownTo = GROUND_CLEARANCE;
@@ -196,7 +197,7 @@ struct Crust {
 }
 
 struct Rise {
-    MaybeIndex!ubyte kind;
+    MaybeIndex!uint kind;
     ubyte edges;
 }
 
@@ -232,8 +233,8 @@ struct Horosphere {
     uint tiles;
     int ground;
     int balance;
+    uint kind;
     Face label;
-    ubyte kind;
     ubyte edges;
     HorosphereStage stage;
 
@@ -329,7 +330,7 @@ Material undersideMaterial(ref const Palette palette, Crust crust, Climate clima
 struct UndersideSpread {
     double depth = 0;
     double depthSquare = 0;
-    double[MOST_MATERIALS] shares = 0;
+    MaterialShares shares;
 }
 
 UndersideSpread undersideSpread(ref const Palette palette, ClimateSpread spread, Crust crust, ulong seed) {
@@ -340,7 +341,7 @@ UndersideSpread undersideSpread(ref const Palette palette, ClimateSpread spread,
         double depth = undersideOf(crust, drawn);
         made.depth += depth / SURFACE_DRAWS;
         made.depthSquare += depth * depth / SURFACE_DRAWS;
-        made.shares[palette.undersideMaterial(crust, drawn).id] += 1.0 / SURFACE_DRAWS;
+        made.shares.reach(palette.undersideMaterial(crust, drawn).id).value += 1.0 / SURFACE_DRAWS;
     }
     return made;
 }
@@ -354,7 +355,7 @@ struct Ground {
     Fill fill;
     HorosphereId horosphere;
     Crust crust;
-    MaybeIndex!ubyte dress;
+    MaybeIndex!uint dress;
 }
 
 struct Grounds {
@@ -430,7 +431,7 @@ struct Horospheres {
     HashMap!(GroundKey, RisingList) risingFrom;
     Array!HorosphereId rising;
     HorosphereKind plainRoot = plainKind(Fill.none);
-    MaybeIndex!ubyte rootKind;
+    MaybeIndex!uint rootKind;
     Crust rootCrust;
     Maybe!float rootAbyss;
     GravityPull pull;
@@ -489,16 +490,16 @@ struct Horospheres {
         }
     }
 
-    MaybeIndex!ubyte kindOf(HorosphereId id) const {
+    MaybeIndex!uint kindOf(HorosphereId id) const {
         if (id == ROOT) {
             return rootKind;
         } else {
-            return MaybeIndex!ubyte.of(horosphere(id).kind);
+            return MaybeIndex!uint.of(horosphere(id).kind);
         }
     }
 
     ref const(HorosphereKind) recordOf(HorosphereId id) const return {
-        MaybeIndex!ubyte kind = kindOf(id);
+        MaybeIndex!uint kind = kindOf(id);
         if (kind.exists) {
             return kinds.ptr[kind.value];
         } else {
@@ -510,23 +511,19 @@ struct Horospheres {
         return recordOf(id).tag;
     }
 
-    MaybeIndex!ubyte kindTagged(KindTag tag) const {
-        size_t index = 0;
+    MaybeIndex!uint kindTagged(KindTag tag) const {
+        uint index = 0;
         while (index < kinds.length && kinds.ptr[index].tag != tag) {
             index += 1;
         }
-        if (index < kinds.length) {
-            return MaybeIndex!ubyte.of(cast(ubyte) index);
-        } else {
-            return MaybeIndex!ubyte.init;
-        }
+        return MaybeIndex!uint.within(index, kinds.length);
     }
 
     bool isUpright(HorosphereId id) const {
         return id != ROOT && isUprightKind(horosphere(id).kind);
     }
 
-    bool isUprightKind(ubyte kind) const {
+    bool isUprightKind(uint kind) const {
         HorosphereForm form = kinds.ptr[kind].form;
         return form == HorosphereForm.upright || form == HorosphereForm.sunken;
     }
@@ -552,7 +549,7 @@ struct Horospheres {
         return index < kinds.length;
     }
 
-    bool canRiseFrom(HorosphereId id, ubyte kind) const {
+    bool canRiseFrom(HorosphereId id, uint kind) const {
         if (isHanging(id) || isDropped(id)) {
             return false;
         } else {
@@ -576,7 +573,7 @@ struct Horospheres {
         return fillOfForm(recordOf(id).form);
     }
 
-    Fill fillOfKind(ubyte kind) const {
+    Fill fillOfKind(uint kind) const {
         return fillOfForm(kinds.ptr[kind].form);
     }
 
@@ -604,7 +601,7 @@ struct Horospheres {
         return recordOf(id).weight;
     }
 
-    MaybeIndex!ubyte dressOf(HorosphereId id) const {
+    MaybeIndex!uint dressOf(HorosphereId id) const {
         return recordOf(id).dress;
     }
 
@@ -705,28 +702,28 @@ struct Horospheres {
         if (index == kinds.length) {
             return Rise.init;
         } else if (kinds.ptr[index].form == HorosphereForm.hanging) {
-            return Rise(MaybeIndex!ubyte.of(cast(ubyte) index), kinds.ptr[index].hang);
+            return Rise(MaybeIndex!uint.of(index), kinds.ptr[index].hang);
         } else {
-            return Rise(MaybeIndex!ubyte.of(cast(ubyte) index), cast(ubyte)(LOWEST_RISE_EDGES + hash % RISE_EDGE_CHOICES));
+            return Rise(MaybeIndex!uint.of(index), cast(ubyte)(LOWEST_RISE_EDGES + hash % RISE_EDGE_CHOICES));
         }
     }
 
-    bool isRedrawn(HorosphereId parent, ubyte kind, float peak, float rise) const {
+    bool isRedrawn(HorosphereId parent, uint kind, float peak, float rise) const {
         return !isUprightKind(kind) && kinds.ptr[kind].form != HorosphereForm.hanging && canRiseFrom(parent, kind) && kinds.ptr[kind].heights.admits(peak, rise);
     }
 
     Rise redrawn(HorosphereId parent, ulong hash, ubyte edges, float peak, float rise) const {
         double total = 0;
         foreach (index, ref kind; kinds.slice()) {
-            if (isRedrawn(parent, cast(ubyte) index, peak, rise)) {
+            if (isRedrawn(parent, cast(uint) index, peak, rise)) {
                 total += kind.odds;
             }
         }
         double roll = SplitMix(hash ^ REDRAW_SALT).unit() * total;
         double below = 0;
         uint index = 0;
-        while (index < kinds.length && !(isRedrawn(parent, cast(ubyte) index, peak, rise) && roll < below + kinds.ptr[index].odds)) {
-            if (isRedrawn(parent, cast(ubyte) index, peak, rise)) {
+        while (index < kinds.length && !(isRedrawn(parent, index, peak, rise) && roll < below + kinds.ptr[index].odds)) {
+            if (isRedrawn(parent, index, peak, rise)) {
                 below += kinds.ptr[index].odds;
             }
             index += 1;
@@ -734,7 +731,7 @@ struct Horospheres {
         if (index == kinds.length) {
             return Rise.init;
         } else {
-            return Rise(MaybeIndex!ubyte.of(cast(ubyte) index), edges);
+            return Rise(MaybeIndex!uint.of(index), edges);
         }
     }
 
@@ -878,9 +875,13 @@ Maybe!HorosphereRef carriedDown(ref const GraphView view, HorosphereRef moved, u
     }
 }
 
+bool isWithinColumn(ref const GraphView view, ref const HorosphereRef near) {
+    return columnDistanceOf(near, Point!float.origin()) <= view.columnReach() + NODE_RADIUS;
+}
+
 bool isWithinPlaneReach(ref const GraphView view, ref const HorosphereRef near, float planeReach) {
     if (view.horospheres.isUpright(near.horosphere)) {
-        return columnDistanceOf(near, Point!float.origin()) <= view.columnReach() + NODE_RADIUS;
+        return view.isWithinColumn(near);
     } else {
         return near.plane.height <= planeReach + NODE_RADIUS;
     }
@@ -996,7 +997,7 @@ void addRisingOver(ref GraphView view, uint slot, HorosphereId horosphere, Plane
     }
     foreach (risen; view.ensureCorridorRising(ground, horosphere)) {
         if (!found.contains(view.horospheres, risen)) {
-            Maybe!HorosphereRef near = view.refWithinReach(risen, slot);
+            Maybe!HorosphereRef near = view.refAlongCorridor(risen, slot);
             if (near.exists && view.horospheres.isInFootCorridor(near.value, view.edgeOf())) {
                 found.append(near.value);
             }
@@ -1053,6 +1054,23 @@ Maybe!HorosphereRef refWithinReach(ref const GraphView view, HorosphereId horosp
     }
 }
 
+Maybe!HorosphereRef refAlongCorridor(ref const GraphView view, HorosphereId horosphere, uint slot) {
+    if (!view.horospheres.isUpright(horosphere)) {
+        return view.refWithinReach(horosphere, slot);
+    } else {
+        Maybe!HorosphereRef inherited = view.refFromParents(horosphere, slot);
+        if (inherited.exists) {
+            return inherited;
+        } else {
+            const(Horosphere)* found = &view.horospheres.horosphere(horosphere);
+            Array!Face path = view.pathBetween(found.footNode, slot);
+            HorosphereRef carried = HorosphereRef(found.plane.carriedAlong(path.slice()), found.column.carriedAlong(path.slice()), horosphere);
+            path.release();
+            return Maybe!HorosphereRef.of(carried);
+        }
+    }
+}
+
 Maybe!HorosphereRef refAlongPath(ref const GraphView view, HorosphereId horosphere, uint slot) {
     const(Horosphere)* found = &view.horospheres.horosphere(horosphere);
     Array!Face path = view.pathBetween(found.footNode, slot);
@@ -1106,12 +1124,12 @@ const(HorosphereId)[] ensureCorridorRising(ref GraphView view, uint ground, Horo
     return view.ensureRisingBy(ground, horosphere, RisingReach.corridor);
 }
 
-bool isRisingWithin(ref const GraphView view, const(uint)[] ring, uint face, ubyte kind, RisingReach reach) {
+bool isRisingWithin(ref const GraphView view, const(uint)[] ring, uint face, uint kind, RisingReach reach) {
     final switch (reach) {
         case RisingReach.ring:
             return ring.isListed(face) || view.horospheres.isUprightKind(kind);
         case RisingReach.corridor:
-            return !ring.isListed(face) && !view.horospheres.isUprightKind(kind) && view.horospheres.kinds.ptr[kind].footSpread > 0;
+            return (view.horospheres.isUprightKind(kind) || !ring.isListed(face)) && view.horospheres.kinds.ptr[kind].footSpread > 0;
     }
 }
 
@@ -1186,7 +1204,7 @@ void addRisingAt(ref GraphView view, ref const uint[GROUND_RING] ring, uint face
     Rise rise = view.ensureRiseAt(rooted, face, corner, horosphere);
     if (rise.kind.exists) {
         foreach (each, ref list; found.lists) {
-            if (view.isRisingWithin(ring[], face, cast(ubyte) rise.kind.value, cast(RisingReach) each)) {
+            if (view.isRisingWithin(ring[], face, rise.kind.value, cast(RisingReach) each)) {
                 Maybe!HorosphereId made = view.ensureHorosphere(rooted, face, corner, horosphere, rise);
                 if (made.exists && !list.slice().isListed(made.value)) {
                     list.append(made.value);
@@ -1480,7 +1498,7 @@ HorosphereId storeNewHorosphere(ref Graph graph, Horosphere made) {
     }
 }
 
-bool dropGround(ref Graph graph, uint at, Corner corner, SiteFrame down, ubyte kind, ubyte edges) {
+bool dropGround(ref Graph graph, uint at, Corner corner, SiteFrame down, uint kind, ubyte edges) {
     if (graph.horospheres.droppedAt.find(graph.idAt(at)) !is null) {
         return false;
     } else {
@@ -1497,6 +1515,11 @@ bool dropGround(ref Graph graph, uint at, Corner corner, SiteFrame down, ubyte k
     }
 }
 
+SiteFrame ensureSiteAside(ref GraphView view, SiteFrame foot, Face label, uint edges) {
+    SiteFrame reached = view.moveToLevel(forwarded(foot, edges), 0);
+    return groundSite(view.ensureAirSideNode(reached.node, reached.corner, label), reached.corner, label);
+}
+
 HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner corner, HorosphereId parent, Rise rise) {
     CornerKey key = graph.view.cornerKeyOf(rooted);
     Horosphere made = graph.view.risenHorosphere(face, corner, parent, rise);
@@ -1511,7 +1534,8 @@ HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner 
     }
     const(HorosphereKind)* kind = &graph.horospheres.kinds.ptr[made.kind];
     if (kind.dropsKind.exists) {
-        graph.dropGround(made.footNode, made.foot.corner, graph.view.turnSite(made.foot, Turn.pitchDown), cast(ubyte) kind.dropsKind.value, kind.dropsEdges);
+        SiteFrame aside = graph.view.ensureSiteAside(made.foot, made.label, kind.dropsAside);
+        graph.dropGround(aside.node, aside.corner, graph.view.turnSite(aside, Turn.pitchDown), kind.dropsKind.value, kind.dropsEdges);
     }
     return id;
 }

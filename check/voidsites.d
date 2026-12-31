@@ -10,7 +10,8 @@ import base.numbers : higherOf;
 import base.vector3 : Vec3;
 import client.sights : firstCorner;
 import common.graph : Graph;
-import common.material : Material;
+import base.own : Own;
+import common.material : Material, materialAt;
 import common.neighbors : isInside;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
@@ -20,7 +21,7 @@ import common.worldgen.site : SitePart, Turn;
 import common.worldgen.structure : SiteFrame, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
 import common.worldgen.tags : RoomTag;
 import geometry.cube : CELL_STEPS;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.lattice.regions : Memo, Nearest, REGION_REACH, kindIndexOf, nearestOf;
 import plugins.lattice.storeys : WaySettings;
 import plugins.lattice.weave : Lattice, Materials;
@@ -34,7 +35,7 @@ enum size_t MOST_PLACE_SAMPLES = 12000;
 
 bool isDust(ref const Materials rocks, Material material) {
     size_t index = 0;
-    while (index < rocks.dusts.count && rocks.dusts.items[index] != material) {
+    while (index < rocks.dusts.count && rocks.dusts.at(index) != material) {
         index += 1;
     }
     return index < rocks.dusts.count;
@@ -206,7 +207,7 @@ struct RegionRule {
         Nearest nearest = nearestOf!besideSteps(*memo, Step(&graph, at), vertex, REGION_REACH, lattice.tuning.seedOdds);
         if (nearest.found == Found.some) {
             uint kind = cast(uint) kindIndexOf(nearest.seed, lattice.regions.kinds.slice());
-            return Regioned(nearest.seed, kind, lattice.regions.kinds.items[kind].area, nearest.distance);
+            return Regioned(nearest.seed, kind, lattice.regions.kinds.slice()[kind].area, nearest.distance);
         } else {
             return Regioned(0, lattice.regions.kinds.count, RoomTag.init, REGION_REACH + 1);
         }
@@ -270,23 +271,23 @@ struct DustTally {
     size_t dustyTops;
     size_t unders;
     size_t dustyUnders;
-    size_t[256] byDust;
+    Own!size_t byDust;
 
     void add(ref const DustTally other) {
         tops += other.tops;
         dustyTops += other.dustyTops;
         unders += other.unders;
         dustyUnders += other.dustyUnders;
-        foreach (id, count; other.byDust) {
-            byDust[id] += count;
+        foreach (id; 0 .. other.byDust.count) {
+            byDust.reach(id) += other.byDust.at(id);
         }
     }
 
-    ubyte mostDust() const {
-        ubyte most = 0;
-        foreach (id, count; byDust) {
-            if (count > byDust[most]) {
-                most = cast(ubyte) id;
+    Material mostDust() const {
+        Material most;
+        foreach (id; 0 .. byDust.count) {
+            if (byDust.at(id) > byDust.at(most.id)) {
+                most = materialAt(id);
             }
         }
         return most;
@@ -318,7 +319,7 @@ void tallyDustIn(ref Script world, ChunkSlot slot, ref const Materials rocks, re
                     tally.tops += 1;
                     if (isDust(rocks, material)) {
                         tally.dustyTops += 1;
-                        tally.byDust[material.id] += 1;
+                        tally.byDust.reach(material.id) += 1;
                     }
                 }
                 if (isInside(dimension, below) && !isBoulder(rocks, cells[cellIndex(dimension, below.x, below.y, below.z)])) {

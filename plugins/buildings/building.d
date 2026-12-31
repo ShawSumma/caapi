@@ -1,13 +1,11 @@
 module plugins.buildings.building;
 
 import base.flags : Flags;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Box, Rhythm, Span;
 import plugins.turtle.turtle : Along, SIDES, Side, Turtle, at, boxOf, floorDiv, higherOf, lowerOf, middleCell, mixed, upright, width;
 
-enum size_t MOST_PALETTES = 16;
-enum size_t MOST_SHOPS = 16;
 enum size_t MOST_TIERS = 8;
 enum size_t MOST_BOXES = 32;
 enum int DOOR_TOP = 3;
@@ -76,7 +74,7 @@ struct Traits {
     uint quartersPercent;
     uint yardPercent;
     Material roof;
-    List!(Palette, MOST_PALETTES) palettes;
+    Own!Palette palettes;
 
     Span stories() const {
         return Span(storiesAbove, storiesBelow);
@@ -95,7 +93,7 @@ struct Materials {
     Material lamp;
     Material escape;
     Material desk;
-    List!(Shop, MOST_SHOPS) shops;
+    Own!Shop shops;
 }
 
 struct Plot {
@@ -693,7 +691,7 @@ void awnings(ref const Part part, Material awning) {
 }
 
 void shop(ref const Part part, Tier top) {
-    const(Shop)* kind = &part.materials.shops.items[mixed(part.seed, SHOP_SALT) % part.materials.shops.count];
+    const(Shop)* kind = &part.materials.shops.slice()[mixed(part.seed, SHOP_SALT) % part.materials.shops.count];
     Core core = coreOf(part, footprint(part, top.shrink + 1, 0, 0));
     Box inside = footprint(part, 1, 0, 0);
     size_t acrossAxis = 1 - axisIndex(core.along);

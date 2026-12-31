@@ -8,7 +8,7 @@ import check.bench : Bench, actAt, benchUnder, countIn, fillChest, isShowing, le
 import check.claims : Measure, Topic, claim, link;
 import check.script : Script;
 import client.marks : MARK_SIDES, joinsOfColumn;
-import client.meshing : AXIS_SHIFT, Mesher, REVERSED_BIT, WINDOWS_PER_SIDE, WINDOW_SHIFT;
+import client.meshing : AXIS_SHIFT, Mesher, REVERSED_BIT, WINDOWS_PER_SIDE;
 import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
@@ -16,19 +16,19 @@ import common.material : Material;
 import common.node : ChunkSlot, Level;
 import common.position : Position;
 import geometry.cube : Cell, DIRECTIONS, boundaryOf;
+import plugins.circuits.signallang : Signal, signalOfItem;
+import plugins.circuits.signals : Reads, RulePart, SETTINGS, SIGNALS, TAKES_LINE, fieldOf, isSignalBlock, keepField, signalAt;
+import plugins.circuits.signalscreen : addRule, chooseReads, eraseWord, openSignals, setField, turnHeard, turnSent, writeLetter;
+import plugins.controls.input : Controls, ENTER_KEY, typeText;
+import plugins.controls.keys : Key, KeyStroke;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.game : ChunkSupply, Held;
-import plugins.game.hud : Hud;
-import plugins.game.input : Controls, ENTER_KEY, typeText;
-import plugins.game.keys : Key, KeyStroke;
-import plugins.game.naming : Label;
-import plugins.game.save : Writer;
-import plugins.game.signallang : Signal, signalOfItem;
-import plugins.game.signals : Reads, RulePart, SETTINGS, SIGNALS, TAKES_LINE, fieldOf, isSignalBlock, keepField, signalAt;
-import plugins.game.signalscreen : addRule, chooseReads, eraseWord, openSignals, setField, turnHeard, turnSent, writeLetter;
-import plugins.game.ui : Click, UiAction;
-import plugins.game.widgets : actOn;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
+import plugins.screens.hud : Hud;
+import plugins.screens.naming : Label;
+import plugins.screens.ui : Click, UiAction;
+import plugins.screens.widgets : actOn;
+import plugins.session.game : ChunkSupply, Held;
+import plugins.session.save : Writer;
 
 enum uint MINUS_DIGIT = 10;
 enum double SLEEP_SECONDS = 4;
@@ -334,7 +334,7 @@ FaceJoins joinsOn(ref Script world, Placement at) {
             solid[quad.axis()] -= 1;
         }
         if (solid == at.coords.as!int()) {
-            uint joined = joinsOfColumn(((quad.materialWindow >> WINDOW_SHIFT) & (WINDOWS_PER_SIDE * WINDOWS_PER_SIDE - 1)) % WINDOWS_PER_SIDE);
+            uint joined = joinsOfColumn(quad.look % WINDOWS_PER_SIDE);
             uint count = 0;
             foreach (side; 0 .. MARK_SIDES) {
                 if ((joined & (1u << side)) != 0) {

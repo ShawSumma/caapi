@@ -16,7 +16,7 @@ import common.position : Position;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.site : SitePart, Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 enum float TUNNEL_LIFT = 4;
 

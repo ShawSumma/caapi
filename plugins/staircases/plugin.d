@@ -4,9 +4,9 @@ import base.array : Array;
 import common.worldgen.api : Declare;
 import common.worldgen.site : Site;
 import common.worldgen.world : Entered, World;
-import plugins.base.terrain : skyLook;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.plugin : GameContent;
+import plugins.earth.terrain : skyLook;
+import plugins.map.areas : AreaId, AreaKind, addArea;
+import plugins.session.plugin : GameContent;
 import plugins.staircases.staircases : HALL_AREA, LOOP_AREA, MOBIUS_AREA, Materials, alwaysUp, alwaysUpRoute, mobius, mobiusRoute, threeDowns, threeDownsRoute;
 import plugins.turtle.turtle : Turtle;
 

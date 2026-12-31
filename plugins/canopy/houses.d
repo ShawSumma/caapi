@@ -93,7 +93,7 @@ Shape shapeOf(Use use, ulong hash) {
 void building(Turtle tower, ref const Islet islet, ref const Materials materials) {
     Shape shape = shapeOf(islet.use, islet.hash);
     Facing facing = facingOf(tower, Span(-shape.halfX, shape.halfX), Span(-shape.halfY, shape.halfY), SIDES[mixed(islet.hash, SIDE_SALT) % SIDES.length]);
-    House house = House(facing, islet.top, shape, materials.timbers.items[mixed(islet.hash, TIMBER_SALT) % materials.timbers.count], islet.hash);
+    House house = House(facing, islet.top, shape, materials.timbers.at(mixed(islet.hash, TIMBER_SALT) % materials.timbers.count), islet.hash);
     Material wall = house.timber.wall;
     if (islet.use == Use.nursery) {
         wall = materials.pane;
@@ -253,7 +253,7 @@ void furnished(ref const House house, Use use, ref const Materials materials) {
                 Span bed = Span(front + 1 + 3 * row, front + 2 + 3 * row);
                 frame.paint(materials.soil, boxOf(Span(left + 1, right), bed, at(house.floor)));
                 foreach (x; left + 1 .. right + 1) {
-                    frame.paint(materials.plants.items[mixed(house.hash, x + 16 * row) % materials.plants.count], boxOf(at(x), bed, at(low)));
+                    frame.paint(materials.plants.at(mixed(house.hash, x + 16 * row) % materials.plants.count), boxOf(at(x), bed, at(low)));
                 }
             }
             frame.paint(materials.bench, boxOf(at(left), at(back), at(low)));

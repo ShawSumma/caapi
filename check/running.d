@@ -13,9 +13,9 @@ import check.walk : nameOf;
 import client.arguments : ExitStatus, sliceOf;
 import client.structures : StructureProblem;
 import common.worldgen.generation : Worldgen;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure;
 
 enum uint TEST_HANG_SECONDS = 300;
 enum uint TEST_WORKERS = 1;

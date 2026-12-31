@@ -6,16 +6,16 @@ import base.stdio : printed;
 import base.units : Ratio, Time;
 import common.material : Material;
 import plugins.crafting.inventory : Stack;
-import plugins.game.around : BlockSpot;
-import plugins.game.beacons : Beacon, sightingOf;
-import plugins.game.game : Game, STATION_REACH;
-import plugins.game.notes : NOTE_CAPACITY;
-import plugins.game.turning : restingForm;
+import plugins.journal.notes : NOTE_CAPACITY;
+import plugins.map.beacons : Beacon, sightingOf;
+import plugins.mining.around : BlockSpot;
 import plugins.pharmacology.compounds : dropsInDose, keepCompound, moleculeName;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.state : NAME_CAPACITY, Pharma, Told, pharma, pharmacy;
+import plugins.session.game : Game, STATION_REACH;
+import plugins.using.turning : restingForm;
 
 struct DripRule {
     float rate = 0;

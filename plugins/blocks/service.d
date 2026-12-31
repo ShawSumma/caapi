@@ -331,7 +331,7 @@ void hollow(ref const Turtle[FACE_CORNERS] corners, uint index, uint rank, ref c
     Turtle tower = upright(corner);
     ulong vertex = corner.probeHash(SitePart.vertex);
     ulong own = mixed(vertex, corner.probeHash(SitePart.face));
-    Material main = materials.crystals.items[mixed(vertex, CRYSTAL_SALT) % materials.crystals.count];
+    Material main = materials.crystals.slice()[mixed(vertex, CRYSTAL_SALT) % materials.crystals.count];
     Patch[HOLLOW_LEVELS] rough;
     foreach (level; 0 .. HOLLOW_LEVELS) {
         rough[level] = patchOf(corners, index, HOLLOW_SALT + level);
@@ -354,7 +354,7 @@ void hollow(ref const Turtle[FACE_CORNERS] corners, uint index, uint rank, ref c
                     tower.paint(Material.none, boxOf(at(x), at(y), at(z)));
                 } else if (made.isLining(x, y, layer)) {
                     if (roll(mixed(own, (layer * MOST_ACROSS + y) * MOST_ACROSS + x), CRYSTAL_SALT) < SPARK_ODDS) {
-                        tower.paint(materials.crystals.items[mixed(own, layer + x * y) % materials.crystals.count], boxOf(at(x), at(y), at(z)));
+                        tower.paint(materials.crystals.slice()[mixed(own, layer + x * y) % materials.crystals.count], boxOf(at(x), at(y), at(z)));
                     } else if (veins.atCell(x + 0.5, y + 0.5, made.cells) + rough[layer * (HOLLOW_LEVELS - 1) / HOLLOW_LAYERS].atCell(y + 0.5, x + 0.5, made.cells) > VEIN_ABOVE) {
                         tower.paint(main, boxOf(at(x), at(y), at(z)));
                     }
@@ -380,7 +380,7 @@ void spears(Turtle corner, ulong vertex, ref const Materials materials) {
         double around = FULL_TURN * spear / SPEARS + between(own, 1, -SPEAR_LEAN, SPEAR_LEAN);
         Drawing root = middle.roll(around).turn(0, QUARTER_TURN + between(own, 2, -SPEAR_LEAN, SPEAR_LEAN)).forward(HOLLOW_WIDE);
         Drawing inward = root.turn(HALF_TURN + between(own, 3, -SPEAR_LEAN, SPEAR_LEAN), between(own, 4, -SPEAR_LEAN, SPEAR_LEAN));
-        inward.limbBuilt(materials.crystals.items[mixed(own, CRYSTAL_SALT) % materials.crystals.count], between(own, 5, LEAST_SPEAR, MOST_SPEAR), SPEAR_GIRTH, SPEAR_TIP);
+        inward.limbBuilt(materials.crystals.slice()[mixed(own, CRYSTAL_SALT) % materials.crystals.count], between(own, 5, LEAST_SPEAR, MOST_SPEAR), SPEAR_GIRTH, SPEAR_TIP);
     }
 }
 

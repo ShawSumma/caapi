@@ -28,10 +28,10 @@ import common.settings : CharacterConfig;
 import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
-import plugins.game.keys : Key;
-import plugins.game.oresight : SIGHT_REFRESH, oreMaterials;
-import plugins.game.senses : dial, feelAgain, undial;
-import plugins.game.ui : DialTurn;
+import plugins.controls.keys : Key;
+import plugins.lenses.oresight : SIGHT_REFRESH, oreMaterials;
+import plugins.lenses.senses : dial, feelAgain, undial;
+import plugins.screens.ui : DialTurn;
 
 enum float EYE_AGREES = 1e-4f;
 enum uint TURNS_TO_ONE = 10;

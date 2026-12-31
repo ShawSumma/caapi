@@ -27,12 +27,12 @@ import common.worldgen.site : Cover, Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, groundSite, moveToLevel, sideAxis, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Stack;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.bindings : Rules;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
 import plugins.library.tags : LIBRARY, STACKS;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.session.game : RouteWaypoint;
 
 void atPort(alias enter, float rise, float back, double pitch)(ref Script view) {
     enter(view);

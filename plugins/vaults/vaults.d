@@ -1,7 +1,7 @@
 module plugins.vaults.vaults;
 
 import core.stdc.math : cosh, fabs, floor, pow, sinh, sqrt;
-import base.list : List;
+import base.own : Own;
 import common.look : Look, Sky;
 import common.material : Material;
 import common.worldgen.api : Api, Declare, dataOf;
@@ -55,7 +55,6 @@ enum ulong WALL_SALT = 0x57414C4C;
 enum ulong PALETTE_SALT = 0x50414C45;
 enum ulong SPIRE_SALT = 0x53504952;
 enum ulong DOOR_SALT = 0x444F4F52;
-enum size_t MOST_PALETTES = 16;
 enum double CLEAR = 8;
 enum int RIM_GAP = 3;
 enum double RISING_SHARE = 1;
@@ -101,7 +100,7 @@ struct Materials {
     Material water;
     Material brazier;
     Material runner;
-    List!(Palette, MOST_PALETTES) palettes;
+    Own!Palette palettes;
 }
 
 struct Tuning {
@@ -317,7 +316,7 @@ Room roomOf(ref const Turtle[FACE_CORNERS] corners, ref const Space space, ref c
     room.passages[room.stair] = Passage.closed;
     room.wallTop = GALLERY + VAULT_ABOVE_GALLERY + floor(WALL_SPREAD * drifted(hashes, WALL_SALT) + 0.5);
     room.span = space.apothem - WALL;
-    room.palette = materials.palettes.items[pickOf(drifted(hashes, PALETTE_SALT), materials.palettes.count)];
+    room.palette = materials.palettes.at(pickOf(drifted(hashes, PALETTE_SALT), materials.palettes.count));
     if (drifted(hashes, SPIRE_SALT) > tuning.spireOdds) {
         room.spire = Spire.shikhara;
     }

@@ -19,7 +19,7 @@ import client.tiles : TileHost, TileMode, makeTileHost;
 import client.world : LocalWorld, Rider;
 import common.color : SRGB_LINEAR_SLOPE;
 import common.graph : Graph, NodeId;
-import common.material : Material, Materials, isGlowing, materialCount;
+import common.material : Material, Materials, isGlowing, materialAt, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyScratch;
@@ -509,7 +509,7 @@ struct FarLamps {
     void settleColors(ref const Materials materials) {
         surfaces = SurfaceColors.make(materials);
         foreach (id; 1 .. materials.materialCount()) {
-            if (materials.isGlowing(Material(cast(ubyte) id))) {
+            if (materials.isGlowing(materialAt(id))) {
                 FarColor color = surfaces.colors.ptr[id];
                 radiance = higherOf(radiance, higherOf(color.red, higherOf(color.green, color.blue)));
             }

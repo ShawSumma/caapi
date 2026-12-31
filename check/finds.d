@@ -139,6 +139,43 @@ void holdBuried(ref Script world) {
     }
 }
 
+enum int RUNGS_LOOKED = 90;
+enum float BESIDE_HATCH = 4.5f;
+immutable float[2][4] AXIS_CELLS = [[0.5f, 0.5f], [-0.5f, 0.5f], [0.5f, -0.5f], [-0.5f, -0.5f]];
+
+bool isRungAt(ref Script world, SiteFrame site, int z) {
+    size_t index = 0;
+    bool found = false;
+    while (index < AXIS_CELLS.length && !found) {
+        Position at = ensureSpot(world.game.world.graph, site, Spot(AXIS_CELLS[index][0], AXIS_CELLS[index][1], z + 0.5f));
+        world.game.generateWithin(at, Length(0));
+        found = walk.isOf(walk.generatedAt(world, at), world.content.laid.city.ladder);
+        index += 1;
+    }
+    return found;
+}
+
+void bunkerLadder(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    Probed probed = probeSight(*graph, sightLeadingTo(*graph, BUNKER).value, Arrival.beside);
+    world.check(probed.found.exists, "no bunker lies near where Worlds starts");
+    if (!world.isFailed) {
+        SiteFrame site = frameOf(probed.found.value.column);
+        int foot = cast(int) heightOn(world, site, probed.found.value.stand);
+        int top = foot;
+        while (top < foot + RUNGS_LOOKED && isRungAt(world, site, top)) {
+            top += 1;
+        }
+        world.game.placeAt(ensureSpot(*graph, site, Spot(0.5f, 0.5f, top + 0.5f)), Length(0));
+        float above = world.altitude().value / world.game.blockLength().value;
+        world.game.placeAt(ensureSpot(*graph, site, Spot(BESIDE_HATCH, BESIDE_HATCH, top + BESIDE_HATCH)), Length(0));
+        world.wait(walk.LANDING_SECONDS);
+        float land = world.altitude().value / world.game.blockLength().value - 1;
+        world.claim(Topic.structures, "The ladder of a buried bunker leads out: its rungs run without a gap from the hall's floor up a shaft to a hatch over the land.", top > foot + 1 && above > land, Measure.of("rungs", top - foot), Measure.of("blocks of the top over the plane", above), Measure.of("blocks of the land over the plane", land));
+    }
+}
+
 void walkBuried(ref Script world) {
     world.defaultWorld();
     Maybe!FindWalk bunker = walkFind(world, BUNKER);

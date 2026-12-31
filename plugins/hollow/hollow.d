@@ -1,7 +1,7 @@
 module plugins.hollow.hollow;
 
 import core.stdc.math : cos, sin, sqrt;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.api : Declare;
 import common.worldgen.grounds : GroundKind, HorosphereForm, Shell, ShellMaze, ShellRegion;
@@ -11,7 +11,6 @@ import common.worldgen.world : Entered;
 import plugins.turtle.turtle : PI, Turtle, upright;
 
 enum KindTag HOLLOW = kindTag!Hollow;
-enum size_t MOST_HEDGES = 16;
 enum uint REGION_COUNT = 12;
 immutable Spot SPAWN = Spot(6, 6, 0);
 
@@ -27,7 +26,7 @@ struct Materials {
     Material water;
     Material flower;
     Material chest;
-    List!(Hedge, MOST_HEDGES) hedges;
+    Own!Hedge hedges;
 }
 
 struct Tuning {
@@ -56,7 +55,7 @@ ShellRegion regionAt(uint index, ref const Materials materials, ref const Tuning
     double height = 1 - 2 * (index + 0.5) / REGION_COUNT;
     double across = sqrt(1 - height * height);
     double turn = index * goldenAngle();
-    Hedge hedge = materials.hedges.items[index % materials.hedges.count];
+    Hedge hedge = materials.hedges.at(index % materials.hedges.count);
     return ShellRegion([across * cos(turn), height, across * sin(turn)], hedge.leaves, hedge.feature, tuning.shares[index]);
 }
 

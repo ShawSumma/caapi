@@ -1,6 +1,6 @@
 module plugins.blocks.blocks;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.api : Api, dataOf;
 import common.worldgen.greattree : GreatTree;
@@ -14,14 +14,6 @@ import plugins.turtle.turtle : CORNER_WAYS, Turtle, boxOf, higherOf, mixed, owne
 
 enum ulong DISTRICT_SALT = 0x7B1D0F29;
 enum ulong RIVER_SALT = 0x52495645;
-enum size_t MOST_PALETTES = 8;
-enum size_t MOST_MARKS = 8;
-enum size_t MOST_BEDS = 8;
-enum size_t MOST_SHRUBS = 6;
-enum size_t MOST_PARK_TREES = 6;
-enum size_t MOST_CRYSTALS = 8;
-enum size_t MOST_TYPES = 16;
-enum size_t MOST_DISTRICTS = 16;
 enum int ROAD_HALF = 2;
 enum int SIDEWALK_WIDTH = 2;
 enum int FRONT = ROAD_HALF + SIDEWALK_WIDTH;
@@ -39,11 +31,11 @@ struct District {
     uint plazaPercent = 5;
     uint parkingPercent = 3;
     int mostStories = 1;
-    List!(Traits, MOST_TYPES) types;
+    Own!Traits types;
 }
 
 struct Zoning {
-    List!(District, MOST_DISTRICTS) districts;
+    Own!District districts;
     Traits route;
 }
 
@@ -64,7 +56,7 @@ struct Tuning {
 }
 
 const(District)* districtAt(Turtle face, ref const Zoning zoning) {
-    return &zoning.districts.items[mixed(strongestNear(face), DISTRICT_SALT) % zoning.districts.count];
+    return &zoning.districts.slice()[mixed(strongestNear(face), DISTRICT_SALT) % zoning.districts.count];
 }
 
 bool hasPaths(Turtle face, ref const Zoning zoning) {
@@ -125,13 +117,13 @@ struct Materials {
     Material wire;
     Material signalLamp;
     Material ladder;
-    List!(Material, MOST_CRYSTALS) crystals;
-    List!(Material, MOST_SHRUBS) shrubs;
-    List!(GreatTree, MOST_PARK_TREES) parkTrees;
+    Own!Material crystals;
+    Own!Material shrubs;
+    Own!GreatTree parkTrees;
     GreatTree streetTree;
-    List!(Material, MOST_BEDS) beds;
-    List!(Material, MOST_MARKS) graffiti;
-    List!(StationPalette, MOST_PALETTES) palettes;
+    Own!Material beds;
+    Own!Material graffiti;
+    Own!StationPalette palettes;
     StationPalette abandoned;
 }
 

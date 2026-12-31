@@ -1255,7 +1255,7 @@ struct TerrainGenerator {
     }
 
     CellLand landAround(uint ground, ref const CubeClimate climate, Vec3!float cube, float altitude) const {
-        MaybeIndex!ubyte dress = params.ground(ground).dress;
+        MaybeIndex!uint dress = params.ground(ground).dress;
         LandWeights weights = climate.weightsAt(cube);
         Climate smooth = climate.climateOf(weights);
         Climate shaped = smooth.shaped(palette, dress);
@@ -1404,7 +1404,7 @@ bool isRiserBand(ref const Palette palette, float depth) {
     return depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth;
 }
 
-bool isNearSurface(ref const Palette palette, MaybeIndex!ubyte dress, Climate smooth, float altitude) {
+bool isNearSurface(ref const Palette palette, MaybeIndex!uint dress, Climate smooth, float altitude) {
     float reach = palette.shape.groundRoughness;
     return !(palette.shapedBy(dress, smooth.relief + reach, smooth.strata) < altitude) && palette.shapedBy(dress, smooth.relief - reach, smooth.strata) - altitude < palette.shape.soilDepth;
 }

@@ -4,8 +4,8 @@ import common.material : Material;
 import common.worldgen.api : Declare;
 import common.worldgen.site : Box, Rhythm, Site, Span;
 import common.worldgen.world : Entered;
-import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
+import plugins.earth.terrain : skyLook;
 import plugins.turtle.turtle : Along, FACE_CORNERS, STORY, Turtle, at, boxOf, centered, cornersOf, line, upright;
 
 enum int HEIGHT_EDGES = 2;

@@ -1,6 +1,6 @@
 module plugins.connector.settings;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.greattree : GreatTree;
 import common.worldgen.site : Span;
@@ -10,9 +10,6 @@ enum int HALF_WIDTH = 4;
 enum int DOOR_TOP = 3;
 enum Span DOOR = Span(-1, 0);
 enum uint RAINBOW_BANDS = 6;
-enum size_t MOST_PALETTES = 16;
-enum size_t MOST_GROUNDS = 16;
-enum size_t MOST_PAIRS = 64;
 
 enum Style : ubyte {
     tower,
@@ -84,17 +81,16 @@ struct Materials {
     Material landing;
     Material window;
     Material light;
-    Material knot;
+    Material glowmoss;
     GreatTree tree;
-    Material rock;
     Sea sea;
-    List!(Palette, MOST_PALETTES) palettes;
+    Own!Palette palettes;
     Palette hidden;
     Palette trunk;
     Palette stairwell;
     Palette shelves;
     Palette rainbow;
     Material[RAINBOW_BANDS] bands;
-    List!(Ground, MOST_GROUNDS) grounds;
-    List!(Pair, MOST_PAIRS) pairs;
+    Own!Ground grounds;
+    Own!Pair pairs;
 }

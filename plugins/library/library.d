@@ -1,8 +1,8 @@
 module plugins.library.library;
 
 import core.stdc.math : ceil, sqrt;
-import base.list : List;
 import base.maybe : MaybeIndex;
+import base.own : Own;
 import common.look : Look, Sky;
 import common.material : ByteColor, Material;
 import common.worldgen.api : Api, Declare, dataOf;
@@ -67,7 +67,6 @@ enum Heights RISING_HEIGHTS = Heights(0.0, double.infinity, 1.2);
 enum ulong KIND_SALT = 0x3B9ACA07;
 enum ulong FLOOR_SALT = 0x7F4A7C15;
 enum ulong WALL_SALT = 0x1B873593;
-enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * LIBRARY_STORY, 2, 2), Rhythm(2 * LIBRARY_STORY, LIBRARY_STORY + 2, 2)];
 
 enum ulong REGION_SALT = 0x5245474E;
@@ -119,8 +118,6 @@ enum Span DESCENT_Y = Span(2, 3);
 enum Span BASEMENT_ROW = Span(3, 4);
 enum int PIPE_BELOW_CEILING = 1;
 immutable int[2] PIPE_ROWS = [2, 7];
-enum size_t MOST_ROOMS = 24;
-enum size_t MOST_PIECES = 12;
 enum uint PICK_STEPS = 1000;
 enum ulong ROOM_SALT = 0x6C62272E;
 enum ulong ROOM_PICK_SALT = 0x07BB0142;
@@ -154,7 +151,7 @@ struct Room {
     Material floor;
     Material light;
     Descent stair;
-    List!(Piece, MOST_PIECES) pieces;
+    Own!Piece pieces;
 }
 
 struct Materials {
@@ -186,10 +183,10 @@ struct Materials {
     Material fruit;
     Material weight;
     Material placed;
-    List!(Material, SHOWN_COPIES) tallies;
-    List!(Material, MOST_CHOICES) floors;
-    List!(Material, MOST_CHOICES) books;
-    List!(Room, MOST_ROOMS) rooms;
+    Own!Material tallies;
+    Own!Material floors;
+    Own!Material books;
+    Own!Room rooms;
 }
 
 struct Tuning {
@@ -233,11 +230,11 @@ const(Library)* enteredLibrary(const(Entered)* entered) {
 }
 
 Material floorOf(ulong hash, ref const Materials materials) {
-    return materials.floors.items[cast(size_t)(roll(hash, FLOOR_SALT) * materials.floors.count)];
+    return materials.floors.at(cast(size_t)(roll(hash, FLOOR_SALT) * materials.floors.count));
 }
 
 Material bookOf(Turtle tower, ref const Materials materials) {
-    return materials.books.items[tower.pick(materials.books.count)];
+    return materials.books.at(tower.pick(materials.books.count));
 }
 
 enum Kind : ubyte {
@@ -561,7 +558,7 @@ void divide(Turtle tower, Turtle corner, ref const Library library) {
         ulong own = mixed(hash, ROOM_SALT + story);
         MaybeIndex!uint chosen = roomAt(own, story, library);
         if (chosen.exists) {
-            room(tower, library.materials.rooms.items[chosen.value], story, own, edgeX, edgeY, library);
+            room(tower, library.materials.rooms.slice()[chosen.value], story, own, edgeX, edgeY, library);
         }
     }
 }
@@ -898,7 +895,7 @@ void roomShell(Turtle tower, ref const Materials materials) {
 void exhibit(Turtle tower, int copies, ref const Materials materials) {
     int x = EXHIBIT_X[copies];
     block(tower, materials.partition, x, EXHIBIT_BACK, 1);
-    block(tower, materials.tallies.items[copies], x, EXHIBIT_BACK, 2);
+    block(tower, materials.tallies.at(copies), x, EXHIBIT_BACK, 2);
     if (copies < COPIES_THAT_LOSE_WALKING) {
         tower.paint(materials.thread, boxOf(at(x), EXHIBIT_WALK_Y, at(0)));
     }

@@ -21,10 +21,10 @@ import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : HEDGE_CELLS, WorldShell;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.keys : Key;
-import plugins.game.storage : chestAt, openChest, stacksIn;
+import plugins.chests.storage : chestAt, openChest, stacksIn;
+import plugins.controls.keys : Key;
 import plugins.hollow.plugin : hollowScene;
+import plugins.mining.around : BlockSpot, spotAt;
 
 enum float HOLLOW_CENTER_OUT = 1.0f;
 

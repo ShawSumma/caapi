@@ -13,7 +13,7 @@ import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.structure : SiteFrame, nodeToNode, preciseNodeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.bindings : Rules;
+import plugins.controls.bindings : Rules;
 
 enum uint AIM_TRIES = 6;
 

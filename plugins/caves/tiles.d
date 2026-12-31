@@ -9,9 +9,9 @@ import common.worldgen.tags : KindTag;
 import plugins.carve.carve : Cell3, Choice, Slab, Triad, emit, isOwnedBy, slabAt, triadAt, upwardOf;
 import plugins.caves.caves : Cut, Relief, Scene, SpaceGrid, choiceAt, cutOf, cutSpaceOf, floorDressed, levelAcross, nearestStep, reliefAround, sceneAt, surfaceAt, underDressed;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, daylightOf, entranceOf, isDaylightAt, isOpenVertex, isRoofed, isWellMouth, probeWell, vertexAt, wellDepthOf;
-import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_NARROW, GALLERY_SALT, GALLERY_WIDE, LANDING_HALF, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, caveLook, wellUnder;
+import plugins.caves.tables : ADIT_SALT, Bottom, CHUTE_HALF, Caves, DRAIN_CLEAR, DRAIN_SALT, DRAIN_SHORT, Entrance, FLOOR_SALT, GALLERY_DEPTH, GALLERY_GRADE, GALLERY_HALF, GALLERY_SALT, GALLERY_TALL,LANDING_HALF, MOUTH_SALT, Mouth, NOISE_SCALE, ROCK_MARGIN, SEALED_UNDER, SQUARE_INNER, SQUARE_SIDES, SQUARE_TREADS, SURFACE_BAND, Space, WELL_ROOM, WELL_SALT, Well, WellDepth, caveLook, wellUnder;
 import plugins.turtle.turtle : Drawing, Flight, Found, Lie, MouthAbove, NEWEL, PORT, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_SLACK, WELL_TREADS, Way, WellSegment, Winding, along, at, backOf, boxOf, boxesAround, centered, flightAt, higherOf, isOnPlane, isTrunkLevel, isTrunkMouth, isWellVertex, lieOf, mouthAbove, negated, reversed, rimBoxes, roll, settled, treadAround, treadRhythm, wellSegmentOf, wellTreadAt, wound;
-import plugins.turtle.vectors : Vec, dot, noiseAt, plus;
+import plugins.turtle.vectors : Vec, dot, mixed, noiseAt, normalized, plus, rejected, squared;
 
 void paintEnd(Turtle frame, Way own, ref Bed bed) {
     Drawing pen = frame.openPen();
@@ -156,6 +156,8 @@ bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref Bed bed) {
     }
 }
 
+enum Vec ALONG_EDGE = Vec(0, 0, 1);
+
 void tunnel(Turtle start, ref Bed bed) {
     Span along = Span(0, start.edgeCells() - 1);
     if (isWellAt(start, bed)) {
@@ -164,8 +166,19 @@ void tunnel(Turtle start, ref Bed bed) {
     if (isWellAt(start.forward(1).rebased(), bed)) {
         along.high -= PORT;
     }
-    start.replace(Material.none, boxOf(GALLERY_WIDE, GALLERY_NARROW, along));
-    start.replace(Material.none, boxOf(GALLERY_NARROW, GALLERY_WIDE, along));
+    Vec near = upwardOf(start.openPen()).rejected(ALONG_EDGE);
+    Vec far = upwardOf(start.forward(1).openPen()).rejected(ALONG_EDGE);
+    Span column = start.column();
+    Choice choose(Cell3 cell) {
+        Vec across = cell.center().rejected(ALONG_EDGE);
+        double height = across.dot(mixed(near, far, cell.center().z / start.edgeCells()).normalized);
+        if (height > 0 && (across.squared - height * height) / (GALLERY_HALF * GALLERY_HALF) + height * height / (GALLERY_TALL * GALLERY_TALL) < 1) {
+            return Choice.dress(Material.none);
+        } else {
+            return Choice.keep();
+        }
+    }
+    emit!choose(Slab(start, column, column, along));
 }
 
 bool isInOpen(Turtle vertex, double height) {

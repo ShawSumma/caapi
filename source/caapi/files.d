@@ -6,10 +6,10 @@ import base.array : Array;
 import base.maybe : Maybe;
 import client.arguments : sliceOf;
 import client.system : PATTERN_CAPACITY, dataPathOf, makeParentDirectories, replaceFile, visitFiles;
-import plugins.game.circuits : OwnCircuit;
-import plugins.game.naming : Label;
-import plugins.game.session : SaveStore, Saved;
-import plugins.game.worldmenu : SaveName;
+import plugins.circuits.circuits : OwnCircuit;
+import plugins.screens.naming : Label;
+import plugins.session.session : SaveStore, Saved;
+import plugins.session.worldmenu : SaveName;
 
 enum string SAVES_FOLDER = "saves";
 enum string CIRCUITS_FOLDER = "circuits";

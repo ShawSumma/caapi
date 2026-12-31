@@ -127,7 +127,7 @@ void garden(Area area, ulong seed, ref const Materials materials) {
     uint bed = 0;
     foreach (x; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
         foreach (y; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
-            area.tower.paint(materials.beds.items[mixed(seed, BED_SALT + bed) % materials.beds.count], boxOf(x, y, at(1)));
+            area.tower.paint(materials.beds.slice()[mixed(seed, BED_SALT + bed) % materials.beds.count], boxOf(x, y, at(1)));
             bed += 1;
         }
     }
@@ -258,7 +258,7 @@ Pieces piecesOf(Turtle site, Division division) {
 }
 
 Chosen chosenFor(Turtle site, ref const District district, ref const Root root) {
-    const(Traits)* traits = &district.types.items[site.pick(district.types.count)];
+    const(Traits)* traits = &district.types.slice()[site.pick(district.types.count)];
     Span range = traits.stories;
     const(Palette)[] options = traits.palettes.slice();
     Chosen chosen = Chosen(traits, divisionOf(site.pick(PERCENT), *traits));
@@ -355,7 +355,7 @@ Chosen routeBuilding(Turtle site, ref const Root root) {
     const(Traits)* traits = &root.blocks.zoning.route;
     Span side = sideOf(upright(site), FRONT);
     Chosen chosen = Chosen(traits, Division.whole);
-    chosen.specs[0] = Spec(ROUTE_BUILDING_STORIES, traits.story, traits.palettes.items[0], Plot(side, side, Side.yHigh), site.probeHash(SitePart.vertex), ROUTE_STORIES, &root.blocks.buildings);
+    chosen.specs[0] = Spec(ROUTE_BUILDING_STORIES, traits.story, traits.palettes.slice()[0], Plot(side, side, Side.yHigh), site.probeHash(SitePart.vertex), ROUTE_STORIES, &root.blocks.buildings);
     chosen.count = 1;
     return chosen;
 }

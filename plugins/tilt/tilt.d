@@ -7,15 +7,16 @@ import base.units : Time;
 import base.vector3 : Vec3, magnitude, negated, rejectAlong, scaled;
 import common.character.controller : CharacterState, Footing, GravityShift, Shift;
 import common.graph : NodeId;
-import common.material : MOST_MATERIALS, Material;
+import base.own : Own;
+import common.material : Material;
 import common.position : Position;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
 import plugins.crafting.items : Item;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.game : Extension, Game;
-import plugins.game.notes : Note, NoteKind;
-import plugins.game.save : Reader, Section, Writer, pathFromRoot, replayed;
+import plugins.journal.notes : Note, NoteKind;
+import plugins.mining.around : BlockSpot, spotAt;
+import plugins.session.game : Extension, Game;
+import plugins.session.save : Reader, Section, Writer, pathFromRoot, replayed;
 
 enum float LEAST_WALK = 1e-3f;
 
@@ -43,35 +44,35 @@ struct Tilting {
 enum string PLUMBED = "Down now points at that block. Step on a grounding plate to reset it.";
 
 struct TiltTables {
-    Tilt[MOST_MATERIALS] tilts;
+    Own!Tilt tilts;
     Item plumbItem;
 }
 
 ref const(TiltTables) tiltTables(ref const Game game) {
-    return *cast(const(TiltTables)*) game.guestTables[game.guestOf(&EXTENSION)];
+    return *cast(const(TiltTables)*) game.linkage.guestTables[game.guestOf(&EXTENSION)];
 }
 
 Tilt tiltOf(ref const Game game, Material material) {
-    return game.tiltTables.tilts[material.id];
+    return game.tiltTables.tilts.at(material.id);
 }
 
 ref Tilting tilting(ref Game game) {
-    return *cast(Tilting*) game.guests[game.guestOf(&EXTENSION)];
+    return *cast(Tilting*) game.guests.ptr[game.guestOf(&EXTENSION)];
 }
 
 void attach(ref Game game) {
     Tilting* made = cast(Tilting*) malloc(Tilting.sizeof);
     *made = Tilting.init;
-    game.guests[game.guestOf(&EXTENSION)] = made;
+    game.guests.ptr[game.guestOf(&EXTENSION)] = made;
 }
 
 void detach(ref Game game) {
     uint guest = game.guestOf(&EXTENSION);
-    Tilting* kept = cast(Tilting*) game.guests[guest];
+    Tilting* kept = cast(Tilting*) game.guests.ptr[guest];
     kept.clones.release();
     kept.held.release();
     free(kept);
-    game.guests[guest] = null;
+    game.guests.ptr[guest] = null;
 }
 
 void startOver(ref Game game) {

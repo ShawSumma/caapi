@@ -8,7 +8,7 @@ import base.stdio : FILE, fprintf, printed;
 import check.script : Script;
 import client.arguments : VERSION;
 import common.worldgen.generation : Worldgen, WorldgenKind;
-import plugins.game.names : worldNameOf;
+import plugins.screens.names : worldNameOf;
 
 enum size_t LINE_CAPACITY = 1024;
 enum size_t NUMBER_CAPACITY = 32;

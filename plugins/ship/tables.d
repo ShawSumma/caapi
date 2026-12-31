@@ -4,9 +4,9 @@ import base.maybe : MaybeIndex;
 import plugins.ship.materials : Materials;
 
 struct MoonDresses {
-    MaybeIndex!ubyte ochre;
-    MaybeIndex!ubyte toxic;
-    MaybeIndex!ubyte monu;
+    MaybeIndex!uint ochre;
+    MaybeIndex!uint toxic;
+    MaybeIndex!uint monu;
 }
 
 struct Ship {

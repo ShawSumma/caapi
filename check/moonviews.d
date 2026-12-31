@@ -10,7 +10,7 @@ import check.monu : BAND_CORNERS, MastPlace, mastPiece, mastPlace;
 import check.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, ensureTown, isLongCut, liftedOver, ontoMoon, ontoMoonUnder, walkMoon;
 import check.ochre : Grove, findGrove, ochreTowerStair;
 import check.script : Script, degrees;
-import check.ship : GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, PowerRoom, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, SHIP_LEVER_ALONG, SHIP_POWER_RISE, SHIP_POWER_X, powerBlock, powerRoomOf, pushToward, shipDeckStand, spokeFoot, tetherUp;
+import check.ship : PowerRoom, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, SHIP_LEVER_ALONG, SHIP_POWER_RISE, SHIP_POWER_X, powerBlock, powerRoomOf, pushToward, shipDeckStand, spokeFoot, tetherUp;
 import check.shippaths : DOOR_STAND_LIFT, SHIP_HEAVY, SHIP_LIGHT, SHIP_MIDDLE, ShipFoot, enterShip, middleArmBeyond, otherTrunkUp, shipArm, shipGround, shipPath, trunkSpot, trunkUpFrom;
 import walk = check.walk : SETTLE_SECONDS, noclip;
 import client.hosting : probeRelief;
@@ -22,10 +22,11 @@ import common.worldgen.climatehere : ensureHorosphereHeight;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.site : SitePart, Spot, Turn;
 import common.worldgen.structure : SiteFrame, ensureSiteHash, forwarded, moveToLevel, siteOf, turnSite;
-import plugins.game.around : spotAt;
-import plugins.game.bindings : Rules;
-import plugins.game.clones : Use;
-import plugins.game.keys : Key;
+import plugins.clones.clones : Use;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
+import plugins.mining.around : spotAt;
+import plugins.ship.plan : CabinKind, deckFloor;
 import plugins.ship.tether : CAR_ACROSS, CAR_ALONG, SHAFT_CENTER, carStop;
 import plugins.ship.trunk : DOOR_HEIGHT, KEEL_FIRST_LANDING;
 
@@ -398,28 +399,15 @@ void shipNumber(ref Script view) {
     view.step();
 }
 
-enum float GARDEN_VIEW_X = 4.5f;
-enum float GARDEN_VIEW_RISE = 2;
-enum float GARDEN_VIEW_FROM = 2;
-enum float GARDEN_VIEW_TO = 20;
-
-void shipGardenView(ref Script view) {
-    enterShip(view);
-    SiteFrame arm = shipArm(view, ShipFoot.scene, GARDEN_KIND);
-    if (!view.isFailed) {
-        float y = GARDEN_SOIL_Y + GARDEN_VIEW_RISE;
-        viewColumn(view, shipPath(view, arm, GARDEN_EDGES[0]), GARDEN_VIEW_X, y, GARDEN_VIEW_FROM, GARDEN_VIEW_X, y, GARDEN_VIEW_TO);
-    }
-}
-
 enum float CABIN_VIEW_RISE = 1.5f;
 enum float CABIN_VIEW_FROM = 2.5f;
+enum float CABIN_VIEW_TO = 20;
 
 void shipCabinOf(uint kind)(ref Script view) {
     enterShip(view);
     SiteFrame arm = shipArm(view, ShipFoot.scene, kind);
     if (!view.isFailed) {
-        float y = SHIP_DOOR_DECK + CABIN_VIEW_RISE;
-        viewColumn(view, shipPath(view, arm, SHIP_DOOR_EDGE), SHIP_CORRIDOR_X, y, CABIN_VIEW_FROM, SHIP_CORRIDOR_X, y, GARDEN_VIEW_TO);
+        float y = deckFloor(cast(CabinKind) kind, SHIP_DOOR_DECK) + 1 + CABIN_VIEW_RISE;
+        viewColumn(view, shipPath(view, arm, SHIP_DOOR_EDGE), SHIP_CORRIDOR_X, y, CABIN_VIEW_FROM, SHIP_CORRIDOR_X, y, CABIN_VIEW_TO);
     }
 }

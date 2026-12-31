@@ -20,7 +20,7 @@ import common.worldgen.horospheres : HorosphereId, ensurePlaneIn;
 import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, turnSite;
 import geometry.honeycomb : CORNER_COUNT;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 enum float WHOLE_MAZE = 3.3f;
 enum float HUB_ASIDE = 2.5f;

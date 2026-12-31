@@ -1,6 +1,6 @@
 module check.homesteads;
 
-import check.aiming : viewColumn;
+import check.aiming : aimAt, viewColumn;
 import check.areapaths : generatedCell, isInArea, isOpenCell, isSolidCell, upright;
 import check.cavewalks : CaveCell, Ledges, WalkSpread, cellFloor, standingUnder, walkFrom;
 import check.claims : Measure, Topic, claim;
@@ -22,7 +22,7 @@ import common.worldgen.site : Span, Turn;
 import common.worldgen.structure : SiteFrame, faceSite, forwarded, frameOf, turnSite;
 import common.worldgen.tags : RoomTag;
 import geometry.honeycomb : Face;
-import plugins.base.blocks : BaseBlocks;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.worlds.tags : CROWN_AREA, PALACE, PALACE_AREA, WATCHTOWER_AREA;
 
 enum size_t HOMESTEAD_GROUNDS = 1500;
@@ -95,6 +95,20 @@ bool isNamedAt(ref Script world, SiteFrame column, float x, float y, RoomTag are
 }
 
 Maybe!SiteFrame quarterNamed(ref Script world, float at, RoomTag area) {
+    bool isNamed(SiteFrame column) {
+        return isNamedAt(world, column, at, at, area);
+    }
+    return quarterWhere!isNamed(world);
+}
+
+Maybe!SiteFrame quarterSeen(ref Script world, float at, RoomTag area) {
+    bool isSeen(SiteFrame column) {
+        return isNamedAt(world, column, at, at, area) && !isNamedAt(world, column, HOUSE_AWAY, HOUSE_AWAY, area);
+    }
+    return quarterWhere!isSeen(world);
+}
+
+Maybe!SiteFrame quarterWhere(alias isWanted)(ref Script world) {
     Graph* graph = &world.game.world.graph;
     Array!uint grounds = groundsAround(world, HOMESTEAD_GROUNDS);
     Maybe!SiteFrame found;
@@ -104,7 +118,7 @@ Maybe!SiteFrame quarterNamed(ref Script world, float at, RoomTag area) {
         uint turn = 0;
         while (turn < FACE_CORNERS && !found.exists) {
             SiteFrame column = upright(*graph, corner);
-            if (isNamedAt(world, column, at, at, area)) {
+            if (isWanted(column)) {
                 found = Maybe!SiteFrame.of(column);
             }
             corner = nextCorner(*graph, corner);
@@ -167,7 +181,7 @@ void homesteads(ref Script world) {
 
 enum float TOWERS_REACH = 1.6f;
 enum float CLIMBED_CELLS = 2.5f;
-enum float GROUND_CELLS = 5;
+enum float GROUND_CELLS = 7;
 immutable float[3] WATCH_FLOOR = [0.5f, 0.5f, STANDING_IN];
 immutable float[3] WATCH_GALLERY = [5.5f, 0.5f, 16.5f];
 immutable float[3][4] WATCH_OUTSIDE = [[9.5f, 0.5f, 1.5f], [-9.5f, 0.5f, 1.5f], [0.5f, 9.5f, 1.5f], [0.5f, -9.5f, 1.5f]];
@@ -271,8 +285,8 @@ void palaceStair(ref Script world) {
 }
 
 enum float HOUSE_AWAY = -11;
-enum float HOUSE_EYE = 12;
-enum double HOUSE_PITCH = 15;
+enum float HOUSE_EYE = 26;
+enum float HOUSE_AIM = 8;
 
 enum float COURT_AT = 10.5f;
 enum float COURT_EYE = 2.6f;
@@ -291,11 +305,11 @@ void courtView(ref Script view) {
 
 void houseView(RoomTag area, float at)(ref Script view) {
     view.defaultWorld();
-    Maybe!SiteFrame quarter = quarterNamed(view, at, area);
+    Maybe!SiteFrame quarter = quarterSeen(view, at, area);
     view.check(quarter.exists, "no such house stands near where the default world starts");
     if (!view.isFailed) {
         viewColumn(view, quarter.value, HOUSE_AWAY, HOUSE_AWAY, HOUSE_EYE, at, at, HOUSE_EYE);
-        view.look(degrees(0), degrees(HOUSE_PITCH));
+        aimAt(view, walk.columnPosition(view, quarter.value, at, at, HOUSE_AIM));
         view.step();
     }
 }

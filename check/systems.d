@@ -13,7 +13,7 @@ import check.script : Script, degrees;
 import walk = check.walk;
 import client.sights : nearestBlock;
 import client.world : Placement;
-import common.material : Material, isEmpty, materialCount, within;
+import common.material : Material, isEmpty, materialAt, materialCount, within;
 import common.perception : Perception, levelOf;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
@@ -21,20 +21,17 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Point;
+import plugins.air.air : Air;
 import plugins.city.plugin : cityWorld;
+import plugins.clones.clones : Clone, Tape, slotHolding, startCloneOnSpool, toggleRecording;
+import plugins.clones.found : FoundTape, foundAt;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf, placedBlock;
-import plugins.game.air : Air;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.beacons : sightingOfPosition;
-import plugins.game.clones : Clone, Tape, slotHolding, startCloneOnSpool, toggleRecording;
-import plugins.game.found : FoundTape, foundAt;
-import plugins.game.game : Held;
-import plugins.game.gliding : ZOOM_REACH;
-import plugins.game.keys : Key;
-import plugins.game.ranging : baselineOf, flatRange;
-import plugins.game.tags : Origin, Placer, Tag, tagOf;
-import plugins.game.usables : useStation;
+import plugins.lenses.gliding : ZOOM_REACH;
+import plugins.lenses.ranging : baselineOf, flatRange;
+import plugins.map.beacons : sightingOfPosition;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
 import plugins.pharmacology.assay : ReagentTest, Screening, screeningOf;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.compounds : breathedIn, compoundIndexOf, keepCompound, pressLiving;
@@ -49,6 +46,9 @@ import plugins.pharmacology.state : Compound, compounds, organism, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesisBy, synthesized;
 import plugins.pharmacology.taps : TAP_DROP_SECONDS, Tapped, drain, tappedAt;
 import plugins.pharmacology.wild : Mixture, cellGenes, speciesGenes;
+import plugins.session.game : Held;
+import plugins.tags.tags : Origin, Placer, Tag, tagOf;
+import plugins.using.usables : useStation;
 
 enum double SYSTEMS_PITCH = 60;
 enum float SYSTEMS_SLACK = 1e-3f;
@@ -531,7 +531,7 @@ void tagArchaeology(ref Script world) {
     Maybe!BlockSpot first;
     Material built;
     foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
-        Material material = Material(cast(ubyte) id);
+        Material material = materialAt(id);
         if (!first.exists && world.game.tables.layings.ptr[id].who.length > 0) {
             Maybe!Position found = nearestBlock(world.game.world.graph, body, material, TAG_REACH);
             if (found.exists) {

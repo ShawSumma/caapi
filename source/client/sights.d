@@ -16,7 +16,7 @@ import common.material : Material, MaterialSet, including;
 import common.node : ChunkSlot;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.horospheres : DroppedGround, HorosphereId, ROOT, ensureHorosphereOver, ensureHorospheresAt, ensureNeighbors;
+import common.worldgen.horospheres : DroppedGround, Horosphere, HorosphereId, ROOT, ensureHorosphereOver, ensureHorospheresAt, ensureNeighbors, ensureSiteAside;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
 import base.flags : Flags;
 import common.worldgen.grounds : HorosphereForm;
@@ -132,7 +132,7 @@ MaybeIndex!uint sightLeadingTo(ref const Graph graph, KindTag place) {
 }
 
 Maybe!HorosphereForm formOf(ref const Graph graph, KindTag tag) {
-    MaybeIndex!ubyte kind = graph.horospheres.kindTagged(tag);
+    MaybeIndex!uint kind = graph.horospheres.kindTagged(tag);
     if (kind.exists) {
         return Maybe!HorosphereForm.of(graph.horospheres.kinds.ptr[kind.value].form);
     } else {
@@ -231,13 +231,13 @@ void searchGround(ref Graph graph, SiteFrame start, HorosphereId over, ref const
     corners.release();
 }
 
-bool isDroppingOver(ref const Graph graph, KindTag risen, MaybeIndex!ubyte dropped) {
-    MaybeIndex!ubyte kind = graph.horospheres.kindTagged(risen);
+bool isDroppingOver(ref const Graph graph, KindTag risen, MaybeIndex!uint dropped) {
+    MaybeIndex!uint kind = graph.horospheres.kindTagged(risen);
     return kind.exists && dropped.exists && graph.horospheres.kinds.ptr[kind.value].dropsKind == dropped;
 }
 
 void searchDropped(ref Graph graph, ref const Sight sight, Arrival arrival, ref Probed probed) {
-    MaybeIndex!ubyte dropped = graph.horospheres.kindTagged(sight.ground);
+    MaybeIndex!uint dropped = graph.horospheres.kindTagged(sight.ground);
     Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
     while (!probed.found.exists && probed.corners < MOST_SOUGHT_CORNERS && corners.hasNext()) {
         SiteFrame corner = corners.ensureNext(graph.view);
@@ -245,7 +245,9 @@ void searchDropped(ref Graph graph, ref const Sight sight, Arrival arrival, ref 
         if (isDroppingOver(graph, graph.view.ensureRisingTag(siteOf(corner), ROOT), dropped)) {
             Maybe!HorosphereId risen = graph.view.ensureHorosphereOver(corner.node, corner.corner, ROOT);
             if (risen.exists) {
-                const(DroppedGround)* under = graph.horospheres.droppedAt.find(graph.idAt(graph.horospheres.horosphere(risen.value).footNode));
+                Horosphere over = graph.horospheres.horosphere(risen.value);
+                SiteFrame aside = graph.view.ensureSiteAside(over.foot, over.label, graph.horospheres.kinds.ptr[over.kind].dropsAside);
+                const(DroppedGround)* under = graph.horospheres.droppedAt.find(graph.idAt(aside.node));
                 if (under !is null) {
                     probed.found = Maybe!Arrived.of(ensureBeside(graph, graph.horospheres.horosphere(under.horosphere).foot, under.horosphere, arrival, sight.at));
                 }

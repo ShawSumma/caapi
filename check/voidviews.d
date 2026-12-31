@@ -26,7 +26,7 @@ import common.position : Position;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.lattice.storeys : isWalkway;
 import plugins.pharmacology.bodies : BodyAt, Branched, bodyAtOf;
 import plugins.pharmacology.breeding : budOf;

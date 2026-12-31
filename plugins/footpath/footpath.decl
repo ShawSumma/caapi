@@ -1,3 +1,0 @@
-kind footpath-materials {
-    path: one -> material
-}

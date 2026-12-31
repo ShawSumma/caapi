@@ -27,23 +27,23 @@ import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, siteOf, turnSite;
 import common.worldgen.world : World;
 import plugins.babel.plugin : babelScene;
+import plugins.clones.clones : COLLATING_DRAFTS, Tape, copySpool, toggleRecording;
+import plugins.controls.keys : Key;
 import plugins.crafting.crafting : stationOf;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.clones : COLLATING_DRAFTS, Tape, copySpool, toggleRecording;
-import plugins.game.game : AimKind;
-import plugins.game.keys : Key;
-import plugins.game.screens : isAddedShown;
-import plugins.game.ui : Screen;
 import plugins.library.flights : FlightStop, LIBRARY_STORY, eachFlightStop;
 import plugins.library.plugin : LibraryBlocks, addLibraryScenes, libraryWorld;
 import plugins.library.tags : LIBRARY, STACKS;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.pharmacology.compounds : pressLiving;
 import plugins.pharmacology.doses : dropsFor;
 import plugins.pharmacology.panels : buildBench, buildCatalog;
 import plugins.pharmacology.state : compounds;
 import plugins.pharmacology.synthesis : Reaction;
+import plugins.screens.screens : isAddedShown;
+import plugins.screens.ui : Screen;
+import plugins.session.game : AimKind;
 import plugins.turtle.turtle : floorDiv;
 
 enum LibraryScene : uint {
@@ -575,7 +575,7 @@ void structureLibraryStaff(ref Script world) {
     Maybe!Position found = walk.ensureNearest(world, entrance, world.blocks.workbench, STAFF_RINGS);
     world.check(found.exists, "no workbench stands within %u hops of the library's entrance", STAFF_RINGS);
     if (!world.isFailed) {
-        Maybe!Position locker = walk.ensureNearest(world, found.value, world.base.steel, 0);
+        Maybe!Position locker = walk.ensureNearest(world, found.value, world.base.birchPlanks, 0);
         float beside = float.infinity;
         if (locker.exists) {
             beside = apartOn(world, found.value, locker.value);
@@ -586,6 +586,6 @@ void structureLibraryStaff(ref Script world) {
         world.step();
         const(char)[] facing = walk.nameOf(world, world.targetMaterial());
         bool opened = walk.isOf(world.targetMaterial(), world.blocks.workbench) && world.interact();
-        world.link(Topic.structures, Topic.crafting, "A workbench that stands in one of the library's staff rooms opens where it stands, and steel lockers stand within the room's width of it.", opened && world.game.screen == Screen.station && world.game.workstation == world.game.crafting.stationOf(world.blocks.workbench).value && beside < STAFF_ROOM_WIDTH, Measure.of("looking down at", facing), Measure.of("nearest steel to the workbench", beside), Measure.of("a room's width", STAFF_ROOM_WIDTH));
+        world.link(Topic.structures, Topic.crafting, "A workbench that stands in one of the library's staff rooms opens where it stands, and birch lockers stand within the room's width of it.", opened && world.game.screen == Screen.station && world.game.workstation == world.game.crafting.stationOf(world.blocks.workbench).value && beside < STAFF_ROOM_WIDTH, Measure.of("looking down at", facing), Measure.of("nearest locker to the workbench", beside), Measure.of("a room's width", STAFF_ROOM_WIDTH));
     }
 }

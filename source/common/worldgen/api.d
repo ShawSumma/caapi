@@ -68,6 +68,7 @@ struct Api {
     double function(const(Api)* api, Pen pen) penOverLand;
     bool function(const(Api)* api, Pen pen, double cells, Section section) penKnown;
     double function(const(Api)* api, double grid) gridKlein;
+    KindTag function(const(Api)* api, Site vertex) probeLowerRising;
 }
 
 struct Declare {
@@ -86,11 +87,11 @@ struct Declare {
     bool function(const(Declare)* declare, KindTag kind) probeKind;
     void function(const(Declare)* declare, KindTag tag) rooted;
     void function(const(Declare)* declare, Site site, KindTag tag, uint edges) openHorosphere;
-    void function(const(Declare)* declare, KindTag ground, KindTag dropped, uint edges) dropUnder;
+    void function(const(Declare)* declare, KindTag ground, KindTag dropped, uint edges, uint aside) dropUnder;
     void function(const(Declare)* declare, KindTag tag, Tile tile, const(void)* data, size_t size, double spread) foot;
     void function(const(Declare)* declare, KindTag tag, Tile tile, const(void)* data, size_t size) lampKind;
     void function(const(Declare)* declare, KindTag tag, Look look) look;
-    void function(const(Declare)* declare, KindTag tag, MaybeIndex!ubyte dress) dress;
+    void function(const(Declare)* declare, KindTag tag, MaybeIndex!uint dress) dress;
     void function(const(Declare)* declare, KindTag tag, double weight) weigh;
     void function(const(Declare)* declare, KindTag tag, double share, uint leastEdges) bears;
     void function(const(Declare)* declare, KindTag tag, Heights wanted) heights;

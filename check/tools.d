@@ -34,8 +34,8 @@ import check.worldhash : dumpWorld, printMaterialCensus, printWorldDigest;
 import client.arguments : ExitStatus, REPORT_UNOPENED, closeReport, exitStatus, openReport, sliceOf;
 import client.plugins : Worlds;
 import common.settings : CHUNK_DIMENSION;
-import plugins.game.bindings : Rules;
-import plugins.game.save : Writer, writeGame;
+import plugins.controls.bindings : Rules;
+import plugins.session.save : Writer, writeGame;
 
 ExitStatus useTool(Content* content, ref const Arguments arguments) {
     if (arguments.tool.value == Tool.shellImage) {

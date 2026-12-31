@@ -17,11 +17,11 @@ import common.worldgen.site : Turn;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite, turnSite;
 import geometry.cube : Cell;
 import geometry.lorentz : Motion, Point;
+import plugins.clones.clones : Clone, toggleRecording;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Stack;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.beacons : sightingOfPosition;
-import plugins.game.clones : Clone, toggleRecording;
-import plugins.game.keys : Key;
+import plugins.map.beacons : sightingOfPosition;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.tilt.plugin : TiltBlocks;
 
 enum double TILT_SECONDS = 0.5;
@@ -133,7 +133,7 @@ enum double UNLOADED_CLONE_WATCH_SECONDS = 15;
 enum uint UNLOADED_CLONE_TAPE_SECONDS = 60;
 
 bool isCloneUnloaded(ref const Script world) {
-    return world.game.clones.length > 0 && !world.game.world.graph.slotOf(world.game.clones.ptr[0].state.position.node).exists;
+    return world.game.clones.length > 0 && !isPlaceLoaded(world, world.game.clones.ptr[0].state.position.node);
 }
 
 void unloadedClone(ref Script world) {
@@ -213,7 +213,7 @@ void goFarFromStone(ref Script world) {
 
 void waitStoneUnloaded(ref Script world, NodeId stone) {
     double until = world.time().value + STONE_WATCH_SECONDS;
-    while (!world.isFailed && world.time().value < until && world.game.world.graph.slotOf(stone).exists) {
+    while (!world.isFailed && world.time().value < until && isPlaceLoaded(world, stone)) {
         world.step();
     }
     world.check(!isPlaceLoaded(world, stone), "the world did not unload the stone's place in %.0f seconds with the body far away", STONE_WATCH_SECONDS);

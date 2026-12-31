@@ -29,16 +29,16 @@ import common.worldgen.structure : ColumnChunk, SiteFrame, forwarded, isOnTouch,
 import geometry.cube : Cell;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Moved = Motion, Point, Vec4;
-import plugins.connector.flight : FLOOR_DOWN, FLOOR_LEVEL, FLOOR_RADIUS;
+import plugins.connector.flight : BAND_THICK, FLOOR_DOWN, FLOOR_LEVEL, FLOOR_RADIUS;
 import plugins.connector.settings : Routing, Style;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : WILD;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.session.game : RouteWaypoint;
 
 enum double FLIGHT_DOORSTEP = 4;
 enum float FLIGHT_STOP_LIFT = 1;
-enum double FLIGHT_BOX_OVERLAP = 1;
+enum double FLIGHT_BOX_OVERLAP = 0.5;
 enum uint LEAST_WORLDS_FLIGHTS = 1;
 enum double DOOR_SECONDS = 2;
 
@@ -53,10 +53,14 @@ struct FloorBox {
     }
 }
 
-bool isFloorDeep(ref const Stroke stroke) {
+bool isDeepTo(ref const Stroke stroke, double down) {
     double bottom = asinh(stroke.sinhBox[0]);
     double top = asinh(stroke.sinhBox[1]);
-    return top < 0 && fabs(bottom * FLOOR_LEVEL - top * (FLOOR_DOWN + FLOOR_RADIUS)) < fabs(top);
+    return top < 0 && fabs(bottom * FLOOR_LEVEL - top * down) < fabs(top) / 2;
+}
+
+bool isFloorDeep(ref const Stroke stroke) {
+    return isDeepTo(stroke, FLOOR_DOWN + FLOOR_RADIUS) || isDeepTo(stroke, FLOOR_LEVEL + BAND_THICK);
 }
 
 bool isFloorBox(ref const Stroke stroke) {
@@ -183,8 +187,12 @@ Doorstep doorstepOf(const(FloorBox)[] floors, uint first, uint end, float block)
     return Doorstep(piece, higherOf(0.0f, floors[piece].inner() - left));
 }
 
+bool isLaidForm(StrokeForm form) {
+    return form == StrokeForm.built || form == StrokeForm.boxed;
+}
+
 bool isSweepTile(ref const TileRecord record) {
-    return !record.isDropped && record.painted.strokes.length > 0 && record.horosphere != ROOT && record.painted.strokes.ptr[record.painted.strokes.length - 1].form == StrokeForm.built;
+    return !record.isDropped && record.painted.strokes.length > 0 && record.horosphere != ROOT && isLaidForm(record.painted.strokes.ptr[record.painted.strokes.length - 1].form);
 }
 
 void structureNearStart(ref Script world) {
@@ -236,7 +244,11 @@ void straightWorlds(ref Script world) {
     size_t stuckOf = 0;
     float stuckAway = 0;
     float stuckRise = 0;
+    const(char)[] stuckOn = "nothing";
+    const(char)[] stuckFacing = "nothing";
     void noteStuck(size_t reached, const(Position)[] stops) {
+        stuckOn = walk.nameOf(world, walk.lookBelow(world));
+        stuckFacing = walk.nameOf(world, world.targetMaterial());
         RouteWaypoint missed = climb.waypointTo(world, stops[reached]);
         stuckFlight = flights;
         stuckStop = reached;
@@ -299,7 +311,7 @@ void straightWorlds(ref Script world) {
             stops.release();
         }
     }
-    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights && sunk == 0, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("doors under water", sunk), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("stuck flight", stuckFlight), Measure.of("stuck before stop", stuckStop), Measure.of("of stops", stuckOf), Measure.of("blocks away", stuckAway), Measure.of("blocks up", stuckRise));
+    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights && sunk == 0, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("doors under water", sunk), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("stuck flight", stuckFlight), Measure.of("stuck before stop", stuckStop), Measure.of("of stops", stuckOf), Measure.of("blocks away", stuckAway), Measure.of("blocks up", stuckRise), Measure.of("stuck on", stuckOn), Measure.of("facing", stuckFacing));
 }
 
 struct Painter {
@@ -406,7 +418,7 @@ void rainbowWorlds(ref Script world) {
     foreach (ref record; world.game.world.graph.structures.blueprint.tiles) {
         if (isSweepTile(record)) {
             arched += 1;
-            if (isRainbow(record.painted, world.content.laid.rainbow.red)) {
+            if (isRainbow(record.painted, world.content.laid.rainbow.bands[0])) {
                 rainbows += 1;
             }
         }

@@ -17,21 +17,22 @@ import common.character.controller : MovementMode;
 import common.position : Position;
 import geometry.lorentz : Point, Vec4;
 import plugins.caves.tables : CAVE_LAYER;
-import plugins.game.areas : AreaId, AreaKind, AreaPath, Crossing, Place, PlaceKind, chainOf, enterArea, hasUnseen, isFound, wayBetween;
-import plugins.game.bindings : ACTIONS, Action;
-import plugins.game.clicks : HudClick, Pressed, clickHud;
-import plugins.game.game : Game;
-import plugins.game.hud : Box, Hud, Measures;
-import plugins.game.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
-import plugins.game.keys : Key, KeyStroke;
-import plugins.game.mapgraph : GridCell, MapGraph, cardOf, chipOf, choosePlace, graphOf, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, toggleLead, unmark;
-import plugins.game.maplayout : Picture, cardWidth, chipWidth, pictureOf;
-import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
-import plugins.game.marks : MOST_MARKS, START_MARK, keepMark, route, toggleMark;
-import plugins.game.ui : Act, Click, Screen, UiKind;
-import plugins.game.visited : Look, Path, Route, pathsOf;
+import plugins.controls.bindings : ACTIONS, Action;
+import plugins.controls.clicks : HudClick, Pressed, clickHud;
+import plugins.controls.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
+import plugins.controls.keys : Key, KeyStroke;
 import plugins.grounds.tags : WILD;
 import plugins.library.tags : COPY_ROOM_AREA, LIBRARY, STACKS_AREA;
+import plugins.map.areas : AreaId, AreaKind, AreaPath, Crossing, Place, PlaceKind, chainOf, enterArea, hasUnseen, isFound, wayBetween;
+import plugins.map.mapgraph : GridCell, MapGraph, cardOf, chipOf, choosePlace, graphOf, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, showWayTo, unmark;
+import plugins.map.maplayout : Picture, cardWidth, chipWidth, pictureOf;
+import plugins.map.marks : MOST_MARKS, START_MARK, keepMark, toggleMark;
+import plugins.map.visited : Look, Path, Route, pathsOf;
+import plugins.map.walked : isWalkedWay, route;
+import plugins.screens.hud : Box, Hud, Measures;
+import plugins.screens.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
+import plugins.screens.ui : Act, Click, Screen, UiKind;
+import plugins.session.game : Game;
 
 void lookedAtMap(ref Game game) {
     game.openScreen(Screen.map);
@@ -72,7 +73,7 @@ void markView(ref Script view) {
             view.game.marks.ptr[FIRST_MADE].name.append(character);
         }
         view.game.areas.chosen = Maybe!Place.of(markPlace(FIRST_MADE));
-        toggleLead(view.game, FIRST_MADE);
+        showWayTo(view.game, placeCode(markPlace(FIRST_MADE)));
     }
 }
 
@@ -324,11 +325,14 @@ void view(ref Script world) {
 }
 
 void showsCrossings(ref Script world, ref Hud hud) {
+    uint unasked = drawnOf(world, hud).ways;
+    world.game.areas.target = Maybe!Place.of(placeNamed(world.game, WILD));
     MapGraph graph = graphOf(world.game);
     Drawn drawn = drawnOf(world, hud);
     MaybeIndex!uint chip = chipOf(graph, FIRST_MADE);
     bool marked = chip.exists && rowOfChip(graph, chip.value) == rowOf(graph.rows.slice(), areaOf(world.game, COPY_ROOM_AREA).value);
-    world.claim(Topic.screens, "The map draws each crossing walked: between two cards as a line between the rows of its two places, leaving and entering each card at its edge and running through no other card, and between rooms of one card inside that card, from row to row in their indent; the way from the copy room back to the first place found, copy room, stacks, library, wild ground, stands out with nothing pressed; and a mark stands on the row of the place it was made in.", drawn.crossings == world.game.areas.crossings.length && drawn.ended == drawn.crossings && drawn.through == 0 && drawn.inside == 3 && drawn.ways == 3 && graph.way.length == 4 && marked, Measure.of("crossings walked", world.game.areas.crossings.length), Measure.of("lines drawn", drawn.crossings), Measure.of("inside one card", drawn.inside), Measure.of("ending on their rows", drawn.ended), Measure.of("segments through a card", drawn.through), Measure.of("lines of the way", drawn.ways), Measure.of("mark on the copy room's row", marked));
+    world.claim(Topic.screens, "The map draws each crossing walked: between two cards as a line between the rows of its two places, leaving and entering each card at its edge and running through no other card, and between rooms of one card inside that card, from row to row in their indent; no way stands out until one is asked for, and asked for the wild ground from the copy room, the way copy room, stacks, library, wild ground does; and a mark stands on the row of the place it was made in.", unasked == 0 && drawn.crossings == world.game.areas.crossings.length && drawn.ended == drawn.crossings && drawn.through == 0 && drawn.inside == 3 && drawn.ways == 3 && graph.way.length == 4 && marked, Measure.of("crossings walked", world.game.areas.crossings.length), Measure.of("lines drawn", drawn.crossings), Measure.of("inside one card", drawn.inside), Measure.of("ending on their rows", drawn.ended), Measure.of("segments through a card", drawn.through), Measure.of("lines of the way", drawn.ways), Measure.of("mark on the copy room's row", marked));
+    world.game.areas.target = Maybe!Place.init;
     graph.release();
 }
 
@@ -459,8 +463,9 @@ void marksByKeys(ref Script world) {
     uint pressed = keysTo(world, controls, markPlace(FIRST_MADE));
     bool chose = chosenPlace(world) == markPlace(FIRST_MADE);
     pressKey(world, controls, ENTER_KEY);
-    bool led = world.game.leading == MaybeIndex!uint.of(FIRST_MADE) && world.game.route().exists && world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
-    world.claim(Topic.navigation, "Enter on a chosen mark leads to it: the compass needle points at the mark and the way to its place is the one the map shows, both from one key.", chose && led, Measure.of("keys pressed to choose it", pressed), Measure.of("chosen", chose), Measure.of("led there", led));
+    world.step();
+    bool led = world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE)) && world.game.route().exists && isWalkedWay(world.game);
+    world.claim(Topic.navigation, "Enter on a chosen mark leads to it: the way shown is the one walked from there to here.", chose && led, Measure.of("keys pressed to choose it", pressed), Measure.of("chosen", chose), Measure.of("led there", led));
     pressKey(world, controls, RENAME_KEY);
     bool naming = world.game.naming.exists;
     typeMarkName(world, KEYED_MARK_NAME);
@@ -470,8 +475,8 @@ void marksByKeys(ref Script world) {
     world.claim(Topic.screens, "The rename key names the chosen mark: typed and kept with Enter, the map stays open and the mark's chip on its card shows the name.", naming && named && shown, Measure.of("name", world.game.marks.ptr[FIRST_MADE].name.slice()), Measure.of("chip shows the name", shown));
     keysTo(world, controls, markPlace(SECOND_MADE));
     pressKey(world, controls, REMOVE_KEY);
-    bool removed = world.game.marks.length == 2 && world.game.marks.ptr[FIRST_MADE].name.slice() == KEYED_MARK_NAME && world.game.leading == MaybeIndex!uint.of(FIRST_MADE);
-    world.claim(Topic.screens, "The remove key takes the chosen mark away: after one press the chosen one is gone and the other keeps its name and lead.", removed, Measure.of("marks after the press", world.game.marks.length));
+    bool removed = world.game.marks.length == 2 && world.game.marks.ptr[FIRST_MADE].name.slice() == KEYED_MARK_NAME && world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
+    world.claim(Topic.screens, "The remove key takes the chosen mark away: after one press the chosen one is gone and the other keeps its name and is still the one led to.", removed, Measure.of("marks after the press", world.game.marks.length));
     pressKey(world, controls, ACTIONS[Action.map].key);
     world.check(world.game.screen == Screen.none, "the map key did not close the map");
     hud.release();
@@ -620,13 +625,13 @@ void marksByMouse(ref Script world) {
     bool second = world.game.marks.length == 3 && chosenPlace(world) == markPlace(SECOND_MADE) && isMarkOnRow(world, SECOND_MADE);
     world.claim(Topic.screens, "Marks are made by mouse on the map: a click on Mark where you stand puts a mark on the row of the place the body is in and chooses it, and the close button closes the map.", clicked && first && closed && second, Measure.of("marks", world.game.marks.length));
     bool chose = clickChosen(world, hud, controls, markPlace(FIRST_MADE));
-    bool lead = clickActing(world, hud, controls, &toggleLead, FIRST_MADE);
-    bool led = world.game.leading == MaybeIndex!uint.of(FIRST_MADE) && world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
+    bool lead = clickActing(world, hud, controls, &showWayTo, placeCode(markPlace(FIRST_MADE)));
+    bool led = world.game.areas.target == Maybe!Place.of(markPlace(FIRST_MADE));
     bool renamed = clickActing(world, hud, controls, &renameMark, FIRST_MADE) && world.game.naming.exists;
     typeMarkName(world, CLICKED_MARK_NAME);
     pressKey(world, controls, ENTER_KEY);
     bool named = world.game.marks.ptr[FIRST_MADE].name.slice() == CLICKED_MARK_NAME && isShownNamed(world, hud, controls, FIRST_MADE);
-    world.claim(Topic.screens, "A mark is chosen, led to and renamed by mouse: a click on its chip chooses it, its Show the way button leads the needle and shows the way, and its Rename button takes a typed name that the chip then shows.", chose && lead && led && renamed && named, Measure.of("chosen", chose), Measure.of("led", led), Measure.of("named", named));
+    world.claim(Topic.screens, "A mark is chosen, led to and renamed by mouse: a click on its chip chooses it, its Show the way button shows the way there, and its Rename button takes a typed name that the chip then shows.", chose && lead && led && renamed && named, Measure.of("chosen", chose), Measure.of("led", led), Measure.of("named", named));
     bool other = clickChosen(world, hud, controls, markPlace(SECOND_MADE));
     bool removed = clickActing(world, hud, controls, &unmark, SECOND_MADE) && world.game.marks.length == 2 && world.game.marks.ptr[FIRST_MADE].name.slice() == CLICKED_MARK_NAME;
     world.claim(Topic.screens, "A mark is deleted by mouse: a click on its delete button takes it away, and the other marks stay.", other && removed, Measure.of("marks", world.game.marks.length));

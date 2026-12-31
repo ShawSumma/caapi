@@ -24,7 +24,8 @@ import client.tasks : usableWorkers;
 import client.tilepaint : TaskEnd;
 import client.tiles : LampCell, TileHost;
 import common.graph : Graph, NodeId;
-import common.material : MOST_MATERIALS, Material, Materials, isGlowing;
+import base.own : Own;
+import common.material : Material, Materials, isGlowing;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, NearbyScratch;
@@ -37,9 +38,9 @@ import common.worldgen.structure : SiteFrame;
 import common.worldgen.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure;
 
 enum int SAMPLE_LEAST_EDGES = 3;
 enum int SAMPLE_MOST_EDGES = 14;
@@ -62,16 +63,16 @@ struct LampCount {
     uint missing;
     uint extra;
     uint extraInAir;
-    uint[MOST_MATERIALS] missingOf;
-    uint[MOST_MATERIALS] extraOver;
-    uint[MOST_MATERIALS] extraOf;
+    Own!uint missingOf;
+    Own!uint extraOver;
+    Own!uint extraOf;
 }
 
 struct Mismatch {
     uint missing;
     uint missingBesideAir;
     uint extra;
-    bool[MOST_MATERIALS] around;
+    Array!bool around;
 }
 
 Point!float cellPoint(ref const Graph graph, Corner corner, uint cell) {
@@ -302,14 +303,16 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
             count.matched += 1;
         } else {
             count.missing += 1;
-            count.missingOf[material.id] += 1;
+            count.missingOf.reach(material.id) += 1;
             mismatchAt(mismatches, key.chunk.node).missing += 1;
             const(Chunk)* chunk = graph.chunks.at(ChunkSlot(*sampled.find(key.chunk.node), key.chunk.corner));
             if (isBesideAir(chunk, dimension, key.cell)) {
                 mismatchAt(mismatches, key.chunk.node).missingBesideAir += 1;
             }
+            Mismatch* missed = &mismatchAt(mismatches, key.chunk.node);
+            missed.around.resize(materialNames.length);
             foreach (cell; 0 .. cast(uint) dimension * dimension * dimension) {
-                mismatchAt(mismatches, key.chunk.node).around[chunk.voxels.at(cell).id] = true;
+                missed.around.ptr[chunk.voxels.at(cell).id] = true;
             }
         }
     }
@@ -319,8 +322,8 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
             mismatchAt(mismatches, key.chunk.node).extra += 1;
             count.extra += 1;
             Material there = graph.chunks.at(ChunkSlot(*sampled.find(key.chunk.node), key.chunk.corner)).voxels.at(key.cell);
-            count.extraOver[there.id] += 1;
-            count.extraOf[material.id] += 1;
+            count.extraOver.reach(there.id) += 1;
+            count.extraOf.reach(material.id) += 1;
             if (there == Material.none) {
                 count.extraInAir += 1;
             }
@@ -330,19 +333,19 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
     fprintf(output, "lamp tiles run %zu in %.0f ms, cells emitted %zu (outside any chunk cell %u), blocked %u\n", countOf(done), emitting, host.lamps.length, outside, blocked);
     fprintf(output, "left out as not in the void, lying over the root ground's underside: glowing cells generated %u, lamp cells emitted %u; cells whose center does not map back to them %u\n", crusted, crustedLamps, unmapped);
     fprintf(output, "glowing cells generated %zu, emitted in the sampled nodes %zu: matched %u missing %u extra %u (of which in air %u)\n", countOf(generated), countOf(emitted), count.matched, count.missing, count.extra, count.extraInAir);
-    foreach (id; 0 .. MOST_MATERIALS) {
-        if (count.missingOf[id] > 0) {
-            fprintf(output, "  missing %-28.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.missingOf[id]);
+    foreach (id; 0 .. materialNames.length) {
+        if (count.missingOf.at(id) > 0) {
+            fprintf(output, "  missing %-28.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.missingOf.at(id));
         }
-        if (count.extraOver[id] > 0) {
+        if (count.extraOver.at(id) > 0) {
             const(char)[] name = "air";
             if (id > 0) {
                 name = materialNames[id];
             }
-            fprintf(output, "  extra over %-25.*s %u\n", cast(int) name.length, name.ptr, count.extraOver[id]);
+            fprintf(output, "  extra over %-25.*s %u\n", cast(int) name.length, name.ptr, count.extraOver.at(id));
         }
-        if (count.extraOf[id] > 0) {
-            fprintf(output, "  extra of %-27.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.extraOf[id]);
+        if (count.extraOf.at(id) > 0) {
+            fprintf(output, "  extra of %-27.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.extraOf.at(id));
         }
     }
     foreach (ref const node, ref mismatch; mismatches) {
@@ -356,13 +359,14 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
                 fprintf(output, " %u(%x)", near.horosphere.bits, tag.bits);
             }
             fprintf(output, "\n    in the missing cells' chunks:");
-            foreach (id; 1 .. MOST_MATERIALS) {
-                if (mismatch.around[id]) {
+            foreach (id; 1 .. materialNames.length) {
+                if (mismatch.around.ptr[id]) {
                     fprintf(output, " %.*s", cast(int) materialNames[id].length, materialNames[id].ptr);
                 }
             }
             fprintf(output, "\n");
         }
+        mismatch.around.release();
     }
     mismatches.release();
     fflush(output);

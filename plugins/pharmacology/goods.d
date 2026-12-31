@@ -1,18 +1,18 @@
 module plugins.pharmacology.goods;
 
 import common.material : Material;
-import plugins.base.blocks : BaseBlocks;
+import plugins.circuits.signals : SignalPart;
+import plugins.crafting.blocks : GameBlocks;
 import plugins.crafting.crafting : CraftingTables, Group, InsightRule, Making, Station;
+import plugins.crafting.facts : Facts, Filling;
+import plugins.crafting.goods : GameGroups, GameStations, GameWares, made, ware;
 import plugins.crafting.inventory : Wears;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.blocks : GameBlocks;
-import plugins.game.facts : Facts, Filling;
-import plugins.game.goods : GameGroups, GameStations, GameWares, made, ware;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent;
-import plugins.game.properties : tells;
-import plugins.game.signals : SignalPart;
+import plugins.crafting.properties : tells;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.pharmacology.blocks : LabBlocks;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent;
 
 enum int PLANKS_PER_PRESS = 3;
 enum int IRON_PER_LAB = 3;

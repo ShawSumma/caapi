@@ -12,8 +12,10 @@ import client.png : writePng;
 import client.system : makeParentDirectories;
 import common.graph : Graph;
 import common.position : Position;
-import plugins.game.bindings : Action;
-import plugins.game.keys : Key;
+import plugins.controls.bindings : ACTIONS, Action;
+import plugins.controls.input : ESCAPE_KEY;
+import plugins.controls.keys : Key;
+import plugins.screens.ui : Screen, UiAction, UiKind;
 
 enum Toggle : ubyte {
     off,
@@ -26,6 +28,8 @@ enum StepKind : ubyte {
     hold,
     release,
     act,
+    tap,
+    click,
     capture,
     watch,
     log,
@@ -38,6 +42,7 @@ struct DriveStep {
     MouseCounts moved;
     Key key;
     Action action;
+    UiAction button;
     Toggle toggle;
     string text;
 }
@@ -67,6 +72,16 @@ DriveStep acting(Action action) {
     return step;
 }
 
+DriveStep tapping(string key) {
+    DriveStep step = {kind: StepKind.tap, text: key};
+    return step;
+}
+
+DriveStep clicking(UiKind kind, uint index) {
+    DriveStep step = {kind: StepKind.click, button: UiAction(index, kind)};
+    return step;
+}
+
 DriveStep captureTo(string path) {
     DriveStep step = {kind: StepKind.capture, text: path};
     return step;
@@ -92,6 +107,9 @@ enum uint STILL_FRAMES = 30;
 enum uint TURN_FRAMES = 60;
 enum uint FLY_FRAMES = 180;
 enum uint WALK_FRAMES = 300;
+enum uint SCREEN_FRAMES = 10;
+enum uint PICTURE_FRAMES = 30;
+enum uint PLAYED_SAVE = 1;
 enum MouseCounts TURN_COUNTS = MouseCounts(300, 0);
 enum MouseCounts WALK_COUNTS = MouseCounts(1500, 0);
 
@@ -99,6 +117,7 @@ enum Drive : ubyte {
     walk,
     fly,
     turn,
+    menus,
 }
 
 immutable DriveStep[] WALK = [
@@ -145,8 +164,65 @@ immutable DriveStep[] TURN = [
     framesOf(1),
 ];
 
+immutable DriveStep[] MENUS = [
+    framesOf(SCREEN_FRAMES),
+    captureTo("build/screenshots/drivemenu.png"),
+    framesOf(1),
+    clicking(UiKind.open, Screen.settings),
+    framesOf(SCREEN_FRAMES),
+    captureTo("build/screenshots/drivesettings.png"),
+    framesOf(1),
+    clicking(UiKind.open, Screen.menu),
+    framesOf(SCREEN_FRAMES),
+    clicking(UiKind.open, Screen.newWorld),
+    framesOf(SCREEN_FRAMES),
+    captureTo("build/screenshots/drivenewworld.png"),
+    framesOf(1),
+    clicking(UiKind.startWorld, 0),
+    framesOf(LOAD_FRAMES),
+    summaryOf("loading the first world"),
+    holding(Key.forward),
+    moveBy(WALK_COUNTS, WALK_FRAMES),
+    releasing(Key.forward),
+    summaryOf("walking and turning in it"),
+    tapping(ACTIONS[Action.inventory].key),
+    framesOf(SCREEN_FRAMES),
+    captureTo("build/screenshots/driveinventory.png"),
+    framesOf(1),
+    tapping(ESCAPE_KEY),
+    framesOf(SCREEN_FRAMES),
+    tapping(ACTIONS[Action.snapshot].key),
+    framesOf(PICTURE_FRAMES),
+    captureTo("build/screenshots/drivesnapshot.png"),
+    framesOf(1),
+    tapping(ESCAPE_KEY),
+    framesOf(SCREEN_FRAMES),
+    clicking(UiKind.open, Screen.newWorld),
+    framesOf(SCREEN_FRAMES),
+    clicking(UiKind.startWorld, 0),
+    framesOf(LOAD_FRAMES),
+    summaryOf("loading the second world"),
+    tapping(ESCAPE_KEY),
+    framesOf(SCREEN_FRAMES),
+    clicking(UiKind.pickSave, PLAYED_SAVE),
+    framesOf(SCREEN_FRAMES),
+    captureTo("build/screenshots/drivesaves.png"),
+    framesOf(1),
+    clicking(UiKind.continueSave, PLAYED_SAVE),
+    framesOf(LOAD_FRAMES),
+    summaryOf("loading the first world's save"),
+    captureTo("build/screenshots/drivecontinued.png"),
+    framesOf(1),
+];
+
+bool startsAtMenu(Drive drive) {
+    return drive == Drive.menus;
+}
+
 const(DriveStep)[] stepsOf(Drive drive) {
     final switch (drive) {
+        case Drive.menus:
+            return MENUS;
         case Drive.walk:
             return WALK;
         case Drive.fly:
@@ -159,6 +235,8 @@ const(DriveStep)[] stepsOf(Drive drive) {
 struct DriveInput {
     Flags!Key held;
     Maybe!Action acted;
+    Maybe!UiAction clicked;
+    string tapped;
     MouseCounts moved;
 }
 
@@ -241,6 +319,12 @@ struct DriveHost {
             case StepKind.act:
                 input.acted = Maybe!Action.of(step.action);
                 break;
+            case StepKind.tap:
+                input.tapped = step.text;
+                break;
+            case StepKind.click:
+                input.clicked = Maybe!UiAction.of(step.button);
+                break;
             case StepKind.capture:
                 asked = step.text;
                 break;
@@ -255,6 +339,11 @@ struct DriveHost {
                 askSummary(step.text);
                 break;
         }
+    }
+
+    void tellClick(UiAction button, bool drawn) {
+        string kind = ENUM_NAMES!UiKind[button.kind];
+        fprintf(report, "frame %u: %s %.*s %u\n", frame, textFor(drawn, "clicked", "found no button for"), cast(int) kind.length, kind.ptr, button.index);
     }
 
     void record(double now, double dt, double stepMs, MouseCounts moved, Position camera, ref const Graph graph) {

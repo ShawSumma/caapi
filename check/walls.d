@@ -6,7 +6,7 @@ import check.walk : FLY_SPEED, LANDING_SECONDS, STRAIGHT_DOWN_DEGREES, isOf, nam
 import base.maybe : Maybe;
 import common.character.controller : MovementMode;
 import common.material : Material;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 immutable int[4] HEADINGS = [0, 90, 180, 270];
 enum float CONTACT_SPEED_FRACTION = 0.8f;

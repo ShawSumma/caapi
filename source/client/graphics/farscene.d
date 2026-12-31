@@ -6,9 +6,11 @@ import base.maybe : Maybe;
 import base.units : Speed;
 import client.farfield : ShellColors;
 import client.farlamps : FarLamps;
-import client.farlands : FarLands, LandPlanes, settleAir, settleLit;
+import client.farlands : FarLands, LandPlanes, settleAir;
 import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
-import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, layTints, layerNoises, waterUniforms;
+import client.graphics.materialtable : MaterialTable, TableState;
+import client.graphics.scenetable : SceneTable;
+import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
 import client.stars : settleStars;
 import client.texels : Subpixels;
@@ -60,6 +62,9 @@ struct FarScene {
     FarLamps lamps;
     ShellColors shellColors;
     Subpixels subpixels;
+    MaterialTable table;
+    SceneTable scene;
+    TableState tableState;
     Maybe!uint epoch;
     double[FarPart.max + 1] partMs = 0;
 
@@ -109,6 +114,10 @@ struct FarScene {
         since = nowMilliseconds();
         LandPlanes planes = meshes.settlePlanes(world, pacedDeadline(pace, PLANES_MILLISECONDS));
         since = timePart(FarPart.planes, since);
+        scene.lay(world, planes, uniforms);
+        tableState = table.refresh(world, scene.lenses.slice());
+        uniforms.makesFrom = table.makesFrom;
+        uniforms.dyesFrom = table.dyesFrom;
         uint placedBefore = placed.version_;
         final switch (STAND_INS) {
             case StandIns.hidden:
@@ -123,13 +132,8 @@ struct FarScene {
                 break;
         }
         settleAir(world, planes, uniforms.lands);
-        settleLit(world.graph, planes, uniforms.lands);
         settleStars(world, uniforms.lands);
         timePart(FarPart.lands, since);
-        uniforms.water = waterUniforms(world);
-        uniforms.noises = layerNoises(world.graph.materials());
-        layTints(world.graph.materials().makes.slice(), uniforms.makeTints);
-        layTints(world.graph.materials().dyes.slice(), uniforms.dyeTints);
         if (placed.version_ != placedBefore) {
             return LandMap.changed;
         } else {
@@ -155,6 +159,8 @@ struct FarScene {
     }
 
     void release() {
+        table.release();
+        scene.release();
         placed.release();
         ground.release();
         lamps.release();

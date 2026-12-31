@@ -1,8 +1,8 @@
 module check.heights;
 
 import core.stdc.stdio : FILE, fprintf;
-import core.stdc.stdlib : free, malloc;
 import base.array : Array;
+import base.own : Own;
 import base.hashmap : HashMap, Present;
 import base.names : ENUM_NAMES;
 import base.splitmix : SplitMix;
@@ -12,7 +12,7 @@ import client.growing : growthProblem, placeWorldStructure;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : MOST_MATERIALS, Material, materialCount;
+import common.material : Material, materialCount;
 import common.view : SlotKey;
 import common.worldgen.climate : Climate, openAt;
 import common.worldgen.generation : Worldgen;
@@ -57,7 +57,7 @@ void printBinCounts(FILE* output, ref const size_t[HEIGHT_BINS] counts) {
 struct HeightCensus {
     size_t[HEIGHT_BINS] vertices;
     size_t[HEIGHT_BINS] peaks;
-    size_t[MOST_MATERIALS][HEIGHT_BINS] surfaces;
+    Own!size_t[HEIGHT_BINS] surfaces;
     size_t[HEIGHT_BINS][ubyte.max] risen;
 
     void visit(ref Graph graph, uint slot, Corner corner) {
@@ -69,7 +69,7 @@ struct HeightCensus {
         if (surface == Material.none) {
             surface = palette.cover.slice().laidBy(here.warmth(*palette), here.wetness, here.relief);
         }
-        surfaces[bin][surface.id] += 1;
+        surfaces[bin].reach(surface.id) += 1;
         size_t around = heightBinOf(PEAK_BIN_TOPS, graph.view.ensurePeakAround(groundSite(slot, corner, Face.first)));
         peaks[around] += 1;
         Rise rise = graph.view.ensureRise(slot, corner, ROOT);
@@ -86,13 +86,13 @@ struct HeightCensus {
         foreach (id; 0 .. graph.materials.materialCount()) {
             size_t total = 0;
             foreach (bin; 0 .. HEIGHT_BINS) {
-                total += surfaces[bin][id];
+                total += surfaces[bin].at(id);
             }
             if (total > 0) {
                 const(char)[] name = graph.materials.titles.ptr[id];
                 fprintf(output, "%-34.*s", cast(int) name.length, name.ptr);
                 foreach (bin; 0 .. HEIGHT_BINS) {
-                    fprintf(output, "%8.1f", 100 * averageOf(surfaces[bin][id], vertices[bin]));
+                    fprintf(output, "%8.1f", 100 * averageOf(surfaces[bin].at(id), vertices[bin]));
                 }
                 fprintf(output, "\n");
             }
@@ -161,14 +161,12 @@ ExitStatus printHeightCensus(ref const Worlds worlds, FILE* output, ubyte dimens
     Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
     StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
-        HeightCensus* census = cast(HeightCensus*) malloc(HeightCensus.sizeof);
-        *census = HeightCensus.init;
+        HeightCensus census;
         HashMap!(CornerKey, Present) corners;
         foreach (patch; 0 .. HEIGHT_CENSUS_PATCHES) {
-            graph.countPatch(graph.groundAfterWalk(patch), *census, corners);
+            graph.countPatch(graph.groundAfterWalk(patch), census, corners);
         }
         census.print(output, graph);
-        free(census);
         corners.release();
         problem = growthProblem(graph);
     }

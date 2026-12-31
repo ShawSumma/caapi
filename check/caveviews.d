@@ -32,10 +32,10 @@ import geometry.cube : DIRECTIONS;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.caves.themes : CRYSTAL_FROM, EMBER_FROM;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.game : Held;
-import plugins.game.keys : Key;
+import plugins.session.game : Held;
 
 enum uint MOST_FLOOR_TRIES = 256;
 

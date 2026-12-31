@@ -11,7 +11,7 @@ import common.node : ChunkSlot, ChunkState;
 import common.traversal : NearbyNode, NearbyScratch;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.game : Game;
+import plugins.session.game : Game;
 
 struct UnloadedCount {
     uint fresh;

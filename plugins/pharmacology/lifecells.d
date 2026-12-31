@@ -12,8 +12,8 @@ import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.palette : Palette, isGroundForPlant;
 import geometry.cube : Axis, Direction, Sign;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.game : Game, Held;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
+import plugins.session.game : Game, Held;
 
 enum Walk : ubyte {
     on,

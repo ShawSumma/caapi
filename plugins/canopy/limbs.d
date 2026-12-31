@@ -58,7 +58,7 @@ void limb(Joint from, Joint to, ulong hash, double cell, ref const Materials mat
 }
 
 void side(Aimed along, double around, double girth, double share, ref const GreatTree tree) {
-    const(Limbs)* shape = &tree.limbs.items[1];
+    const(Limbs)* shape = &tree.limbs.slice()[1];
     Painter start = Painter(along.pen.forward(along.cells * SIDE_FROM));
     bough(forkedFrom(start, *shape, around), tree, 1, SIDE_CELLS * share, girth * SIDE_WIDTH);
 }

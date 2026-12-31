@@ -1,9 +1,6 @@
 module common.finish;
 
-enum uint MAKE_BITS = 5;
-enum uint DYE_BITS = 3;
-enum uint MAKE_SLOTS = 1 << MAKE_BITS;
-enum uint DYE_SLOTS = 1 << DYE_BITS;
+enum uint DYE_SHIFT = 8;
 enum ubyte USUAL_MAKE = 0;
 enum ubyte UNDYED = 0;
 
@@ -16,10 +13,6 @@ struct Finish {
     }
 
     uint packed() const {
-        return dye << MAKE_BITS | make;
-    }
-
-    bool isKnown() const {
-        return make < MAKE_SLOTS && dye < DYE_SLOTS;
+        return dye << DYE_SHIFT | make;
     }
 }

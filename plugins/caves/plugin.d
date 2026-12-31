@@ -8,13 +8,13 @@ import common.worldgen.grounds : GroundKind, HorosphereForm;
 import common.worldgen.site : Site, SitePart;
 import common.worldgen.tags : KindTag, kindTag;
 import common.worldgen.world : Entered, Parameter, World;
-import plugins.base.blocks : PLAIN, solid;
 import plugins.caves.graph : Root;
 import plugins.caves.routes : Entry, enter, entryNear, flightStops, mouthNear, route;
 import plugins.caves.tables : CAVE_LAYER, Caves, Entrance, OPEN_UNDER;
 import plugins.caves.tiles : layCaves, tile, underlie;
-import plugins.game.areas : AreaKind, addArea;
-import plugins.game.plugin : PlaceGroups;
+import plugins.earth.blocks : COPPER_DYE, PLAIN, solid;
+import plugins.map.areas : AreaKind, addArea;
+import plugins.session.plugin : PlaceGroups;
 import plugins.turtle.turtle : Found, Turtle;
 
 struct CaveGround {
@@ -47,6 +47,7 @@ CaveBlocks layCaveBlocks(ref Materials made) {
     blocks.selenite = made.solid("selenite", 0xb4e2e6, 0, PLAIN, CRYSTAL);
     blocks.quartz = made.solid("quartz", 0xe4e6ea, 0, PLAIN, CRYSTAL);
     blocks.malachite = made.solid("malachite", 0x1f8f66, 0, PLAIN, CRYSTAL);
+    made.addDye(COPPER_DYE, blocks.malachite);
     blocks.pyrite = made.solid("pyrite", 0xc9ac52, 0, PLAIN, CRYSTAL);
     blocks.fluorite = made.solid("fluorite", 0x9a8fe0, 0, PLAIN, LIT_CRYSTAL);
     blocks.garnet = made.solid("garnet", 0x8a1f2e, 0, PLAIN, CRYSTAL);

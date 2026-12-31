@@ -9,13 +9,13 @@ import common.worldgen.tags : KindTag, kindTag;
 import common.worldgen.world : Entered, World;
 import plugins.backrooms.layout : BackroomsRoot = Root, ForcedStair, Shaft, backroomsTile = tile;
 import plugins.backrooms.rooms : Backrooms, MaybeLayer;
-import plugins.base.blocks : BaseBlocks;
 import plugins.blocks.blocks : Blocks;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, entranceOf, vertexAt;
 import plugins.caves.routes : Entry, entryAt, route;
 import plugins.caves.tables : Entrance, MOST_ADIT_SITES;
 import plugins.connector.connector : Connection;
 import plugins.connector.settings : Routing, Style;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.grounds.grounds : City, GroundTables, addKinds, cityTile, declareBackrooms, declareCity;
 import plugins.grounds.tags : BACKROOMS, CITY;
 import plugins.turtle.turtle : Found, Turtle, at, boxOf, cornersOf, laidFlat, reversed, upright;
@@ -232,7 +232,7 @@ void enterBackroomsStairs(const(Declare)* declare, Site site, const(Entered)* en
 void enterStairs(const(Declare)* declare, Site site, const(Entered)* entered) {
     const(StairScene)* scene = cast(const(StairScene)*) entered.state;
     Connection how = Connection.forced(scene.stairs.style, scene.stairs.routing, &scene.grounds.city.connector);
-    addKinds(declare, 0, 0, &how, Shaft.open, scene.grounds);
+    addKinds(declare, 0, &how, Shaft.open, scene.grounds);
     if (scene.stairs.lower.exists) {
         declare.rooted(declare, scene.stairs.lower);
     }

@@ -37,9 +37,9 @@ import common.position : Position;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.structure : nodeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.hud : Hud;
-import plugins.game.input : Controls;
-import plugins.game.markers : buildMarkers;
+import plugins.controls.input : Controls;
+import plugins.screens.hud : Hud;
+import plugins.screens.markers : buildMarkers;
 
 enum int FACE_WINDOW = 1;
 enum double FACE_SHOWN_STEP = 0.01;

@@ -3,7 +3,7 @@ module plugins.backrooms.biomes;
 import common.worldgen.tags : RoomTag, roomTag;
 import plugins.backrooms.levels : Biome, Bounds, Hall, HallLayout, Level, LevelKind, Opening, PlanRow, Rare, Rarity, Rooms, Use, Vents;
 import plugins.backrooms.plugin : BACKROOMS_LEVEL;
-import plugins.base.blocks : BaseBlocks;
+import plugins.earth.blocks : BaseBlocks;
 
 struct Offices {
 }
@@ -34,8 +34,8 @@ enum Bounds HIGH_HALF = Bounds(0.5, 1);
 Rooms backroomsRooms(ref const BaseBlocks base) {
     Rooms rooms;
     rooms.groundLevel = BACKROOMS_LEVEL;
-    rooms.vent = base.steel;
-    rooms.roof = base.steel;
+    rooms.vent = base.slate;
+    rooms.roof = base.limeBrick;
     rooms.window = base.glass;
     rooms.sunlight = base.sunlight;
     rooms.mural = base.slate;
@@ -78,8 +78,8 @@ Level officesLevel(ref const BaseBlocks base) {
     Biome sodden = {wall: base.wallpaper, floor: base.dampCarpet, ceiling: base.ceilingTile, light: base.lightPanel, damp: base.carpet, stair: base.carpet, boxes: base.wallpaper, vents: Vents.some, boxOdds: 0.25, boxHeight: 3, grandeur: LOW_HALF, wetness: HIGH_HALF, age: HIGH_HALF};
     sodden.plans = Plans.of(pooled(0.2), plain(0.8));
     Biome stained = {wall: base.stainedWallpaper, floor: base.carpet, ceiling: base.ceilingTile, light: base.lightPanel, damp: base.dampCarpet, stair: base.carpet, vents: Vents.some, grandeur: LOW_HALF, wetness: LOW_HALF, age: HIGH_HALF};
-    Biome archive = {wall: base.concrete, floor: base.concrete, ceiling: base.ceilingTile, light: base.lightPanel, stair: base.concrete, shelf: base.steel, boxes: base.woodPlanks, big: 0.8, boxOdds: 0.4, boxHeight: 4, grandeur: HIGH_HALF, age: HIGH_HALF, darkness: HIGH_HALF};
-    archive.uses = Uses.of(Use(base.steel, 0.08, 2), pallets(base));
+    Biome archive = {wall: base.concrete, floor: base.concrete, ceiling: base.ceilingTile, light: base.lightPanel, stair: base.concrete, shelf: base.sprucePlanks, boxes: base.woodPlanks, big: 0.8, boxOdds: 0.4, boxHeight: 4, grandeur: HIGH_HALF, age: HIGH_HALF, darkness: HIGH_HALF};
+    archive.uses = Uses.of(Use(base.sprucePlanks, 0.08, 2), pallets(base));
     archive.plans = Plans.of(pillared(0.1), plain(0.9));
     Biome paddedRoom = {wall: base.dyedCarpet, floor: base.dyedCarpet, ceiling: base.plaster, light: base.sunlight, trim: base.sprucePlanks, stair: base.dyedCarpet, big: 0.5, open: 0.3, grandeur: HIGH_HALF, age: LOW_HALF, darkness: HIGH_HALF};
     paddedRoom.plans = Plans.of(pillared(0.35), plain(0.65));
@@ -126,8 +126,8 @@ Level mazesLevel(ref const BaseBlocks base) {
 
 Level worksLevel(ref const BaseBlocks base) {
     Level level = {room: 3, kind: LevelKind.maze, area: WORKS_AREA};
-    Biome boiler = {wall: base.firedBrick, floor: base.concrete, ceiling: base.steel, light: base.sunlight, stair: base.steel, nowhere: 0.15, well: 0.03, wetness: LOW_HALF};
-    Biome pipeworks = {wall: base.steel, floor: base.concrete, ceiling: base.steel, light: base.lightPanel, stair: base.steel, nowhere: 0.1, wetness: Bounds(0.5, 0.67)};
+    Biome boiler = {wall: base.firedBrick, floor: base.concrete, ceiling: base.concrete, light: base.sunlight, stair: base.firedBrick, nowhere: 0.15, well: 0.03, wetness: LOW_HALF};
+    Biome pipeworks = {wall: base.glazedTile, floor: base.concrete, ceiling: base.plaster, light: base.lightPanel, stair: base.concrete, nowhere: 0.1, wetness: Bounds(0.5, 0.67)};
     Biome cistern = {wall: base.wetConcrete, floor: base.water, ceiling: base.wetConcrete, light: base.lightPanel, stair: base.wetConcrete, nowhere: 0.3, well: 0.09, wetness: Bounds(0.67, 1)};
     level.biomes = Biomes.of(boiler, pipeworks, cistern);
     return level;

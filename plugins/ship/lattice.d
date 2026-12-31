@@ -6,8 +6,9 @@ import common.worldgen.site : Down, Rhythm, Site, SitePart, Span, Weight;
 import common.worldgen.tags : KindTag, RoomTag;
 import plugins.ship.materials : Materials, Trim, trimOf;
 import plugins.ship.outside : besideLink, roundCable;
-import plugins.ship.plan : CABIN_KINDS, CabinKind, DECK_PITCH, DeckUse, Flight, HUB_CEILING, HUB_FLOOR, Keel, Layout, MOST_DECKS, PLANS, ceilingOver, deckCount, deckFloor, flightUpTo, isBeforeHatch, isCourt, isStairEdge, layoutOf, plannedEdge, useOf;
-import plugins.ship.rooms : CourtHalf, Floor, Placed, ROOMS, Room, SIGNS_ALONG, SIGN_ASIDE, SIGN_RISE, courtBottom, courtDeck, furnishRoom, gantry, hungSign, roomAt, roomByUse;
+import plugins.ship.plan : CABIN_KINDS, CabinKind, DECK_PITCH, DeckUse, Flight, HATCH_EDGE, HUB_CEILING, HUB_FLOOR, Keel, Layout, MOST_DECKS, PLANS, ceilingOver, deckCount, deckFloor, deckSignOf, flightUpTo, isBeforeHatch, isStairEdge, layoutOf, plannedEdge, useOf;
+import plugins.ship.quarters : quarters;
+import plugins.ship.rooms : Floor, Placed, ROOMS, Room, SIGNS_ALONG, SIGN_ASIDE, SIGN_BESIDE, SIGN_OVERHEAD, doorOf, doorSign, furnishRoom, gantry, hasDoors, hungSign, isShop, roomAt, roomByUse, staggeredDoors;
 import plugins.ship.tags : HINGE_AREA, MODULE_AREA, MONU_MODULE_AREA, OCHRE_MODULE_AREA, TOXIC_MODULE_AREA;
 import plugins.ship.tether : Annex, tetherAnnex, tetherBase, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
 import plugins.ship.trunk : DOOR_HEIGHT, Descent, FootDress, LANDINGS, Weights, descentStructure, treadOfHeight;
@@ -23,32 +24,13 @@ enum double STAIR_LEAST_WEIGHT = 0.11;
 
 enum int TETHER_HALF = 5;
 enum int PORTHOLE_EVERY = 8;
-enum int PORTHOLE_FROM = 3;
-enum int PORTHOLE_SPAN = 2;
-enum int LAMP_EVERY = 8;
-enum int LAMP_FROM = 3;
-enum int LAMP_SPAN = 2;
+enum int PORTHOLE_FROM = 2;
+enum int PORTHOLE_SPAN = 4;
 enum Span MIDDLE_LAMP_X = Span(-1, 0);
-enum Span MIDDLE_LAMP_ALONG = Span(7, 16);
+enum Span MIDDLE_LAMP_ALONG = Span(11, 12);
 enum int KEEL_EDGE = 14;
 enum int HATCH_HALF = 4;
-enum int CORRIDOR_HALF = 3;
-enum int COMPARTMENT_CELLS = 8;
-enum int DOOR_FROM = 3;
-enum int DOOR_CELLS = 2;
-enum int FURNITURE_DEPTH = 2;
-enum int BUNK_FROM = 1;
-enum int BUNK_CELLS = 4;
-enum int DESK_FROM = 6;
-enum int SHOP_DECK = 4;
-enum int SHOP_EDGE = 5;
-enum int SHOP_X = -6;
-enum int SHOP_START = 4;
-enum int SHOP_SPACING = 5;
-enum int SHOP_LOCKERS = 2;
-enum int SHOP_COUNTER = 5;
 enum double BAY_WEIGHT = 0.5;
-enum int LOCKER_AT = 7;
 enum int DOOR_SIGN_ALONG = 2;
 enum int HINGE_SIGN_ALONG = 13;
 
@@ -83,7 +65,7 @@ immutable double[CABIN_KINDS] SIDE_ROOM_WEIGHTS = [CabinKind.light: 0.7, CabinKi
 immutable Annex[CABIN_KINDS] SIDE_ANNEXES = [CabinKind.light: Annex.plateStore, CabinKind.middle: Annex.relayRoom, CabinKind.heavy: Annex.gaugeWalk];
 
 bool isRoomClear(Placed room) {
-    return !isStairEdge(room.within) && !isCourt(room.kind, room.within) && !isShop(room.kind, room.deck, room.within) && !isBeforeHatch(room.kind, room.deck, room.within) && room.deck <= deckCount(room.kind);
+    return !isStairEdge(room.within) && (isShop(room.room) || !isBeforeHatch(room.kind, room.deck, room.within)) && room.deck <= deckCount(room.kind);
 }
 
 bool areRoomsClear(const(Placed)[] rows) {
@@ -94,7 +76,7 @@ bool areRoomsClear(const(Placed)[] rows) {
     return index == rows.length;
 }
 
-static assert(areRoomsClear(ROOMS[]), "a room of the Ship stands on a stair, in a court, on the workshop, by the hatch or on a deck its cabin does not have");
+static assert(areRoomsClear(ROOMS[]), "a room of the Ship stands on a stair, by the hatch or on a deck its cabin does not have");
 
 enum Opening : ubyte {
     grown,
@@ -142,9 +124,9 @@ struct Arrival {
 Material signDown(CabinKind kind, Keel keel, ref const Materials materials) {
     final switch (keel) {
         case Keel.hanging:
-            return materials.downSigns.items[kind];
+            return materials.downSigns.slice()[kind];
         case Keel.grounded:
-            return materials.downSigns.items[CABIN_KINDS];
+            return materials.downSigns.slice()[CABIN_KINDS];
     }
 }
 
@@ -325,9 +307,9 @@ void cabinStairs(Turtle site, CabinKind kind, ref const Materials materials) {
         Span lane = flight.lane();
         site.paint(Material.none, boxOf(lane, at(flight.upper), flight.opening()));
         foreach (step; 0 .. flight.steps) {
-            site.paint(materials.rail, boxOf(lane, Span(flight.lower + 1, flight.lower + 1 + step), flight.treads(step, step)));
+            site.paint(trimOf(kind, materials).paper, boxOf(lane, Span(flight.lower + 1, flight.lower + 1 + step), flight.treads(step, step)));
         }
-        site.paint(materials.rail, boxOf(besideLane(lane), at(flight.upper + 1), flight.opening()));
+        site.paint(trimOf(kind, materials).metal, boxOf(besideLane(lane), at(flight.upper + 1), flight.opening()));
     }
 }
 
@@ -347,126 +329,89 @@ int signAside(int deck) {
     }
 }
 
-void landingSigns(Turtle site, int deck, CabinKind kind, Keel keel, ref const Materials materials) {
-    int floor = deckFloor(kind, deck);
-    if (ceilingOver(kind, deck) > floor + SIGN_RISE + 1) {
-        gantry(Floor(site, floor, trimOf(kind, materials)), SIGNS_ALONG);
+int besideSign(int x) {
+    if (x > 0) {
+        return x + 1;
+    } else {
+        return x - 1;
     }
-    hungSign(site, materials.hingeSign, signAside(deck), floor, SIGNS_ALONG);
-    hungSign(site, signDown(kind, keel, materials), signAside(deck + 1), floor, SIGNS_ALONG);
-    hungSign(site, materials.deckSigns.items[useOf(kind, deck)], -1, floor, SIGNS_ALONG);
+}
+
+bool leadsDown(CabinKind kind, int deck, int within) {
+    return deck < deckCount(kind) || within == HATCH_EDGE + 1;
+}
+
+void landingSigns(Turtle site, int deck, int within, CabinKind kind, Keel keel, ref const Materials materials) {
+    int floor = deckFloor(kind, deck);
+    int height = floor + SIGN_BESIDE;
+    int use = besideSign(signAside(deck));
+    if (ceilingOver(kind, deck) > floor + SIGN_OVERHEAD + 1) {
+        gantry(Floor(site, floor, trimOf(kind, materials)), SIGNS_ALONG);
+        height = floor + SIGN_OVERHEAD;
+        use = -1;
+    }
+    hungSign(site, materials.hingeSign, signAside(deck), height, SIGNS_ALONG);
+    if (leadsDown(kind, deck, within)) {
+        hungSign(site, signDown(kind, keel, materials), signAside(deck + 1), height, SIGNS_ALONG);
+    }
+    hungSign(site, materials.deckSigns.slice()[deckSignOf(deck, useOf(kind, deck))], use, height, SIGNS_ALONG);
 }
 
 void hingeSignAt(Turtle site, Span door, int along, ref const Materials materials) {
     signBeam(site, along, materials);
-    hungSign(site, materials.hingeSign, middleCell(door), HUB_FLOOR, along);
+    hungSign(site, materials.hingeSign, middleCell(door), HUB_FLOOR + SIGN_OVERHEAD, along);
 }
 
 void signBeam(Turtle site, int along, ref const Materials materials) {
     Span column = site.column();
-    site.paint(materials.metal, boxOf(Span(column.low + 1, column.high - 1), at(HUB_FLOOR + SIGN_RISE + 1), at(along)));
+    site.paint(materials.metal, boxOf(Span(column.low + 1, column.high - 1), at(HUB_FLOOR + SIGN_OVERHEAD + 1), at(along)));
 }
 
-void compartments(Turtle site, int floor, Trim trim, ref const Materials materials) {
-    Span column = site.column();
-    Span along = alongEdge(site);
-    Span room = Span(floor + 1, floor + DECK_PITCH - 1);
-    Span low = Span(column.low + 1, -CORRIDOR_HALF - 1);
-    Span high = Span(CORRIDOR_HALF, column.high - 1);
-    Span knee = at(floor + 1);
-    foreach (side; [low, high]) {
-        site.paint(trim.paper, boxOf(side, room, along), Rhythm(COMPARTMENT_CELLS, 0, 1));
-        site.paint(trim.furniture, boxOf(side, knee, along), Rhythm(COMPARTMENT_CELLS, 0, 1));
-    }
-    foreach (side; [at(low.high), at(high.low)]) {
-        site.paint(trim.paper, boxOf(side, room, along));
-        site.paint(trim.furniture, boxOf(side, knee, along));
-        site.paint(materials.door, boxOf(side, room, along), Rhythm(COMPARTMENT_CELLS, DOOR_FROM, DOOR_CELLS));
-    }
-    foreach (wall; [Span(column.low + 1, column.low + FURNITURE_DEPTH), Span(column.high - FURNITURE_DEPTH, column.high - 1)]) {
-        site.paint(trim.seat, boxOf(wall, at(floor + 1), along), Rhythm(COMPARTMENT_CELLS, BUNK_FROM, BUNK_CELLS));
-        site.paint(trim.furniture, boxOf(wall, Span(floor + 1, floor + 2), along), Rhythm(COMPARTMENT_CELLS, BUNK_FROM, 1));
-        site.paint(trim.furniture, boxOf(wall, at(floor + 1), along), Rhythm(COMPARTMENT_CELLS, DESK_FROM, 1));
-    }
-    foreach (wall; [at(column.low + 1), at(column.high - 1)]) {
-        site.paint(materials.locker, boxOf(wall, at(floor + 1), along), Rhythm(COMPARTMENT_CELLS, LOCKER_AT, 1));
-        site.paint(trim.paper, boxOf(wall, at(floor + 2), along), Rhythm(COMPARTMENT_CELLS, DESK_FROM, 1));
-    }
-    foreach (seat; [at(column.low + FURNITURE_DEPTH + 1), at(column.high - FURNITURE_DEPTH - 1)]) {
-        site.paint(trim.seat, boxOf(seat, at(floor + 1), along), Rhythm(COMPARTMENT_CELLS, DESK_FROM, 1));
-    }
-    Material crop = materials.crops.items[site.probeHash(SitePart.edge) % materials.crops.count];
-    foreach (corner; [at(low.high - 1), at(high.low + 1)]) {
-        site.paint(materials.soil, boxOf(corner, at(floor + 1), along), Rhythm(COMPARTMENT_CELLS, LOCKER_AT, 1));
-        site.paint(crop, boxOf(corner, at(floor + 2), along), Rhythm(COMPARTMENT_CELLS, LOCKER_AT, 1));
-    }
-}
-
-void shopFloor(Turtle site, int floor, const(Material)[] pieces, Trim trim, ref const Materials materials) {
-    foreach (index, piece; pieces) {
-        site.paint(piece, boxOf(at(SHOP_X), at(floor + 1), at(SHOP_START + cast(int) index * SHOP_SPACING)));
-    }
-    int wall = site.column().high - 1;
-    site.paint(materials.locker, boxOf(at(wall), Span(floor + 1, floor + 2), alongEdge(site)), Rhythm(SHOP_SPACING, SHOP_START, SHOP_LOCKERS));
-    site.paint(trim.furniture, boxOf(Span(SHOP_COUNTER, SHOP_COUNTER + 1), at(floor + 1), alongEdge(site)), Rhythm(COMPARTMENT_CELLS, SHOP_START, SHOP_SPACING));
-    site.paint(trim.seat, boxOf(at(SHOP_COUNTER + 2), at(floor + 1), alongEdge(site)), Rhythm(COMPARTMENT_CELLS, SHOP_START + 1, SHOP_LOCKERS));
-}
-
-bool isShop(CabinKind kind, int deck, int planned) {
-    return kind != CabinKind.heavy && deck == SHOP_DECK && planned == SHOP_EDGE;
-}
-
-const(Material)[] shopPieces(CabinKind kind, return ref const Materials materials) {
-    final switch (kind) {
-        case CabinKind.light:
-            return materials.lightShop.items[0 .. materials.lightShop.count];
-        case CabinKind.middle:
-            return materials.middleShop.items[0 .. materials.middleShop.count];
-        case CabinKind.heavy:
-            return null;
-    }
-}
-
-void court(Turtle site, int planned, CabinKind kind, ref const Materials materials) {
-    CourtHalf half = cast(CourtHalf)(planned - PLANS[kind].court.low);
-    Trim trim = trimOf(kind, materials);
-    foreach (deck; 1 .. deckCount(kind)) {
-        courtDeck(Floor(site, deckFloor(kind, deck), trim), half, materials);
-    }
-    courtBottom(Floor(site, deckFloor(kind, deckCount(kind)), trim), kind, half, materials);
-}
-
-void furnishDeck(Turtle site, int deck, int within, int planned, CabinKind kind, Spin spin, ref const Materials materials) {
-    int floor = deckFloor(kind, deck);
-    if (isShop(kind, deck, planned)) {
-        shopFloor(site, floor, shopPieces(kind, materials), trimOf(kind, materials), materials);
+Room roomOn(Turtle site, int deck, int within, CabinKind kind, Keel keel) {
+    Room placed = roomAt(kind, deck, plannedEdge(layoutOf(site, keel), within));
+    if (isShop(placed)) {
+        return placed;
+    } else if (isStairEdge(within) || isBeforeHatch(kind, deck, within)) {
+        return Room.landing;
+    } else if (placed == Room.none) {
+        return roomByUse(useOf(kind, deck), within, site.probeHash(SitePart.line) / HEADINGS);
     } else {
-        Room room = roomAt(kind, deck, planned);
-        if (isStairEdge(within) || isBeforeHatch(kind, deck, within)) {
-            room = Room.landing;
-        } else if (room == Room.none) {
-            room = roomByUse(useOf(kind, deck), within, site.probeHash(SitePart.line) / HEADINGS);
+        return placed;
+    }
+}
+
+void furnishDeck(Turtle site, int deck, int within, CabinKind kind, Spin spin, Keel keel, ref const Materials materials) {
+    Floor floor = Floor(site, deckFloor(kind, deck), trimOf(kind, materials));
+    Room room = roomOn(site, deck, within, kind, keel);
+    if (room == Room.none) {
+        quarters(site, floor.floor, floor.trim, materials);
+    } else {
+        furnishRoom(site, floor.floor, room, kind, materials.spinControls.slice()[spin], materials);
+    }
+    if (hasDoors(room)) {
+        staggeredDoors(floor, within);
+    }
+    if (within > 0) {
+        Room before = roomOn(site, deck, within - 1, kind, keel);
+        if (hasDoors(room) || hasDoors(before)) {
+            doorSign(floor, 0, doorOf(within), before, materials);
         }
-        if (room == Room.none) {
-            compartments(site, floor, trimOf(kind, materials), materials);
-        } else {
-            furnishRoom(site, floor, room, kind, materials.spinControls.items[spin], materials);
+    }
+    if (within + 1 < CABIN_EDGES) {
+        Room after = roomOn(site, deck, within + 1, kind, keel);
+        if (hasDoors(room) || hasDoors(after)) {
+            doorSign(floor, site.edgeCells() - 1, doorOf(within + 1), after, materials);
         }
     }
 }
 
 void furnishCabin(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, ref const Materials materials) {
-    int planned = plannedEdge(layoutOf(site, keel), within);
-    if (isCourt(kind, planned)) {
-        court(site, planned, kind, materials);
-    } else {
-        foreach (deck; 1 .. deckCount(kind) + 1) {
-            furnishDeck(site, deck, within, planned, kind, spin, materials);
-        }
+    foreach (deck; 1 .. deckCount(kind) + 1) {
+        furnishDeck(site, deck, within, kind, spin, keel, materials);
     }
     if (isStairEdge(within)) {
         foreach (deck; 1 .. deckCount(kind) + 1) {
-            landingSigns(site, deck, kind, keel, materials);
+            landingSigns(site, deck, within, kind, keel, materials);
         }
     }
 }
@@ -515,7 +460,7 @@ void tetherEdge(Turtle up, Link link, int fromPivot) {
 }
 
 void middleLamps(Turtle site, int height, ref const Materials materials) {
-    site.paint(materials.lamp, boxOf(MIDDLE_LAMP_X, at(height), MIDDLE_LAMP_ALONG), Rhythm(LAMP_EVERY, MIDDLE_LAMP_ALONG.low, LAMP_SPAN));
+    site.paint(materials.lamp, boxOf(MIDDLE_LAMP_X, at(height), MIDDLE_LAMP_ALONG));
 }
 
 RoomTag moduleAreaOf(CabinKind kind, Keel keel) {
@@ -542,14 +487,13 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, re
     site.paint(Material.none, boxOf(inside, inside, along));
     foreach (deck; 1 .. deckCount(kind)) {
         site.paint(trimOf(kind, materials).deck, boxOf(inside, at(deckFloor(kind, deck)), along));
-        middleLamps(site, deckFloor(kind, deck), materials);
     }
     middleLamps(site, column.high, materials);
     foreach (level; 0 .. MOST_DECKS) {
         int floor = HUB_FLOOR - level * DECK_PITCH;
         foreach (wall; [at(column.low), at(column.high)]) {
             site.paint(materials.window, boxOf(wall, at(floor + 2), along), Rhythm(PORTHOLE_EVERY, PORTHOLE_FROM, PORTHOLE_SPAN));
-            site.paint(materials.lamp, boxOf(wall, at(floor + DECK_PITCH - 1), along), Rhythm(LAMP_EVERY, LAMP_FROM, LAMP_SPAN));
+            site.paint(materials.lamp, boxOf(wall, at(floor + 3), along), Rhythm(PORTHOLE_EVERY, PORTHOLE_FROM, PORTHOLE_SPAN));
         }
     }
     if (isStairEdge(within)) {
@@ -687,7 +631,7 @@ void layLattice(Turtle keel, TrunkEnds ends, ulong foot) {
 
 void pivotSign(Turtle arm, CabinKind kind, Keel keel, ref const Materials materials) {
     signBeam(arm, HINGE_SIGN_ALONG, materials);
-    hungSign(arm, signDown(kind, keel, materials), -1, HUB_FLOOR, HINGE_SIGN_ALONG);
+    hungSign(arm, signDown(kind, keel, materials), -1, HUB_FLOOR + SIGN_OVERHEAD, HINGE_SIGN_ALONG);
 }
 
 void layPivot(Turtle at, Pivot pivot, Keel arrived, TrunkEnds ends) {

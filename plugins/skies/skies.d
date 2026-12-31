@@ -1,6 +1,6 @@
 module plugins.skies.skies;
 
-import base.list : List;
+import base.own : Own;
 import common.look : Look;
 import common.material : Material;
 import common.worldgen.api : Api, Declare, dataOf;
@@ -15,8 +15,6 @@ import plugins.turtle.turtle : CORNER_WAYS, Turtle, aroundCorner, probeTaken, up
 
 enum double RISING_SHARE = 1.0 / 3;
 enum int FLOOR = -1;
-enum size_t MOST_PALETTES = 8;
-enum size_t MOST_PLANTS = 6;
 immutable Spot SPAWN = Spot(9, 9, 0);
 
 struct Palette {
@@ -33,15 +31,15 @@ struct Biome {
     Material stone;
     Material accent;
     Material light;
-    List!(Material, MOST_PLANTS) plants;
+    Own!Material plants;
     GreatTree tree;
 }
 
 struct Materials {
     Material water;
-    List!(Palette, MOST_PALETTES) terraces;
-    List!(Biome, MOST_PALETTES) garden;
-    List!(Palette, MOST_PALETTES) trellis;
+    Own!Palette terraces;
+    Own!Biome garden;
+    Own!Palette trellis;
 }
 
 struct Tuning {

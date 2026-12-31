@@ -6,9 +6,7 @@ import base.stdio : printed;
 import base.units : Ratio, Time;
 import plugins.crafting.inventory : Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind;
-import plugins.game.game : Game;
-import plugins.game.names : itemName;
-import plugins.game.notes : NOTE_CAPACITY;
+import plugins.journal.notes : NOTE_CAPACITY;
 import plugins.pharmacology.breeding : Habits, isDrink, isPurge, mixtureOf;
 import plugins.pharmacology.compounds : PLANT_DOSE, isKnownProduct, knownCompound, moleculeName, tellNoGenes;
 import plugins.pharmacology.doses : consume;
@@ -18,6 +16,8 @@ import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose;
 import plugins.pharmacology.state : Bite, Eating, Knowledge, NAME_CAPACITY, Pharma, Told, hasAssay, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
+import plugins.screens.names : itemName;
+import plugins.session.game : Game;
 
 enum Time EAT_TIME = Time(1.5f);
 

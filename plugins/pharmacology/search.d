@@ -2,11 +2,9 @@ module plugins.pharmacology.search;
 
 import base.array : Array;
 import base.maybe : MaybeIndex;
-import common.material : Material, materialCount;
+import common.material : Material, materialAt, materialCount;
 import common.worldgen.lineage : Lineage;
-import plugins.game.bindings : Rules;
-import plugins.game.game : Game;
-import plugins.game.naming : NameOwner;
+import plugins.controls.bindings : Rules;
 import plugins.pharmacology.air : GAS_COUNT, GAS_MOLECULES;
 import plugins.pharmacology.breeding : isLiving, mixtureOf;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
@@ -14,6 +12,8 @@ import plugins.pharmacology.compounds : keepCompound, moleculeName;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.state : Compound, NAME_CAPACITY, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture, speciesGenes;
+import plugins.screens.naming : NameOwner;
+import plugins.session.game : Game;
 
 enum uint FOUND_DOSES = 3;
 
@@ -53,7 +53,7 @@ void gatherCompounds(ref const Game game, ref Array!FoundCompound found) {
     if (slot.exists && game.world.graph.nodeAt(slot.value).hasState) {
         Lineage here = game.world.graph.stateAt(slot.value).lineage;
         foreach (id; 1 .. game.loaded.materials.materialCount()) {
-            Material species = Material(cast(ubyte) id);
+            Material species = materialAt(id);
             if (game.pharmacy.habits.isLiving(species)) {
                 Mixture made = game.pharmacy.habits.mixtureOf(species, speciesGenes(here, species.id));
                 foreach (index; 0 .. made.count) {

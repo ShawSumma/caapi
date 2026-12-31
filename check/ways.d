@@ -23,10 +23,10 @@ import common.worldgen.horospheres : edgeOf;
 import common.worldgen.site : SitePart, Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, nodeToNode, turnSite;
 import geometry.lorentz : Point;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.lattice.regions : EdgeMemo, Memo, Nearest, REGION_REACH, fadedShare, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WayClimb = Climb, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Regions;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.pharmacology.cycles : cycleTimeOf;
 import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
 import plugins.pharmacology.state : pharmacy;
@@ -70,7 +70,7 @@ bool isFloorOf(ref const Regions regions, Material material) {
         return true;
     } else {
         size_t index = 0;
-        while (index < regions.kinds.count && regions.kinds.items[index].wayFloor != material) {
+        while (index < regions.kinds.count && regions.kinds.slice()[index].wayFloor != material) {
             index += 1;
         }
         return index < regions.kinds.count;

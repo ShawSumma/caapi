@@ -15,9 +15,9 @@ import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
 import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
-import common.material : MOST_MATERIALS, Material;
+import common.material : Material;
 import common.worldgen.grounds : Below;
-import common.worldgen.site : Cover, Down, Extent, Pull, Repeat, Span, Spin, Turning, ZoneTurn;
+import common.worldgen.site : Cover, Down, Extent, Pull, PullRule, Repeat, Span, Spin, Turning, ZoneTurn;
 import common.worldgen.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
 
@@ -29,7 +29,7 @@ enum LaidBy : ubyte {
 }
 
 struct Paint {
-    MaybeIndex!ubyte material;
+    MaybeIndex!ushort material;
     Cover cover;
     LaidBy by;
 }
@@ -148,6 +148,7 @@ struct Zone {
     uint author;
     Spin spin;
     ZoneTurn turn;
+    PullRule rule;
     ulong tile;
     uint order;
 
@@ -469,7 +470,7 @@ struct Blueprint {
     Array!Spun spun;
     Array!Author authors;
     Array!Material materials;
-    MaybeIndex!ubyte[MOST_MATERIALS] paints;
+    Array!(MaybeIndex!ushort) paints;
     HashMap!(LineKey, uint) lineIndex;
     HashMap!(LineEdge, EdgeRecord) touchedEdges;
     HashMap!(ClaimKey, Present) claims;
@@ -849,12 +850,15 @@ struct Blueprint {
         return total;
     }
 
-    MaybeIndex!ubyte ensurePaint(Material material) {
-        if (!paints[material.id].exists) {
-            paints[material.id] = MaybeIndex!ubyte.of(cast(ubyte) materials.length);
+    MaybeIndex!ushort ensurePaint(Material material) {
+        while (paints.length <= material.id) {
+            paints.append(MaybeIndex!ushort.init);
+        }
+        if (!paints.ptr[material.id].exists) {
+            paints.ptr[material.id] = MaybeIndex!ushort.of(cast(ushort) materials.length);
             materials.append(material);
         }
-        return paints[material.id];
+        return paints.ptr[material.id];
     }
 
     void noteCalm(NodeId node, float calm) {
@@ -914,6 +918,7 @@ struct Blueprint {
         rooms.release();
         roomsOn.release();
         materials.release();
+        paints.release();
         lineIndex.release();
         touchedEdges.release();
         claims.release();
@@ -1128,7 +1133,7 @@ bool probeLineAhead(alias isClosed)(ref GraphView view, ref SiteLine found, Line
 }
 
 Zone canonicalZone(CellBox box, CellBox canonical, LineTransform transform, ubyte dimension, Pull pull, uint author) {
-    Zone made = Zone(canonical, canonicalDown(pull.down, transform), cast(float) pull.weight.atLow, cast(float) pull.weight.atHigh, author, pull.spin, canonicalTurn(pull.turn, box, transform, dimension));
+    Zone made = Zone(canonical, canonicalDown(pull.down, transform), cast(float) pull.weight.atLow, cast(float) pull.weight.atHigh, author, pull.spin, canonicalTurn(pull.turn, box, transform, dimension), pull.rule);
     if (transform.zSign < 0) {
         made.weightAtLow = cast(float) pull.weight.atHigh;
         made.weightAtHigh = cast(float) pull.weight.atLow;

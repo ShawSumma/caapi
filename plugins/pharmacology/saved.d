@@ -5,10 +5,8 @@ import base.readiness : Readiness;
 import base.units : Ratio, Time;
 import common.worldgen.lineage : Lineage;
 import plugins.crafting.crafting : Step, Taken;
+import plugins.crafting.crafts : CraftKind, Crafting, requeue;
 import plugins.crafting.inventory : Stack;
-import plugins.game.crafts : CraftKind, Crafting, requeue;
-import plugins.game.game : Game;
-import plugins.game.save : Reader, Section, Writer, takeAll;
 import plugins.pharmacology.compounds : SYNTHESIS, assayAll;
 import plugins.pharmacology.drips : Drip;
 import plugins.pharmacology.genome : Genome;
@@ -17,6 +15,8 @@ import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Organism;
 import plugins.pharmacology.signaling : Signaling;
 import plugins.pharmacology.state : Compound, Pharma, pharma, pharmacy;
+import plugins.session.game : Game;
+import plugins.session.save : Reader, Section, Writer, takeAll;
 
 struct SavedSynthesis {
     Stack held;

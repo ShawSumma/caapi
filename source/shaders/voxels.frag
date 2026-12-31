@@ -21,19 +21,22 @@ const uint FIRST_SOLID_MATERIAL = 1u;
 const float HAZE_CLEAR = 0.5;
 const int SCENE_SAMPLES = 4;
 const uint EXPOSED_COLUMNS = 4u;
-const uint EXPOSED_BITS = 8u;
-const uint EXPOSED_MASK = 0xFFu;
+const uint EXPOSED_PER_WORD = 2u;
+const uint EXPOSED_BITS = 16u;
+const uint EXPOSED_MASK = 0xFFFFu;
+const uint DYE_SHIFT = 8u;
+const uint MAKE_MASK = 0xFFu;
 const uint CLEAR_SOLID = 0u;
 const float SURFACE_SLACK = -0.02;
 const float FRESNEL_POWER = 5.0;
 const float GRAIN_TEXEL = 1.0 / 17.0;
 const float TEXELS_PER_BLOCK = 16.0;
-const vec4 RIPPLE_HEIGHTS = vec4(0.0, 0.0, 0.005, 0.014);
-const vec4 RIPPLE_PHASES = vec4(0.0, 0.0, 3.0, 4.0);
-const vec4 RIPPLE_RATES = vec4(0.0, 0.0, 2.3, 1.4);
+const vec2 RIPPLE_HEIGHTS = vec2(0.012, 0.006);
+const vec2 RIPPLE_RATES = vec2(1.4, 2.3);
+const float RIPPLES_FADE_FROM = 0.2;
+const float RIPPLES_FADE_TO = 0.8;
 const float CHUNK_CELLS = 12.0;
 const vec2 WAVER_RATES = vec2(0.5, -0.35);
-const vec2 WAVER_NOISE = vec2(0.5, 0.7);
 const float WAVER_ROUND = 0.03;
 const float WAVER_MEAN = 0.18;
 const float WAVER_STRENGTH = 0.55;
@@ -42,8 +45,6 @@ const float WINDOWS_PER_SIDE = 16.0;
 const float WINDOW_SLACK = 1e-3;
 const float TURNED_GLOW = 2.0;
 const float LEVEL_GLOW = 4.0;
-const float SIGN_GLOW = 8.0;
-const float SIGN_SLOTS = 64.0;
 const uint NOISE_PATTERN_BITS = 3u;
 const uint NOISE_WEIGHT_BITS = 6u;
 const float NOISE_WEIGHT_STEP = 1.0 / 16.0;
@@ -93,8 +94,8 @@ STAGE_LINK(4) flat in vec3 grain_tile;
 STAGE_LINK(5) in vec4 recolor;
 STAGE_LINK(6) centroid in vec4 world_point;
 STAGE_LINK(7) flat in float clearing;
-STAGE_LINK(8) flat in uint exposed;
-STAGE_LINK(9) flat in uint water;
+STAGE_LINK(8) flat in uvec2 exposed;
+STAGE_LINK(9) flat in uvec3 water_sign_finish;
 STAGE_LINK(10) flat in vec4 face_normal;
 STAGE_LINK(11) flat in float water_side;
 STAGE_LINK(12) centroid in vec3 light;
@@ -107,6 +108,7 @@ layout(location = 1) out vec4 through;
 
 BOUND(1, 1) uniform sampler2DArray textures;
 BOUND(1, 4) uniform sampler2DArray grain_noise;
+BOUND(1, 5) uniform sampler2DArray sign_textures;
 
 float hashed(vec3 seed) {
     return lattice_roll(ivec3(round(seed * SEED_STEPS)), 0u);
@@ -116,12 +118,16 @@ uint layer_here() {
     return uint(round(texcoords.z));
 }
 
+uint water_here() {
+    return water_sign_finish.x;
+}
+
 bool is_hazy() {
-    return is_in_set(hazy_materials[0], hazy_materials[1], layer_here() + FIRST_SOLID_MATERIAL);
+    return is_shown(layer_here() + FIRST_SOLID_MATERIAL, SHOWN_HAZY);
 }
 
 bool is_faceted() {
-    return is_in_set(faceted_materials[0], faceted_materials[1], layer_here() + FIRST_SOLID_MATERIAL);
+    return is_shown(layer_here() + FIRST_SOLID_MATERIAL, SHOWN_FACETED);
 }
 
 vec3 seen_with_sight(vec3 lit) {
@@ -149,7 +155,7 @@ uint face_axis() {
 }
 
 float face_blocks() {
-    if (exposed != 0u) {
+    if (exposed != uvec2(0u)) {
         return 2.0;
     } else {
         return 1.0;
@@ -181,7 +187,7 @@ bool is_across_upright() {
 }
 
 bool is_level() {
-    return mod(glowing, SIGN_GLOW) >= LEVEL_GLOW;
+    return glowing >= LEVEL_GLOW;
 }
 
 float tone_at(vec3 key) {
@@ -259,22 +265,25 @@ float glow_here() {
     return mod(glowing, TURNED_GLOW);
 }
 
-vec3 finish_tint() {
-    uint finish = uint(glowing / SIGN_GLOW);
-    if (finish >= FINISHES_FROM) {
-        finish -= FINISHES_FROM;
-        return make_tints[finish & (MAKE_SLOTS - 1u)].rgb * dye_tints[finish >> MAKE_BITS].rgb;
+Tint finish_tint() {
+    uint finish = water_sign_finish.z;
+    if (finish != 0u) {
+        Tint make = tint_at(makes_from, finish & MAKE_MASK);
+        Tint dye = tint_at(dyes_from, finish >> DYE_SHIFT);
+        return Tint(make.seen * dye.seen, make.beyond * dye.beyond);
     } else {
-        return vec3(1.0);
+        return Tint(vec3(1.0), vec2(1.0));
     }
 }
 
-vec3 drawn_from(vec2 spot) {
-    float sign_here = floor(glowing / SIGN_GLOW);
-    if (sign_here > 0.0 && sign_here < float(FINISHES_FROM)) {
-        return vec3(spot, float(textureSize(textures, 0).z) - SIGN_SLOTS + sign_here - 1.0);
+vec4 drawn_at(vec2 spot, float widened) {
+    vec2 right = widened * dFdx(texcoords.xy);
+    vec2 down = widened * dFdy(texcoords.xy);
+    uint sign_here = water_sign_finish.y;
+    if (sign_here != 0u) {
+        return textureGrad(sign_textures, vec3(spot, float(sign_here) - 1.0), right, down);
     } else {
-        return vec3(spot, texcoords.z);
+        return textureGrad(textures, vec3(spot, texcoords.z), right, down);
     }
 }
 
@@ -296,7 +305,7 @@ float noise_shade(uint pattern, vec4 gains, vec2 across, float widened, float se
 }
 
 float grain_shade(float bias) {
-    uint noise = word_of(noises[layer_here() / 4u], layer_here() % 4u);
+    uint noise = material_noise(layer_here() + FIRST_SOLID_MATERIAL);
     uint pattern = noise & ((1u << NOISE_PATTERN_BITS) - 1u);
     uint weights = noise >> NOISE_PATTERN_BITS;
     uint most = (1u << NOISE_WEIGHT_BITS) - 1u;
@@ -375,15 +384,11 @@ float eye_distance(vec4 at) {
 }
 
 vec4 absorption_of(uint slot) {
-    if (slot == 0u) {
-        return vec4(0.0);
-    } else {
-        return clear_absorptions[slot - 1u];
-    }
+    return liquid_absorption(slot);
 }
 
 vec3 water_glow(uint slot) {
-    return clear_colors[slot - 1u].rgb * light;
+    return liquid_color(slot).rgb * light;
 }
 
 float water_crossed(uint slot, vec4 at) {
@@ -400,12 +405,12 @@ vec3 kept_over(uint slot, float crossed) {
 }
 
 bool is_submerged() {
-    return water != 0u && recolor.w < SURFACE_SLACK;
+    return water_here() != 0u && recolor.w < SURFACE_SLACK;
 }
 
 float reflected_share(uint slot, float facing, float side) {
     float cosine = min(abs(facing), 1.0);
-    float index = clear_colors[slot - 1u].w;
+    float index = liquid_color(slot).w;
     if (side > 0.0 && index * sqrt(max(1.0 - cosine * cosine, 0.0)) > 1.0) {
         return 1.0;
     } else {
@@ -417,17 +422,6 @@ float reflected_share(uint slot, float facing, float side) {
 vec4 toward_eye(vec4 at) {
     vec4 toward = eye + at * minkowski(at, eye);
     return toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
-}
-
-vec4 noise_beside(vec2 texels, Slopes slopes) {
-    return grain_at(grain_spot(face_uv) + texels * GRAIN_TEXEL, 1.0, 1.0, slopes) * 2.0 - 1.0;
-}
-
-vec2 ripple_slope(Slopes slopes) {
-    vec4 across = (noise_beside(vec2(1.0, 0.0), slopes) - noise_beside(vec2(-1.0, 0.0), slopes)) * 0.5 * TEXELS_PER_BLOCK;
-    vec4 along = (noise_beside(vec2(0.0, 1.0), slopes) - noise_beside(vec2(0.0, -1.0), slopes)) * 0.5 * TEXELS_PER_BLOCK;
-    vec4 swing = RIPPLE_HEIGHTS * RIPPLE_PHASES * cos(RIPPLE_RATES * warp_seconds + RIPPLE_PHASES * noise_beside(vec2(0.0), slopes));
-    return vec2(dot(swing, across), dot(swing, along));
 }
 
 vec3 grid_here() {
@@ -444,13 +438,30 @@ float summed(vec3 waves) {
     return waves.x + waves.y + waves.z;
 }
 
-float wavering(Slopes slopes) {
+vec3 wave_slope(vec3 at, float slow, float quick, float swing) {
+    vec3 broad = cos(slow * at);
+    vec3 fine = cos(quick * at);
+    float phase = 2.0 * summed(broad) + 1.5 * paired(fine) + swing;
+    vec3 rising = -2.0 * slow * sin(slow * at) - 1.5 * quick * sin(quick * at) * (vec3(summed(fine)) - fine);
+    return cos(phase) * rising;
+}
+
+vec2 ripple_slope(Slopes slopes) {
+    vec3 at = PI / CHUNK_CELLS * grid_here();
+    vec3 slope = RIPPLE_HEIGHTS.x * wave_slope(at, 4.0, 7.0, RIPPLE_RATES.x * warp_seconds) + RIPPLE_HEIGHTS.y * wave_slope(at, 6.0, 11.0, RIPPLE_RATES.y * warp_seconds);
+    vec2 spread = face_blocks() * (abs(slopes.right) + abs(slopes.down));
+    float seen = 1.0 - smoothstep(RIPPLES_FADE_FROM, RIPPLES_FADE_TO, max(spread.x, spread.y));
+    uint axis = face_axis();
+    return seen * PI / CHUNK_CELLS * vec2(slope[(axis + 1u) % 3u], slope[(axis + 2u) % 3u]);
+}
+
+float wavering() {
     vec3 at = PI / CHUNK_CELLS * grid_here();
     vec2 bent = vec2(
         1.9 * paired(cos(3.0 * at)) + 1.3 * summed(cos(2.0 * at)) + 0.8 * paired(cos(5.0 * at)),
         1.7 * paired(cos(4.0 * at)) + 1.5 * summed(cos(3.0 * at)) + 0.9 * summed(cos(6.0 * at))
     );
-    vec2 waves = sin(bent + WAVER_NOISE * noise_beside(vec2(0.0), slopes).w + WAVER_RATES * warp_seconds);
+    vec2 waves = sin(bent + WAVER_RATES * warp_seconds);
     vec2 lines = 1.0 - sqrt(waves * waves + WAVER_ROUND * WAVER_ROUND);
     float bright = 0.5 * (lines.x + lines.y);
     return 1.0 + WAVER_STRENGTH * (bright * bright - WAVER_MEAN);
@@ -500,12 +511,18 @@ vec3 cut_color(vec3 per_block) {
     #define LOAD_THROUGH subpassLoad(through_input, max(findLSB(gl_SampleMaskIn[0]), 0))
 #endif
 
+vec4 laid_along(vec4 way, vec4 still) {
+    return way - still * minkowski(way, still);
+}
+
 vec4 water_sheen() {
+    uint water = water_here();
     vec4 at = on_hyperboloid(world_point);
     vec4 toward = toward_eye(at);
     vec4 still = sea_normal(at, face_normal);
     vec2 slope = ripple_slope(slopes_here());
-    vec4 normal = (still - slope.x * across_face - slope.y * along_face) / sqrt(1.0 + dot(slope, slope));
+    vec4 tilted = still - slope.x * laid_along(across_face, still) - slope.y * laid_along(along_face, still);
+    vec4 normal = tilted / sqrt(max(minkowski(tilted, tilted), LEAST_LEAD));
     float facing = minkowski(toward, normal);
     float reflected = reflected_share(water, facing, water_side);
     vec3 glow = seen_color(water_glow(water));
@@ -523,12 +540,13 @@ vec4 water_sheen() {
 }
 #else
 vec4 water_passed() {
+    uint water = water_here();
     float crossed = water_crossed(water, on_hyperboloid(world_point));
     return water_side * vec4(absorption_of(water).rgb * crossed, 1.0);
 }
 
 void draw_solid() {
-    vec4 texel = textureGrad(textures, drawn_from(sharp_spot()), dFdx(texcoords.xy), dFdy(texcoords.xy));
+    vec4 texel = drawn_at(sharp_spot(), 1.0);
 #if defined(GL_ES)
     bool is_dropped = texel.a < CLEAR_ALPHA || (is_hazy() && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR);
 #else
@@ -542,22 +560,26 @@ void draw_solid() {
 #endif
     float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(layer_here())), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
     vec3 flat_color = texel.rgb;
-    if (exposed != 0u) {
+    vec2 flat_beyond = material_beyond(layer_here() + FIRST_SOLID_MATERIAL);
+    if (exposed != uvec2(0u)) {
         vec3 sum = vec3(0.0);
+        vec2 sum_beyond = vec2(0.0);
         float count = 0.0;
         for (uint column = 0u; column < EXPOSED_COLUMNS; column += 1u) {
-            uint part = (exposed >> (EXPOSED_BITS * column)) & EXPOSED_MASK;
+            uint part = (exposed[column / EXPOSED_PER_WORD] >> (EXPOSED_BITS * (column % EXPOSED_PER_WORD))) & EXPOSED_MASK;
             if (part != 0u) {
                 sum += texelFetch(textures, ivec3(0, 0, int(part - FIRST_SOLID_MATERIAL)), LAST_MIP).rgb;
+                sum_beyond += material_beyond(part);
                 count += 1.0;
             }
         }
         flat_color = sum / count;
+        flat_beyond = sum_beyond / count;
     }
-    vec3 tint = finish_tint();
-    vec3 surface = surface_at(flat_color * tint, amplitude, 0.0);
+    Tint tint = finish_tint();
+    vec3 surface = surface_at(flat_color * tint.seen, amplitude, 0.0);
     if (texture_sharpen != 0.0) {
-        vec3 coarse = surface_at(texture(textures, drawn_from(texcoords.xy), texture_sharpen_scale).rgb * tint, amplitude, texture_sharpen_scale);
+        vec3 coarse = surface_at(drawn_at(texcoords.xy, exp2(texture_sharpen_scale)).rgb * tint.seen,amplitude, texture_sharpen_scale);
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor.rgb, vec3(0.0));
@@ -565,18 +587,21 @@ void draw_solid() {
         surface = cut_color(surface);
     }
     vec3 falling = light;
-    Slopes slopes = slopes_here();
     if (is_submerged()) {
-        falling *= wavering(slopes);
+        falling *= wavering();
     }
     vec3 arriving = mix(falling, vec3(1.0), glow_here());
     vec3 leaving = drawn_in_dark(surface * arriving, arriving);
+    float shaded = grey_of(surface) / max(grey_of(flat_color * tint.seen), LEAST_SEEN);
+    vec2 beyond = (shaded * tint.beyond * (vec2(grey_of(flat_color)) + flat_beyond) - vec2(grey_of(surface))) * grey_of(arriving);
     through = vec4(0.0, 0.0, 0.0, SOLID_BALANCE);
     if (is_submerged()) {
+        uint water = water_here();
         float crossed = water_crossed(water, on_hyperboloid(world_point));
         if (water_eye == water) {
             vec3 kept = kept_over(water, crossed);
             leaving = leaving * kept + water_glow(water) * (vec3(1.0) - kept);
+            beyond *= grey_of(kept);
         } else {
             through.rgb = absorption_of(water).rgb * crossed;
         }
@@ -584,13 +609,13 @@ void draw_solid() {
     if (is_dropped) {
         discard;
     }
-    vec3 lit = seen_color(leaving);
+    vec3 lit = seen_beyond(leaving, beyond);
     if (lens_count > 0u) {
         uint material = layer_here() + FIRST_SOLID_MATERIAL;
         if (is_lens_only(material) && !is_lens_revealed(material, world_point)) {
             discard;
         }
-        lit = seen_through_lenses(leaving, world_point);
+        lit = seen_through_lenses(leaving, beyond, world_point);
     }
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);
@@ -601,7 +626,7 @@ void draw_solid() {
 
 void main() {
 #if defined(SHEEN)
-    if (water_side > 0.0 && water_eye != water) {
+    if (water_side > 0.0 && water_eye != water_here()) {
         discard;
     }
     color = water_sheen();

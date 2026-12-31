@@ -2,30 +2,18 @@ module plugins.canopy.plugin;
 
 import base.array : Array;
 import common.material : Material, Materials;
-import common.worldgen.api : Declare;
 import common.worldgen.greattree : GreatTree, LimbMade, Limbs;
-import common.worldgen.grounds : GroundRooms;
-import common.worldgen.sighting : Sighting;
-import common.worldgen.site : Site;
-import common.worldgen.world : Entered, World;
-import plugins.base.blocks : BaseBlocks, solid;
-import plugins.base.terrain : skyLook;
-import plugins.canopy.canopy : CANOPY, CANOPY_AREA, arrivalOver, canopyRoom, declareCanopyTree;
+import plugins.canopy.canopy : CANOPY, CANOPY_AREA;
 import plugins.canopy.plan : Canopy, Timber;
+import plugins.chests.storage : Find;
 import plugins.crafting.crafting : CraftingTables, InsightRule;
+import plugins.crafting.facts : Fact, Facts;
 import plugins.crafting.items : itemOf;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.facts : Fact, Facts;
-import plugins.game.plugin : GameContent;
-import plugins.game.storage : Find;
-import plugins.grounds.grounds : declareWild;
-import plugins.grounds.plugin : greatTree;
-import plugins.grounds.tags : WILD;
+import plugins.earth.blocks : BaseBlocks, solid;
 import plugins.library.plugin : LibraryBlocks;
+import plugins.map.areas : AreaId, AreaKind, addArea;
 import plugins.pharmacology.blocks : LabBlocks;
-import plugins.turtle.turtle : Turtle;
-
-enum uint TREE_RISE = 2;
+import plugins.session.plugin : GameContent;
 
 struct CanopyBlocks {
     Material hamper;
@@ -45,7 +33,7 @@ void addCanopy(ref CraftingTables craft, ref Facts known, ref const GameContent 
         Find(itemOf(game.base.berries), 3, 2),
         Find(itemOf(game.blocks.spool), 1, 1),
         Find(game.wares.shears, 1, 1));
-    craft.addInsight(InsightRule.reading("The canopy", "Some great trees carry islands in their limbs, high over the land. A vine by the trunk climbs to the first ones and on to those above, and bridges join the islands of each height.", game.groups.pamphlets));
+    craft.addInsight(InsightRule.reading("The canopy", "Some great trees carry islands in their limbs, high over the land. A stair round the trunk or a vine beside it climbs to the first ones and on to those above, and bridges join the islands of each height.", game.groups.pamphlets));
 }
 
 void addCanopyAreas(ref Array!AreaKind kinds, AreaId greatTreeArea) {
@@ -119,7 +107,6 @@ GreatTree islandMushroom(ref const BaseBlocks base) {
 
 void canopyFrom(ref Canopy into, ref const GameContent game, ref const LabBlocks labs, ref const LibraryBlocks library, ref const CanopyBlocks blocks) {
     const(BaseBlocks)* base = &game.base;
-    into.tree = greatTree(*base);
     with (into.materials) {
         turf = base.lushGrass;
         soil = base.dirt;
@@ -132,7 +119,7 @@ void canopyFrom(ref Canopy into, ref const GameContent game, ref const LabBlocks
         water = base.water;
         pane = base.glass;
         door = game.blocks.door;
-        lantern = base.lightPanel;
+        lantern = base.rockglow;
         seat = base.sprucePlanks;
         bedding = base.carpet;
         chest = blocks.hamper;
@@ -161,21 +148,3 @@ void canopyFrom(ref Canopy into, ref const GameContent game, ref const LabBlocks
     }
 }
 
-void enter(const(Declare)* declare, Site site, const(Entered)* entered) {
-    const(Canopy)* canopy = cast(const(Canopy)*) entered.state;
-    declareWild(declare, 0);
-    declare.rooted(declare, WILD);
-    declareCanopyTree(declare, 0, canopy);
-    declare.worldLook(declare, skyLook());
-    declare.openHorosphere(declare, site, CANOPY, TREE_RISE);
-    Sighting arrival = arrivalOver(Turtle(&declare.api, site), *canopy);
-    Turtle(&declare.api, arrival.site).entrance(arrival.stand.x, arrival.stand.y, arrival.stand.z);
-}
-
-World canopyScene(const(Canopy)* canopy) {
-    return World("canopy", "Canopy", &enter, canopy);
-}
-
-GroundRooms canopyRooms(const(Canopy)* canopy) {
-    return GroundRooms(CANOPY, &canopyRoom, 0, canopy);
-}

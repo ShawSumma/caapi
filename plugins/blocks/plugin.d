@@ -4,7 +4,6 @@ import base.array : Array;
 import base.flags : Flags;
 import common.material : Material, Materials, Trait;
 import common.worldgen.greattree : GreatTree, Limbs;
-import plugins.base.blocks : BaseBlocks, PLAIN, solid;
 import plugins.blocks.blocks : BlockMaterials = Materials, Blocks, District, StationPalette, Streets, Zoning;
 import plugins.blocks.lots : APARTMENTS_AREA, HALL_AREA, HOUSE_AREA, OFFICES_AREA, PARK_AREA, SHOP_AREA, WAREHOUSE_AREA;
 import plugins.blocks.service : BREAK_ROOM_AREA, HOLLOW_AREA, SERVICE_AREA;
@@ -12,16 +11,17 @@ import plugins.blocks.subway : ARCADE_AREA, PLANT_AREA, STATION_AREA, SUBWAY_ARE
 import plugins.buildings.building : Traits;
 import plugins.buildings.plugin : BuildingTypes, Buildings;
 import plugins.caves.plugin : CaveBlocks;
+import plugins.chests.storage : Find;
 import plugins.connector.settings : Bridge, ConnectorMaterials = Materials, Ground;
 import plugins.crafting.crafting : CraftingTables, HAND, Making;
+import plugins.crafting.facts : Fact, Facts;
+import plugins.crafting.goods : made;
 import plugins.crafting.items : itemOf;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.facts : Fact, Facts;
-import plugins.game.goods : made;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent;
-import plugins.game.storage : Find;
+import plugins.earth.blocks : BaseBlocks, PLAIN, solid;
 import plugins.grounds.tags : CITY;
+import plugins.map.areas : AreaId, AreaKind, addArea;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent;
 
 enum int CITY_LEVEL = 1;
 
@@ -148,11 +148,11 @@ void blockMaterials(ref BlockMaterials into, ref const GameContent game, ref con
     into.streetTree = streetOak(*base);
     into.beds = typeof(into.beds).of(base.petals, base.pollen, base.lushGrass, base.cherryLeaves);
     into.graffiti = typeof(into.graffiti).of(base.ferricSandstone, base.clay, base.slate, base.dolomite);
-    into.palettes.add(StationPalette(base.limeBrick, base.ferricSandstone, base.steel));
-    into.palettes.add(StationPalette(base.limeBrick, base.slate, base.steel));
+    into.palettes.add(StationPalette(base.limeBrick, base.ferricSandstone, base.granite));
+    into.palettes.add(StationPalette(base.limeBrick, base.slate, base.andesite));
     into.palettes.add(StationPalette(base.limeBrick, base.clay, base.basalt));
     into.palettes.add(StationPalette(base.marble, base.dolomite, base.sandstone));
-    into.palettes.add(StationPalette(base.limestone, base.firedBrick, base.steel));
+    into.palettes.add(StationPalette(base.limestone, base.firedBrick, base.slate));
     into.abandoned = StationPalette(base.wetConcrete, base.firedBrick, base.basalt);
 }
 

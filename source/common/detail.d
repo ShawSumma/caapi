@@ -2,12 +2,13 @@ module common.detail;
 
 import core.stdc.math : roundf, sqrtf;
 import core.stdc.stdlib : calloc, free;
+import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped;
 import base.vector3 : Vec3;
 import common.color : SEEN_CHANNELS, srgbToLinear;
 import common.graph : Graph;
-import common.material : ByteColor, MOST_MATERIALS, Material, Materials, isOccluding, materialCount;
+import common.material : ByteColor, Material, Materials, isOccluding, materialCount;
 import common.neighbors : Lacking, acrossBorder, chunkNeighborSlot, indexIn, isAssumedOccupied, isCellOccupied, isInside, neighborAxisMap;
 import common.node : Chunk, ChunkSlot, ChunkState;
 import common.perception : Bend, SHAPE_FREQUENCIES, SHAPE_OCTAVES;
@@ -128,7 +129,6 @@ struct DetailScratch {
     CellSummary[SUMMARY_SLOTS] summaries;
     LatticeValue[LATTICE_POINTS][SHAPE_OCTAVES] lattices;
     VertexDetail[LATTICE_POINTS] vertices;
-    LinearRgb[MOST_MATERIALS] colors;
 }
 
 struct DetailSampler {
@@ -138,6 +138,7 @@ struct DetailSampler {
     uint stamp;
     float blockLength = 0;
     Sampling sampling;
+    Array!LinearRgb colors;
 
     void setupShape() {
         scratch = cast(DetailScratch*) calloc(1, DetailScratch.sizeof);
@@ -148,11 +149,12 @@ struct DetailSampler {
         sampling = Sampling.shapeAndColor;
         foreach (index; 0 .. materials.materialCount()) {
             ByteColor written = materials.colors.ptr[index];
-            scratch.colors[index] = [srgbToLinear(written.red / BYTE_MOST), srgbToLinear(written.green / BYTE_MOST), srgbToLinear(written.blue / BYTE_MOST)];
+            colors.append([srgbToLinear(written.red / BYTE_MOST), srgbToLinear(written.green / BYTE_MOST), srgbToLinear(written.blue / BYTE_MOST)]);
         }
     }
 
     void release() {
+        colors.release();
         free(scratch);
         scratch = null;
     }
@@ -171,7 +173,7 @@ struct DetailSampler {
             Vec3!int vertex = voxel;
             vertex[(axis + 1) % AXIS_COUNT] += cast(int)(corner & 1);
             vertex[(axis + 2) % AXIS_COUNT] += cast(int)(corner >> 1);
-            made.corners[corner] = packed(*vertexAt(vertex), scratch.colors[material.id]);
+            made.corners[corner] = packed(*vertexAt(vertex), colors.ptr[material.id]);
         }
         return made;
     }
@@ -371,7 +373,7 @@ struct DetailSampler {
                             if (sampling == Sampling.shapeAndColor && isExposed(held, cell)) {
                                 made.shown += 1;
                                 foreach (channel; 0 .. SEEN_CHANNELS) {
-                                    made.color[channel] += scratch.colors[material.id][channel];
+                                    made.color[channel] += colors.ptr[material.id][channel];
                                 }
                             }
                         }

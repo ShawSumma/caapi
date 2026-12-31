@@ -21,7 +21,6 @@ enum int WINDOW_LOW = 8;
 enum int WINDOW_HIGH = 4;
 enum int LAMP_PHASE = 2;
 enum int DOOR_HEIGHT = 5;
-enum int SIGN_OVER_DOOR = 3;
 enum int KEEL_FLOOR = -12;
 enum float OUTSIDE_STOP = -(SHELL + 2);
 enum int LEG_EDGES = 2;
@@ -338,7 +337,7 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
     trunkBands(up, heights, weights, materials);
     trunkWeightBands(up, heights, weights, materials);
     trunkDoor(up, painted, foot);
-    paintWithin(up, painted, materials.shipSign, at(-SHELL - 1), at(middleCell(treadOfHeight(0).y)), at(foot + SIGN_OVER_DOOR));
+    paintWithin(up, painted, materials.shipSign, at(-SHELL - 1), at(middleCell(treadOfHeight(0).y)), at(foot + DOOR_HEIGHT));
     if (dress == FootDress.ground) {
         trunkLift(up, painted, foot, materials);
     }

@@ -8,28 +8,29 @@ import check.script : Script, degrees;
 import walk = check.walk;
 import client.world : Placement;
 import common.finish : Finish, UNDYED, USUAL_MAKE;
+import plugins.controls.bindings : Rules;
+import plugins.crafting.crafts : craft;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, spotOf;
-import plugins.game.bindings : Rules;
-import plugins.game.crafts : craft;
-import plugins.game.finishing : dyeOf, finishAt;
-import plugins.game.hud : LINE_CAPACITY, stackName;
-import plugins.game.save : Writer, writeGame;
-import plugins.game.ui : Click, UiAction, UiKind;
+import plugins.finishes.finishing : finishAt, nextDye;
+import plugins.mining.around : BlockSpot, spotOf;
+import plugins.screens.hud : LINE_CAPACITY, stackName;
+import plugins.screens.ui : Click, UiAction, UiKind;
+import plugins.session.save : Writer, writeGame;
 
 enum double FINISH_PITCH = 35;
 
 void dyed(ref Script world) {
     Item carpet = itemOf(world.base.carpet);
-    Item dye = world.wares.mossDye;
-    Item otherDye = world.wares.rustDye;
+    Item dye = world.wares.dye;
+    Stack first = nextDye(world.game, Stack.init, 1);
+    Stack second = nextDye(world.game, first, 1);
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
     world.game.inventory.slots[0] = Stack(carpet, 1);
-    world.game.inventory.slots[1] = Stack(dye, 1);
-    world.game.inventory.slots[HOTBAR_SLOTS] = Stack(otherDye, 1);
+    world.game.inventory.slots[1] = first;
+    world.game.inventory.slots[HOTBAR_SLOTS] = second;
     world.material(1);
     world.look(degrees(0), degrees(FINISH_PITCH));
     world.step();
@@ -40,8 +41,8 @@ void dyed(ref Script world) {
         world.step();
         world.material(2);
         world.interact();
-        ubyte wanted = dyeOf(world.game, dye);
-        bool taken = finishAt(world.game, at, world.game.materialAt(at.chunk, at.cell).value).dye == wanted && world.game.inventory.countOf(dye) == 0;
+        ubyte wanted = first.finish.dye;
+        bool taken = finishAt(world.game, at, world.game.materialAt(at.chunk, at.cell).value).dye == wanted && world.game.inventory.countOf(dye) == 1;
         Writer writer;
         writeGame(world.game, writer);
         bool kept = loadsBack(world, writer) && finishAt(world.game, at, world.game.materialAt(at.chunk, at.cell).value).dye == wanted;
@@ -59,7 +60,7 @@ void dyed(ref Script world) {
         UiAction drop = {kind: UiKind.slot, index: slot};
         world.game.apply(pick, Click.primary);
         world.game.apply(drop, Click.primary);
-        bool again = world.game.inventory.slots[slot].finish.dye == dyeOf(world.game, otherDye) && world.game.carried.isEmpty;
+        bool again = world.game.inventory.slots[slot].finish.dye == second.finish.dye && world.game.carried.isEmpty;
         world.claim(Topic.crafting, "Carpet takes any dye: used on a block of it the dye is spent and the block keeps its color in a save and in the hand, and a dye dropped on it in the inventory dyes it again.", taken && kept && held && left.dye == UNDYED && again, Measure.of("dyed where it lay", taken), Measure.of("the same after loading", kept), Measure.of("dyed in the hand", held), Measure.of("dyed again in the inventory", again));
     }
 }

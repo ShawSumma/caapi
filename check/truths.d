@@ -6,13 +6,13 @@ import check.recipes : insightConfirming;
 import check.script : Script, degrees;
 import walk = check.walk;
 import client.world : Placement;
-import common.material : Material, has, materialCount;
+import common.material : Material, has, materialAt, materialCount;
 import common.perception : Lenses, isLens;
 import common.raycast.graph : GraphCastHit;
+import plugins.controls.bindings : Rules;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.bindings : Rules;
 
 enum double DOWN_AHEAD = 50;
 
@@ -20,7 +20,7 @@ Maybe!Material lensRevealing(ref const Script world, Material hidden) {
     const(Lenses)* lenses = &world.game.loaded.lenses;
     Maybe!Material found;
     foreach (id; 0 .. world.game.loaded.materials.materialCount()) {
-        Material material = Material(cast(ubyte) id);
+        Material material = materialAt(id);
         if (!found.exists && (*lenses).isLens(material) && lenses.lenses.ptr[id].reveals.has(hidden)) {
             found = Maybe!Material.of(material);
         }

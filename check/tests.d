@@ -2,7 +2,7 @@ module check.tests;
 
 import check.airs : airBands, airIndoors, airMoons, airPlain;
 import check.falls : Sky, fallsBottom, fallsDefault, fallsSky, fallsWorlds;
-import check.going : everyWorldStarts, lostFar, lostMarks, lostRoute, worldPlaces, worldsSpawnPoint;
+import check.going : everyWorldStarts, lostAround, lostFar, lostMarks, lostRoute, lostUpstairs, worldPlaces, worldsSpawnPoint;
 import check.capture : captureReplay;
 import check.caves;
 import circuits = check.circuits;
@@ -45,6 +45,7 @@ import check.lattice : structureLattice, structureLatticeConnected, structureLat
 import manyhead = check.manyhead;
 import mazes = check.mazes;
 import trails = check.trails;
+import treebows = check.treebows;
 import check.trunks : voidClimb, voidWay;
 import check.voids : voidStairs;
 import ways = check.ways;
@@ -157,7 +158,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("clockwork/saved", &clockworks.keptInSave),
     NamedScript("clockwork/place", &clockworks.onlyWherePlayerCould),
     NamedScript("tags/reader", &tagsReader),
-    NamedScript("ship/gardens", &shipGardens),
+    NamedScript("ship/quarters", &shipQuarters),
     NamedScript("ship/power-rooms", &shipPowerRooms),
     NamedScript("ship/power-lever", &shipPowerLever),
     NamedScript("ship/doors", &shipDoors),
@@ -213,7 +214,6 @@ immutable NamedScript[] TESTS = [
     NamedScript("moons/glide", &moons.glide),
     NamedScript("moons/terraces", &moons.terraces),
     NamedScript("moons/tide", &moons.tide),
-    NamedScript("moons/needle", &moons.needle),
     NamedScript("moons/vault", &moons.vault),
     NamedScript("moons/vapor", &moons.vapor),
     NamedScript("moons/blooms", &moons.blooms),
@@ -301,6 +301,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("falls/trellis", &fallsSky!(Sky.trellis)),
     NamedScript("lost/far", &lostFar),
     NamedScript("lost/route", &lostRoute),
+    NamedScript("lost/around", &lostAround),
+    NamedScript("lost/upstairs", &lostUpstairs),
     NamedScript("lost/marks", &lostMarks),
     NamedScript("worlds/every-start", &everyWorldStarts),
     NamedScript("worlds/spawn-point", &worldsSpawnPoint),
@@ -554,6 +556,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/footprinttrellis", &structureFootprint!(inSky!(Sky.trellis))),
     NamedScript("structure/finds", &finds.holdBuried),
     NamedScript("structure/finds-walk", &finds.walkBuried),
+    NamedScript("structure/bunker-ladder", &finds.bunkerLadder),
     NamedScript("structure/palace-stair", &homesteads.palaceStair),
     NamedScript("structure/towers", &homesteads.climbTowers),
     NamedScript("areas/homesteads", &homesteads.homesteads),
@@ -592,10 +595,12 @@ immutable NamedScript[] TESTS = [
     NamedScript("canopy/ways", &canopy.crossWays),
     NamedScript("canopy/fall", &canopy.fallBeside),
     NamedScript("canopy/trunk-climb", &canopy.climbTrunk),
-    NamedScript("arbor/balcony", &climbedtrees.crossBalcony),
-    NamedScript("arbor/vines", &climbedtrees.deckVines),
-    NamedScript("arbor/ladder", &climbedtrees.climbLadder),
-    NamedScript("arbor/hut", &climbedtrees.enterDeckHut),
+    NamedScript("trees/creepers", &climbedtrees.deckCreepers),
+    NamedScript("trees/deck", &climbedtrees.deckKept),
+    NamedScript("trees/stair", &climbedtrees.stairWhole),
+    NamedScript("trees/rainbow", &treebows.inScene),
+    NamedScript("trees/rainbow-garden", &treebows.inGarden),
+    NamedScript("trees/rainbow-worlds", &treebows.inWorlds),
     NamedScript("trees/great-limbs", &limbs.greatTreeLimbs),
     NamedScript("trees/ochre-limbs", &limbs.ochreLimbs),
     NamedScript("trees/census", &climbedtrees.treeCensus),
@@ -609,10 +614,16 @@ immutable NamedScript[] TESTS = [
     NamedScript("escher/worlds", &escher.inWorlds),
     NamedScript("escher/under-backrooms", &escher.onlyUnderBackrooms),
     NamedScript("escher/drop", &escher.dropFromBackrooms),
+    NamedScript("escher/climb-out", &escher.climbToBackrooms),
+    NamedScript("escher/passing-by", &escher.passingBy),
+    NamedScript("escher/eased-out", &escher.easedOut),
+    NamedScript("escher/rainbow", &escher.rainbowFromBelow),
+    NamedScript("escher/way-out", &escher.wayOutOfVoid),
     NamedScript("escher/staircases", &escher.sownStaircases),
     NamedScript("escher/staircase-door", &escher.intoStaircase),
     NamedScript("escher/three-downs", &escher.threeDownsInEscher),
     NamedScript("ways/trail-ends", &trails.trailEnds),
+    NamedScript("ways/trail-counter", &trails.trailCounter),
     NamedScript("ways/trodden", &ways.waysTrodden),
     NamedScript("ways/walk", &ways.waysWalked),
     NamedScript("ways/endless", &ways.waysEndless),

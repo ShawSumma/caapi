@@ -3,11 +3,9 @@ module plugins.grounds.grounds;
 import common.look : Look, Sky;
 import common.material : ByteColor;
 import common.worldgen.api : Api, Declare;
-import common.worldgen.greattree : GreatTree;
 import common.worldgen.grounds : GroundKind, Heights, HorosphereForm, Risen, Tile, typedTile;
 import common.worldgen.site : Site, SitePart;
 import common.worldgen.tags : KindTag;
-import plugins.base.terrain : skyLook;
 import layout = plugins.backrooms.layout;
 import plugins.backrooms.rooms : Backrooms;
 import blocks = plugins.blocks.blocks;
@@ -16,14 +14,13 @@ import plugins.blocks.service : REACH_BELOW;
 import plugins.blocks.tiles : tileAt;
 import plugins.connector.connector : Connection, footTile, spreadFor;
 import plugins.connector.flight : footSpread;
-import plugins.grounds.tags : BACKROOMS, CITY, TREE, WILD;
-import plugins.tree.tree : TREE_HEIGHTS, Trunk, growthOf, segment;
+import plugins.earth.terrain : skyLook;
+import plugins.grounds.tags : BACKROOMS, CITY, WILD;
 import plugins.turtle.turtle : Turtle;
 
 struct GroundTables {
     const(blocks.Blocks)* city;
     const(Backrooms)* backrooms;
-    GreatTree tree;
 }
 
 Look cityLook() {
@@ -65,13 +62,10 @@ void backroomsTile(const(Api)* api, Site face, ref const Risen risen, ref const 
     root.tables = rooms.tables;
     if (risen.hasRisen) {
         root.vertex = Turtle(api, risen.foot).probeHash(SitePart.vertex);
+        root.pit = Turtle(api, risen.foot).forward(layout.PIT_ASIDE).probeHash(SitePart.vertex);
         root.shaft = rooms.shaft;
     }
     layout.tileAt(at, root);
-}
-
-void treeTile(const(Api)* api, Site base, ref const Risen risen, ref const(GreatTree*) tree) {
-    segment(Turtle(api, base), risen.segment, growthOf(api, risen, tree), Trunk.bare, 0, null);
 }
 
 void declareWild(const(Declare)* declare, double odds) {
@@ -99,18 +93,11 @@ void addCity(const(Declare)* declare, KindTag tag, double odds, City city) {
     declare.look(declare, tag, cityLook());
 }
 
-void declareTree(const(Declare)* declare, double odds, const(GreatTree)* shape) {
-    GroundKind tree = {tag: TREE, form: HorosphereForm.upright, odds: odds, tile: &typedTile!(treeTile, const(GreatTree)*), data: &shape, size: shape.sizeof};
-    declare.horosphere(declare, &tree);
-    declare.heights(declare, TREE, TREE_HEIGHTS);
-}
-
-void addKinds(const(Declare)* declare, double odds, double treeOdds, const(Connection)* how, layout.Shaft backroomsShaft, const(GroundTables)* tables) {
+void addKinds(const(Declare)* declare, double odds, const(Connection)* how, layout.Shaft backroomsShaft, const(GroundTables)* tables) {
     Rooms rooms = Rooms(*how, backroomsShaft, tables.backrooms);
     declareWild(declare, odds);
     addCity(declare, CITY, odds, City(*how, tables.city));
     declareBackrooms(declare, odds, &typedTile!(backroomsTile, Rooms), rooms, tables.backrooms);
-    declareTree(declare, treeOdds, &tables.tree);
     declare.foot(declare, WILD, &footTile, how, Connection.sizeof, footSpread());
     declare.foot(declare, BACKROOMS, &footTile, how, Connection.sizeof, spreadFor(*how));
     declare.heights(declare, WILD, WILD_HEIGHTS);

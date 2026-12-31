@@ -4,7 +4,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import common.finish : Finish;
 import common.worldgen.lineage : Heft, Lineage;
-import plugins.crafting.items : Item;
+import plugins.crafting.items : Item, PerItem;
 
 enum uint HOTBAR_SLOTS = 12;
 enum uint PACK_ROWS = 3;
@@ -293,16 +293,10 @@ enum uint EQUIPMENT_SLOTS = 6;
 enum uint ALL_SLOTS = SLOT_COUNT + EQUIPMENT_SLOTS;
 immutable Wears[EQUIPMENT_SLOTS] EQUIPMENT = [Wears.tool, Wears.frame, Wears.instrument, Wears.instrument, Wears.instrument, Wears.instrument];
 
-Wears wearsOf(const(Wears)[] worn, Item item) {
-    if (item.id < worn.length) {
-        return worn[item.id];
-    } else {
-        return Wears.nothing;
-    }
-}
+alias Worn = PerItem!Wears;
 
-bool fitsIn(const(Wears)[] worn, Item item, uint slot) {
-    return slot < SLOT_COUNT || worn.wearsOf(item) == EQUIPMENT[slot - SLOT_COUNT];
+bool fitsIn(const(Worn)* worn, Item item, uint slot) {
+    return slot < SLOT_COUNT || (worn !is null && worn.at(item) == EQUIPMENT[slot - SLOT_COUNT]);
 }
 
 struct Inventory {
@@ -317,7 +311,7 @@ struct Inventory {
         return slot < ALL_SLOTS;
     }
 
-    void equip(ref Stack stack, const(Wears)[] worn) {
+    void equip(ref Stack stack, const(Worn)* worn) {
         uint slot = SLOT_COUNT;
         while (slot < ALL_SLOTS && !(slots[slot].isEmpty && worn.fitsIn(stack.item, slot))) {
             slot += 1;
@@ -404,18 +398,18 @@ struct Inventory {
         }
     }
 
-    uint gain(Stack stack, const(Wears)[] worn) {
+    uint gain(Stack stack, const(Worn)* worn) {
         Stack left = stack;
         receive(left, worn);
         return left.count;
     }
 
-    void receive(ref Stack stack, const(Wears)[] worn) {
+    void receive(ref Stack stack, const(Worn)* worn) {
         equip(stack, worn);
         pourWithin(0, SLOT_COUNT, stack);
     }
 
-    void pour(Section section, ref Stack stack, const(Wears)[] worn) {
+    void pour(Section section, ref Stack stack, const(Worn)* worn) {
         final switch (section) {
             case Section.hotbar:
                 pourWithin(0, HOTBAR_SLOTS, stack);
@@ -465,7 +459,7 @@ struct Inventory {
         return spendAmong(options[], count);
     }
 
-    void moveAmong(ref Inventory target, const(Item)[] options, uint count, const(Wears)[] worn) {
+    void moveAmong(ref Inventory target, const(Item)[] options, uint count, const(Worn)* worn) {
         uint left = count;
         uint slot = SLOT_COUNT;
         while (slot > 0 && left > 0) {

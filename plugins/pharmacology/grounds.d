@@ -4,10 +4,10 @@ import base.array : Array;
 import base.flags : Flags;
 import base.maybe : MaybeIndex;
 import common.position : Position;
+import plugins.air.air : dressAt;
 import plugins.crafting.crafting : Insight;
-import plugins.game.air : dressAt;
-import plugins.game.game : Game;
 import plugins.pharmacology.state : pharmacy;
+import plugins.session.game : Game;
 
 enum CompoundMark : ubyte {
     grown,
@@ -23,7 +23,7 @@ struct Decompression {
 
 struct MarkingGround {
     CompoundMark gives;
-    ubyte dress;
+    uint dress;
 }
 
 struct Grounds {
@@ -39,7 +39,7 @@ struct Grounds {
 
 Flags!CompoundMark marksGivenAt(ref const Game game, Position at) {
     Flags!CompoundMark given;
-    MaybeIndex!ubyte dress = dressAt(game, at);
+    MaybeIndex!uint dress = dressAt(game, at);
     foreach (ref ground; game.pharmacy.grounds.markingGrounds.slice()) {
         if (dress.exists && ground.dress == dress.value) {
             given.set(ground.gives);

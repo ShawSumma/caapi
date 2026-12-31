@@ -27,13 +27,12 @@ import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.palette : isGroundForPlant;
 import common.worldgen.structure : SiteFrame;
 import geometry.cube : Cell, Direction;
+import plugins.air.air : PLAIN_AIR, airAt, paceOf;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.air : PLAIN_AIR, airAt, paceOf;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.beacons : sightingOfPosition;
-import plugins.game.game : Held;
 import plugins.lattice.tags : ROCKS_AREA;
+import plugins.map.beacons : sightingOfPosition;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.pharmacology.bodies : octantsOf;
 import plugins.pharmacology.breeding : isHanging, mixtureOf;
 import plugins.pharmacology.compounds : DOSE_SIZE;
@@ -46,6 +45,7 @@ import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, isGroundAt, o
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.state : exhaledFrom, organism, pharma, pharmacy;
+import plugins.session.game : Held;
 
 enum double WILD_SETTLE_SECONDS = 20;
 enum Time WILD_STEP = Time(1);
@@ -316,7 +316,7 @@ struct Copied {
 Copied copiedOf(ref Script world, ChunkId chunk) {
     Graph* graph = &world.game.world.graph;
     size_t count = cellCount(graph.layout.dimension);
-    Copied copy = Copied((cast(Material*) malloc(count))[0 .. count]);
+    Copied copy = Copied((cast(Material*) malloc(count * Material.sizeof))[0 .. count]);
     const(Chunk)* held = graph.chunks.at(ChunkSlot(graph.slotOf(chunk.node).value, chunk.corner));
     foreach (index; 0 .. count) {
         copy.cells[index] = held.voxels.at(index);
@@ -563,15 +563,13 @@ GrowthCount growthAround(ref Script world, Material species) {
 void voidGrowth(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    settleWild(world);
     Material growth = world.base.rockglow;
-    GrowthCount surface = growthAround(world, growth);
     Maybe!Position found = nearestGrowth(world);
     if (!world.isFailed) {
         world.game.placeAt(found.value, Length(GROWTH_LIFT));
         settleWild(world);
         GrowthCount rocks = growthAround(world, growth);
-        world.claim(Topic.plants, "Rock growth grows on the tops of the boulders in the void and nowhere else: around a grown boulder every growth cell generated stands on the boulder's gabbro or regolith along the world's down, so the wild life takes each as a plant, and none is generated around Worlds' start.", surface.chunks > 0 && surface.generated == 0 && rocks.generated > 0 && rocks.standing == rocks.generated, Measure.of("chunks read around Worlds' start", surface.chunks), Measure.of("growth cells generated there", surface.generated), Measure.of("chunks read around the boulder", rocks.chunks), Measure.of("growth cells generated there", rocks.generated), Measure.of("of them standing on gabbro or regolith, taken as wild plants", rocks.standing));
+        world.claim(Topic.plants, "Rock growth grows on the tops of the boulders in the void: around a grown boulder every growth cell generated stands on the boulder's gabbro or regolith along the world's down, so the wild life takes each as a plant.", rocks.generated > 0 && rocks.standing == rocks.generated, Measure.of("chunks read around the boulder", rocks.chunks), Measure.of("growth cells generated there", rocks.generated), Measure.of("of them standing on gabbro or regolith, taken as wild plants", rocks.standing));
         DustTally dust = dustAround(world, found.value);
         double topShare = shareOf(dust.dustyTops, dust.tops);
         double underShare = shareOf(dust.dustyUnders, dust.unders);

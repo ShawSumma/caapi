@@ -511,7 +511,7 @@ struct StructureHost {
 
     void dropGroundAt(Site site, KindTag dropped, uint edges) {
         SiteFrame frame = frameOf(site);
-        MaybeIndex!ubyte kind = builder.graph.horospheres.kindTagged(dropped);
+        MaybeIndex!uint kind = builder.graph.horospheres.kindTagged(dropped);
         if (!isSprouting) {
             refuse("only a grown structure drops a ground: it has to be there before anyone looks past its corner");
         } else if (!kind.exists || builder.graph.horospheres.kinds.ptr[kind.value].form != HorosphereForm.dropped) {
@@ -523,7 +523,7 @@ struct StructureHost {
         } else {
             Corner corner = cast(Corner) builder.graph.view.ensureSiteOrigin(frame).key.feature;
             SiteFrame down = builder.graph.view.moveToLevel(frame, 0);
-            if (!(*builder.graph).dropGround(builder.root, corner, down, cast(ubyte) kind.value, cast(ubyte) edges)) {
+            if (!(*builder.graph).dropGround(builder.root, corner, down, kind.value, cast(ubyte) edges)) {
                 refuse("one corner drops one ground");
             }
         }
@@ -733,6 +733,7 @@ Api mainApi(StructureHost* host) {
     api.dropGround = &passed!(mainHost, "dropGround", "dropGroundAt");
     api.probeBalance = &refused!(mainHost, "probeBalance", "only a horosphere's tiles have a plane below to balance against");
     api.probeLowerTaken = &refused!(mainHost, "probeLowerTaken", ONLY_RISEN_HAS_LOWER);
+    api.probeLowerRising = &refused!(mainHost, "probeLowerRising", ONLY_RISEN_HAS_LOWER);
     api.probeSpot = &refused!(mainHost, "probeSpot", "only a room rule asks where a body is");
     api.retrace = &refused!(mainHost, "retrace", ONLY_ROOMS_RETRACE);
     api.emit = &refused!(mainHost, "emit", ONLY_LAMPS_EMIT);

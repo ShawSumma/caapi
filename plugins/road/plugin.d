@@ -1,7 +1,7 @@
 module plugins.road.plugin;
 
 import common.worldgen.world : World;
-import plugins.base.blocks : BaseBlocks;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.road.road : Materials, world;
 
 Materials roadMaterials(ref const BaseBlocks base) {

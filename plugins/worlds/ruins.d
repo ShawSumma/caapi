@@ -1,7 +1,7 @@
 module plugins.worlds.ruins;
 
 import core.stdc.math : cos, cosh, fabs, sin, sqrt;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Box, SitePart, Spot;
 import plugins.lattice.boulders : canonOf;
@@ -21,7 +21,6 @@ enum ulong WORN_SALT = 0x5255_574E;
 enum ulong RUBBLE_SALT = 0x5255_5242;
 enum ulong COLUMN_SALT = 0x5255_434C;
 enum ulong COLUMN_HEIGHT_SALT = 0x5255_4348;
-enum size_t MOST_RUIN_STONES = 8;
 enum double LEAST_OVER = -2;
 enum double MOST_OVER = 8;
 enum double RUIN_REACH = 9;
@@ -82,7 +81,7 @@ struct RuinStone {
 }
 
 struct RuinMaterials {
-    List!(RuinStone, MOST_RUIN_STONES) stones;
+    Own!RuinStone stones;
     Material plinth;
     Material crystal;
     double odds = 0.7;
@@ -160,7 +159,7 @@ Ruin ruinOf(ulong vertex, ref const RuinMaterials materials) {
     Ruin ruin;
     ruin.seed = vertex;
     ruin.form = cast(Form) lowerOf(cast(uint)(roll(vertex, FORM_SALT) * FORMS), FORMS - 1);
-    ruin.stone = materials.stones.items[lowerOf(cast(uint)(roll(vertex, STONE_SALT) * materials.stones.count), materials.stones.count - 1)];
+    ruin.stone = materials.stones.at(lowerOf(cast(uint)(roll(vertex, STONE_SALT) * materials.stones.count), materials.stones.count - 1));
     double lean = 2 * PI * roll(vertex, LEAN_SALT);
     ruin.lean = Vec(cos(lean), sin(lean));
     foreach (index, ref column; ruin.columns) {

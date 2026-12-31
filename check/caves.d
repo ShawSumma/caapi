@@ -7,20 +7,21 @@ import climb = check.climb;
 import check.drains : drainWorld;
 import grounds = check.grounds;
 import check.scenes : twoEdgesWorld, wayInWorld;
-import check.script : Script, StepHook;
+import check.script : Script, StepHook, degrees;
 import walk = check.walk : apartOn, solidCellsAt, standAt;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import base.units : Length;
-import base.vector3 : Vec3;
-import common.character.controller : MovementMode;
+import base.vector3 : Vec3, scaled;
+import common.character.controller : MovementMode, movedBy;
 import common.graph : Graph;
 import common.material : Material;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
 import common.worldgen.blueprint : RouteStop;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : ROOT, edgeOf, ensureReliefAt;
 import common.worldgen.site : SitePart, Turn;
 import common.worldgen.structure : SiteFrame, edgeCells, edgeSitesOf, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
@@ -30,8 +31,8 @@ import plugins.backrooms.plugin : backroomsWorld;
 import plugins.caves.plugin : addCaveScenes, cavesWorld;
 import plugins.caves.tables : GALLERY_DEPTH, GALLERY_GRADE, GALLERY_SALT, ROCK_MARGIN;
 import plugins.city.plugin : cityWorld;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
+import plugins.session.game : RouteWaypoint;
 import plugins.turtle.turtle : roll;
 import plugins.vaults.plugin : vaultsWorld;
 
@@ -81,7 +82,7 @@ void enterOver(ref Script world, Over over) {
 Material stairUnder(ref const Script world, Over over) {
     final switch (over) {
         case Over.city:
-            return world.base.steel;
+            return world.base.limeBrick;
         case Over.backrooms:
             return world.base.concrete;
         case Over.vaults:
@@ -137,6 +138,7 @@ void structureWayDown(ref Script world) {
 }
 
 enum float GALLERY_SEARCH = 1.2f;
+enum float GALLERY_LOOK_CELLS = 2;
 
 bool isGalleryEnd(ref Graph graph, Position at) {
     float edge = graph.view.edgeOf();
@@ -163,8 +165,9 @@ void structureGallery(ref Script world) {
                         Position near = walk.columnPosition(world, site, 0, 0, 0);
                         Position far = walk.columnPosition(world, site, 0, 0, cells);
                         float rise = graph.view.ensurePlaneHeight(ROOT, far) - graph.view.ensurePlaneHeight(ROOT, near);
-                        if (fabs(rise) < GALLERY_GRADE * edge && isGalleryEnd(*graph, near) && isGalleryEnd(*graph, far)) {
-                            Position middle = walk.cellPosition(world, site, 0, 0, cells / 2);
+                        Position line = walk.columnPosition(world, site, 0, 0, cells / 2 + 0.5f);
+                        if (fabs(rise) < GALLERY_GRADE * edge && isGalleryEnd(*graph, near) && isGalleryEnd(*graph, far) && walk.generatedAt(world, line).exists) {
+                            Position middle = graph.ensureNormalized((*graph).movedBy(line, (*graph).ensureGravityAt(line).up.scaled(GALLERY_LOOK_CELLS * world.game.blockLength().value)));
                             Maybe!Material held = walk.generatedAt(world, middle);
                             if (held.exists) {
                                 galleries += 1;
@@ -177,25 +180,41 @@ void structureGallery(ref Script world) {
                 }
             }
         }
-        world.claim(Topic.structures, "Under the default world a line of edges that rolls a gallery is a tunnel through the rock: on every such edge deep inside the rock near spawn, the cell at the middle of the edge is air.", galleries > 0 && hollow == galleries, Measure.of("gallery edges found", galleries), Measure.of("hollow at the middle", hollow));
+        world.claim(Topic.structures, "Under the default world a line of edges that rolls a gallery is a tunnel through the rock: on every such edge deep inside the rock near spawn, there is air over the middle of the edge, where a body walks.", galleries > 0 && hollow == galleries, Measure.of("gallery edges found", galleries), Measure.of("hollow at the middle", hollow));
     }
 }
 
 enum float FORCED_ROUTE_BELOW_EDGES = 0.5f;
 enum float FORCED_ROUTE_SLACK_EDGES = 0.5f;
 enum size_t LEAST_FORCED_STOPS = 3;
+enum size_t DRAIN_VIEW_AHEAD = 3;
 
-void structureForcedRoute(ref Script world) {
+Array!Position drainPath(ref Script world) {
     world.scene(drainWorld(&world.content.places.worlds));
     Graph* graph = &world.game.world.graph;
-    float edge = graph.view.edgeOf();
     Array!Position path;
     foreach (stop; graph.structures.blueprint.route.slice()) {
         Position at = walk.columnPosition(world, stop.site, stop.spot.x, stop.spot.y, stop.spot.z);
-        if (graph.view.ensurePlaneHeight(ROOT, at) < -FORCED_ROUTE_BELOW_EDGES * edge) {
+        if (graph.view.ensurePlaneHeight(ROOT, at) < -FORCED_ROUTE_BELOW_EDGES * graph.view.edgeOf()) {
             path.append(at);
         }
     }
+    return path;
+}
+
+void drainPathView(ref Script view) {
+    Array!Position path = drainPath(view);
+    size_t halfway = path.length / 2;
+    standAt(view, path.ptr[halfway]);
+    view.look(climb.waypointTo(view, path.ptr[halfway + DRAIN_VIEW_AHEAD]).yaw, degrees(0));
+    view.step();
+    path.release();
+}
+
+void structureForcedRoute(ref Script world) {
+    Array!Position path = drainPath(world);
+    Graph* graph = &world.game.world.graph;
+    float edge = graph.view.edgeOf();
     world.check(path.length >= LEAST_FORCED_STOPS, "the route has %zu stops under the ground, too few for a route down through its caves", path.length);
     if (!world.isFailed) {
         size_t walked = path.length - 2;
@@ -303,7 +322,9 @@ enum float MOUTH_HOME_TOLERANCE = 0.12f;
 void tellShort(ref Script world, const(Position)[] stops, size_t reached) {
     if (reached < stops.length) {
         RouteWaypoint short_ = climb.waypointTo(world, stops[reached]);
-        world.fail("stopped at stop %zu of %zu, %.4f away and %.4f up, altitude %.3f", reached, stops.length, short_.horizontal.value, short_.rise.value, world.altitude().value);
+        const(char)[] below = walk.nameOf(world, walk.lookBelow(world));
+        const(char)[] ahead = walk.nameOf(world, world.targetMaterial());
+        world.fail("stopped at stop %zu of %zu, %.4f away and %.4f up, altitude %.3f, on %.*s facing %.*s", reached, stops.length, short_.horizontal.value, short_.rise.value, world.altitude().value, cast(int) below.length, below.ptr, cast(int) ahead.length, ahead.ptr);
     }
 }
 
@@ -535,7 +556,7 @@ void structureWell(ref Script world) {
         WellDrop drop = dropIntoWell(world, port.value);
         Maybe!Material below = walk.lookBelow(world);
         const(char)[] name = walk.nameOf(world, below);
-        world.claim(Topic.structures, "Under a port in the city's streets a stair well runs down through the rock: a body let go in it most of an edge below the street drops less than one turn of the stair and lands on a steel tread, the city's own.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isOf(below, stairUnder(world, Over.city)), Measure.of("let go this far below the street", -drop.from), Measure.of("dropped", drop.fell), Measure.of("one turn of the stair", WELL_TURN), Measure.of("landed on", name));
+        world.claim(Topic.structures, "Under a port in the city's streets a stair well runs down through the rock: a body let go in it most of an edge below the street drops less than one turn of the stair and lands on a lime brick tread, the city's own.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isOf(below, stairUnder(world, Over.city)), Measure.of("let go this far below the street", -drop.from), Measure.of("dropped", drop.fell), Measure.of("one turn of the stair", WELL_TURN), Measure.of("landed on", name));
     }
 }
 

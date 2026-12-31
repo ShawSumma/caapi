@@ -606,7 +606,7 @@ void growOver(Turtle chunk, ref const Land land, int[3] cell, int[3] below, ulon
         if (roll(hash, GLOW_SALT) < GLOW_ODDS) {
             layLamp(chunk, pass, kind.wayGlow, box, Cover.intoAir);
         } else if (pass == Pass.paint && kind.wayTufts.count > 0 && roll(hash, TUFT_SALT) < TUFT_ODDS) {
-            chunk.fill(kind.wayTufts.items[hash % kind.wayTufts.count], box);
+            chunk.fill(kind.wayTufts.slice()[hash % kind.wayTufts.count], box);
         }
     }
 }

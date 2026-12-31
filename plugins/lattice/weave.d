@@ -1,7 +1,7 @@
 module plugins.lattice.weave;
 
 import core.stdc.math : fabs;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : SitePart, Span;
 import common.worldgen.tags : RoomTag;
@@ -16,11 +16,7 @@ enum ulong WEAVE_SALT = 0x57454156;
 enum ulong BROKEN_SALT = 0x42524B4E;
 enum ulong DOUBLED_SALT = 0x44424C44;
 enum ulong KEEP_SALT = 0x4B454550;
-enum size_t MOST_REGION_WEAVES = 4;
-enum size_t MOST_REGIONS = 16;
 enum double HANG_CLEAR = 4;
-enum size_t MOST_FLOORS = 16;
-enum size_t MOST_TUFTS = 8;
 enum int WELL = 4;
 enum ulong STRAND_FRUIT_SALT = 0x53544652;
 enum int LEAST_STRAND = 4;
@@ -51,13 +47,13 @@ struct Materials {
     Material leaves;
     Material hut;
     Material roof;
-    List!(Material, MOST_FLOORS) floors;
+    Own!Material floors;
     Material island;
     Material turf;
     Material soil;
     Material bridge;
     Material boulder;
-    List!(Material, MOST_FLOORS) dusts;
+    Own!Material dusts;
     Material growth;
     Material manyhead;
     Material manyheadBud;
@@ -77,7 +73,7 @@ struct Materials {
 
 struct Region {
     double weight = 1;
-    List!(Weave, MOST_REGION_WEAVES) weaves;
+    Own!Weave weaves;
     double lanternOdds = 0;
     double treeOdds = 0;
     double hutOdds = 0;
@@ -102,14 +98,14 @@ struct Region {
     Material wayTurf;
     Material waySoil;
     Material wayRock;
-    List!(Material, MOST_TUFTS) wayTufts;
+    Own!Material wayTufts;
     Material wayGlow;
     Material wayHang;
     Material wayBloom;
 }
 
 struct Regions {
-    List!(Region, MOST_REGIONS) kinds;
+    Own!Region kinds;
     Region between;
     Region world;
 }
@@ -225,7 +221,7 @@ Place placeOf(Turtle vertex, ulong hash, ref Rule rule) {
     const(Lattice)* lattice = rule.root.lattice;
     Nearest nearest = nearestOf!besideEach(*rule.memo, vertex, hash, REGION_REACH, lattice.tuning.seedOdds);
     if (nearest.found == Found.some) {
-        return Place(nearest.seed, &lattice.regions.kinds.items[kindIndexOf(nearest.seed, lattice.regions.kinds.slice())], shareAt(nearest.distance, lattice.tuning), Found.some);
+        return Place(nearest.seed, &lattice.regions.kinds.slice()[kindIndexOf(nearest.seed, lattice.regions.kinds.slice())], shareAt(nearest.distance, lattice.tuning), Found.some);
     } else {
         return Place(0, &lattice.regions.between, 1, Found.none);
     }
@@ -271,7 +267,7 @@ Woven wovenAt(Place place) {
     if (place.kind.weaves.count == 0) {
         return Woven.init;
     } else {
-        return Woven(&place.kind.weaves.items[mixed(place.seed, WEAVE_SALT) % place.kind.weaves.count], place.share, Found.some);
+        return Woven(&place.kind.weaves.slice()[mixed(place.seed, WEAVE_SALT) % place.kind.weaves.count], place.share, Found.some);
     }
 }
 

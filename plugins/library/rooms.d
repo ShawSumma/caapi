@@ -1,12 +1,12 @@
 module plugins.library.rooms;
 
 import common.material : Material;
-import plugins.base.blocks : BaseBlocks;
-import plugins.game.plugin : GameContent;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.library.bookvoid : Choices, VoidMaterials;
 import plugins.library.library : Descent, Level, Materials, Piece, Room;
 import plugins.library.plugin : LibraryBlocks;
 import plugins.pharmacology.blocks : LabBlocks;
+import plugins.session.plugin : GameContent;
 
 alias Pieces = typeof(Room.pieces);
 
@@ -25,14 +25,14 @@ void libraryMaterials(ref Materials into, ref const GameContent game, ref const 
     into.press = labs.press;
     into.lab = labs.lab;
     into.bench = labs.bench;
-    into.locker = base.steel;
+    into.locker = base.birchPlanks;
     into.sink = base.water;
     into.workbench = game.blocks.workbench;
     into.staffFloor = base.concrete;
     into.staffCeiling = base.ceilingTile;
     into.staffWall = base.wallpaper;
     into.catalog = labs.bookFinder;
-    into.pipe = base.steel;
+    into.pipe = base.clay;
     into.thread = blocks.guideLine;
     into.desk = game.blocks.collatingDesk;
     into.editor = game.blocks.spoolEditor;
@@ -40,7 +40,7 @@ void libraryMaterials(ref Materials into, ref const GameContent game, ref const 
     into.notice = blocks.stacksNotice;
     into.trail = base.hangvine;
     into.fruit = base.hangfruit;
-    into.weight = base.steel;
+    into.weight = base.basalt;
     into.placed = base.ferricSandstone;
     into.tallies = typeof(into.tallies).of(blocks.tallyNone, blocks.tallyOnce, blocks.tallyTwice, blocks.tallyThrice);
     into.floors = typeof(into.floors).of(base.woodPlanks, base.sprucePlanks, base.marble, base.dyedCarpet);
@@ -83,7 +83,7 @@ Piece rightOn(int row, Material material) {
 Room stored(Level level, double weight, Material wall, Material floor, ref const BaseBlocks base, const(Piece)[] goods...) {
     Room room = {level: level, weight: weight, wall: wall, floor: floor, light: base.lightPanel};
     foreach (row; 0 .. SHELF_ROWS) {
-        room.pieces.add(Piece(base.steel, 1, rowOf(row), 1, 6, 1, 3));
+        room.pieces.add(Piece(base.sprucePlanks, 1, rowOf(row), 1, 6, 1, 3));
     }
     foreach (piece; goods) {
         room.pieces.add(piece);
@@ -130,7 +130,7 @@ void addReadingRooms(ref Materials into, ref const BaseBlocks base, Material pam
     carrels.pieces = Pieces.of(Piece(base.woodPlanks, 1, 2, 1, 1, 6), Piece(base.woodPlanks, 2, 1, 1, 6), Piece(base.sprucePlanks, 1, 4, 1, 2, 1, 2), Piece(base.sprucePlanks, 4, 1, 1, 1, 2, 2));
     into.rooms.add(carrels);
     Room office = {level: Level.main, wall: base.plaster, floor: base.carpet, light: base.lightPanel};
-    office.pieces = Pieces.of(Piece(base.steel, 1, 1, 1, 3, 1, 2), Piece(base.woodPlanks, 3, 4, 1, 3), Piece(base.sprucePlanks, 4, 5), Piece(base.steel, 1, 5, 1, 1, 2, 2), leaflet);
+    office.pieces = Pieces.of(Piece(base.birchPlanks, 1, 1, 1, 3, 1, 2), Piece(base.woodPlanks, 3, 4, 1, 3), Piece(base.sprucePlanks, 4, 5), Piece(base.birchPlanks, 1, 5, 1, 1, 2, 2), leaflet);
     into.rooms.add(office);
     Room narrow = {level: Level.main, weight: 2, wall: base.plaster, light: base.lightPanel};
     narrow.pieces = shelfRows(base);
@@ -149,7 +149,7 @@ void addBasementRooms(ref Materials into, ref const BaseBlocks base) {
     into.rooms.add(boiler);
     Room archive = {level: Level.basement, weight: 2, wall: base.concrete, floor: base.slate, light: base.lightPanel};
     foreach (row; 0 .. SHELF_ROWS) {
-        archive.pieces.add(Piece(base.steel, 1, rowOf(row), 1, 6, 1, 3));
+        archive.pieces.add(Piece(base.sprucePlanks, 1, rowOf(row), 1, 6, 1, 3));
         archive.pieces.add(wholeOn(row, Material.none));
     }
     into.rooms.add(archive);

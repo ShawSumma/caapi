@@ -15,7 +15,7 @@ import common.worldgen.climatehere : ensureBottomAt, ensurePlaneHeight;
 import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : ROOT;
 import geometry.lorentz : Motion, Vec4;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 enum float ROCK_OVER = 3;
 enum double ROCK_AGREES = 0.05;

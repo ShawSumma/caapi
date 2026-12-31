@@ -2,23 +2,24 @@ module common.material;
 
 import base.array : Array;
 import base.flags : Flags;
-import base.maybe : MaybeIndex;
-import base.numbers : lowerOf;
-import common.color : linearToSrgb, srgbToLinear;
-import common.finish : DYE_SLOTS, Finish, MAKE_SLOTS, UNDYED, USUAL_MAKE;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf, lowerOf;
+import base.own : Own;
+import common.color : BEYOND_CHANNELS, Beyond, SEEN_CHANNELS, Seen, Spectrum, grayOf, lightAround, linearToSrgb, spectrumOf, srgbToLinear;
+import common.finish : Finish, UNDYED, USUAL_MAKE;
 
-enum uint MOST_MATERIALS = ubyte.max + 1;
-enum float CHANNEL_MOST = 255;
-enum uint MOST_FAMILIES = 8;
-enum uint MOST_CLEAR_MATERIALS = 7;
-enum uint NOT_CLEAR = 0;
+enum uint MATERIAL_NUMBERS = ushort.max + 1;enum float CHANNEL_MOST = 255;
 enum uint BITS_PER_WORD = 32;
-enum uint MATERIAL_WORDS = MOST_MATERIALS / BITS_PER_WORD;
 
 struct Material {
-    ubyte id;
+    ushort id;
 
-    enum Material none = Material(0);
+    enum Material none = Material.init;
+}
+
+Material materialAt(size_t index) {
+    assert(index < MATERIAL_NUMBERS);
+    return Material(cast(ushort) index);
 }
 
 struct Surface {
@@ -91,7 +92,6 @@ enum Trait : ubyte {
     passable,
     climbable,
     writable,
-    hung,
     takesMake,
     takesDye,
 }
@@ -101,6 +101,7 @@ struct Substance {
     ByteColor color;
     float grain = 0;
     Noise noise;
+    Maybe!Beyond beyond;
     Flags!Trait traits;
     float[3] transmits = 1;
     float refraction = 1;
@@ -111,14 +112,18 @@ struct Substance {
 }
 
 struct MaterialSet {
-    uint[MATERIAL_WORDS] words;
+    Own!uint words;
 
     static MaterialSet of(const(Material)[] members...) {
         MaterialSet made;
         foreach (member; members) {
-            made = made.including(member);
+            made.include(member);
         }
         return made;
+    }
+
+    void include(Material material) {
+        words.reach(material.id / BITS_PER_WORD) |= 1u << (material.id % BITS_PER_WORD);
     }
 }
 
@@ -129,12 +134,23 @@ struct Family {
 
 struct Tint {
     string title;
-    float[3] light = 1;
+    Spectrum light = 1;
+}
+
+Beyond beyondGray(ref const Substance given) {
+    Beyond made = 0;
+    if (given.beyond.exists) {
+        foreach (channel; 0 .. BEYOND_CHANNELS) {
+            made[channel] = given.beyond.value[channel] - grayOf(linearOf(given.color));
+        }
+    }
+    return made;
 }
 
 struct Materials {
     Array!string titles;
     Array!ByteColor colors;
+    Array!Beyond beyonds;
     Array!float grains;
     Array!uint noises;
     Array!(MaybeIndex!uint) familyOfMaterial;
@@ -143,7 +159,6 @@ struct Materials {
     MaterialSet hazy;
     MaterialSet leafy;
     MaterialSet clear;
-    Array!Material clearList;
     Array!(float[3]) blockTransmits;
     Array!float refractions;
     MaterialSet glowing;
@@ -161,13 +176,13 @@ struct Materials {
     Array!string letterings;
     MaterialSet lettered;
     MaterialSet writable;
-    MaterialSet hung;
     MaterialSet takesMake;
     MaterialSet takesDye;
     Array!Finish laid;
-    ubyte[MOST_MATERIALS] makeOf;
+    Array!ubyte makeOf;
     Array!Tint makes;
-    Array!Tint dyes;
+    Array!ubyte dyeOf;
+    Array!float dyePlaces;
 
     static Materials make() {
         Materials made;
@@ -176,16 +191,15 @@ struct Materials {
     }
 
     uint addFamily(string title) {
-        assert(families.length < MOST_FAMILIES);
         families.append(Family(title));
         return cast(uint) families.length - 1;
     }
 
     Material add(Substance given) {
-        assert(titles.length < MOST_MATERIALS);
-        Material material = Material(cast(ubyte) titles.length);
+        Material material = materialAt(titles.length);
         titles.append(given.title);
         colors.append(given.color);
+        beyonds.append(beyondGray(given));
         grains.append(given.grain);
         noises.append(given.noise.packed());
         familyOfMaterial.append(given.hiddenIn);
@@ -195,66 +209,68 @@ struct Materials {
         marks.append(given.mark);
         letterings.append(given.lettering);
         laid.append(Finish.init);
+        makeOf.append(USUAL_MAKE);
+        dyeOf.append(UNDYED);
         addTraits(material, given.traits);
         if (given.noise.pattern == Pattern.barked) {
-            barked = barked.including(material);
+            barked.include(material);
         }
         if (given.mark != Mark.none) {
-            marked = marked.including(material);
+            marked.include(material);
         }
         if (given.lettering.length > 0) {
-            lettered = lettered.including(material);
+            lettered.include(material);
         }
         if (given.hiddenIn.exists) {
-            Family* family = &families.ptr[given.hiddenIn.value];
-            family.members = family.members.including(material);
-            hidden = hidden.including(material);
+            families.ptr[given.hiddenIn.value].members.include(material);
+            hidden.include(material);
         } else if (material != Material.none) {
-            plainSolid = plainSolid.including(material);
+            plainSolid.include(material);
         }
         return material;
     }
 
     void addTraits(Material material, Flags!Trait traits) {
-        seeThrough = seeThrough.includingIf(material, traits.has(Trait.seeThrough) || traits.has(Trait.hazy) || traits.has(Trait.leafy) || traits.has(Trait.clear));
-        hazy = hazy.includingIf(material, traits.has(Trait.hazy));
-        leafy = leafy.includingIf(material, traits.has(Trait.leafy));
-        glowing = glowing.includingIf(material, traits.has(Trait.glows));
-        faceted = faceted.includingIf(material, traits.has(Trait.faceted));
-        fluids = fluids.includingIf(material, traits.has(Trait.fluid));
-        passable = passable.includingIf(material, traits.has(Trait.passable));
-        climbable = climbable.includingIf(material, traits.has(Trait.climbable));
-        writable = writable.includingIf(material, traits.has(Trait.writable));
-        lettered = lettered.includingIf(material, traits.has(Trait.writable));
-        hung = hung.includingIf(material, traits.has(Trait.hung));
-        takesMake = takesMake.includingIf(material, traits.has(Trait.takesMake));
-        takesDye = takesDye.includingIf(material, traits.has(Trait.takesDye));
-        if (traits.has(Trait.clear)) {
-            assert(clearList.length < MOST_CLEAR_MATERIALS);
-            clear = clear.including(material);
-            clearList.append(material);
-        }
+        seeThrough.includeIf(material, traits.has(Trait.seeThrough) || traits.has(Trait.hazy) || traits.has(Trait.leafy) || traits.has(Trait.clear));
+        hazy.includeIf(material, traits.has(Trait.hazy));
+        leafy.includeIf(material, traits.has(Trait.leafy));
+        clear.includeIf(material, traits.has(Trait.clear));
+        glowing.includeIf(material, traits.has(Trait.glows));
+        faceted.includeIf(material, traits.has(Trait.faceted));
+        fluids.includeIf(material, traits.has(Trait.fluid));
+        passable.includeIf(material, traits.has(Trait.passable));
+        climbable.includeIf(material, traits.has(Trait.climbable));
+        writable.includeIf(material, traits.has(Trait.writable));
+        lettered.includeIf(material, traits.has(Trait.writable));
+        takesMake.includeIf(material, traits.has(Trait.takesMake));
+        takesDye.includeIf(material, traits.has(Trait.takesDye));
     }
 
     ubyte addMake(string title, ByteColor shown, Material against, const(Material)[] sources...) {
-        assert(makes.length + 1 < MAKE_SLOTS);
-        float[3] tint = linearOf(shown);
-        float[3] usual = linearOf(colors.ptr[against.id]);
-        foreach (channel; 0 .. tint.length) {
+        assert(makes.length < ubyte.max);
+        Seen tint = linearOf(shown);
+        Seen usual = linearOf(colors.ptr[against.id]);
+        foreach (channel; 0 .. SEEN_CHANNELS) {
             tint[channel] /= usual[channel];
         }
-        makes.append(Tint(title, tint));
+        makes.append(Tint(title, spectrumOf(tint)));
         ubyte make = cast(ubyte) makes.length;
         foreach (source; sources) {
-            makeOf[source.id] = make;
+            makeOf.ptr[source.id] = make;
         }
         return make;
     }
 
-    ubyte addDye(string title, ByteColor reflects) {
-        assert(dyes.length + 1 < DYE_SLOTS);
-        dyes.append(Tint(title, reflects.shares()));
-        return cast(ubyte) dyes.length;
+    void addDye(float place, Material source) {
+        size_t index = 0;
+        while (index < dyePlaces.length && dyePlaces.ptr[index] != place) {
+            index += 1;
+        }
+        if (index == dyePlaces.length) {
+            assert(dyePlaces.length < ubyte.max);
+            dyePlaces.append(place);
+        }
+        dyeOf.ptr[source.id] = cast(ubyte)(index + 1);
     }
 
     void release() {
@@ -270,75 +286,86 @@ uint materialCount(ref const Materials materials) {
     return cast(uint) materials.titles.length;
 }
 
-pragma(inline, true) bool has(MaterialSet set, Material material) {
-    return (set.words[material.id / BITS_PER_WORD] & (1u << (material.id % BITS_PER_WORD))) != 0;
+pragma(inline, true) bool has()(auto ref const MaterialSet set, Material material) {
+    return (set.words.at(material.id / BITS_PER_WORD) & (1u << (material.id % BITS_PER_WORD))) != 0;
 }
 
-MaterialSet including(MaterialSet set, Material material) {
+MaterialSet including()(auto ref const MaterialSet set, Material material) {
     MaterialSet made = set;
-    made.words[material.id / BITS_PER_WORD] |= 1u << (material.id % BITS_PER_WORD);
+    made.include(material);
     return made;
 }
 
-MaterialSet includingIf(MaterialSet set, Material material, bool isWanted) {
+void includeIf(ref MaterialSet set, Material material, bool isWanted) {
     if (isWanted) {
-        return set.including(material);
-    } else {
-        return set;
+        set.include(material);
     }
 }
 
-MaterialSet joined(MaterialSet set, MaterialSet other) {
-    MaterialSet made = set;
-    foreach (index; 0 .. MATERIAL_WORDS) {
-        made.words[index] |= other.words[index];
+MaterialSet combined(alias mix)(ref const MaterialSet set, ref const MaterialSet other) {
+    MaterialSet made = MaterialSet(Own!uint.sized(higherOf(set.words.count, other.words.count)));
+    foreach (index; 0 .. made.words.count) {
+        made.words.reach(index) = mix(set.words.at(index), other.words.at(index));
     }
     return made;
 }
 
-MaterialSet within(MaterialSet set, MaterialSet other) {
-    MaterialSet made = set;
-    foreach (index; 0 .. MATERIAL_WORDS) {
-        made.words[index] &= other.words[index];
-    }
-    return made;
+uint eitherOf(uint own, uint other) {
+    return own | other;
 }
 
-MaterialSet without(MaterialSet set, MaterialSet other) {
-    MaterialSet made = set;
-    foreach (index; 0 .. MATERIAL_WORDS) {
-        made.words[index] &= ~other.words[index];
-    }
-    return made;
+uint bothOf(uint own, uint other) {
+    return own & other;
 }
 
-bool isEmpty(MaterialSet set) {
+uint onlyFirstOf(uint own, uint other) {
+    return own & ~other;
+}
+
+MaterialSet joined()(auto ref const MaterialSet set, auto ref const MaterialSet other) {
+    return combined!eitherOf(set, other);
+}
+
+MaterialSet within()(auto ref const MaterialSet set, auto ref const MaterialSet other) {
+    return combined!bothOf(set, other);
+}
+
+MaterialSet without()(auto ref const MaterialSet set, auto ref const MaterialSet other) {
+    return combined!onlyFirstOf(set, other);
+}
+
+bool isEmpty()(auto ref const MaterialSet set) {
     uint index = 0;
-    while (index < MATERIAL_WORDS && set.words[index] == 0) {
+    while (index < set.words.count && set.words.at(index) == 0) {
         index += 1;
     }
-    return index == MATERIAL_WORDS;
+    return index == set.words.count;
 }
 
 bool isFinishable(ref const Materials materials, Material material) {
     return materials.takesMake.has(material) || materials.takesDye.has(material);
 }
 
-float[3] tintOf(ref const Materials materials, Finish finish) {
-    float[3] made = 1;
-    foreach (channel; 0 .. made.length) {
-        if (finish.make != USUAL_MAKE && finish.make <= materials.makes.length) {
-            made[channel] *= materials.makes.ptr[finish.make - 1].light[channel];
-        }
-        if (finish.dye != UNDYED && finish.dye <= materials.dyes.length) {
-            made[channel] *= materials.dyes.ptr[finish.dye - 1].light[channel];
+bool isDyed(ref const Materials materials, Finish finish) {
+    return finish.dye != UNDYED && finish.dye <= materials.dyePlaces.length;
+}
+
+Spectrum tintOf(ref const Materials materials, Finish finish) {
+    Spectrum made = 1;
+    if (finish.make != USUAL_MAKE && finish.make <= materials.makes.length) {
+        made = materials.makes.ptr[finish.make - 1].light;
+    }
+    if (materials.isDyed(finish)) {
+        Spectrum dye = lightAround(materials.dyePlaces.ptr[finish.dye - 1]);
+        foreach (channel, ref light; made) {
+            light *= dye[channel];
         }
     }
     return made;
 }
 
 ByteColor tinted(ref const Materials materials, ByteColor color, Finish finish) {
-    float[3] tint = materials.tintOf(finish);
+    Spectrum tint = materials.tintOf(finish);
     return ByteColor(tintedChannel(color.red, tint[0]), tintedChannel(color.green, tint[1]), tintedChannel(color.blue, tint[2]));
 }
 
@@ -348,6 +375,14 @@ ubyte tintedChannel(ubyte channel, float tint) {
 
 float[3] linearOf(ByteColor color) {
     return [srgbToLinear(color.red / CHANNEL_MOST), srgbToLinear(color.green / CHANNEL_MOST), srgbToLinear(color.blue / CHANNEL_MOST)];
+}
+
+ByteColor encodedOf(float[3] light) {
+    ubyte[3] made;
+    foreach (channel; 0 .. made.length) {
+        made[channel] = cast(ubyte)(lowerOf(linearToSrgb(light[channel]), 1.0f) * CHANNEL_MOST + 0.5f);
+    }
+    return ByteColor(made[0], made[1], made[2]);
 }
 
 MaybeIndex!uint hiddenFamilyOf(ref const Materials materials, Material material) {
@@ -380,16 +415,11 @@ bool isGlowing(ref const Materials materials, Material material) {
     return materials.glowing.has(material);
 }
 
-uint clearSlotOf(ref const Materials materials, Material material) {
-    const(Material)[] clearList = materials.clearList.slice();
-    uint index = 0;
-    while (index < clearList.length && clearList[index] != material) {
-        index += 1;
-    }
-    if (index < clearList.length) {
-        return index + 1;
+Material liquidOf(ref const Materials materials, Material material) {
+    if (materials.clear.has(material)) {
+        return material;
     } else {
-        return NOT_CLEAR;
+        return Material.none;
     }
 }
 

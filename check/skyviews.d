@@ -23,9 +23,9 @@ import common.worldgen.horospheres : HorosphereId, ROOT, Rise, ensureHorosphereO
 import common.worldgen.structure : SiteFrame, groundSite, rootSite, rootedCorner, sideAxis, siteOf;
 import common.worldgen.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : CITY;
+import plugins.session.game : RouteWaypoint;
 import plugins.skies.terraces : TERRACES;
 
 enum size_t SPAWN_GROUNDS = 4000;

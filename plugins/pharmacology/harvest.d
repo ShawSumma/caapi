@@ -12,15 +12,12 @@ import common.position : Position;
 import common.worldgen.grown : grownPlantAt;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import geometry.lorentz : Point;
+import plugins.air.air : airAt;
 import plugins.branching.branching : Tissue;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : ItemKind, itemOf;
-import plugins.game.air : airAt;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.game : Game;
-import plugins.game.names : materialName;
-import plugins.game.notes : NOTE_CAPACITY;
-import plugins.game.records : COLLECTOR_RECORD, CUT_RECORD, PICKED_RECORD, PLACED_LIVING_RECORD, PLANTED_RECORD;
+import plugins.journal.notes : NOTE_CAPACITY;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
 import plugins.pharmacology.bodies : Branched, BranchedCell, branchedAt, layBranched, witherBranched;
 import plugins.pharmacology.breeding : branchingPlantOf, expressionIn, hangingPlantOf, isLiving, isPlant, mixtureOf, strandOf;
 import plugins.pharmacology.compounds : PLANT_DOSE, scanReceptors;
@@ -35,6 +32,9 @@ import plugins.pharmacology.state : LivingReading, Ripeness, Told, hasAssay, isR
 import plugins.pharmacology.strands : Hung, StrandRoot, hungAt, layStrand, relay;
 import plugins.pharmacology.taps : keepTap;
 import plugins.pharmacology.wild : cellGenes, irradiated, speciesGenes;
+import plugins.screens.names : materialName;
+import plugins.session.game : Game;
+import plugins.session.records : COLLECTOR_RECORD, CUT_RECORD, PICKED_RECORD, PLACED_LIVING_RECORD, PLANTED_RECORD;
 
 enum float MOST_EXTRA_YIELD = 2;
 enum int MOST_TENTHS_APART = 1;

@@ -16,11 +16,11 @@ import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.gravity : Gravity, Hold, ensureGravityAt;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame;
+import plugins.air.air : Air, PLAIN_AIR, airAround, airAt;
+import plugins.controls.bindings : Rules;
+import plugins.crafting.crafts : cancelCraft, craft;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.air : Air, PLAIN_AIR, airAround, airAt;
-import plugins.game.bindings : Rules;
-import plugins.game.crafts : cancelCraft, craft;
 
 enum uint AIR_PLACES = 7;
 immutable float[AIR_PLACES] AIR_HEIGHTS_IN_EDGES = [-3, -1, 0.5f, 1.5f, 2.5f, 3.5f, 4.5f];

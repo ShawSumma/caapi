@@ -5,6 +5,7 @@ import core.stdc.stdio : FILE, fprintf, stderr;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
+import base.own : Own;
 import base.vector3 : Vec3;
 import caapi.content : Content;
 import check.claims : Ledger;
@@ -15,7 +16,7 @@ import client.arguments : ExitStatus, exitStatus;
 import client.structures : StructureProblem;
 import client.tasks : usableWorkers;
 import common.graph : Graph;
-import common.material : Material;
+import common.material : Material, materialAt;
 import common.neighbors : isInside;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
@@ -27,12 +28,12 @@ import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeLengt
 import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.names : materialName;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
 import plugins.lattice.weave : Materials;
 import plugins.library.tags : LIBRARY;
+import plugins.screens.names : materialName;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure;
 import plugins.pharmacology.life : sownDownOf;
 
 enum size_t DEFAULT_BOULDER_SAMPLES = 100;
@@ -342,7 +343,7 @@ struct GrowthTally {
     size_t across;
     size_t offRock;
     size_t covered;
-    size_t[256] coveredBy;
+    Own!size_t coveredBy;
 }
 
 void tallyGrowth(ref Script world, SiteFrame vertex, Material growth, ref GrowthTally tally) {
@@ -381,7 +382,7 @@ void tallyGrowth(ref Script world, SiteFrame vertex, Material growth, ref Growth
                             tally.offRock += 1;
                         } else {
                             tally.covered += 1;
-                            tally.coveredBy[cells[cellIndex(dimension, above.x, above.y, above.z)].id] += 1;
+                            tally.coveredBy.reach(cells[cellIndex(dimension, above.x, above.y, above.z)].id) += 1;
                         }
                     }
                 }
@@ -594,7 +595,7 @@ struct BoulderTally {
     double cell = 0;
     GrowthTally growth;
     DustTally dust;
-    size_t[256] dustedBoulders;
+    Own!size_t dustedBoulders;
     size_t bareBoulders;
 
     void addDust(ref const DustTally own) {
@@ -602,7 +603,7 @@ struct BoulderTally {
         if (own.dustyTops == 0) {
             bareBoulders += 1;
         } else {
-            dustedBoulders[own.mostDust()] += 1;
+            dustedBoulders.reach(own.mostDust().id) += 1;
         }
     }
 
@@ -682,19 +683,21 @@ void printBoulderTally(FILE* output, ref const Game game, ref const BoulderTally
     fprintf(output, "  neighboring cells of which one is boulder and one is not, across the three node faces through each vertex: %zu; across the planes a cell to either side of them, per plane: %.1f\n", tally.acrossFaces, tally.besideFaces / 2.0);
     GrowthTally growth = tally.growth;
     fprintf(output, "  rock growth in the blocks read: %zu cells; taken by the wild life as standing on gabbro or regolith along the world's down: %zu; not taken: the cell below or above in another chunk %zu, the cell below not ground it grows on %zu, below its ground but the cell above not open %zu", growth.cells, growth.taken, growth.across, growth.offRock, growth.covered);
-    foreach (id, covers; growth.coveredBy) {
+    foreach (id; 0 .. growth.coveredBy.count) {
+        size_t covers = growth.coveredBy.at(id);
         if (covers > 0) {
-            const(char)[] name = materialName(game, Material(cast(ubyte) id));
+            const(char)[] name = materialName(game, materialAt(id));
             fprintf(output, " %.*s x%zu", cast(int) name.length, name.ptr, covers);
         }
     }
     fprintf(output, "\n");
     DustTally dust = tally.dust;
     fprintf(output, "  regolith: of the boulder cells whose next cell up along the world's down is not boulder %zu, regolith %zu (%.3f); of those whose next cell down is not boulder %zu, regolith %zu (%.3f); boulders with no regolith on top %zu; boulders by the regolith most of their top wears:", dust.tops, dust.dustyTops, shareOf(dust.dustyTops, dust.tops), dust.unders, dust.dustyUnders, shareOf(dust.dustyUnders, dust.unders), tally.bareBoulders);
-    foreach (id, boulders; tally.dustedBoulders) {
+    foreach (id; 0 .. tally.dustedBoulders.count) {
+        size_t boulders = tally.dustedBoulders.at(id);
         if (boulders > 0) {
-            const(char)[] name = materialName(game, Material(cast(ubyte) id));
-            fprintf(output, " %.*s x%zu (%zu top cells)", cast(int) name.length, name.ptr, boulders, dust.byDust[id]);
+            const(char)[] name = materialName(game, materialAt(id));
+            fprintf(output, " %.*s x%zu (%zu top cells)", cast(int) name.length, name.ptr, boulders, dust.byDust.at(id));
         }
     }
     fprintf(output, "\n");

@@ -12,10 +12,11 @@ import client.growing : growthProblem, placeWorldStructure;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : MOST_MATERIALS, Material;
+import base.own : Own;
+import common.material : Material, materialAt;
 import common.view : SlotKey;
 import common.worldgen.climate : Climate, CoverRoll, NodeClimate, driftOf;
-import common.worldgen.climatestats : ClimateSpread, ReliefMoments, SURFACE_DRAWS, addInnovationWeights, addSurfaceShares, climateSpread, coarseClimate, gaussianDistance, innovationVariance, reliefMoments, reliefMomentsExact, residualBound, skippedInnovations, surfaceOf, uniformSumDensity;
+import common.worldgen.climatestats : ClimateSpread, MaterialShares, ReliefMoments, SURFACE_DRAWS, addInnovationWeights, addSurfaceShares, climateSpread, coarseClimate, gaussianDistance, innovationVariance, reliefMoments, reliefMomentsExact, residualBound, skippedInnovations, surfaceOf, uniformSumDensity;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : Crust, ROOT, UndersideSpread, ensureGroundNode, ensureGrounds, undersideMaterial, undersideOf, undersideSpread;
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
@@ -342,6 +343,47 @@ bool isMaterialMatched(double expectedCount, double seenCount, double offset, do
     }
 }
 
+struct ShareTally {
+    Own!Residuals offsets;
+    MaterialShares chance;
+    MaterialShares expectedTotal;
+    MaterialShares seenTotal;
+
+    void expect(ref const MaterialShares own, ref MaterialShares expected) {
+        foreach (id; 0 .. own.count) {
+            double share = own.at(id).value;
+            expected.reach(id).value += share / GROUND_RING;
+            chance.reach(id).value += share * (1 - share) / (GROUND_RING * GROUND_RING);
+        }
+    }
+
+    void compare(ref const MaterialShares seen, ref const MaterialShares expected) {
+        foreach (id; 0 .. higherOf(seen.count, expected.count)) {
+            if (expected.at(id).value > 0 || seen.at(id).value > 0) {
+                offsets.reach(id).add(seen.at(id).value - expected.at(id).value);
+                expectedTotal.reach(id).value += expected.at(id).value;
+                seenTotal.reach(id).value += seen.at(id).value;
+            }
+        }
+    }
+
+    bool report(FILE* output, const(string)[] titles, size_t footprints) const {
+        bool fitting = true;
+        foreach (id; 0 .. offsets.count) {
+            Residuals offset = offsets.at(id);
+            if (offset.count > 0) {
+                double error = higherOf(offset.meanError(), sqrt(chance.at(id).value / footprints / footprints));
+                double expectedCount = expectedTotal.at(id).value * GROUND_RING;
+                double seenCount = seenTotal.at(id).value * GROUND_RING;
+                bool matched = isMaterialMatched(expectedCount, seenCount, offset.mean(), error);
+                fitting = fitting && matched;
+                printMaterialLine(output, titles, materialAt(id), seenTotal.at(id).value / footprints, expectedTotal.at(id).value / footprints, seenCount, expectedCount, offset.mean(), error, matched);
+            }
+        }
+        return fitting;
+    }
+}
+
 ExitStatus checkCoarseSurface(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
     const(Palette)* palette = &worlds.loaded.palette;
     Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
@@ -349,44 +391,21 @@ ExitStatus checkCoarseSurface(ref const Worlds worlds, FILE* output, ubyte dimen
     bool fitting = true;
     if (!problem.isPresent) {
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
-        Residuals[MOST_MATERIALS] offsets;
-        double[MOST_MATERIALS] chance = 0;
-        double[MOST_MATERIALS] expectedTotal = 0;
-        double[MOST_MATERIALS] seenTotal = 0;
+        ShareTally tally;
         foreach (footprint; footprints.slice()) {
-            double[MOST_MATERIALS] expected = 0;
-            double[MOST_MATERIALS] seen = 0;
+            MaterialShares expected;
+            MaterialShares seen;
             foreach (slot; footprint) {
-                double[MOST_MATERIALS] own = 0;
+                MaterialShares own;
                 ClimateSpread spread = graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS);
                 (*palette).addSurfaceShares(spread, graph.idAt(slot).spice(), 1, own);
-                foreach (id; 0 .. MOST_MATERIALS) {
-                    expected[id] += own[id] / GROUND_RING;
-                    chance[id] += own[id] * (1 - own[id]) / (GROUND_RING * GROUND_RING);
-                }
-                seen[(*palette).surfaceOf(graph.view.ensureState(slot).climate.climate(*palette), CoverRoll(graph.idAt(slot).spice())).id] += 1.0 / GROUND_RING;
+                tally.expect(own, expected);
+                seen.reach((*palette).surfaceOf(graph.view.ensureState(slot).climate.climate(*palette), CoverRoll(graph.idAt(slot).spice())).id).value += 1.0 / GROUND_RING;
             }
-            foreach (id; 0 .. MOST_MATERIALS) {
-                if (expected[id] > 0 || seen[id] > 0) {
-                    offsets[id].add(seen[id] - expected[id]);
-                    expectedTotal[id] += expected[id];
-                    seenTotal[id] += seen[id];
-                }
-            }
+            tally.compare(seen, expected);
         }
         fprintf(output, "check-coarse-surface: %zu footprints of %u ground nodes with independent ancestry, %u generations coarse; the share of each surface material (water below the water level, else the cover rule) seen at the nodes against its share drawn %u times from the coarse climate's residuals\n", footprints.length, GROUND_RING, FOOTPRINT_GENERATIONS, SURFACE_DRAWS);
-        foreach (id; 0 .. MOST_MATERIALS) {
-            if (offsets[id].count > 0) {
-                double error = higherOf(offsets[id].meanError(), sqrt(chance[id] / footprints.length / footprints.length));
-                double expectedCount = expectedTotal[id] * GROUND_RING;
-                double seenCount = seenTotal[id] * GROUND_RING;
-                bool centred = isMaterialMatched(expectedCount, seenCount, offsets[id].mean(), error);
-                if (!centred) {
-                    fitting = false;
-                }
-                printMaterialLine(output, worlds.loaded.materials.titles.slice(), Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, centred);
-            }
-        }
+        fitting = tally.report(output, worlds.loaded.materials.titles.slice(), footprints.length);
         footprints.release();
         problem = growthProblem(graph);
     }
@@ -404,16 +423,13 @@ ExitStatus checkCoarseUnderside(ref const Worlds worlds, FILE* output, ubyte dim
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
         Residuals depths;
         Residuals depthSpreads;
-        Residuals[MOST_MATERIALS] offsets;
-        double[MOST_MATERIALS] chance = 0;
-        double[MOST_MATERIALS] expectedTotal = 0;
-        double[MOST_MATERIALS] seenTotal = 0;
+        ShareTally tally;
         foreach (footprint; footprints.slice()) {
             double depthOffset = 0;
             double depthSquares = 0;
             double depthVariance = 0;
-            double[MOST_MATERIALS] expected = 0;
-            double[MOST_MATERIALS] seen = 0;
+            MaterialShares expected;
+            MaterialShares seen;
             foreach (slot; footprint) {
                 Crust crust = graph.view.ensureGrounds(slot).items[0].crust;
                 Climate actual = graph.view.ensureState(slot).climate.climate(*palette);
@@ -422,21 +438,12 @@ ExitStatus checkCoarseUnderside(ref const Worlds worlds, FILE* output, ubyte dim
                 depthOffset += difference / GROUND_RING;
                 depthSquares += difference * difference / GROUND_RING;
                 depthVariance += (spread.depthSquare - spread.depth * spread.depth) / GROUND_RING;
-                foreach (id; 0 .. MOST_MATERIALS) {
-                    expected[id] += spread.shares[id] / GROUND_RING;
-                    chance[id] += spread.shares[id] * (1 - spread.shares[id]) / (GROUND_RING * GROUND_RING);
-                }
-                seen[(*palette).undersideMaterial(crust, actual).id] += 1.0 / GROUND_RING;
+                tally.expect(spread.shares, expected);
+                seen.reach((*palette).undersideMaterial(crust, actual).id).value += 1.0 / GROUND_RING;
             }
             depths.add(depthOffset);
             depthSpreads.add(depthSquares - depthVariance);
-            foreach (id; 0 .. MOST_MATERIALS) {
-                if (expected[id] > 0 || seen[id] > 0) {
-                    offsets[id].add(seen[id] - expected[id]);
-                    expectedTotal[id] += expected[id];
-                    seenTotal[id] += seen[id];
-                }
-            }
+            tally.compare(seen, expected);
         }
         bool centred = fabs(depths.mean()) <= COARSE_MOST_ERRORS * depths.meanError();
         bool scaled = fabs(depthSpreads.mean()) <= COARSE_MOST_ERRORS * depthSpreads.meanError();
@@ -445,18 +452,7 @@ ExitStatus checkCoarseUnderside(ref const Worlds worlds, FILE* output, ubyte dim
         }
         fprintf(output, "check-coarse-underside: %zu footprints of %u ground nodes with independent ancestry, %u generations coarse; the base ground's underside depth and the rock at its roof at each node against %u draws from the coarse climate's residuals\n", footprints.length, GROUND_RING, FOOTPRINT_GENERATIONS, SURFACE_DRAWS);
         fprintf(output, "depth: mean offset %+.5f (%.2f standard errors)%s; mean squared offset against the predicted variance differs by %.2f standard errors%s\n", depths.mean(), depths.mean() / depths.meanError(), textFor(centred, "", " FAILS"), depthSpreads.mean() / depthSpreads.meanError(), textFor(scaled, "", " FAILS"));
-        foreach (id; 0 .. MOST_MATERIALS) {
-            if (offsets[id].count > 0) {
-                double error = higherOf(offsets[id].meanError(), sqrt(chance[id] / footprints.length / footprints.length));
-                double expectedCount = expectedTotal[id] * GROUND_RING;
-                double seenCount = seenTotal[id] * GROUND_RING;
-                bool matched = isMaterialMatched(expectedCount, seenCount, offsets[id].mean(), error);
-                if (!matched) {
-                    fitting = false;
-                }
-                printMaterialLine(output, worlds.loaded.materials.titles.slice(), Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, matched);
-            }
-        }
+        fitting = tally.report(output, worlds.loaded.materials.titles.slice(), footprints.length) && fitting;
         footprints.release();
         problem = growthProblem(graph);
     }

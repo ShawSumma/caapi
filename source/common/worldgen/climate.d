@@ -72,11 +72,11 @@ float strataSlack(ref const Palette palette) {
     return SLACK_SPREADS * palette.shape.spread[Drift.strata];
 }
 
-float lowestOver(ref const Palette palette, MaybeIndex!ubyte dress, Climate climate, float slack) {
+float lowestOver(ref const Palette palette, MaybeIndex!uint dress, Climate climate, float slack) {
     return palette.lowestBy(dress, climate.relief - slack, climate.strata - palette.strataSlack(), climate.strata + palette.strataSlack());
 }
 
-float highestOver(ref const Palette palette, MaybeIndex!ubyte dress, Climate climate, float slack) {
+float highestOver(ref const Palette palette, MaybeIndex!uint dress, Climate climate, float slack) {
     return palette.highestBy(dress, climate.relief + slack, climate.strata - palette.strataSlack(), climate.strata + palette.strataSlack());
 }
 
@@ -173,7 +173,7 @@ struct Climate {
         return heat - palette.shape.lapseRate * relief;
     }
 
-    Climate shaped(ref const Palette palette, MaybeIndex!ubyte dress) const {
+    Climate shaped(ref const Palette palette, MaybeIndex!uint dress) const {
         return Climate(palette.shapedBy(dress, relief, strata), heat, wetness, strata, shield, swell);
     }
 

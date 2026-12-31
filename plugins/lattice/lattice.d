@@ -197,7 +197,7 @@ void slab(ref const End end, Material floor, Span wide, Span length) {
 void platform(ref const End end, ref const Root root, Footing footing) {
     const(Materials)* materials = &root.lattice.materials;
     int reach = reachOf(end, root, footing);
-    Material floor = materials.floors.items[cast(size_t)(roll(end.vertex, FLOOR_SALT) * materials.floors.count)];
+    Material floor = materials.floors.slice()[cast(size_t)(roll(end.vertex, FLOOR_SALT) * materials.floors.count)];
     final switch (footing) {
         case Footing.collar:
         case Footing.platform:

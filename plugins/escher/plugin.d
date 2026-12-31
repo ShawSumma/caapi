@@ -6,14 +6,15 @@ import common.worldgen.api : Declare;
 import common.worldgen.grounds : GroundKind, HorosphereForm;
 import common.worldgen.site : Site, SitePart;
 import common.worldgen.world : Entered, World;
-import plugins.base.blocks : BaseBlocks, solid;
+import plugins.chests.storage : Find;
+import plugins.connector.rainbow : RainbowBlocks;
+import plugins.crafting.facts : Fact, Facts;
 import plugins.crafting.items : Item, itemOf;
+import plugins.earth.blocks : BaseBlocks, solid;
 import plugins.escher.escher : ARRIVAL, BOX_AREA, CEILING_CELLS, ESCHER, Escher, ROOM_AREA, Root, Stonework, edge, escherLook;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.facts : Fact, Facts;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent, PlaceGroups;
-import plugins.game.storage : Find;
+import plugins.map.areas : AreaId, AreaKind, addArea;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent, PlaceGroups;
 import plugins.turtle.turtle : Turtle, upright;
 
 struct EscherBlocks {
@@ -37,8 +38,9 @@ void addEscher(ref Facts known, ref const GameContent game, ref const EscherBloc
         Find(itemOf(game.blocks.spool), 1, 1));
 }
 
-Escher escherFrom(ref const BaseBlocks base, ref const EscherBlocks blocks) {
+Escher escherFrom(ref const BaseBlocks base, ref const EscherBlocks blocks, ref const RainbowBlocks rainbow) {
     Escher made;
+    made.materials.bands = rainbow.bands;
     made.materials.chest = blocks.balconyChest;
     made.materials.light = base.lightPanel;
     made.materials.walk = base.diorite;

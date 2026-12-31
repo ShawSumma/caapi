@@ -3,8 +3,8 @@ module plugins.tower.tower;
 import common.worldgen.api : Declare;
 import common.worldgen.site : Site;
 import common.worldgen.world : Entered;
-import plugins.base.terrain : skyLook;
 import box = plugins.box.box;
+import plugins.earth.terrain : skyLook;
 import plugins.turtle.turtle : Turtle;
 
 enum int HEIGHT_EDGES = 3;

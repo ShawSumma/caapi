@@ -115,7 +115,7 @@ Material banded(ref const Palette palette, int height) {
 }
 
 void column(Turtle quarter, int x, int y, ref const Slope slope, ref const Materials materials) {
-    const(Palette)* palette = &materials.terraces.items[slope.regions.choiceAt(x + 0.5, y + 0.5, slope.cells, materials.terraces.count)];
+    const(Palette)* palette = &materials.terraces.slice()[slope.regions.choiceAt(x + 0.5, y + 0.5, slope.cells, materials.terraces.count)];
     int height = slope.highestOf(x, y);
     int top = FLOOR + height;
     if (height > 0) {
@@ -166,7 +166,7 @@ void terraces(const(Api)* api, Site site, ref const Risen risen, ref const Root 
         }
         int far = slope.cells - 1;
         int summit = FLOOR + slope.highestOf(far, far);
-        const(Palette)* palette = &materials.terraces.items[slope.regions.choiceAt(far, far, slope.cells, materials.terraces.count)];
+        const(Palette)* palette = &materials.terraces.slice()[slope.regions.choiceAt(far, far, slope.cells, materials.terraces.count)];
         if (terrace.beacon > 0) {
             quarter.paint(palette.light, boxOf(at(far), at(far), Span(summit + 1, summit + terrace.beacon)));
         } else if (terrace.shape == Shape.pit) {

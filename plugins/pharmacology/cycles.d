@@ -9,12 +9,12 @@ import base.units : Ratio, Time;
 import common.material : Material;
 import common.node : ChunkId;
 import geometry.cube : Direction;
-import plugins.game.game : Game;
-import plugins.game.records : CUT_RECORD;
 import plugins.pharmacology.breeding : Habits, livesOf;
 import plugins.pharmacology.lifecells : recordAgeOf;
 import plugins.pharmacology.living : GROWN_SECONDS, placeHashOf;
 import plugins.pharmacology.state : pharmacy;
+import plugins.session.game : Game;
+import plugins.session.records : CUT_RECORD;
 
 enum Ratio ALIVE_SHARE = Ratio(0.5f);
 enum uint MOST_BED_PARENTS = 4;

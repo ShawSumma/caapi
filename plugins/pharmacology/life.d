@@ -17,10 +17,8 @@ import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.palette : Palette, isGroundForPlant;
 import geometry.cube : CELL_STEPS, Cell, DIRECTIONS, Direction;
-import plugins.game.air : airAt, paceAt;
-import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.game.game : Game;
-import plugins.game.records : MENDING_RECORD, PLANTED_RECORD;
+import plugins.air.air : airAt, paceAt;
+import plugins.mining.around : BlockSpot, coordsOfBlock;
 import plugins.pharmacology.bodies : Branched, branchedRootAt, layBranched, plantedBranchedOf, wildBranchedOf;
 import plugins.pharmacology.breeding : Habits, branchingPlantOf, hangingPlantOf, isBranching, isHanging, isPlant, isStrandOf, strandOf;
 import plugins.pharmacology.cycles : ALIVE_SHARE, Life, MOST_BED_PARENTS, Shape, WildBed, WildBranched, WildChunk, WildPlant, bedGrowingOf, bedLifeOf, hangingGrowingOf, plantLifeOf;
@@ -28,6 +26,8 @@ import plugins.pharmacology.lifecells : NodeGrounds, Walk, cellAt, coordsOf, dow
 import plugins.pharmacology.living : GROWN_SECONDS, SPREAD_EVERY, blockPosition, gatherSeedbeds, growthPaceAt, isGroundAt, placeHashOf;
 import plugins.pharmacology.state : Pharma, exhaledFrom, pharma, pharmacy;
 import plugins.pharmacology.strands : MOST_STRAND_CELLS, StrandRoot, layStrand, plantedRootOf, shapeOf;
+import plugins.session.game : Game;
+import plugins.session.records : MENDING_RECORD, PLANTED_RECORD;
 
 enum float LIFE_REACH_BLOCKS = 32;
 enum uint MOST_CAPTURES = 16;
@@ -381,7 +381,7 @@ void tendMending(ref Game game, ChunkSlot slot, ChunkId chunk) {
         Array!uint mended;
         foreach (ref record; edits.records.slice()) {
             if (record.tag == MENDING_RECORD && !isEditedCell(edits, record.cell)) {
-                Material grown = Material(cast(ubyte) record.lineage.seeds[0]);
+                Material grown = Material(cast(ushort) record.lineage.seeds[0]);
                 Material now = game.world.graph.chunks.at(slot).voxels.at(record.cell);
                 Cell coords = coordsOfBlock(game, BlockSpot(chunk, record.cell));
                 if ((game.time - record.placed) * growthPaceAt(game, chunk, record.cell) < GROWN_SECONDS) {

@@ -15,7 +15,7 @@ import common.chunks : Cause, LightRank, LightWork;
 import common.color : srgbToLinear;
 import common.graph : Graph, NodeContent;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LightMark, LightStage, MOST_LEVEL, MOST_ROOM, OPEN_LEVEL, QUEUED_MARKS, airOf, glowIn, glowOfLevels, roomIn, skyIn;
-import common.material : ByteColor, MOST_MATERIALS, Material, Materials, isGlowing, isSeeThrough, materialCount;
+import common.material : ByteColor, Materials, isGlowing, isSeeThrough, materialAt, materialCount;
 import common.neighbors : EVERY_SIDE, acrossBorder, borderCrossed, chunkNeighborSlot, indexIn, isOutside, needsMesh, touchChunksPast;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
 import common.worldgen.burial : isPastUnderside;
@@ -36,7 +36,7 @@ enum double MOST_MARKING_SHARE = 0.5;
 enum double LEAST_MARKING_MILLISECONDS = 0.5;
 enum double RERANK_TRAVEL = 0.25;
 
-alias Emissions = ubyte[GLOW_CHANNELS][MOST_MATERIALS];
+alias Emissions = Array!(ubyte[GLOW_CHANNELS]);
 
 struct LightMade {
     ChunkSlot slot;
@@ -676,7 +676,7 @@ struct LightWorker {
             memset(field, 0, paddedCellCount(dimension));
             if (lapsed && chunk.isGlowing) {
                 void emit(size_t index, size_t inPadded) {
-                    field[inPadded] = emissions[chunk.voxels.at(index).id][channel];
+                    field[inPadded] = emissions.ptr[chunk.voxels.at(index).id][channel];
                     brightest = higherOf(brightest, field[inPadded]);
                 }
                 eachCell!emit(dimension);
@@ -820,10 +820,11 @@ struct LightPass {
         graph = &target;
         if (workers.length == 0) {
             const(Materials)* materials = &target.materials();
+            emissions.resize((*materials).materialCount());
             foreach (index; 0 .. (*materials).materialCount()) {
-                if ((*materials).isGlowing(Material(cast(ubyte) index))) {
+                if ((*materials).isGlowing(materialAt(index))) {
                     ByteColor color = materials.colors.ptr[index];
-                    emissions[index] = [levelOf(srgbToLinear(color.red / BYTE_MOST)), levelOf(srgbToLinear(color.green / BYTE_MOST)), levelOf(srgbToLinear(color.blue / BYTE_MOST))];
+                    emissions.ptr[index] = [levelOf(srgbToLinear(color.red / BYTE_MOST)), levelOf(srgbToLinear(color.green / BYTE_MOST)), levelOf(srgbToLinear(color.blue / BYTE_MOST))];
                 }
             }
         }
@@ -1068,6 +1069,7 @@ struct LightPass {
         workers.release();
         taken.release();
         ranking.release();
+        emissions.release();
     }
 }
 

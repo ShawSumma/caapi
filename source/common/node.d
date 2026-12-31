@@ -6,7 +6,7 @@ import core.stdc.stdlib : free, malloc;
 import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import common.graph : NodeId;
-import common.material : MOST_MATERIALS, Material, MaterialTable = Materials, isGlowing, isSeeThrough;
+import common.material : MATERIAL_NUMBERS, Material, MaterialTable = Materials, isGlowing, isSeeThrough;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cubeScale;
 
 enum ubyte GROUND_PART = CORNER_COUNT + FACE_COUNT;
@@ -150,7 +150,7 @@ struct Voxels {
     }
 
     pragma(inline, true) bool isUniform() const {
-        return bits < MOST_MATERIALS;
+        return bits < MATERIAL_NUMBERS;
     }
 
     bool isFilledWith(Material material) const {
@@ -158,17 +158,17 @@ struct Voxels {
     }
 
     bool isOpaqueFill(ref const MaterialTable materials) const {
-        return isUniform() && !materials.isSeeThrough(Material(cast(ubyte) bits));
+        return isUniform() && !materials.isSeeThrough(fill());
     }
 
     Material fill() const {
         assert(isUniform());
-        return Material(cast(ubyte) bits);
+        return Material(cast(ushort) bits);
     }
 
     pragma(inline, true) Material at(size_t index) const {
         if (isUniform()) {
-            return Material(cast(ubyte) bits);
+            return Material(cast(ushort) bits);
         } else {
             return (cast(const(Material)*) bits)[index];
         }
@@ -182,8 +182,8 @@ struct Voxels {
     Material[] toDense(ubyte dimension) {
         size_t count = cellCount(dimension);
         if (isUniform()) {
-            Material* memory = cast(Material*) malloc(count);
-            memory[0 .. count] = Material(cast(ubyte) bits);
+            Material* memory = cast(Material*) malloc(count * Material.sizeof);
+            memory[0 .. count] = fill();
             bits = cast(size_t) memory;
         }
         return (cast(Material*) bits)[0 .. count];

@@ -1,11 +1,14 @@
 module common.color;
 
-import core.stdc.math : floorf, powf, sqrtf;
+import core.stdc.math : fabsf, floorf, powf, sqrtf;
 import base.numbers : higherOf;
 
 enum uint COLOR_CHANNELS = 5;
 enum uint SEEN_CHANNELS = 3;
+enum uint BEYOND_CHANNELS = COLOR_CHANNELS - SEEN_CHANNELS;
 enum float LEAST_LOOK_LENGTH = 1e-4f;
+enum float PALEST_BAND = 0.12f;
+enum float BRIGHTEST_BAND = 0.75f;
 
 enum float SRGB_LINEAR_LIMIT = 0.04045f;
 enum float SRGB_LINEAR_SLOPE = 12.92f;
@@ -15,6 +18,7 @@ immutable float[3] LUMA = [0.2126f, 0.7152f, 0.0722f];
 
 alias Spectrum = float[COLOR_CHANNELS];
 alias Seen = float[SEEN_CHANNELS];
+alias Beyond = float[BEYOND_CHANNELS];
 
 struct Eye {
     Spectrum[SEEN_CHANNELS] looks = [[1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0]];
@@ -141,9 +145,28 @@ Spectrum directionOf(Spectrum toward) {
     return made;
 }
 
+float grayOf(Seen linear) {
+    return (linear[0] + linear[1] + linear[2]) / SEEN_CHANNELS;
+}
+
 Spectrum spectrumOf(Seen linear) {
-    float gray = (linear[0] + linear[1] + linear[2]) / SEEN_CHANNELS;
-    return [linear[0], linear[1], linear[2], gray, gray];
+    return [linear[0], linear[1], linear[2], grayOf(linear), grayOf(linear)];
+}
+
+Seen seenPart(Spectrum light) {
+    return light[0 .. SEEN_CHANNELS];
+}
+
+Beyond beyondPart(Spectrum light) {
+    return light[SEEN_CHANNELS .. COLOR_CHANNELS];
+}
+
+Spectrum lightAround(float place) {
+    Spectrum made;
+    foreach (channel; 0 .. COLOR_CHANNELS) {
+        made[channel] = PALEST_BAND + (BRIGHTEST_BAND - PALEST_BAND) * higherOf(1 - fabsf(place - channel), 0.0f);
+    }
+    return made;
 }
 
 float srgbToLinear(float encoded) {

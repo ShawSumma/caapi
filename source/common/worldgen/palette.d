@@ -4,6 +4,7 @@ import core.stdc.math : floorf;
 import base.array : Array;
 import base.maybe : MaybeIndex;
 import base.numbers : higherOf, lowerOf;
+import base.own : Own;
 import common.look : Look;
 import common.material : Material, MaterialSet, Materials, has, materialCount;
 import common.worldgen.greattree : GreatTree;
@@ -142,10 +143,6 @@ struct Shape {
     int veinRadius;
 }
 
-enum uint MOST_STEPS = 16;
-enum uint MOST_DRESS_COVERS = 8;
-enum uint MOST_GROWN_RULES = 8;
-enum uint MOST_DRESS_PLANTS = 8;
 enum float RAMP_SHOULDER = 0.25f;
 enum float USUAL_RISER = 0.25f;
 
@@ -170,17 +167,13 @@ struct GroundDress {
     Material soil;
     Material sea;
     float seaLevel = 0;
-    Step[MOST_STEPS] steps;
-    uint stepCount;
-    ClimeRule[MOST_DRESS_COVERS] covers;
-    uint coverCount;
-    GrownRule[MOST_GROWN_RULES] grows;
-    uint growCount;
+    Own!Step steps;
+    Own!ClimeRule covers;
+    Own!GrownRule grows;
     uint grownTries;
     float canopy = 0;
     float spread = 0;
-    ClimeRule[MOST_DRESS_PLANTS] plants;
-    uint plantCount;
+    Own!ClimeRule plants;
     float plantDensity = 0;
     float terrace = 0;
     float riser = USUAL_RISER;
@@ -188,33 +181,21 @@ struct GroundDress {
     LandFrom from;
 
     void shape(const(Step)[] given...) {
-        foreach (index, step; given) {
-            steps[index] = step;
-        }
-        stepCount = cast(uint) given.length;
+        steps = Own!Step.of(given);
     }
 
     void lay(const(ClimeRule)[] given...) {
-        foreach (index, rule; given) {
-            covers[index] = rule;
-        }
-        coverCount = cast(uint) given.length;
+        covers = Own!ClimeRule.of(given);
     }
 
     void grow(uint tries, const(GrownRule)[] given...) {
         grownTries = tries;
-        foreach (index, rule; given) {
-            grows[index] = rule;
-        }
-        growCount = cast(uint) given.length;
+        grows = Own!GrownRule.of(given);
     }
 
     void sow(float density, const(ClimeRule)[] given...) {
         plantDensity = density;
-        foreach (index, rule; given) {
-            plants[index] = rule;
-        }
-        plantCount = cast(uint) given.length;
+        plants = Own!ClimeRule.of(given);
     }
 
     float lowestEver() const {
@@ -256,20 +237,22 @@ struct GroundDress {
     }
 
     Material plantAt(float warmth, float wetness, float relief) const {
-        uint index = 0;
-        while (index < plantCount && !plants[index].admits(warmth, wetness, relief)) {
+        const(ClimeRule)[] rules = plants.slice();
+        size_t index = 0;
+        while (index < rules.length && !rules[index].admits(warmth, wetness, relief)) {
             index += 1;
         }
-        if (index < plantCount) {
-            return plants[index].material;
+        if (index < rules.length) {
+            return rules[index].material;
         } else {
             return Material.none;
         }
     }
 
     MaybeIndex!uint grownAt(float wetness, float relief, ulong roll) const {
+        const(GrownRule)[] rules = grows.slice();
         uint total = 0;
-        foreach (ref rule; grows[0 .. growCount]) {
+        foreach (ref rule; rules) {
             if (rule.admits(wetness, relief)) {
                 total += rule.weight;
             }
@@ -279,49 +262,51 @@ struct GroundDress {
         } else {
             uint left = cast(uint)(roll % total);
             uint index = 0;
-            while (!(grows[index].admits(wetness, relief) && left < grows[index].weight)) {
-                if (grows[index].admits(wetness, relief)) {
-                    left -= grows[index].weight;
+            while (!(rules[index].admits(wetness, relief) && left < rules[index].weight)) {
+                if (rules[index].admits(wetness, relief)) {
+                    left -= rules[index].weight;
                 }
                 index += 1;
             }
-            return MaybeIndex!uint.of(grows[index].tree);
+            return MaybeIndex!uint.of(rules[index].tree);
         }
     }
 
     float mapped(float relief) const {
-        if (stepCount == 0) {
+        const(Step)[] given = steps.slice();
+        if (given.length == 0) {
             return relief;
-        } else if (!(relief > steps[0].at)) {
-            return steps[0].gives;
+        } else if (!(relief > given[0].at)) {
+            return given[0].gives;
         } else {
-            uint next = 1;
-            while (next < stepCount && relief > steps[next].at) {
+            size_t next = 1;
+            while (next < given.length && relief > given[next].at) {
                 next += 1;
             }
-            if (next == stepCount) {
-                return steps[stepCount - 1].gives;
+            if (next == given.length) {
+                return given[$ - 1].gives;
             } else {
-                float share = (relief - steps[next - 1].at) / (steps[next].at - steps[next - 1].at);
-                return steps[next - 1].gives + (steps[next].gives - steps[next - 1].gives) * share;
+                float share = (relief - given[next - 1].at) / (given[next].at - given[next - 1].at);
+                return given[next - 1].gives + (given[next].gives - given[next - 1].gives) * share;
             }
         }
     }
 
     Material coverAt(float warmth, float wetness, float relief) const {
-        uint index = 0;
-        while (index < coverCount && !covers[index].admits(warmth, wetness, relief)) {
+        const(ClimeRule)[] rules = covers.slice();
+        size_t index = 0;
+        while (index < rules.length && !rules[index].admits(warmth, wetness, relief)) {
             index += 1;
         }
-        if (index < coverCount) {
-            return covers[index].material;
+        if (index < rules.length) {
+            return rules[index].material;
         } else {
             return cover;
         }
     }
 }
 
-float canopyOver(ref const Palette palette, MaybeIndex!ubyte dress) {
+float canopyOver(ref const Palette palette, MaybeIndex!uint dress) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].canopy;
     } else {
@@ -329,7 +314,7 @@ float canopyOver(ref const Palette palette, MaybeIndex!ubyte dress) {
     }
 }
 
-float seaLevelBy(ref const Palette palette, MaybeIndex!ubyte dress) {
+float seaLevelBy(ref const Palette palette, MaybeIndex!uint dress) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].seaLevel;
     } else {
@@ -337,7 +322,7 @@ float seaLevelBy(ref const Palette palette, MaybeIndex!ubyte dress) {
     }
 }
 
-float shapedBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strata) {
+float shapedBy(ref const Palette palette, MaybeIndex!uint dress, float relief, float strata) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].shapedAt(relief, strata);
     } else {
@@ -345,7 +330,7 @@ float shapedBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, 
     }
 }
 
-float lowestBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float lowestBy(ref const Palette palette, MaybeIndex!uint dress, float relief, float strataLow, float strataHigh) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].lowestAt(relief, strataLow, strataHigh);
     } else {
@@ -353,7 +338,7 @@ float lowestBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, 
     }
 }
 
-float highestBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float highestBy(ref const Palette palette, MaybeIndex!uint dress, float relief, float strataLow, float strataHigh) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].highestAt(relief, strataLow, strataHigh);
     } else {
@@ -397,7 +382,7 @@ enum LandFrom : ubyte {
     foot,
 }
 
-bool isFooted(ref const Palette palette, MaybeIndex!ubyte dress) {
+bool isFooted(ref const Palette palette, MaybeIndex!uint dress) {
     return dress.exists && palette.dresses.ptr[dress.value].from == LandFrom.foot;
 }
 
@@ -459,8 +444,8 @@ struct Palette {
     Array!TreeRule treeRules;
     Array!uint picks;
     Array!Tree trees;
-    MaterialSet[ubyte.max + 1] plantGrounds;
-    Material[ubyte.max + 1] ores;
+    Array!MaterialSet plantGrounds;
+    Own!Material ores;
     Material[WARMTH_CLASSES][WETNESS_CLASSES][ROCK_BANDS] rocks;
     Material flatFill;
     Material standIn;
@@ -489,25 +474,32 @@ struct Palette {
         return cast(uint) greatTrees.length - 1;
     }
 
-    MaybeIndex!ubyte addDress(GroundDress dress) {
+    MaybeIndex!uint addDress(GroundDress dress) {
         assert(isClimbing(dress));
         assert(!(dress.terrace > 0) || dress.riser > 0);
-        assert(dress.from == LandFrom.place || (dress.grownTries == 0 && dress.stepCount > 0));
+        assert(dress.from == LandFrom.place || (dress.grownTries == 0 && dress.steps.count > 0));
         GroundDress made = dress;
         if (made.grownTries > 0) {
-            foreach (ref rule; made.grows[0 .. made.growCount]) {
+            foreach (ref rule; made.grows.slice()) {
                 made.canopy = higherOf(made.canopy, cast(float) greatTrees.ptr[rule.tree].reach());
                 made.spread = higherOf(made.spread, cast(float) greatTrees.ptr[rule.tree].spread());
             }
         }
         dresses.append(made);
-        return MaybeIndex!ubyte.of(cast(ubyte)(dresses.length - 1));
+        return MaybeIndex!uint.of(cast(uint) dresses.length - 1);
     }
 
     void addVeins(Material ore, const(Material)[] rocksHolding...) {
         foreach (rock; rocksHolding) {
-            ores[rock.id] = ore;
+            ores.reach(rock.id) = ore;
         }
+    }
+
+    void rootPlant(Material plant, MaterialSet ground) {
+        if (plant.id >= plantGrounds.length) {
+            plantGrounds.resize(plant.id + 1);
+        }
+        plantGrounds.ptr[plant.id] = ground;
     }
 
     void release() {
@@ -520,15 +512,17 @@ struct Palette {
         treeRules.release();
         picks.release();
         trees.release();
+        plantGrounds.release();
     }
 }
 
 bool isClimbing(ref const GroundDress dress) {
-    uint index = 1;
-    while (index < dress.stepCount && dress.steps[index].at > dress.steps[index - 1].at && !(dress.steps[index].gives < dress.steps[index - 1].gives)) {
+    const(Step)[] steps = dress.steps.slice();
+    size_t index = 1;
+    while (index < steps.length && steps[index].at > steps[index - 1].at && !(steps[index].gives < steps[index - 1].gives)) {
         index += 1;
     }
-    return index >= dress.stepCount;
+    return index >= steps.length;
 }
 
 Material laidBy(const(ClimeRule)[] rules, float warmth, float wetness, float relief) {
@@ -571,9 +565,9 @@ bool isGroundFor(ref const Palette palette, uint tree, Material material) {
 }
 
 bool isGroundForPlant(ref const Palette palette, Material plant, Material material) {
-    return palette.plantGrounds[plant.id].has(material);
+    return plant.id < palette.plantGrounds.length && palette.plantGrounds.ptr[plant.id].has(material);
 }
 
 Material oreFor(ref const Palette palette, Material rock) {
-    return palette.ores[rock.id];
+    return palette.ores.at(rock.id);
 }

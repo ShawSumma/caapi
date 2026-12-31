@@ -2,17 +2,17 @@ module plugins.lattice.plugin;
 
 import base.array : Array;
 import common.worldgen.api : Api, Declare;
-import common.worldgen.grounds : GroundKind, HorosphereForm, VoidWorld;
+import common.worldgen.grounds : GroundKind, HorosphereForm, MemoKind, VoidWorld;
 import common.worldgen.site : Site, SitePart, Spot;
 import common.worldgen.tags : RoomTag;
 import common.worldgen.world : Entered, World;
-import plugins.base.blocks : BaseBlocks;
-import plugins.game.areas : AreaKind, Occurrence, addArea;
-import plugins.game.plugin : PlaceGroups;
+import plugins.earth.blocks : BaseBlocks;
 import plugins.lattice.lattice : edge, latticeLook, regional;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.tags : GARDENS_AREA, GROVE_AREA, ISLANDS_AREA, LATTICE, MAZE, OPEN_AREA, REGIONS, ROCKS_AREA, WAYS_AREA, WORKS_AREA;
 import plugins.lattice.weave : Lattice, Materials, Region, Root, Weave;
+import plugins.map.areas : AreaKind, Occurrence, addArea;
+import plugins.session.plugin : PlaceGroups;
 import plugins.turtle.turtle : Lie, Pass, Turtle, upright;
 import plugins.worlds.tags : HANGING_WAYS, UPPER_VOID;
 
@@ -44,7 +44,7 @@ void voidOf(Pass pass)(const(Api)* api, Site edge, double near, double far, doub
 }
 
 VoidWorld regionsVoid(const(Lattice)* lattice) {
-    return VoidWorld(REGIONS, &voidOf!(Pass.paint), &voidOf!(Pass.lamps), Memo.sizeof, lattice);
+    return VoidWorld(REGIONS, &voidOf!(Pass.paint), &voidOf!(Pass.lamps), MemoKind.of!Memo, lattice);
 }
 
 void addVoidPlace(ref Array!AreaKind kinds, ref const PlaceGroups places, string title, RoomTag room) {
@@ -80,7 +80,7 @@ void latticeFrom(ref Lattice into, ref const BaseBlocks base) {
 }
 
 void latticeMaterials(ref Materials into, ref const BaseBlocks base) {
-    into.pole = base.steel;
+    into.pole = base.diorite;
     into.girder = base.concrete;
     into.joint = base.basalt;
     into.step = base.woodPlanks;
@@ -100,7 +100,7 @@ void latticeMaterials(ref Materials into, ref const BaseBlocks base) {
     into.manyheadBud = base.manyheadBud;
     into.vine = base.hangvine;
     into.fruit = base.hangfruit;
-    into.tie = base.steel;
+    into.tie = base.spruceLog;
     into.wayLamp = base.sunlight;
     into.ring = base.ringLamp;
     into.bead = base.beadLamp;

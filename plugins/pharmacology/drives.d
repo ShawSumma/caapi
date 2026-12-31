@@ -6,7 +6,7 @@ import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Ratio;
 import common.perception : Channel, Perception, Sense, leveled, levelOf;
-import plugins.base.blocks : Families;
+import plugins.earth.blocks : Families;
 import plugins.pharmacology.genome : Receptor;
 import plugins.pharmacology.organism : ReceptorHalf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;

@@ -5,7 +5,7 @@ import base.hashmap : FIBONACCI_MULTIPLIER;
 import common.material : Material, Surface;
 import common.worldgen.api : Api, Structure;
 import common.worldgen.grounds : Risen;
-import common.worldgen.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Profile, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
+import common.worldgen.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Profile, Pull, PullRule, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
 import common.worldgen.tags : KindTag, RoomTag;
 import plugins.turtle.lorentz : minkowski;
 
@@ -664,6 +664,14 @@ struct Turtle {
         api.zone(api, site, area, Pull(down, weight));
     }
 
+    void keepZone(Box area) const {
+        api.zone(api, site, area, Pull(Down.zLow, Weight(1, 1), Spin.still, ZoneTurn.init, PullRule.keeping));
+    }
+
+    void stairZone(Box area, Down down) const {
+        api.zone(api, site, area, Pull(down, Weight(1, 1), Spin.still, ZoneTurn.init, PullRule.standing));
+    }
+
     void turningZone(Box area, Down down, Down held, Span ramp, Weight weight) const {
         api.zone(api, site, area, Pull(down, weight, Spin.still, ZoneTurn(Turning.outward, held, ramp)));
     }
@@ -737,6 +745,10 @@ struct Turtle {
 
     bool probeLowerTaken() const {
         return api.probeLowerTaken(api, site);
+    }
+
+    KindTag probeLowerRising() const {
+        return api.probeLowerRising(api, site);
     }
 
     bool probePort() const {

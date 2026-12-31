@@ -4,23 +4,23 @@ import base.array : Array;
 import base.flags : Flags;
 import common.material : ByteColor, Material, Materials, Substance, Trait;
 import common.worldgen.api : Api;
-import common.worldgen.grounds : GroundRooms, HorosphereForm, RisingKind, VoidWorld;
+import common.worldgen.grounds : GroundRooms, HorosphereForm, MemoKind, RisingKind, VoidWorld;
 import common.worldgen.site : Site;
 import common.worldgen.world : World;
-import plugins.base.blocks : solid;
 import plugins.connector.settings : Bridge, ConnectorMaterials = Materials, Dress, Ground;
+import plugins.crafting.blocks : SIGN_COLOR, SIGN_INK;
 import plugins.crafting.crafting : CraftingTables, Group, InsightRule, Making;
-import plugins.game.areas : AreaId, AreaKind, addArea;
-import plugins.game.blocks : SIGN_COLOR, SIGN_INK;
-import plugins.game.facts : Fact, Facts;
-import plugins.game.goods : made;
-import plugins.game.plugin : GameContent;
-import plugins.game.properties : marks, tells;
+import plugins.crafting.facts : Fact, Facts;
+import plugins.crafting.goods : made;
+import plugins.crafting.properties : marks, tells;
+import plugins.earth.blocks : solid;
 import plugins.library.bookvoid : bookVoid;
 import plugins.library.library : BOTTOM, Library, RISING_HEIGHTS, ROOF, SHAFT_SHARE, copyRoomScene, foot, hallOf, libraryLook, risenLibrary, roomOf, shaft, stackedLibraries, tile, world;
 import plugins.library.rooms : libraryMaterials, voidMaterials;
 import plugins.library.tags : ATRIUM_AREA, BOOKS, COPY_ROOM, COPY_ROOM_AREA, ENDLESS_LIBRARY, HALL_AREA, LIBRARY, STACKS, STACKS_AREA;
+import plugins.map.areas : AreaId, AreaKind, addArea;
 import plugins.pharmacology.blocks : LabBlocks;
+import plugins.session.plugin : GameContent;
 import plugins.turtle.turtle : Lie, Pass, Turtle;
 
 enum int LIBRARY_LEVEL = 1;
@@ -120,8 +120,8 @@ void addLibraryKinds(ref Array!RisingKind kinds, const(Library)* library) {
 }
 
 void addLibraryRooms(ref Array!GroundRooms rooms, const(Library)* library) {
-    rooms.append(GroundRooms(STACKS, &roomOf, 0, library));
-    rooms.append(GroundRooms(LIBRARY, &hallOf, 0, library));
+    rooms.append(GroundRooms(STACKS, &roomOf, MemoKind.init, library));
+    rooms.append(GroundRooms(LIBRARY, &hallOf, MemoKind.init, library));
 }
 
 void voidOf(Pass pass)(const(Api)* api, Site edge, double near, double far, double abyss, ulong ground, const(void)* state, void* memo) {
@@ -129,5 +129,5 @@ void voidOf(Pass pass)(const(Api)* api, Site edge, double near, double far, doub
 }
 
 VoidWorld booksVoid(const(Library)* library) {
-    return VoidWorld(BOOKS, &voidOf!(Pass.paint), &voidOf!(Pass.lamps), 0, library);
+    return VoidWorld(BOOKS, &voidOf!(Pass.paint), &voidOf!(Pass.lamps), MemoKind.init, library);
 }

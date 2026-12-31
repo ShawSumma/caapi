@@ -11,10 +11,9 @@ import client.marks : MARK_SIDES, columnOfJoins;
 import common.finish : Finish;
 import common.graph : Graph;
 import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
-import common.material : MOST_CLEAR_MATERIALS, Material, Materials, NOT_CLEAR, clearSlotOf, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
+import common.material : MATERIAL_NUMBERS, Material, Materials, has, isFinishable, isHidden, isMarkJoined, isSeeThrough, isShownAgainst, liquidOf, materialAt, materialCount;
 import common.neighbors : CellHop, DeepCell, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, deepCell, hopCell, indexIn, isInside, isOutside, materialNear, neighborAxisMap, outsideAxes;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
-import common.signs : SIGN_SLOTS;
 import common.worldgen.gravity : stepUpAt, stepUpIn;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, HONEYCOMB, faces;
@@ -23,12 +22,13 @@ enum uint CORNERS_PER_FACE = 4;
 enum uint COORD_BITS = 8;
 enum uint AXIS_SHIFT = 3 * COORD_BITS;
 enum uint REVERSED_BIT = 1 << 2;
-enum uint WINDOW_SHIFT = 16;
 enum uint WINDOW_BITS = 8;
 enum uint WINDOWS_PER_SIDE = 1 << (WINDOW_BITS / 2);
 enum uint COORD_MASK = (1 << COORD_BITS) - 1;
 enum uint AXIS_MASK = 3;
-enum uint MATERIAL_MASK = 0xFF;
+enum uint MATERIAL_BITS = 16;
+enum uint MATERIAL_MASK = (1 << MATERIAL_BITS) - 1;
+static assert(MATERIAL_MASK + 1 == MATERIAL_NUMBERS);
 enum uint CHUNK_SEED_SHIFT = 40;
 enum uint CELL_SEED_SHIFT = 2;
 enum uint MATERIAL_SEED_SHIFT = 48;
@@ -41,24 +41,19 @@ static assert(GROWN_UNKNOWN <= GROWN_MASK && GROWN_MASK < 1 << GRAIN_VARIANT_BIT
 enum ulong VERTEX_SALT = 0xD6E8FEB86659FD93;
 enum uint VERTEX_COORD_BITS = 8;
 enum uint HIGH_MASKS = 1 << AXIS_COUNT;
-enum uint SEEN_BITS = 32;
 enum uint COARSE_BIT = 1 << 4;
-enum uint WATER_SHIFT = 5;
-enum uint SURFACE_SHIFT = 8;
+enum uint SURFACE_SHIFT = WINDOW_BITS;
 enum uint RISE_SHIFT = SURFACE_SHIFT + CORNERS_PER_FACE;
 enum uint RISE_BIT = 1 << (RISE_SHIFT + 2);
 enum uint LETTERED_BIT = 1 << (RISE_SHIFT + 3);
-static assert(LETTERED_BIT < 1 << WINDOW_SHIFT);
-enum uint SIGN_SHIFT = WINDOW_SHIFT + WINDOW_BITS;
-static assert(SIGN_SLOTS < 1 << (uint.sizeof * 8 - SIGN_SHIFT));
+enum uint SIGN_SHIFT = 16;
+static assert(LETTERED_BIT < 1 << SIGN_SHIFT);
 enum uint LETTERS_SWAPPED = 1 << 0;
 enum uint LETTERS_TURNED_ACROSS = 1 << 1;
 enum uint LETTERS_TURNED_DOWN = 1 << 2;
 enum uint LETTERS_BLANK = 1 << 3;
-static assert(MOST_CLEAR_MATERIALS < 1 << (COORD_BITS - WATER_SHIFT));
 enum uint CLOSED_BITS = 2;
 enum uint MOST_CLOSED = (1 << CLOSED_BITS) - 1;
-enum uint SEEN_WORDS = (ubyte.max + 1) / SEEN_BITS;
 
 enum Facing : ubyte {
     outward,
@@ -67,16 +62,17 @@ enum Facing : ubyte {
 
 struct Quad {
     uint posAxis;
-    uint materialWindow;
+    uint materials;
+    uint look;
     uint exposed;
     uint glow;
 
-    static Quad fromVoxel(Vec3!int voxel, size_t axis, Facing facing, Material material, uint window, uint water) {
-        uint axisCode = cast(uint) axis | water << WATER_SHIFT;
+    static Quad fromVoxel(Vec3!int voxel, size_t axis, Facing facing, Material material, uint window, Material water) {
+        uint axisCode = cast(uint) axis;
         if (facing == Facing.inward) {
             axisCode |= REVERSED_BIT;
         }
-        return Quad(cast(uint) voxel.x | cast(uint) voxel.y << COORD_BITS | cast(uint) voxel.z << (2 * COORD_BITS) | axisCode << AXIS_SHIFT, material.id | window << WINDOW_SHIFT);
+        return Quad(cast(uint) voxel.x | cast(uint) voxel.y << COORD_BITS | cast(uint) voxel.z << (2 * COORD_BITS) | axisCode << AXIS_SHIFT, material.id | cast(uint) water.id << MATERIAL_BITS, window);
     }
 
     Vec3!int voxel() const {
@@ -94,7 +90,7 @@ struct Quad {
     }
 
     Material material() const {
-        return Material(cast(ubyte)(materialWindow & MATERIAL_MASK));
+        return materialAt(materials & MATERIAL_MASK);
     }
 }
 
@@ -198,9 +194,7 @@ CellClass classOf(ref const Materials materials, Material material) {
 
 enum uint COARSE_CELLS = COARSE_SCALE * COARSE_SCALE * COARSE_SCALE;
 enum uint EXPOSED_COLUMNS = COARSE_SCALE * COARSE_SCALE;
-enum uint MATERIAL_BITS = 8;
-static assert(EXPOSED_COLUMNS * MATERIAL_BITS == uint.sizeof * 8);
-static assert(MATERIAL_MASK == (1 << MATERIAL_BITS) - 1);
+static assert(EXPOSED_COLUMNS * MATERIAL_BITS == ulong.sizeof * 8);
 
 uint rankOf(CellClass kind) {
     final switch (kind) {
@@ -696,7 +690,7 @@ struct ChunkCells {
         }
     }
 
-    uint extractQuads(Quad* quads, ref uint[SEEN_WORDS] seen) {
+    uint extractQuads(Quad* quads, ref Blended blended) {
         uint count = 0;
         void add(Vec3!int voxel, size_t axis, Facing facing, size_t index, size_t step) {
             Material material = solidMaterial(index, step, facing);
@@ -716,26 +710,28 @@ struct ChunkCells {
                 solid[axis] -= 1 - solidSideStep(facing);
                 window = letteringWindow(solid, axis, facing);
             }
-            seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
-            uint water = graph.materials.waterOf(material, besideMaterial(index, step, facing));
+            if (graph.materials.clear.has(material)) {
+                blended = Blended.some;
+            }
+            Material water = graph.materials.waterOf(material, besideMaterial(index, step, facing));
             quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, water);
             if (graph.materials.lettered.has(material)) {
-                quads[count].materialWindow |= LETTERED_BIT;
+                quads[count].look |= LETTERED_BIT;
             }
             if (level == Level.fine && graph.materials.writable.has(material)) {
                 Vec3!int solid = voxel;
                 solid[axis] -= 1 - solidSideStep(facing);
-                quads[count].materialWindow |= signOn(solid, axis) << SIGN_SHIFT;
+                quads[count].look |= signOn(solid, axis) << SIGN_SHIFT;
             } else if (graph.finishes.total > 0 && graph.materials.isFinishable(material)) {
                 Vec3!int solid = voxel;
                 solid[axis] -= 1 - solidSideStep(facing);
-                quads[count].materialWindow |= finishOn(solid, axis) << SIGN_SHIFT;
+                quads[count].look |= finishOn(solid, axis) << SIGN_SHIFT;
             }
             if (level == Level.fine) {
                 lightFace(quads[count], voxel, axis, facing);
             }
-            if (level == Level.fine && water != NOT_CLEAR) {
-                quads[count].materialWindow |= surfaceOf(voxel, axis, graph.materials.clearList.ptr[water - 1]);
+            if (level == Level.fine && water != Material.none) {
+                quads[count].look |= surfaceOf(voxel, axis, water);
             }
             count += 1;
         }
@@ -788,11 +784,11 @@ struct ChunkCells {
     }
 }
 
-uint waterOf(ref const Materials materials, Material shown, Material beside) {
+Material waterOf(ref const Materials materials, Material shown, Material beside) {
     if (materials.clear.has(shown)) {
-        return materials.clearSlotOf(shown);
+        return shown;
     } else {
-        return materials.clearSlotOf(beside);
+        return materials.liquidOf(beside);
     }
 }
 
@@ -838,16 +834,16 @@ struct Mesher {
     Quad* quads;
     Material* padded;
     Material* coarsePadded;
-    CellClass[ubyte.max + 1] classes;
+    Array!CellClass classes;
     Array!Awaited awaited;
     Lacking lacking;
 
     void setup(ubyte dimension, ref const Materials materials) {
         quads = cast(Quad*) malloc(mostQuads(dimension) * Quad.sizeof);
-        padded = cast(Material*) malloc(paddedCellCount(dimension));
-        coarsePadded = cast(Material*) malloc(paddedCellCount(cast(ubyte)(dimension / COARSE_SCALE)));
-        foreach (id; 0 .. classes.length) {
-            classes[id] = materials.classOf(Material(cast(ubyte) id));
+        padded = cast(Material*) malloc(paddedCellCount(dimension) * Material.sizeof);
+        coarsePadded = cast(Material*) malloc(paddedCellCount(cast(ubyte)(dimension / COARSE_SCALE)) * Material.sizeof);
+        foreach (index; 0 .. materials.materialCount()) {
+            classes.append(materials.classOf(materialAt(index)));
         }
     }
 
@@ -855,6 +851,7 @@ struct Mesher {
         free(quads);
         free(padded);
         free(coarsePadded);
+        classes.release();
         awaited.release();
         quads = null;
         padded = null;
@@ -875,7 +872,7 @@ struct Mesher {
     Meshed meshGathered(ref const Graph graph, ChunkSlot chunk, Level level) {
         ulong seed = graph.idAt(chunk.slot).spice() ^ (cast(ulong) chunk.corner << CHUNK_SEED_SHIFT);
         bool uniform = graph.chunks.at(chunk).voxels.isUniform();
-        uint[SEEN_WORDS] seen;
+        Blended blended;
         Quad[] made;
         uint stride = 1;
         if (uniform) {
@@ -884,7 +881,7 @@ struct Mesher {
         ChunkCells fine = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed, Level.fine, &lacking, graph.stepUpIn(chunk));
         final switch (level) {
             case Level.fine:
-                made = quads[0 .. fine.extractQuads(quads, seen)];
+                made = quads[0 .. fine.extractQuads(quads, blended)];
                 break;
             case Level.coarse:
                 ubyte coarse = cast(ubyte)(graph.layout.dimension / COARSE_SCALE);
@@ -894,30 +891,20 @@ struct Mesher {
                     coarseStride = coarse;
                 }
                 ChunkCells cells = ChunkCells(classes.ptr, coarsePadded, &graph, chunk, coarse, coarseStride, seed, Level.coarse, &lacking);
-                made = quads[0 .. cells.extractQuads(quads, seen)];
+                made = quads[0 .. cells.extractQuads(quads, blended)];
                 foreach (ref quad; made) {
-                    quad.exposed = exposedOf(quad, graph.layout.dimension);
+                    ulong exposed = exposedOf(quad, graph.layout.dimension);
+                    quad.exposed = cast(uint) exposed;
+                    quad.glow = cast(uint)(exposed >> (uint.sizeof * 8));
                     quad.enlarge(COARSE_SCALE);
                 }
                 break;
         }
         Glow glow = graph.materials.glowOf(graph.chunks.at(chunk).voxels, graph.layout.dimension);
-        return Meshed(made, glow, blendedOf(seen, graph.materials), lacking.read);
+        return Meshed(made, glow, blended, lacking.read);
     }
 
-    Blended blendedOf(ref const uint[SEEN_WORDS] seen, ref const Materials materials) const {
-        uint shared_ = 0;
-        foreach (index; 0 .. SEEN_WORDS) {
-            shared_ |= seen[index] & materials.clear.words[index];
-        }
-        if (shared_ != 0) {
-            return Blended.some;
-        } else {
-            return Blended.none;
-        }
-    }
-
-    uint exposedOf(ref const Quad quad, ubyte dimension) const {
+    ulong exposedOf(ref const Quad quad, ubyte dimension) const {
         size_t axis = quad.axis();
         Vec3!int solid = quad.voxel();
         int first = solid[axis] * COARSE_SCALE;
@@ -931,7 +918,7 @@ struct Mesher {
         if (isOutside(cast(ubyte)(dimension / COARSE_SCALE), solid[axis])) {
             depths = 1;
         }
-        uint packed = 0;
+        ulong packed = 0;
         bool special = false;
         foreach (column; 0 .. EXPOSED_COLUMNS) {
             Vec3!int fine;
@@ -944,10 +931,10 @@ struct Mesher {
                 found = padded[paddedIndex(dimension, fine)];
                 depth += 1;
             }
-            if (classes[found.id] == CellClass.special) {
+            if (classes.ptr[found.id] == CellClass.special) {
                 special = true;
             }
-            packed |= cast(uint) found.id << (MATERIAL_BITS * column);
+            packed |= cast(ulong) found.id << (MATERIAL_BITS * column);
         }
         if (special) {
             return 0;
@@ -1013,7 +1000,7 @@ struct Mesher {
         CellClass chosenClass = CellClass.empty;
         uint most = 0;
         foreach (index; 0 .. kinds) {
-            CellClass kind = classes[found[index].id];
+            CellClass kind = classes.ptr[found[index].id];
             if (rankOf(kind) > rankOf(chosenClass) || (kind == chosenClass && times[index] > most)) {
                 chosen = found[index];
                 chosenClass = kind;
@@ -1032,7 +1019,7 @@ struct Mesher {
                 if (own.voxels.isUniform()) {
                     row[0 .. dimension] = own.voxels.fill;
                 } else {
-                    memcpy(row, own.voxels.cells(dimension).ptr + cellIndex(dimension, 0, y, z), dimension);
+                    memcpy(row, own.voxels.cells(dimension).ptr + cellIndex(dimension, 0, y, z), dimension * Material.sizeof);
                 }
             }
         }

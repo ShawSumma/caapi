@@ -6,7 +6,7 @@ import base.maybe : Maybe;
 import base.units : Time;
 import bindings.platform : VkExtent2D;
 import caapi.content : Content;
-import caapi.pictures : Drawn, drawSettled, writePicture;
+import caapi.pictures : Drawn, drawSettled, settleWorld, writePicture;
 import check.claims : Ledger;
 import check.options : Arguments;
 import check.script : NamedScript, Script;
@@ -16,14 +16,14 @@ import client.structures : StructureProblem;
 import client.system : makeParentDirectories;
 import client.tasks : usableWorkers;
 import common.settings : CHUNK_DIMENSION;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.hud : Box, Hud;
-import plugins.game.input : Controls;
-import plugins.game.markers : buildMarkers;
-import plugins.game.restart : placeStructure, worldgenOf;
-import plugins.game.ui : UiAction;
-import plugins.game.worldmenu : WorldPick;
+import plugins.controls.config : ClientConfig;
+import plugins.controls.input : Controls;
+import plugins.screens.hud : Box, Hud;
+import plugins.screens.markers : buildMarkers;
+import plugins.screens.ui : UiAction;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure, worldgenOf;
+import plugins.session.worldmenu : WorldPick;
 
 ExitStatus offscreen(alias work)(Content* content, VkExtent2D extent, Maybe!float scale = Maybe!float.init) {
     Renderer* renderer = cast(Renderer*) malloc(Renderer.sizeof);
@@ -77,6 +77,7 @@ ExitStatus takeView(Content* content, ref const NamedScript view, ref const Argu
 ExitStatus pictureOf(ref Script script, ref const Arguments arguments, ref Renderer renderer) {
     Hud hud;
     Controls controls = Controls.make(script.game.linkage.extras);
+    settleWorld(script.game);
     hud.buildMarkers(script.game);
     hud.build(script.game, controls, arguments.width, arguments.height);
     if (script.hovered.exists) {

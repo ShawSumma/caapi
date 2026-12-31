@@ -1,13 +1,14 @@
 module plugins.escher.escher;
 
-import base.list : List;
+import base.own : Own;
 import common.look : Look, Sky;
 import common.material : ByteColor, Material;
 import common.worldgen.api : Api, dataOf;
 import common.worldgen.grounds : Risen;
-import common.worldgen.site : Box, Down, Site, SitePart, Span, Spot, Weight;
+import common.worldgen.site : Box, Down, Site, SitePart, Span, Spot;
 import common.worldgen.tags : KindTag, RoomTag, kindTag, roomTag;
-import plugins.escher.halls : BALCONY_BACK, BALCONY_SIDE, MOST_RINGS, Piece, Setting, ceilingPiece, floorPiece, floorPieceOf, stoneworkOf;
+import plugins.connector.settings : RAINBOW_BANDS;
+import plugins.escher.halls : MOST_RINGS, Setting, ceilingPiece, floorPiece, rainbowUp, stoneworkOf;
 import plugins.turtle.turtle : Axis, CROSS, Depth, Flight, Found, Tread, Turtle, Way, Winding, along, at, backOf, boxOf, centered, flightAt, higherOf, lowerOf, near, nearEndOf, negated, probeFootHash, riseOf, roll, upwardFrom, verticalOf, wayOf, wholeDepthOf, wound;
 
 struct EscherGround {
@@ -33,20 +34,16 @@ enum int FLOOR = -4;
 enum int CEILING = 8;
 enum int HEAD = -1;
 enum int MIDDLE = 4;
-enum int OVER_BALCONY = 2;
 enum Span DOORWAY = Span(-2, 1);
 enum int CORNER = 4;
 enum int STRIP = 2;
-enum int WALL_DEEP = 4;
 enum Span WALL_LANE = Span(2, 5);
 enum Span SHAFT_LANE = Span(6, 9);
 enum Span SHAFT_ACROSS = Span(-SIDE, -SIDE + 4);
 enum Span WALL_FACE = Span(-SIDE - 1, -SIDE - 1);
-enum size_t MOST_STONEWORKS = 8;
 immutable Span[2] LAMPS = [Span(-8, -6), Span(5, 7)];
 enum Span BEAM = Span(-1, 0);
 enum Span KNOT = Span(-3, 2);
-enum Weight WHOLE_WEIGHT = Weight(1, 1);
 enum ulong ROOM_SALT = 0x524F4F4D;
 enum ulong PASSAGE_SALT = 0x50415353;
 enum ulong SHAFT_SALT = 0x53484654;
@@ -71,7 +68,8 @@ struct Materials {
     Material wood;
     Material leaves;
     Material chest;
-    List!(Stonework, MOST_STONEWORKS) stoneworks;
+    Material[RAINBOW_BANDS] bands;
+    Own!Stonework stoneworks;
 }
 
 struct Tuning {
@@ -183,6 +181,21 @@ bool isPassage(Turtle way, ref const Root root) {
     }
 }
 
+bool isLowest(Turtle up, ref const Root root) {
+    Turtle below = backOf(along(up, Way.zMinus));
+    return verticalOf(below) != Axis.z || vertexAt(below, root).cube == Cube.solid;
+}
+
+Setting settingOf(Turtle up, Cube cube, ref const Root root) {
+    if (cube != Cube.box) {
+        return Setting.inRock;
+    } else if (isLowest(up, root)) {
+        return Setting.lowest;
+    } else {
+        return Setting.hung;
+    }
+}
+
 enum Lying : ubyte {
     upper,
     lower,
@@ -270,9 +283,16 @@ Down seenFrom(Lying lying, Down down) {
     }
 }
 
-void pull(ref const Half half, Down down, Span x, Span y, int low, int high) {
+void turnOnStair(ref const Half half, Down down, Span x, Span y, int low, int high) {
     void declare(Box box) {
-        half.own.zone(box, seenFrom(half.lying, down), WHOLE_WEIGHT);
+        half.own.stairZone(box, seenFrom(half.lying, down));
+    }
+    within!declare(half, x, y, low, high);
+}
+
+void keepDown(ref const Half half, Span x, Span y, int low, int high) {
+    void declare(Box box) {
+        half.own.keepZone(box);
     }
     within!declare(half, x, y, low, high);
 }
@@ -304,7 +324,7 @@ void passage(ref const Half half, ref const Materials materials, Material wall, 
     layer(half, Material.none, x, y, FLOOR + 1, CEILING - 1);
     layer(half, materials.walk, x, y, FLOOR, FLOOR);
     layer(half, materials.walk, x, y, CEILING, CEILING);
-    pull(half, Down.zHigh, x, y, MIDDLE, CEILING - 1);
+    keepDown(half, x, y, FLOOR + 1, CEILING - 1);
 }
 
 void window(ref const Half half, Material glass, Axis axis, int sign) {
@@ -318,8 +338,11 @@ void window(ref const Half half, Material glass, Axis axis, int sign) {
 
 void wallWalk(ref const Half half, ref const Materials materials, Found pit) {
     layer(half, materials.walk, WALL_FACE, Span(WALL_LANE.low, SHAFT_LANE.high), FLOOR + 1, CEILING - 1);
-    pull(half, Down.xLow, Span(-SIDE, -SIDE + STRIP - 1), WALL_LANE, FLOOR + 1, CEILING - 1);
-    pull(half, Down.xLow, Span(-SIDE, -SIDE + WALL_DEEP - 1), SHAFT_LANE, FLOOR + 1, CEILING - 1);
+    turnOnStair(half, Down.xLow, Span(-SIDE, -SIDE + STRIP - 1), WALL_LANE, FLOOR + 1, CEILING - 1);
+    turnOnStair(half, Down.zLow, Span(-SIDE, -SIDE + CORNER + 1), WALL_LANE, FLOOR + 1, FLOOR + STRIP);
+    if (pit == Found.none) {
+        turnOnStair(half, Down.zHigh, Span(-SIDE, -SIDE + CORNER + 1), WALL_LANE, CEILING - STRIP, CEILING - 1);
+    }
     foreach (step; 0 .. CORNER) {
         Span under = Span(-SIDE, -SIDE + CORNER - 1 - step);
         layer(half, materials.tread, under, WALL_LANE, FLOOR + 1 + step, FLOOR + 1 + step);
@@ -335,7 +358,7 @@ void shaft(ref const Half half, ref const Materials materials, Cube cube, int lo
     }
     layer(half, Material.none, SHAFT_ACROSS, SHAFT_LANE, low, high);
     layer(half, materials.walk, WALL_FACE, SHAFT_LANE, low, high);
-    pull(half, Down.xLow, SHAFT_ACROSS, SHAFT_LANE, low, high);
+    keepDown(half, SHAFT_ACROSS, SHAFT_LANE, low, high);
 }
 
 void lamps(ref const Half half, Material light) {
@@ -353,10 +376,7 @@ void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex
     const(Materials)* materials = &root.escher.materials;
     ulong hash = half.up.probeHash(SitePart.vertex);
     const(Stonework)* stone = &stoneworkOf(hash, *materials);
-    Setting setting = Setting.inRock;
-    if (vertex.cube == Cube.box) {
-        setting = Setting.hung;
-    }
+    Setting setting = settingOf(half.up, vertex.cube, root);
     Found pit = Found.none;
     if (vertex.rooted == Found.some && -half.up.openPen().height() < BAND_SHARE * half.up.edgeCells()) {
         pit = Found.some;
@@ -368,20 +388,12 @@ void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex
     layer(half, stone.floor, inner, inner, FLOOR, FLOOR);
     layer(half, stone.ceiling, inner, inner, CEILING, CEILING);
     lamps(half, materials.light);
+    if (setting == Setting.inRock) {
+        keepDown(half, inner, inner, FLOOR - MOST_RINGS, CEILING + MOST_RINGS);
+    } else {
+        keepDown(half, inner, inner, FLOOR + 1, CEILING - 1);
+    }
     if (pit == Found.none) {
-        int highest = CEILING - 1;
-        if (setting == Setting.inRock) {
-            highest = CEILING + MOST_RINGS;
-        }
-        if (vertex.rooted == Found.none && floorPieceOf(hash, setting) == Piece.balcony) {
-            Span besideX = Span(-SIDE, BALCONY_SIDE.low - 1);
-            Span besideY = Span(BALCONY_BACK.high + 1, SIDE - 1);
-            pull(half, Down.zHigh, besideX, besideY, MIDDLE, highest);
-            pull(half, Down.zHigh, inner, BALCONY_BACK, MIDDLE + OVER_BALCONY, highest);
-            pull(half, Down.zHigh, BALCONY_SIDE, besideY, MIDDLE + OVER_BALCONY, highest);
-        } else {
-            pull(half, Down.zHigh, inner, inner, MIDDLE, highest);
-        }
         ceilingPiece(half, hash, setting, *materials);
     }
     if (vertex.rooted == Found.none) {
@@ -402,6 +414,9 @@ void paintHall(ref const Half half, ref const Root root, ref const Vertex vertex
     }
     if (isShaft(along(half.up, Way.zMinus), root)) {
         shaft(half, *materials, vertex.cube, -half.cells, FLOOR);
+    }
+    if (setting == Setting.lowest) {
+        rainbowUp(half, *materials);
     }
 }
 

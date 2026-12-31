@@ -9,7 +9,7 @@ import walk = check.walk;
 import common.character.controller : MovementMode;
 import common.material : has;
 import plugins.connector.settings : Routing, Style;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : CITY;
 
 enum float HIDDEN_RISE = 1.5f;

@@ -1,8 +1,8 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : cosh, expf, logf, sinh, sinhf, tanf;
+import core.stdc.math : cosh, expf, sinh, sinhf, tanf;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : RADIANS_PER_DEGREE, clamped, lowerOf;
+import base.numbers : RADIANS_PER_DEGREE;
 import base.units : Angle, Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, scaled;
 import client.camera : CAMERA_FORWARD;
@@ -12,17 +12,15 @@ import client.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : determinant, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
 import client.hosting : cellLengthOf;
-import client.lenses : PlacedLens;
 import client.texels : OCTAVES, Subpixels;
 import client.world : LocalWorld;
 import common.character.features : CellRange, LocalFrame, visitCells;
-import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
+import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen;
 import common.detail : DetailSampler;
-import common.finish : DYE_SLOTS, MAKE_SLOTS;
 import common.graph : Graph;
-import common.material : ByteColor, MOST_CLEAR_MATERIALS, MOST_MATERIALS, Material, MaterialSet, Materials, Tint, clearSlotOf, has, joined, within, without;
+import common.material : Material, liquidOf;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
-import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, darkWeights;
+import common.perception : GRAIN_OCTAVES, GrainBands, SHAPE_OCTAVES, ViewEffects, darkWeights;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
@@ -70,66 +68,28 @@ struct CommonUniforms {
     float subpixels;
     uint subpixelFit;
     float cubeScale;
-    align(4 * float.sizeof) MaterialSet hazyMaterials;
-    align(4 * float.sizeof) MaterialSet clearMaterials;
-    align(4 * float.sizeof) MaterialSet facetedMaterials;
-    align(4 * float.sizeof) LensUniforms lenses;
+    uint waterEye;
+    uint makesFrom;
+    uint dyesFrom;
+    uint litCount;
+    uint litRowsFrom;
+    uint lensFrom;
+    uint lensStride;
+    uint lensCount;
+    align(4 * float.sizeof) float[VECTOR_FLOATS][COLOR_CHANNELS] bodySeeing;
     align(4 * float.sizeof) FarUniforms far;
-    align(4 * float.sizeof) WaterUniforms water;
     align(4 * float.sizeof) LandUniforms lands;
-    uint[MOST_MATERIALS] noises;
-    float[VECTOR_FLOATS][MAKE_SLOTS] makeTints;
-    float[VECTOR_FLOATS][DYE_SLOTS] dyeTints;
-}
-
-static assert(CommonUniforms.makeTints.offsetof % (4 * float.sizeof) == 0);
-
-void layTints(uint slots)(const(Tint)[] tints, ref float[VECTOR_FLOATS][slots] made) {
-    foreach (ref tint; made) {
-        tint = 1;
-    }
-    foreach (index, ref tint; tints) {
-        made[index + 1] = [tint.light[0], tint.light[1], tint.light[2], 1];
-    }
 }
 
 static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
 
-struct WaterUniforms {
-    float[4][MOST_CLEAR_MATERIALS] absorptions = 0;
-    float[4][MOST_CLEAR_MATERIALS] colors = 0;
-    uint eye;
-}
-
-static assert(CommonUniforms.water.offsetof % (4 * float.sizeof) == 0);
-enum float BYTE_MOST = 255;
-
-WaterUniforms waterUniforms(ref const LocalWorld world) {
-    WaterUniforms made;
-    float cell = cast(float) cellLengthOf(world.graph.layout);
-    const(Materials)* materials = &world.graph.materials();
-    foreach (index, material; materials.clearList.slice()) {
-        foreach (part; 0 .. 3) {
-            made.absorptions[index][part] = -logf(materials.blockTransmits.ptr[material.id][part]) / cell;
-        }
-        float refraction = materials.refractions.ptr[material.id];
-        made.absorptions[index][3] = (refraction - 1) * (refraction - 1) / ((refraction + 1) * (refraction + 1));
-        ByteColor color = materials.colors.ptr[material.id];
-        made.colors[index] = [srgbToLinear(color.red / BYTE_MOST), srgbToLinear(color.green / BYTE_MOST), srgbToLinear(color.blue / BYTE_MOST), refraction];
-    }
+Material liquidAtEye(ref const LocalWorld world) {
     Maybe!Material atEye = materialAtEye(world);
     if (atEye.exists) {
-        made.eye = (*materials).clearSlotOf(atEye.value);
+        return world.graph.materials().liquidOf(atEye.value);
+    } else {
+        return Material.none;
     }
-    return made;
-}
-
-uint[MOST_MATERIALS] layerNoises(ref const Materials materials) {
-    uint[MOST_MATERIALS] made;
-    foreach (layer, noise; materials.noises.slice()[1 .. $]) {
-        made[layer] = noise;
-    }
-    return made;
 }
 
 struct EyeCell {
@@ -233,172 +193,17 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
     return made;
 }
 
-static assert(CommonUniforms.hazyMaterials.offsetof % (4 * float.sizeof) == 0);
-static assert(CommonUniforms.lenses.offsetof % (4 * float.sizeof) == 0);
+static assert(CommonUniforms.bodySeeing.offsetof % (4 * float.sizeof) == 0);
 
-enum uint LENS_CELLS = 16;
-enum uint CELL_FACES = 6;
 enum uint VECTOR_FLOATS = 4;
-enum uint MAP_FLOATS = COLOR_CHANNELS * COLOR_CHANNELS;
-enum uint MAP_VECTORS = (MAP_FLOATS + VECTOR_FLOATS - 1) / VECTOR_FLOATS;
 enum uint CUBE_CORNERS = 8;
-enum uint CELL_FACE_CORNERS = 4;
-enum float SHARED_CORNER = 1e-4f;
 
-struct LensUniforms {
-    MaterialSet lensOnly;
-    float[VECTOR_FLOATS][COLOR_CHANNELS] bodySeeing;
-    float[VECTOR_FLOATS][LENS_CELLS * CELL_FACES] planes;
-    float[VECTOR_FLOATS][LENS_CELLS * MAP_VECTORS] maps;
-    MaterialSet[LENS_CELLS] reveals;
-    uint[LENS_CELLS] elements;
-    uint count;
-}
-
-struct SeenLens {
-    Vec4!float[CUBE_CORNERS] corners;
-    Vec4!float center;
-    float coshAway;
-    Material material;
-}
-
-Maybe!SeenLens seenLens(ref const LocalWorld world, PlacedLens placed, Point!float eye) {
-    MaybeIndex!uint slot = world.graph.slotOf(placed.chunk.node);
-    if (!slot.exists) {
-        return Maybe!SeenLens.init;
-    } else {
-        MaybeIndex!uint index = world.nearby[world.published].indexOf(slot.value);
-        if (!index.exists) {
-            return Maybe!SeenLens.init;
-        } else {
-            ChunkLayout layout = world.graph.layout;
-            uint dimension = layout.dimension;
-            uint[3] cell = [placed.cell % dimension, placed.cell / dimension % dimension, placed.cell / (dimension * dimension)];
-            Mat4!float toWorld = world.cachedNodes[index.value].transform.m * cubeToNode(placed.chunk.corner);
-            SeenLens made;
-            made.material = placed.material;
-            foreach (corner; 0 .. CUBE_CORNERS) {
-                float[3] grid;
-                foreach (axis; 0 .. 3) {
-                    grid[axis] = layout.gridToCube(cell[axis] + ((corner >> axis) & 1));
-                }
-                made.corners[corner] = toWorld * Vec4!float([grid[0], grid[1], grid[2], 1]);
-            }
-            made.center = toWorld * Vec4!float([layout.cellCenterAlong(cell[0]), layout.cellCenterAlong(cell[1]), layout.cellCenterAlong(cell[2]), 1]);
-            made.coshAway = made.center.toPoint().coshDistance(eye);
-            return Maybe!SeenLens.of(made);
-        }
-    }
-}
-
-Vec4!float spannedBy(Vec4!float a, Vec4!float b, Vec4!float c) {
-    Mat4!float under;
-    foreach (axis; 0 .. 4) {
-        under.c[axis][1] = a.c[axis];
-        under.c[axis][2] = b.c[axis];
-        under.c[axis][3] = c.c[axis];
-    }
-    float[4] made;
-    foreach (skipped; 0 .. 4) {
-        if (skipped % 2 == 0) {
-            made[skipped] = under.minor(skipped);
-        } else {
-            made[skipped] = -under.minor(skipped);
-        }
-    }
-    return Vec4!float(made);
-}
-
-Vec4!float facePlane(ref const SeenLens lens, uint axis, uint side) {
-    Vec4!float[4] on;
-    uint count = 0;
-    foreach (corner; 0 .. CUBE_CORNERS) {
-        if (((corner >> axis) & 1) == side) {
-            on[count] = lens.corners[corner];
-            count += 1;
-        }
-    }
-    Vec4!float plane = spannedBy(on[0], on[1], on[3]);
-    if (plane.dot(lens.center) < 0) {
-        return -plane;
-    } else {
-        return plane;
-    }
-}
-
-bool isSameCorner(Vec4!float a, Vec4!float b) {
-    Vec4!float apart = a * (1 / a.c[3]) - b * (1 / b.c[3]);
-    return apart.dot(apart) < SHARED_CORNER * SHARED_CORNER;
-}
-
-bool isTouching(ref const SeenLens a, ref const SeenLens b) {
-    uint met = 0;
-    foreach (corner; a.corners) {
-        foreach (other; b.corners) {
-            if (isSameCorner(corner, other)) {
-                met += 1;
-            }
-        }
-    }
-    return a.material == b.material && met == CELL_FACE_CORNERS;
-}
-
-uint rootOf(ref const uint[LENS_CELLS] elements, uint cell) {
-    uint at = cell;
-    while (elements[at] != at) {
-        at = elements[at];
-    }
-    return at;
-}
-
-LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
-    LensUniforms made;
-    SeenLens[LENS_CELLS] nearest;
-    uint count = 0;
-    foreach (placed; world.lenses.placed.slice()) {
-        Maybe!SeenLens seen = seenLens(world, placed, eye);
-        if (seen.exists && (count < LENS_CELLS || seen.value.coshAway < nearest[count - 1].coshAway)) {
-            uint at = lowerOf(count, LENS_CELLS - 1);
-            while (at > 0 && nearest[at - 1].coshAway > seen.value.coshAway) {
-                nearest[at] = nearest[at - 1];
-                at -= 1;
-            }
-            nearest[at] = seen.value;
-            count = lowerOf(count + 1, LENS_CELLS);
-        }
-    }
-    BandSeeing body = BandSeeing.of(world.view.eye, world.view.spectrum);
+float[VECTOR_FLOATS][COLOR_CHANNELS] bodySeeingOf(ref const ViewEffects view) {
+    float[VECTOR_FLOATS][COLOR_CHANNELS] made = 0;
+    BandSeeing body = BandSeeing.of(view.eye, view.spectrum);
     foreach (band; 0 .. COLOR_CHANNELS) {
-        made.bodySeeing[band][0 .. SEEN_CHANNELS] = body.columns[band];
+        made[band][0 .. SEEN_CHANNELS] = body.columns[band];
     }
-    foreach (cell; 0 .. count) {
-        made.elements[cell] = cell;
-        foreach (other; 0 .. cell) {
-            if (isTouching(nearest[cell], nearest[other])) {
-                made.elements[rootOf(made.elements, cell)] = rootOf(made.elements, other);
-            }
-        }
-    }
-    MaterialSet revealed;
-    foreach (cell; 0 .. count) {
-        made.elements[cell] = rootOf(made.elements, cell);
-        foreach (axis; 0 .. 3) {
-            foreach (side; 0 .. 2) {
-                made.planes[cell * CELL_FACES + axis * 2 + side] = facePlane(nearest[cell], axis, side).c;
-            }
-        }
-        const(Lens)* lens = &world.graph.loaded.lenses.lenses.ptr[nearest[cell].material.id];
-        foreach (band; 0 .. COLOR_CHANNELS) {
-            foreach (row; 0 .. COLOR_CHANNELS) {
-                uint at = band * COLOR_CHANNELS + row;
-                made.maps[cell * MAP_VECTORS + at / VECTOR_FLOATS][at % VECTOR_FLOATS] = lens.map.columns[band][row];
-            }
-        }
-        made.reveals[cell] = lens.reveals;
-        revealed = revealed.joined(lens.reveals);
-    }
-    made.lensOnly = world.graph.materials.hidden.without(world.view.visible).within(revealed);
-    made.count = count;
     return made;
 }
 
@@ -475,10 +280,15 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         subpixels.perEdge,
         subpixels.fit,
         cubeScale(),
-        world.graph.materials.hazy,
-        world.graph.materials.clear,
-        world.graph.materials.faceted,
-        lensUniforms(world, camera * Point!float.origin()),
+        liquidAtEye(world).id,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        bodySeeingOf(world.view),
         farUniforms(world, shellColors, pixelsTall, renderScale),
     );
 }
@@ -557,8 +367,4 @@ float parityOf(float value) {
     } else {
         return 1.0f;
     }
-}
-
-MaterialSet unseenMaterials(ref const LocalWorld world, ref const CommonUniforms uniforms) {
-    return world.graph.materials.hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);
 }

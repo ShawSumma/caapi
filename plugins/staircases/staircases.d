@@ -1,7 +1,7 @@
 module plugins.staircases.staircases;
 
 import common.material : Material;
-import common.worldgen.site : Box, Down, Span, Spot, Weight;
+import common.worldgen.site : Box, Down, Span, Spot;
 import common.worldgen.tags : RoomTag, roomTag;
 import plugins.turtle.turtle : Turtle, at, boxOf, centered, higherOf, lowerOf, middle, upright;
 
@@ -16,7 +16,6 @@ struct MobiusWalkway {
 
 enum int FOOTING = 8;
 enum int DOOR_HEIGHT = 3;
-enum Weight WHOLE_WEIGHT = Weight(1, 1);
 enum Span LANE = Span(0, 2);
 enum float LANE_MIDDLE = 1.5f;
 enum float BESIDE_LANE = -2;
@@ -110,10 +109,6 @@ Seen alwaysUp(Turtle site, ref const Materials materials) {
     Span walls = Span(LOOP_LANE.low - 1, LOOP_LANE.high + 1);
     Span inside = centered(LOOP_HALF);
     Span room = Span(0, top - 1);
-    Span right = Span(0, LOOP_HALF - 1);
-    Span left = Span(-LOOP_HALF, -1);
-    Span lower = Span(0, LOOP_HALF - 1);
-    Span upper = Span(LOOP_HALF, top - 1);
     footing(tower, wide, walls, 0, materials);
     tower.paint(materials.stone, boxOf(wide, walls, Span(-LOOP_BAND, top + LOOP_BAND - 1)));
     tower.paint(materials.glass, boxOf(inside, at(walls.low), room));
@@ -131,14 +126,11 @@ Seen alwaysUp(Turtle site, ref const Materials materials) {
     }
     tower.paint(Material.none, boxOf(LOOP_DOOR, at(walls.low), Span(0, DOOR_HEIGHT - 1)));
     tower.room(boxOf(inside, LOOP_LANE, room), LOOP_AREA);
-    tower.zone(boxOf(right, LOOP_LANE, lower), Down.zLow, WHOLE_WEIGHT);
-    tower.zone(boxOf(right, LOOP_LANE, upper), Down.xHigh, WHOLE_WEIGHT);
-    tower.zone(boxOf(left, LOOP_LANE, upper), Down.zHigh, WHOLE_WEIGHT);
-    tower.zone(boxOf(left, LOOP_LANE, lower), Down.xLow, WHOLE_WEIGHT);
-    tower.zone(boxOf(inside, LOOP_LANE, Span(0, LOOP_STRIP - 1)), Down.zLow, WHOLE_WEIGHT);
-    tower.zone(boxOf(Span(LOOP_HALF - LOOP_STRIP, LOOP_HALF - 1), LOOP_LANE, room), Down.xHigh, WHOLE_WEIGHT);
-    tower.zone(boxOf(inside, LOOP_LANE, Span(top - LOOP_STRIP, top - 1)), Down.zHigh, WHOLE_WEIGHT);
-    tower.zone(boxOf(Span(-LOOP_HALF, LOOP_STRIP - LOOP_HALF - 1), LOOP_LANE, room), Down.xLow, WHOLE_WEIGHT);
+    tower.keepZone(boxOf(inside, LOOP_LANE, room));
+    tower.stairZone(boxOf(inside, LOOP_LANE, Span(0, LOOP_STRIP - 1)), Down.zLow);
+    tower.stairZone(boxOf(Span(LOOP_HALF - LOOP_STRIP, LOOP_HALF - 1), LOOP_LANE, room), Down.xHigh);
+    tower.stairZone(boxOf(inside, LOOP_LANE, Span(top - LOOP_STRIP, top - 1)), Down.zHigh);
+    tower.stairZone(boxOf(Span(-LOOP_HALF, LOOP_STRIP - LOOP_HALF - 1), LOOP_LANE, room), Down.xLow);
     return Seen(tower, Spot(0, -8, 2), Spot(0, 0, 2), ALWAYS_UP_DOOR);
 }
 
@@ -169,7 +161,9 @@ enum int FLIGHT_RUN = FLIGHT_RISE * TREAD_DEEP;
 enum int FLIGHT_AT = 12;
 enum int FLIGHT_WIDE = 3;
 enum int HALL_STRIP = 2;
+enum int OVER_JUMP = 3;
 enum uint AXES = 3;
+enum uint UPWARD = 2;
 enum Span HALL_DOOR = Span(6, 7);
 enum Span HALL_WINDOW = Span(-6, 5);
 enum Span HALL_WINDOW_HIGH = Span(4, 15);
@@ -203,6 +197,14 @@ struct Flight {
     Down down() const {
         return cast(Down)(2 * climb);
     }
+
+    Span restOf(uint axis) const {
+        if (axis == UPWARD) {
+            return Span(OVER_JUMP, HALL_SIDE - 1);
+        } else {
+            return Span(HALL_STRIP, HALL_SIDE - 1);
+        }
+    }
 }
 
 Seen threeDowns(Turtle site, ref const Materials materials) {
@@ -228,14 +230,10 @@ Seen threeDownsAt(Turtle site, int floor, Span door, ref const Materials materia
             tower.paint(materials.tread, flight.box(Span(from, from + TREAD_DEEP - 1), Span(0, step), Span(FLIGHT_AT, FLIGHT_AT + FLIGHT_WIDE - 1)));
         }
     }
+    tower.keepZone(boxOf(inside, inside, Span(floor, floor + HALL_SIDE - 1)));
     foreach (set; 0 .. AXES) {
         Flight flight = Flight.of(set, floor);
-        tower.zone(flight.box(Span(0, FLIGHT_RUN + 1), Span(0, FLIGHT_RISE + 3), Span(FLIGHT_AT - 1, FLIGHT_AT + FLIGHT_WIDE)), flight.down(), WHOLE_WEIGHT);
-    }
-    foreach (set; 0 .. AXES) {
-        Flight flight = Flight.of(set, floor);
-        Span rest = Span(HALL_STRIP, HALL_SIDE - 1);
-        tower.zone(flight.box(rest, Span(0, HALL_STRIP - 1), rest), flight.down(), WHOLE_WEIGHT);
+        tower.stairZone(flight.box(flight.restOf(flight.run), Span(0, HALL_STRIP - 1), flight.restOf(flight.wide)), flight.down());
     }
     return Seen(tower, Spot(middle(door), high + 1.5f, floor + 2), Spot(middle(door), high - 4, floor + 2), Door(door, high, 1));
 }
@@ -257,12 +255,12 @@ void threeDownsRoute(Turtle site) {
     tower.entrance(middle(HALL_DOOR), high + 1.5f, 0);
 }
 
-enum Span PLATE = Span(-8, 7);
-enum int PLATE_CELL = 5;
-enum int MOBIUS_CEILING = 10;
-enum Span MOBIUS_ROOF = Span(-11, -4);
-enum Span MOBIUS_WELL = Span(-11, -9);
-enum Span MOBIUS_DOOR = Span(9, 10);
+enum int PLATE_END = -6;
+enum int PLATE_CELL = 7;
+enum int MOBIUS_CEILING = 15;
+enum int MOBIUS_CORNER = 3;
+enum int MOBIUS_STRIP = 2;
+enum Span MOBIUS_DOOR = Span(-1, 0);
 enum int MOBIUS_WIRE = 2;
 enum int MOBIUS_LEVER = 0;
 enum int MOBIUS_LAMP = 2;
@@ -272,21 +270,31 @@ Seen mobius(Turtle site, ref const Materials materials) {
     Span column = tower.column();
     Span walls = Span(LANE.low - 1, LANE.high + 1);
     Span inside = Span(column.low + 1, column.high - 1);
-    Span tall = Span(0, MOBIUS_CEILING);
+    Span tall = Span(0, MOBIUS_CEILING - 1);
+    Span plate = Span(PLATE_END, inside.high);
     footing(tower, column, walls, 0, materials);
     tower.paint(materials.stone, boxOf(column, walls, Span(-1, MOBIUS_CEILING)));
     tower.paint(materials.glass, boxOf(inside, at(walls.low), tall));
     tower.paint(materials.glass, boxOf(inside, at(walls.high), tall));
     tower.paint(Material.none, boxOf(inside, LANE, tall));
-    tower.paint(materials.stone, boxOf(MOBIUS_ROOF, LANE, at(MOBIUS_CEILING)));
-    tower.paint(materials.deck, boxOf(PLATE, LANE, at(PLATE_CELL)));
-    tower.paint(materials.wire, boxOf(PLATE, at(MOBIUS_WIRE), at(PLATE_CELL)));
+    tower.paint(materials.deck, boxOf(plate, LANE, at(PLATE_CELL)));
+    tower.paint(materials.wire, boxOf(plate, at(MOBIUS_WIRE), at(PLATE_CELL)));
+    foreach (step; 0 .. MOBIUS_CORNER) {
+        Span under = Span(inside.high - MOBIUS_CORNER + 1 + step, inside.high);
+        foreach (row; [step, PLATE_CELL - 1 - step, PLATE_CELL + 1 + step, MOBIUS_CEILING - 1 - step]) {
+            tower.paint(materials.tread, boxOf(under, LANE, at(row)));
+        }
+    }
     tower.paint(materials.lever, boxOf(at(MOBIUS_LEVER), at(walls.high), at(PLATE_CELL)));
     tower.paint(materials.signalLamp, boxOf(at(MOBIUS_LAMP), at(walls.high), at(PLATE_CELL)));
     tower.paint(Material.none, boxOf(MOBIUS_DOOR, at(walls.low), Span(0, DOOR_HEIGHT - 1)));
     tower.room(boxOf(inside, LANE, tall), MOBIUS_AREA);
-    tower.zone(boxOf(Span(MOBIUS_WELL.low, PLATE.high), LANE, Span(0, PLATE_CELL - 1)), Down.zHigh, WHOLE_WEIGHT);
-    tower.zone(boxOf(MOBIUS_WELL, LANE, Span(PLATE_CELL, MOBIUS_CEILING - 1)), Down.zHigh, WHOLE_WEIGHT);
+    tower.keepZone(boxOf(inside, LANE, tall));
+    tower.stairZone(boxOf(Span(inside.high - MOBIUS_STRIP + 1, inside.high), LANE, tall), Down.xHigh);
+    tower.stairZone(boxOf(plate, LANE, Span(0, MOBIUS_STRIP - 1)), Down.zLow);
+    tower.stairZone(boxOf(plate, LANE, Span(PLATE_CELL - MOBIUS_STRIP, PLATE_CELL - 1)), Down.zHigh);
+    tower.stairZone(boxOf(plate, LANE, Span(PLATE_CELL + 1, PLATE_CELL + MOBIUS_STRIP)), Down.zLow);
+    tower.stairZone(boxOf(plate, LANE, Span(MOBIUS_CEILING - MOBIUS_STRIP, MOBIUS_CEILING - 1)), Down.zHigh);
     return Seen(tower, Spot(0, -8, PLATE_CELL), Spot(0, 1, PLATE_CELL), MOBIUS_ENTRY);
 }
 
@@ -297,15 +305,19 @@ void mobiusRoute(Turtle site) {
     Turtle tower = upright(site);
     float top = PLATE_CELL + 1;
     float under = PLATE_CELL;
-    float well = middle(MOBIUS_WELL);
+    float wall = tower.column().high;
+    float well = PLATE_END - 2.5f;
+    float foot = wall - 2 * MOBIUS_CORNER;
     tower.stop(0, LANE_MIDDLE, top);
-    tower.stop(PLATE.high + 0.5f, LANE_MIDDLE, top);
-    tower.stop(PLATE.high + 2, LANE_MIDDLE, 0);
-    tower.stop(PLATE.high - 2, LANE_MIDDLE, under);
+    tower.stop(well, LANE_MIDDLE, 0);
+    tower.stop(foot, LANE_MIDDLE, 0);
+    tower.stop(wall, LANE_MIDDLE, PLATE_CELL / 2.0f);
+    tower.stop(foot, LANE_MIDDLE, under);
     tower.stop(0, LANE_MIDDLE, under);
-    tower.stop(PLATE.low, LANE_MIDDLE, under);
     tower.stop(well, LANE_MIDDLE, MOBIUS_CEILING);
-    tower.stop(PLATE.low + 2, LANE_MIDDLE, top);
+    tower.stop(foot, LANE_MIDDLE, MOBIUS_CEILING);
+    tower.stop(wall, LANE_MIDDLE, (top + MOBIUS_CEILING) / 2);
+    tower.stop(foot, LANE_MIDDLE, top);
     tower.stop(0, LANE_MIDDLE, top);
     tower.entrance(middle(MOBIUS_DOOR), -4, 0);
 }

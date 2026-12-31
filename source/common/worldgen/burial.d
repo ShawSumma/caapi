@@ -8,7 +8,7 @@ import common.graph : Graph, NodeId;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState, anchorDistanceOf;
-import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinRisingReach, undersideUnder;
+import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinColumn, isWithinRisingReach, undersideUnder;
 import common.worldgen.palette : Palette, canopyOver, highestBy, isFooted, lowestBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeCells, pathBetween;
@@ -80,7 +80,7 @@ double edgeLineDistance() {
     return acoshAtCompileTime(sqrtAtCompileTime(alongCorner * alongCorner - alongEdge * alongEdge));
 }
 
-float lowestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float lowestUnder(ref const Palette palette, MaybeIndex!uint dress, float relief, float strataLow, float strataHigh) {
     if (palette.isFooted(dress)) {
         return palette.dresses.ptr[dress.value].lowestEver();
     } else {
@@ -88,7 +88,7 @@ float lowestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float relie
     }
 }
 
-float highestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float highestUnder(ref const Palette palette, MaybeIndex!uint dress, float relief, float strataLow, float strataHigh) {
     if (palette.isFooted(dress)) {
         return palette.dresses.ptr[dress.value].highestEver();
     } else {
@@ -96,7 +96,7 @@ float highestUnder(ref const Palette palette, MaybeIndex!ubyte dress, float reli
     }
 }
 
-ReliefSpan surfaceSpan(ref const Palette palette, Climate climate, MaybeIndex!ubyte dress) {
+ReliefSpan surfaceSpan(ref const Palette palette, Climate climate, MaybeIndex!uint dress) {
     float slack = palette.reliefSlack();
     float bound = palette.reliefBound();
     float strataLow = climate.strata - palette.strataSlack();
@@ -109,7 +109,7 @@ ReliefSpan surfaceSpan(ref const Palette palette, Climate climate, MaybeIndex!ub
     return span;
 }
 
-bool isInSurfaceBand(ref const Palette palette, Plane plane, Fill fill, Climate climate, MaybeIndex!ubyte dress, float cell) {
+bool isInSurfaceBand(ref const Palette palette, Plane plane, Fill fill, Climate climate, MaybeIndex!uint dress, float cell) {
     float altitude = plane.height;
     float top = 0;
     float bottom = 0;
@@ -127,7 +127,7 @@ float shallowestUnderside(ref const Palette palette, Crust crust, Climate climat
     return undersideUnder(lowerOf(lowShield, highShield), climate.swell - palette.swellSlack(), highestSurface);
 }
 
-bool isInBand(ref const Palette palette, Plane plane, Fill fill, Climate climate, Crust crust, MaybeIndex!ubyte dress, float cell) {
+bool isInBand(ref const Palette palette, Plane plane, Fill fill, Climate climate, Crust crust, MaybeIndex!uint dress, float cell) {
     float altitude = plane.height;
     ReliefSpan span = palette.surfaceSpan(climate, dress);
     float lowShield = crustAt(crust, climate.shield - palette.shieldSlack());
@@ -176,11 +176,11 @@ struct ReliefSpan {
     float strataLow = 0;
     float strataHigh = 0;
 
-    float lowestOver(ref const Palette palette, MaybeIndex!ubyte dress) const {
+    float lowestOver(ref const Palette palette, MaybeIndex!uint dress) const {
         return lowerOf(palette.lowestUnder(dress, lowest, strataLow, strataHigh), 0.0f);
     }
 
-    float highestOver(ref const Palette palette, MaybeIndex!ubyte dress) const {
+    float highestOver(ref const Palette palette, MaybeIndex!uint dress) const {
         return higherOf(palette.highestUnder(dress, highest, strataLow, strataHigh), 0.0f);
     }
 }
@@ -326,7 +326,7 @@ bool probeMayHoldContent(ref Graph graph, uint slot) {
             return true;
         } else {
             size_t index = 0;
-            while (index < nearby.length && !graph.horospheres.isUpright(nearby[index].horosphere) && !graph.horospheres.mayHoldGround(*palette, nearby[index].horosphere, nearby[index].plane, climate, cell)) {
+            while (index < nearby.length && !(graph.horospheres.isUpright(nearby[index].horosphere) && graph.view.isWithinColumn(nearby[index])) && !graph.horospheres.mayHoldGround(*palette, nearby[index].horosphere, nearby[index].plane, climate, cell)) {
                 index += 1;
             }
             if (index < nearby.length) {

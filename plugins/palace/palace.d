@@ -1,5 +1,6 @@
 module plugins.palace.palace;
 
+import base.flags : Flags;
 import common.material : Material;
 import common.worldgen.site : Box, SitePart, Span;
 import plugins.turtle.turtle : Along, FACES_AROUND, FACE_CORNERS,Rows, Turtle, at, boxOf, cornersOf, facesAround, line, lowerOf, middle, roll, upright;
@@ -160,44 +161,69 @@ void sunkFoot(Turtle tower, Along wall, Material tread) {
     }
 }
 
-void upperQuarter(Turtle corner, Door door, int land, ref const Materials materials) {
+enum Hall : ubyte {
+    middle,
+    around,
+}
+
+struct Standing {
+    Hall hall;
+    Flags!Along outer;
+    Door door;
+    int land;
+}
+
+void upperQuarter(Turtle corner, Standing standing, ref const Materials materials) {
     Turtle tower = upright(corner);
+    int land = standing.land;
     upperRoom(tower, materials);
     foreach (wall; WALLS) {
-        outerWall(tower, wall, GROUND, materials);
+        if (standing.outer.has(wall)) {
+            outerWall(tower, wall, GROUND, materials);
+        }
     }
-    dome(corner, materials);
-    final switch (door) {
+    if (standing.hall == Hall.middle) {
+        dome(corner, materials);
+    }
+    final switch (standing.door) {
         case Door.none:
         case Door.next:
         case Door.previous:
             break;
         case Door.here:
             foreach (wall; WALLS) {
-                tower.paint(Material.none, beside(wall, DOOR_X, at(0), Span(GROUND, GROUND + DOOR_TOP)));
-                foreach (away; 1 .. APRON_DEPTH + 1) {
-                    int level = GROUND + lowerOf(away - 1, land);
-                    tower.paint(Material.none, beside(wall, APRON_X, at(-away),Span(level, level + APRON_CLEAR)));
+                if (standing.outer.has(wall)) {
+                    tower.paint(Material.none, beside(wall, DOOR_X, at(0), Span(GROUND, GROUND + DOOR_TOP)));
+                    foreach (away; 1 .. APRON_DEPTH + 1) {
+                        int level = GROUND + lowerOf(away - 1, land);
+                        tower.paint(Material.none, beside(wall, APRON_X, at(-away), Span(level, level + APRON_CLEAR)));
+                    }
                 }
             }
             break;
     }
 }
 
-void lowerQuarter(Turtle corner, Door door, ref const Materials materials) {
+void lowerQuarter(Turtle corner, Standing standing, ref const Materials materials) {
     Turtle tower = upright(corner);
     lowerRoom(tower, materials);
     foreach (wall; WALLS) {
-        tower.paint(materials.stone, line(wall, Span(0, tower.column().high), Span(FLOOR - 1, GROUND - 1)));
+        if (standing.outer.has(wall)) {
+            tower.paint(materials.stone, line(wall, Span(0, tower.column().high), Span(FLOOR - 1, GROUND - 1)));
+        }
     }
-    centerPiece(corner, materials);
-    final switch (door) {
+    if (standing.hall == Hall.middle) {
+        centerPiece(corner, materials);
+    }
+    final switch (standing.door) {
         case Door.none:
             break;
         case Door.here:
             foreach (wall; WALLS) {
                 sunkFlight(tower, wall, materials.tread);
-                tower.paint(materials.tread, beside(wall, APRON_X, Span(-APRON_DEPTH, -1), at(GROUND - 1)));
+                if (standing.outer.has(wall)) {
+                    tower.paint(materials.tread, beside(wall, APRON_X, Span(-APRON_DEPTH, -1), at(GROUND - 1)));
+                }
             }
             break;
         case Door.next:

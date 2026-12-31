@@ -6,6 +6,7 @@ import common.worldgen.api : Api, Declare, dataOf;
 import common.worldgen.grounds : LookBelow = Below, Risen, Thickness, VoidWorld;
 import common.worldgen.site : Cover, Site, SitePart, Span;
 import common.worldgen.tags : KindTag, RoomTag;
+import plugins.backrooms.layout : PIT_ASIDE;
 import plugins.backrooms.rooms : SHAFT;
 import blocks = plugins.blocks.blocks;
 import plugins.blocks.service : Service, belowRoomAt, serviceAt;
@@ -22,8 +23,8 @@ import plugins.lattice.tags : MAZE;
 import plugins.lattice.weave : MOST_STRAND, Rule;
 import plugins.library.library : endlessLook;
 import plugins.library.tags : LIBRARY, STACKS;
-import plugins.turtle.turtle : Depth, Drawing, Found, Lie, MouthAbove, Pass, STAIR_HEADROOM, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, centered, flightAt, isTrunkLevel, isTrunkMouth, isWellGround, laidFlat, layLamp, lieOf, lowerOf, mouthAbove, nearEndOf, reversed, rimBoxes, settled, surfaceCell, upwardFrom, wellSegmentOf, wholeDepthOf;
-import plugins.worlds.finds : findRoomOf, finds;
+import plugins.turtle.turtle : Depth, Drawing, Found, Lie, MouthAbove, Pass, STAIR_HEADROOM, Turtle, UPRIGHT_ELEVATION, WellSegment, at, backOf, boxOf, centered, flightAt, isTrunkLevel, isTrunkMouth, isWellGround, laidFlat, layLamp, lieOf, lowerOf, mouthAbove, nearEndOf, probeFoot, reversed, rimBoxes, settled, surfaceCell, upwardFrom, wellSegmentOf, wholeDepthOf;
+import plugins.worlds.finds : Find, Housed, SHAFT_WIDE, Shaft, findRoomOf, finds, housedUnder, shaftOver;
 import plugins.worlds.homesteads : SHELTER_SLACK, homesteadRoom, shelterAlong, standingAt;
 import plugins.worlds.layers : BOTTOM_LAYERS, Darkness, GROUND_RULES, GroundCrust, GroundRule, VOID_LAYERS, voidLook;
 import plugins.worlds.ruins : isInRuin, ruins;
@@ -247,6 +248,31 @@ void underground(const(Api)* api, Site site, const(Risen)* risen, const(void)* d
     if (dropping.near && dropping.far) {
         start.paint(Material.none, boxOf(DROP_HOLE, DROP_HOLE, Span(0, start.edgeCells() - 1)));
     }
+    dropLadders(start, dropping, *risen, dataOf!Land(data).worlds.fixtures.ladder);
+}
+
+void dropLadders(Turtle start, Dropping dropping, ref const Risen risen, Material ladder) {
+    int cells = start.edgeCells();
+    if (dropping.near && dropping.far) {
+        cornerLadders(start, ladder, Span(0, cells - 1));
+    } else if (risen.tag == escher.ESCHER && isEdgeUnder(start, risen)) {
+        cornerLadders(start, ladder, Span(0, -escher.FLOOR - 2));
+    } else if (risen.tag == escher.ESCHER && isEdgeUnder(backOf(start), risen)) {
+        cornerLadders(start, ladder, Span(cells + escher.FLOOR + 1, cells - 1));
+    }
+}
+
+bool isEdgeUnder(Turtle start, ref const Risen risen) {
+    Turtle under = upwardFrom(Turtle(start.api, risen.foot)).forward(-1);
+    return probeFoot(start, risen) && start.forward(1).probeHash(SitePart.vertex) == under.probeHash(SitePart.vertex);
+}
+
+void cornerLadders(Turtle line, Material ladder, Span along) {
+    foreach (x; [DROP_HOLE.low, DROP_HOLE.high]) {
+        foreach (y; [DROP_HOLE.low, DROP_HOLE.high]) {
+            line.paint(ladder, boxOf(at(x), at(y), along));
+        }
+    }
 }
 
 void undergroundLamps(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
@@ -276,11 +302,11 @@ bool isDropGround(ref const Risen risen) {
 }
 
 Turtle dropColumnFrom(Turtle at, ref const Risen risen) {
-    Turtle up = upwardFrom(Turtle(at.api, risen.foot));
+    Turtle foot = Turtle(at.api, risen.foot);
     if (risen.tag == escher.ESCHER) {
-        return up;
+        return upwardFrom(foot);
     } else {
-        return reversed(up);
+        return reversed(upwardFrom(foot.forward(PIT_ASIDE)));
     }
 }
 
@@ -335,16 +361,34 @@ void mazeShaft(Turtle start, Lie lie, ref const Worlds worlds) {
         Turtle line = settled(mouth.up);
         int surface = surfaceCell(mouth.up.probeRelief());
         if (surface >= 0) {
-            Span through = Span(0, surface + STAIR_HEADROOM);
-            line.paint(Material.none, boxOf(centered(SHAFT_HALF), centered(SHAFT_HALF), through));
+            line.paint(Material.none, boxOf(centered(SHAFT_HALF), centered(SHAFT_HALF), Span(0, surface + STAIR_HEADROOM)));
             line.paint(worlds.fixtures.ladder, boxOf(at(0), at(0), Span(0, surface + 1)));
-            Span rim = centered(SHAFT_HALF + 1);
-            foreach (box; rimBoxes(rim, rim, Span(0, surface + 1))) {
-                line.paint(worlds.fixtures.cairn, box);
-            }
-            foreach (x; [rim.low, rim.high]) {
-                line.paint(worlds.fixtures.watchLamp, boxOf(at(x), at(x), at(surface + 2)));
-            }
+            rimmed(line, centered(SHAFT_HALF + 1), surface, worlds.fixtures);
+        }
+    }
+}
+
+void rimmed(Turtle line, Span rim, int surface, ref const Fixtures fixtures) {
+    foreach (box; rimBoxes(rim, rim, Span(0, surface + 1))) {
+        line.paint(fixtures.cairn, box);
+    }
+    foreach (x; [rim.low, rim.high]) {
+        line.paint(fixtures.watchLamp, boxOf(at(x), at(x), at(surface + 2)));
+    }
+}
+
+void bunkerHatch(Turtle start, Lie lie, ref const Land land) {
+    MouthAbove mouth = mouthAbove(start, lie);
+    if (mouth.found == Found.some) {
+        caves.Memo memo;
+        caves.Bed bed = caves.Bed.ofSurface(&land.root, &memo);
+        Housed housed = housedUnder(mouth.up.pitchDown(), bed, land.worlds.finds);
+        int surface = surfaceCell(mouth.up.probeRelief());
+        if (housed.find == Find.bunker && surface >= 0) {
+            Shaft shaft = shaftOver(mouth.up, housed.placed.level);
+            shaft.lay(Span(0, surface + 1), land.worlds.fixtures.ladder);
+            shaft.line.paint(Material.none, boxOf(centered(SHAFT_WIDE), centered(SHAFT_WIDE), Span(surface + 2, surface + STAIR_HEADROOM)));
+            rimmed(shaft.line, centered(SHAFT_WIDE + 1), surface, land.worlds.fixtures);
         }
     }
 }
@@ -395,6 +439,7 @@ void nearGroundOf(Turtle start, Lie lie, const(Risen)* risen, ref const Land lan
     temples(start, pass, *worlds);
     if (pass == Pass.paint && !risen.hasRisen) {
         mazeShaft(start, lie, *worlds);
+        bunkerHatch(start, lie, land);
         shelterAlong(start, lie, land);
         trailAlong(start, lie, land);
         standingAt(start, lie, land);

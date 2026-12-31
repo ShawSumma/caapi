@@ -7,18 +7,18 @@ import client.world : Placement;
 import common.material : Material;
 import common.node : ChunkId;
 import geometry.cube : Cell;
+import plugins.chests.storage : blockAt, chestAt, ensureChest;
+import plugins.circuits.signallang : Signal;
+import plugins.circuits.signals : keepLine;
+import plugins.controls.input : Controls;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
-import plugins.game.hud : Hud;
-import plugins.game.input : Controls;
-import plugins.game.naming : Label;
-import plugins.game.signallang : Signal;
-import plugins.game.signals : keepLine;
-import plugins.game.storage : blockAt, chestAt, ensureChest;
-import plugins.game.tags : Placer;
-import plugins.game.ui : Act, Click, UiKind;
-import plugins.game.widgets : actOn;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotOf;
+import plugins.screens.hud : Hud;
+import plugins.screens.naming : Label;
+import plugins.screens.ui : Act, Click, UiKind;
+import plugins.screens.widgets : actOn;
+import plugins.tags.tags : Placer;
 
 immutable uint[2][5] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080], [720, 720], [1080, 1080]];
 

@@ -147,8 +147,8 @@ void ruin(Drawing back, ulong hash, Shape shape) {
 void shack(Drawing back, ulong hash, ref const Materials materials) {
     double half = between(hash, SHACK_SALT, 1.9, 2.6);
     double deep = between(hash, SHACK_SALT + 1, 4.4, 5.6);
-    Material wall = materials.shackWalls.items[mixed(hash, SHACK_SALT + 2) % materials.shackWalls.count];
-    Material roof = materials.shackWalls.items[mixed(hash, SHACK_SALT + 3) % materials.shackWalls.count];
+    Material wall = materials.shackWalls.slice()[mixed(hash, SHACK_SALT + 2) % materials.shackWalls.count];
+    Material roof = materials.shackWalls.slice()[mixed(hash, SHACK_SALT + 3) % materials.shackWalls.count];
     back.limbBoxed(wall, deep, Section(-half, half, -SUNK / 2, SHACK_TALL));
     back.limbBoxed(roof, deep, Section(-half, half, SHACK_TALL, SHACK_TALL + 1));
     back.forward(WALL).limbBoxed(Material.none, deep - 2 * WALL, Section(WALL - half, half - WALL, 0, SHACK_TALL));
@@ -228,7 +228,7 @@ void mast(Turtle corner, double relief, ref const Materials materials) {
     tower.paint(materials.wire, boxOf(at(0), at(0), Span(foot + 1, foot + MAST_WIRED)));
     tower.paint(materials.mastCounter, boxOf(at(0), at(0), at(foot + 2)));
     foreach (digit; 0 .. MAST_DIGITS) {
-        tower.paint(materials.mastDigits.items[digit], boxOf(at(1), at(0), at(foot + 5 + digit)));
+        tower.paint(materials.mastDigits.at(digit), boxOf(at(1), at(0), at(foot + 5 + digit)));
     }
     tower.paint(materials.mastLamp, boxOf(at(0), at(0), at(foot + MAST_WIRED + 1)));
     tower.paint(materials.metal, boxOf(at(0), at(0), Span(foot + MAST_WIRED + 2, foot + MAST_TALL + MAST_TIE)));

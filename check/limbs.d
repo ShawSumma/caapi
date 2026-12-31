@@ -15,9 +15,9 @@ import client.world : Placement;
 import common.material : Material, MaterialSet, has;
 import common.position : Position;
 import geometry.cube : DIRECTIONS;
-import plugins.game.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock, spotOf;
-import plugins.game.game : Held;
 import plugins.grounds.tags : TREE;
+import plugins.mining.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock, spotOf;
+import plugins.session.game : Held;
 
 enum float LIMBS_REACH = 1;
 enum float LIMBS_BEYOND = 0.4f;

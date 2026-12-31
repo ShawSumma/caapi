@@ -36,7 +36,7 @@ ref Horospheres horospheresOf(const(Declare)* declare) {
 }
 
 HorosphereKind* kindOrRefuse(const(Declare)* declare, KindTag tag) {
-    MaybeIndex!ubyte found = horospheresOf(declare).kindTagged(tag);
+    MaybeIndex!uint found = horospheresOf(declare).kindTagged(tag);
     if (found.exists) {
         return &horospheresOf(declare).kinds.ptr[found.value];
     } else {
@@ -148,8 +148,6 @@ void declareHorosphere(const(Declare)* declare, const(GroundKind)* kind) {
         host.refuse("gives a kind of ground whose tag another kind has");
     } else if (!(kind.odds >= 0) || horospheres.totalOdds() + kind.odds > 1) {
         host.refuse("horosphere odds are chances per vertex, and all kinds together add up to at most 1");
-    } else if (horospheres.kinds.length == ubyte.max) {
-        host.refuse("too many kinds of horosphere");
     } else if (kind.form == HorosphereForm.hanging && (kind.edgesUnder < LOWEST_RISE_EDGES || kind.edgesUnder > ubyte.max)) {
         host.refuse("a ground hangs at least two edges under the ground it hangs from");
     } else if (!(kind.crownEdges >= 0) || unitsOf(declare, kind.crownEdges) + COLUMN_GRAVITY_REACH > unitsOf(declare, COLUMN_REACH_EDGES)) {
@@ -229,7 +227,7 @@ void declareOpenHorosphere(const(Declare)* declare, Site site, KindTag tag, uint
     }
 }
 
-void declareDropUnder(const(Declare)* declare, KindTag ground, KindTag dropped, uint edges) {
+void declareDropUnder(const(Declare)* declare, KindTag ground, KindTag dropped, uint edges, uint aside) {
     StructureHost* host = &hostOf(declare);
     HorosphereKind* over = kindOrRefuse(declare, ground);
     const(HorosphereKind)* under = droppedOrRefuse(declare, dropped);
@@ -238,9 +236,12 @@ void declareDropUnder(const(Declare)* declare, KindTag ground, KindTag dropped, 
             host.refuse("a ground is dropped under a risen ground that lies flat");
         } else if (edges < LOWEST_RISE_EDGES || edges > ubyte.max) {
             host.refuse("a ground is dropped at least two edges");
+        } else if (aside > ubyte.max) {
+            host.refuse("a ground is dropped too far aside of the foot");
         } else {
             over.dropsKind = horospheresOf(declare).kindTagged(dropped);
             over.dropsEdges = cast(ubyte) edges;
+            over.dropsAside = cast(ubyte) aside;
         }
     }
 }
@@ -287,7 +288,7 @@ void declareWorldLook(const(Declare)* declare, Look look) {
     hostOf(declare).builder.graph.structures.blueprint.look = look;
 }
 
-void declareDress(const(Declare)* declare, KindTag tag, MaybeIndex!ubyte dress) {
+void declareDress(const(Declare)* declare, KindTag tag, MaybeIndex!uint dress) {
     HorosphereKind* kind = droppedOrRefuse(declare, tag);
     if (kind !is null) {
         kind.dress = dress;

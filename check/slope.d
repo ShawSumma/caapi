@@ -7,7 +7,7 @@ import check.claims : Measure, Topic, claim;
 import check.script : ONE_SECOND, Script, StepHook, degrees;
 import walk = check.walk : Across, ClimbGoal, Motion;
 import check.walls : CONTACT_SPEED_FRACTION, HEADINGS, WALL_DISTANCE, WALL_PUSH_SECONDS, buildWall;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 enum double TILT_DEGREES = 25;
 enum double SLOPE_WALK_SECONDS = 8;

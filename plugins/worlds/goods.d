@@ -1,19 +1,22 @@
 module plugins.worlds.goods;
 
-import plugins.base.blocks : BaseBlocks;
+import common.material : Material;
 import plugins.caves.plugin : CaveBlocks;
+import plugins.chests.storage : Find;
+import plugins.circuits.standing : describeStanding;
 import plugins.crafting.crafting : CraftingTables, Group, InsightRule, Making, Station;
+import plugins.crafting.facts : BlockFacts, Facts;
+import plugins.crafting.goods : counted, made, told, ware;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.facts : BlockFacts, Facts;
-import plugins.game.goods : counted, made, told, ware;
-import plugins.game.guide : GuideTables, Quest, QuestId, QuestTopic;
-import plugins.game.icons : Icon;
-import plugins.game.plugin : GameContent;
-import plugins.game.properties : pickaxe, tells;
-import plugins.game.storage : Find;
-import plugins.game.tags : Laying;
+import plugins.crafting.properties : pickaxe, tells;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.journal.guide : GuideTables, Quest, QuestId, QuestTopic;
+import plugins.screens.icons : Icon;
+import plugins.session.plugin : GameContent;
 import plugins.ship.blocks : ShipBlocks;
 import plugins.ship.goods : AURORA_LABEL;
+import plugins.ship.materials : AURORA_COLORS;
+import plugins.tags.tags : Laying;
 import plugins.worlds.blocks : WorldsBlocks;
 
 enum int LENSES_PER_CRYSTAL = 9;
@@ -77,6 +80,9 @@ void describeWorlds(ref Facts known, ref const GameContent game, ref const CaveB
         tier = 2;
         about = "Old metal from a temple. Smelt it into iron bars, or use it for a lens frame or a votive.";
     }
+    describeStanding(known, game.blocks, blocks.counter, "Part of a machine at the end of a trail. Someone left rules in it. Use it to read them.");
+    known.of(blocks.counterNotice).breakSeconds = 0.5f;
+    known.of(blocks.counterNotice).rests = game.blocks.sign;
     known.of(wares.corundumPickaxe) = pickaxe(CORUNDUM_TIER, "Breaks everything a steel pickaxe does.");
     known.stocks(game.blocks.chest, 1, Find(game.wares.votive));
 }
@@ -90,7 +96,8 @@ void addWorldsRecipes(ref CraftingTables craft, ref const GameContent game, ref 
     craft.addRecipe(Making(workbench, 2, made(base.sand)), craft.need(blocks.packedDirt, 3));
     craft.addRecipe(Making(workbench, 2, made(base.clay)), craft.need(blocks.packedDirt, 3));
     craft.addRecipe(Making(game.stations.furnace, 2, made(game.wares.ironBar)), craft.need(blocks.aurum));
-    craft.addRecipe(Making(game.stations.anvil, 4, made(ship.risingLens), 1, ship.auroraSet(), AURORA_LABEL), craft.need(base.glass, 3), craft.need(blocks.aurum, 2));
+    Material[AURORA_COLORS] auroras = ship.auroras();
+    craft.addRecipe(Making(game.stations.anvil, 4, made(ship.risingLens), 1, auroras[], AURORA_LABEL), craft.need(base.glass, 3), craft.need(blocks.aurum, 2));
 }
 
 void addLampRecipes(ref CraftingTables craft, ref const GameContent game, ref const CaveBlocks caves, ref const WorldsBlocks blocks) {
@@ -121,15 +128,17 @@ void addCrystalRecipes(ref CraftingTables craft, ref const GameContent game, ref
     craft.addRecipe(Making(workbench, 1, made(base.lightPanel), 3), craft.need(caves.fluorite), craft.need(base.glass));
     craft.addRecipe(Making(at.cutting, 6, made(game.wares.clockwork)), craft.need(game.blocks.logicBlock), craft.need(caves.quartz, 9));
     craft.addRecipe(Making(furnace, 2, made(game.wares.copperBar), BARS_PER_MALACHITE), craft.need(caves.malachite));
-    craft.addRecipe(Making(workbench, 1, made(game.wares.verdigrisDye), 27), craft.need(caves.malachite));
+    craft.addRecipe(Making(workbench, 1, made(game.wares.dye), 27), craft.need(caves.malachite));
     craft.addRecipe(Making(furnace, 3, made(game.wares.ironBar), 3), craft.need(caves.pyrite), craft.need(game.wares.charcoal));
     craft.addRecipe(Making(furnace, 2, made(base.sulfur), 3), craft.need(caves.pyrite));
     craft.addRecipe(Making(workbench, 2, made(game.blocks.fineSieve)), craft.need(game.blocks.sieve), craft.need(caves.garnet, 3));
     craft.addRecipe(Making(at.cutting, 27, made(wares.corundumPickaxe)), craft.need(caves.corundum, 81), craft.need(base.steel, 27));
 }
 
-void addWorldsInsights(ref CraftingTables craft, ref const GameContent game, Group crystals) {
+void addWorldsInsights(ref CraftingTables craft, ref const GameContent game, ref const WorldsBlocks blocks, Group crystals) {
     Group pamphlets = game.groups.pamphlets;
+    craft.addInsight(InsightRule.reading("A machine from 6 lines", "This machine counts seconds while its lever is on. It was written as text: in run, reg count, count <- (count + 1) % 1000 when run, show count wide 3, lamp count % 2 = 1. Each logic block holds a few of the rules those lines became. Copy the rules into logic blocks of your own to build another.", craft.only(blocks.counterNotice)));
+    craft.addInsight(InsightRule.reading("Where trails end", "Some trails end at a pile of stones. Others end at a machine with a lever, a lamp and 3 digits, and a sign that tells how it was written.", pamphlets));
     craft.addInsight(InsightRule.breaking("Crystals under the city", "The caves deep under a city are full of crystals instead of ore. Malachite is copper, pyrite is iron and sulfur, and garnet makes a wheel that cuts the others.", crystals));
     craft.addInsight(InsightRule.reading("Behind the tracks", "Not every niche beside the subway track ends in a wall. Some lead to the rooms of the people who kept the trains running, and one of those broke through into a cave.", pamphlets));
     craft.addInsight(InsightRule.reading("Geodes", told!("Under the hills, a short dig down, there are round hollows lined with glowing crystal. 1 crystal cuts into " ~ counted!LENSES_PER_CRYSTAL ~ " lenses at a workbench."), pamphlets));

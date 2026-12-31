@@ -11,8 +11,8 @@ import common.character.controller : MovementMode;
 import common.color : Seen;
 import common.material : Material, MaterialSet;
 import common.perception : Channel, ViewEffects, darkWeights, viewOf;
-import plugins.game.senses : dial, undial;
-import plugins.game.ui : DialTurn;
+import plugins.lenses.senses : dial, undial;
+import plugins.screens.ui : DialTurn;
 
 enum uint DARK_TURNS = 5;
 enum float GRAY_AGREES = 1e-5f;

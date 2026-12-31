@@ -9,15 +9,14 @@
 #include "scene.h"
 #include "detail.h"
 #include "air.h"
+#include "daylight.h"
+#include "materials.h"
 
 const uint VERTICES_PER_FACE = 6u;
 const uint WINDOWS_PER_SIDE = 16u;
 const uint FIRST_SOLID_MATERIAL = 1u;
-const uint BITS_PER_WORD = 32u;
-const uint BITS_PER_VECTOR = 128u;
 const float TURNED_GLOW = 2.0;
 const float LEVEL_GLOW = 4.0;
-const float SIGN_GLOW = 8.0;
 const float FADE_STARTS = 0.75;
 const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
@@ -32,8 +31,8 @@ STAGE_LINK(4) flat out vec3 grain_tile;
 STAGE_LINK(5) out vec4 recolor;
 STAGE_LINK(6) centroid out vec4 world_point;
 STAGE_LINK(7) flat out float clearing;
-STAGE_LINK(8) flat out uint exposed;
-STAGE_LINK(9) flat out uint water;
+STAGE_LINK(8) flat out uvec2 exposed;
+STAGE_LINK(9) flat out uvec3 water_sign_finish;
 STAGE_LINK(10) flat out vec4 face_normal;
 STAGE_LINK(11) flat out float water_side;
 STAGE_LINK(12) centroid out vec3 light;
@@ -51,8 +50,7 @@ STAGE_LINK(14) flat out vec4 along_face;
     Face load_face(uint index) {
         ivec2 at = ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT);
         uvec4 words = texelFetch(face_texture, at, 0);
-        uvec4 lit = texelFetch(exposed_texture, at, 0);
-        return Face(words.x, words.y, lit.x, lit.y);
+        return Face(words.x, words.y, words.z, words.w, texelFetch(exposed_texture, at, 0).x);
     }
 
     DrawTransform load_draw() {
@@ -79,9 +77,6 @@ STAGE_LINK(14) flat out vec4 along_face;
 PUSH_BEGIN
     PUSHED uint dimension;
     PUSHED float cell_ratio;
-    PUSHED uint glowing_materials[8];
-    PUSHED uint unseen_materials[8];
-    PUSHED uint framed_materials[8];
     PUSHED uint clear_pass;
 PUSH_END
 
@@ -158,23 +153,18 @@ vec2 subpixels_on(uvec3 low, uvec3 across, uvec3 along, uint size) {
     }
 }
 
-bool is_unseen(uint material) {
-    return ((unseen_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) != 0u;
-}
-
 bool is_in_other_pass(uint material) {
-    uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);
-    return (((clear_word >> (material % BITS_PER_WORD)) & 1u) != 0u) != (clear_pass != CLEAR_SOLID);
+    return is_shown(material, SHOWN_CLEAR) != (clear_pass != CLEAR_SOLID);
 }
 
-float turned_glow(uint lit) {
-    uint plane = lit & LIT_NONE;
-    if (plane == LIT_NONE) {
+float turned_glow(uvec2 lit) {
+    if (lit.y == 0u) {
         return 0.0;
     } else {
-        float up_across = abs(minkowski(lit_normals[plane], across_face));
-        float up_along = abs(minkowski(lit_normals[plane], along_face));
-        float up_out = abs(minkowski(lit_normals[plane], face_normal));
+        vec4 normal = lit_normal_of(lit_ground(lit.x));
+        float up_across = abs(minkowski(normal, across_face));
+        float up_along = abs(minkowski(normal, along_face));
+        float up_out = abs(minkowski(normal, face_normal));
         if (up_out > up_across && up_out > up_along) {
             return LEVEL_GLOW;
         } else if (up_across > up_along) {
@@ -197,7 +187,7 @@ void show_face(Face face, uint material, uint vertex_index) {
     grain_tile = vec3(subpixels_on(grid, step_along((axis + 1u) % 3u) * face_size(face), step_along((axis + 2u) % 3u) * face_size(face), face_size(face)), float(window));
     if (is_lettered(face)) {
         on_layer = letters_at(window, corner, draw.reversed.x == 0.0);
-    } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
+    } else if (!is_shown(material, SHOWN_FRAMED)) {
         on_layer = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     }
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
@@ -221,7 +211,7 @@ void show_face(Face face, uint material, uint vertex_index) {
     vec4 point = draw.transform * placed;
     world_point = point;
     vec4 plane = cross4(point, column_of(draw.transform, (axis + 1u) % 3u), column_of(draw.transform, (axis + 2u) % 3u));
-    water = face_water(face);
+    uint water = face_water(face);
     face_normal = vec4(plane.xyz, -plane.w) / sqrt(max(dot(plane.xyz, plane.xyz) - plane.w * plane.w, LEAST_LEAD));
     water_side = sign(dot(plane, beyond)) * sign(dot(plane, eye));
     if ((code & REVERSED_BIT) != 0u) {
@@ -271,22 +261,21 @@ void show_face(Face face, uint material, uint vertex_index) {
     along_face = direction_at(at, column_of(draw.transform, (axis + 2u) % 3u));
     vec3 day = day_on(draw.lit.xy, at, lit_normal);
     if (water != 0u) {
-        day *= exp(-clear_absorptions[water - 1u].rgb * depth_under_sea(at));
+        day *= exp(-liquid_absorption(water).rgb * depth_under_sea(at));
     }
-    exposed = 0u;
+    exposed = uvec2(0u);
     if (is_coarse_face(face)) {
-        exposed = face.exposed;
+        exposed = uvec2(face.exposed, face.glow);
         light = day + dark_light();
     } else {
         light = day * face_sky(face, place) + face_glow(face, place) + dark_light();
         light *= pow(1.0 - CORNER_SHADE * float(face_closed(face, place)), corner_power);
     }
-    glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
-    glowing += turned_glow(draw.lit.x);
+    glowing = float(is_shown(material, SHOWN_GLOWING)) + turned_glow(draw.lit.xy);
     if (is_lettered(face)) {
-        glowing += SIGN_GLOW * float(face_sign(face));
+        water_sign_finish = uvec3(water, face_sign(face), 0u);
     } else {
-        glowing += SIGN_GLOW * float(FINISHES_FROM + face_sign(face));
+        water_sign_finish = uvec3(water, 0u, face_sign(face));
     }
     clearing = float(clear_pass);
     place_clip(projection * warped(flattened(camera_inverse * point)));
@@ -296,7 +285,7 @@ void main() {
     uint vertex_index = uint(VERTEX_INDEX);
     Face face = load_face(vertex_index / VERTICES_PER_FACE);
     uint material = face_material(face);
-    if (is_in_other_pass(material) || is_unseen(material)) {
+    if (is_in_other_pass(material) || is_shown(material, SHOWN_UNSEEN)) {
         place_clip(UNSEEN_CLIP);
     } else {
         show_face(face, material, vertex_index);

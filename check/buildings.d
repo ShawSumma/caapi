@@ -14,10 +14,10 @@ import common.character.controller : MovementMode;
 import common.material : Material;
 import common.position : Position;
 import plugins.bastion.plugin : bastionScene;
+import plugins.cheats.destinations : startAtDestination;
 import plugins.connector.settings : Routing, Style;
+import plugins.controls.keys : Key;
 import plugins.fixtures.plugin : hamletScene;
-import plugins.game.destinations : startAtDestination;
-import plugins.game.keys : Key;
 import plugins.grounds.tags : BACKROOMS;
 import plugins.tower.plugin : towerScene;
 import plugins.vaults.plugin : risenVaultsScene;
@@ -98,7 +98,7 @@ bool isBackroomsFloor(ref const Script world, Maybe!Material below) {
 }
 
 bool isBackroomsCeiling(ref const Script world, Maybe!Material above) {
-    Material[6] ceilings = [world.base.ceilingTile, world.base.lightPanel, world.base.concrete, world.base.plaster, world.base.limeBrick, world.base.sunlight];
+    Material[7] ceilings = [world.base.ceilingTile, world.base.lightPanel, world.base.concrete, world.base.plaster, world.base.limeBrick, world.base.sunlight, world.base.glass];
     return walk.isAnyOf(above, ceilings[]);
 }
 

@@ -10,12 +10,12 @@ import check.script : Script;
 import client.world : Placement;
 import common.material : Material;
 import geometry.cube : Cell;
+import plugins.chests.storage : chestAt;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
-import plugins.game.markers : wayTo;
-import plugins.game.pipes : PIPES, Parcel, parcelAt, shareMoved;
-import plugins.game.save : Writer;
-import plugins.game.storage : chestAt;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotOf;
+import plugins.pipes.pipes : PIPES, Parcel, parcelAt, shareMoved;
+import plugins.screens.markers : wayTo;
+import plugins.session.save : Writer;
 
 enum uint MOVED = 5;
 enum uint MORE = 20;

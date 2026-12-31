@@ -29,19 +29,19 @@ import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, siteOf,
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Shift = Motion;
 import lorentz = geometry.lorentz;
+import plugins.chests.storage : chestAt, ensureChest;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
 import plugins.crafting.crafting : stationOf;
+import plugins.crafting.crafts : cancelCraft, craft;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.beacons : Beacon, sightingOfPosition;
-import plugins.game.bindings : Rules;
-import plugins.game.crafts : cancelCraft, craft;
-import plugins.game.game : Held;
-import plugins.game.keys : Key;
-import plugins.game.storage : chestAt, ensureChest;
+import plugins.map.beacons : Beacon, sightingOfPosition;
+import plugins.mining.around : BlockSpot, spotAt;
 import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.harvest : wildGenesAt;
 import plugins.pharmacology.state : pharmacy;
+import plugins.session.game : Held;
 import plugins.ship.arches : isArchSeed;
 
 enum uint MOST_WAY_CELLS = 16384;
@@ -336,7 +336,7 @@ void anvilBeside(ref Script world) {
         uint cell = spot.value.cell;
         ubyte dimension = graph.layout.dimension;
         world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), anvil);
-        world.game.usedStations[world.game.crafting.stationOf(anvil).value.id] = Maybe!Beacon.of(Beacon(spot.value.chunk, cell));
+        world.game.usedStations.reach(world.game.crafting.stationOf(anvil).value.id) =Maybe!Beacon.of(Beacon(spot.value.chunk, cell));
     }
 }
 

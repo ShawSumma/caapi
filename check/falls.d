@@ -15,9 +15,9 @@ import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, ROOT, bottomOf, e
 import common.worldgen.world : World;
 import base.array : Array;
 import geometry.lorentz : Point;
-import plugins.skies.plugin : addSkiesWorlds;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Inventory;
-import plugins.game.keys : Key;
+import plugins.skies.plugin : addSkiesWorlds;
 
 enum float DIVE_EDGES = 1.5f;
 enum float PAST_BOTTOM_EDGES = 1.5f;

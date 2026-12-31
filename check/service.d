@@ -14,7 +14,7 @@ import common.position : Position;
 import common.worldgen.structure : SiteFrame;
 import plugins.blocks.service : BREAK_ROOM_AREA, HOLLOW_AREA, SERVICE_AREA;
 import plugins.blocks.subway : SUBWAY_AREA;
-import plugins.game.keys : Key;
+import plugins.controls.keys : Key;
 
 enum size_t SERVICE_FACES = 3000;
 enum int ROOM_FLOOR = -12;

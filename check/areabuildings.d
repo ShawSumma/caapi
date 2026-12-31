@@ -25,11 +25,11 @@ import geometry.honeycomb : Face;
 import plugins.backrooms.biomes : HOUSES_AREA, MAZES_AREA, LEVEL_OFFICES_AREA = OFFICES_AREA, WORKS_AREA;
 import plugins.blocks.lots : APARTMENTS_AREA, HALL_AREA, HOUSE_AREA, OFFICES_AREA, PARK_AREA, SHOP_AREA, WAREHOUSE_AREA;
 import plugins.blocks.subway : STATION_AREA, SUBWAY_AREA;
-import plugins.game.areas : AreaId, AreaPath, areaPathAt;
-import plugins.game.game : Game;
-import plugins.game.hud : LINE_CAPACITY;
 import plugins.grounds.tags : CITY;
 import plugins.library.tags : ATRIUM_AREA, LIBRARY, LIBRARY_HALL_AREA = HALL_AREA;
+import plugins.map.areas : AreaId, AreaPath, areaPathAt;
+import plugins.screens.hud : LINE_CAPACITY;
+import plugins.session.game : Game;
 
 enum float STAND_OVER = 1.5f;
 enum float PLATFORM_Z = 8.5f;
@@ -288,7 +288,7 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
 size_t memoBytesKept(ref const Game game) {
     size_t kept = 0;
     foreach (ref memo; game.areas.rooms.memos.items.slice()) {
-        foreach (held; cast(const(ubyte)[]) memo.bytes[0 .. memo.size]) {
+        foreach (held; cast(const(ubyte)[]) memo.bytes[0 .. memo.kind.bytes]) {
             if (held != 0) {
                 kept += 1;
             }

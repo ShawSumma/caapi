@@ -13,7 +13,7 @@ import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import client.tasks : GenKind;
 import common.graph : Graph, NodeId;
-import common.material : MOST_MATERIALS, Material, materialCount;
+import common.material : Material, materialCount;
 import common.node : Chunk, ChunkSlot, ChunkState, Materials, Voxels, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
@@ -225,16 +225,18 @@ ExitStatus printMaterialCensus(ref const Worlds worlds, FILE* output, float radi
     StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
-        size_t[MOST_MATERIALS] counts;
+        Array!size_t counts;
+        counts.resize(worlds.loaded.materials.materialCount());
         foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
             const(Chunk)* chunk = graph.chunks.at(ChunkSlot.fromIndex(index));
             if (chunk.state == ChunkState.populated) {
                 foreach (cell; 0 .. cast(size_t) dimension * dimension * dimension) {
-                    counts[chunk.voxels.at(cell).id] += 1;
+                    counts.ptr[chunk.voxels.at(cell).id] += 1;
                 }
             }
         }
-        printCounts(output, worlds.loaded.materials.titles.slice(), counts[1 .. worlds.loaded.materials.materialCount()], 1);
+        printCounts(output, worlds.loaded.materials.titles.slice(), counts.slice()[1 .. $], 1);
+        counts.release();
         problem = growthProblem(graph);
     }
     printProblem(output, problem);

@@ -33,9 +33,9 @@ import common.worldgen.generation : Worldgen;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf, directionIndex;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
 import geometry.lorentz : Motion, Point;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure;
 
 enum uint SIDES = 6;
 enum uint COARSE_ORDINATES = 8;

@@ -21,9 +21,9 @@ import plugins.arbor.plugin : arborScene;
 import plugins.babel.plugin : babelScene;
 import plugins.bastion.plugin : bastionScene;
 import plugins.connector.settings : RAINBOW_BANDS, Routing, Style;
-import plugins.game.game : RouteWaypoint;
 import plugins.grounds.tags : WILD;
 import plugins.palace.plugin : palaceScene;
+import plugins.session.game : RouteWaypoint;
 import plugins.tower.plugin : towerScene;
 import plugins.vaults.plugin : vaultsWorld;
 
@@ -140,9 +140,11 @@ void pullWatchHook(ref Script world, void* context) {
     watch.steps += 1;
 }
 
-Material landingOf(ref const Script world, Style style) {
+Material landingOf(ref const Script world, Style style, KindTag lower) {
     if (style == Style.spiral) {
         return world.base.dirt;
+    } else if (style == Style.paired && lower == WILD) {
+        return world.base.woodPlanks;
     } else {
         return world.base.concrete;
     }
@@ -150,7 +152,7 @@ Material landingOf(ref const Script world, Style style) {
 
 void roundTrip(Style style, KindTag lower, KindTag upper, Place far = Place.flatGround)(ref Script world) {
     world.stairs(Stairs(style, lower, upper, Routing.roundTrip));
-    walkTrip!far(world, landingOf(world, style));
+    walkTrip!far(world, landingOf(world, style, lower));
 }
 
 void walkTrip(Place far)(ref Script world, Material landing) {
@@ -257,13 +259,12 @@ void rainbowBridge(ref Script world) {
         RouteStop crest = stops[stops.length / 4];
         Position middle = walk.columnPosition(world, crest.site, crest.spot.x, crest.spot.y, crest.spot.z);
         uint found = 0;
-        Material[RAINBOW_BANDS] bands = world.content.laid.rainbow.bandsWith(world.base);
-        foreach (band; bands) {
+        foreach (band; world.content.laid.rainbow.bands) {
             if (walk.ensureNearest(world, middle, band, BAND_RINGS).exists) {
                 found += 1;
             }
         }
-        world.claim(Topic.structures, "A rainbow bridge arches between two grounds with a floor of six glowing bands, from red to violet.", found == RAINBOW_BANDS,Measure.of("bands at its crest", found));
+        world.claim(Topic.structures, "A rainbow bridge arches between two grounds in six bands of mist, one over another, that hold a body up.", found == RAINBOW_BANDS,Measure.of("bands at its crest", found));
     }
 }
 
@@ -286,7 +287,12 @@ void archedFlight(Style style, KindTag lower, KindTag upper)(ref Script world) {
         const(char)[] ahead = walk.nameOf(world, world.targetMaterial());
         world.wait(walk.SETTLE_SECONDS);
         float risen = world.altitude().value - start;
-        bool arrived = climbed == up && world.isOnGround() && walk.isOf(walk.lookBelow(world), world.base.concrete);
+        Maybe!Material below = walk.lookBelow(world);
+        bool stepped = walk.isOf(below, world.base.concrete);
+        if (style == Style.rainbow) {
+            stepped = walk.isAnyOf(below, world.content.laid.rainbow.bands[]);
+        }
+        bool arrived = climbed == up && world.isOnGround() && stepped;
         world.look(degrees(0), degrees(0));
         size_t returned = climb.followPath(world, stops.slice()[up .. $], climb.Ledges.walked);
         world.wait(walk.SETTLE_SECONDS);

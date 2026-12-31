@@ -5,28 +5,27 @@ import base.bits : Bits;
 import base.numbers : higherOf;
 import caapi.content : Content;
 import common.loaded : Loaded;
-import common.material : Material, MaterialSet, has, including, isEmpty, materialCount;
+import common.material : Material, MaterialSet, has, including, isEmpty, materialAt, materialCount;
 import common.perception : Sense, isLens;
 import common.worldgen.palette : Palette;
-import plugins.crafting.crafting : CraftingTables, HAND, IdSet, Insight, Product, Recipe, Reward, Station, StationInfo, Trigger;
-import plugins.crafting.inventory : Wears, isAmong, wearsOf;
+import plugins.chests.storage : isContainer;
+import plugins.circuits.signals : isSignalBlock;
+import plugins.crafting.crafting : CraftingTables, HAND, IdSet, Insight, Product, Recipe, Reward, Station, StationInfo, Trigger, isConsumedBy;
+import plugins.crafting.inventory : Wears, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount, itemOf, titleOf, wareItem;
-import plugins.game.finishing : Dyestuff;
-import plugins.game.mining : tierOf;
-import plugins.game.pipes : Conveys;
-import plugins.game.ranging : baselineOf;
-import plugins.game.roles : Roles;
-import plugins.game.signals : isSignalBlock;
-import plugins.game.storage : isContainer;
-import plugins.game.tables : GameTables;
-import plugins.game.turning : isTurnable, restingForm;
+import plugins.lenses.ranging : baselineOf;
+import plugins.mining.mining : tierOf;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : SignalDrive;
 import plugins.pharmacology.grounds : CompoundMark, MarkingGround;
 import plugins.pharmacology.machines : Machines;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, SynthesisRule, actsOnCompounds, takesLiving;
 import plugins.pharmacology.tables : PharmacologyTables;
+import plugins.pipes.pipes : Conveys;
+import plugins.session.roles : Roles;
+import plugins.session.tables : GameTables;
 import plugins.tilt.tilt : TiltTables;
+import plugins.using.turning : isTurnable, restingForm;
 
 enum uint LEAST_BLOCK_USES = 2;
 enum uint LEAST_WARE_USES = 1;
@@ -69,8 +68,8 @@ MaterialSet terrainMaterials(ref const Palette palette) {
             }
         }
     }
-    foreach (ore; palette.ores) {
-        laid = laid.including(ore);
+    foreach (rock; 0 .. palette.ores.count) {
+        laid = laid.including(palette.ores.at(rock));
     }
     foreach (ref tree; palette.trees.slice()) {
         laid = laid.including(tree.wood).including(tree.leaves).including(tree.heart);
@@ -120,16 +119,16 @@ struct Reach {
     bool canMake(uint index) const {
         const(Recipe)* recipe = &tables.crafting.recipes.ptr[index];
         uint need = 0;
-        while (need < recipe.needed && hasAny(recipe.needs[need].accepted)) {
+        while (need < recipe.needs.length && hasAny(recipe.needs[need].accepted)) {
             need += 1;
         }
-        return hasStation(recipe.station) && isFound(recipe.within) && need == recipe.needed;
+        return hasStation(recipe.station) && isFound(recipe.within) && need == recipe.needs.length;
     }
 
     bool isFound(MaterialSet within) const {
         uint count = tables.materials();
         uint id = 1;
-        while (id < count && !(within.has(Material(cast(ubyte) id)) && sources.has(Material(cast(ubyte) id)))) {
+        while (id < count && !(within.has(materialAt(id)) && sources.has(materialAt(id)))) {
             id += 1;
         }
         return within.isEmpty || id < count;
@@ -138,7 +137,7 @@ struct Reach {
     uint gather() {
         uint opened = 0;
         foreach (id; 1 .. tables.materials()) {
-            Material material = Material(cast(ubyte) id);
+            Material material = materialAt(id);
             if (sources.has(material) && !tables.game.mining.unbreakable.has(material) && tables.game.mining.miningTiers.ptr[id] <= tier && !items.has(id)) {
                 items.set(id);
                 opened += 1;
@@ -274,11 +273,7 @@ bool isDriven(ref const Tables tables, uint family) {
 uint usesOf(ref const Tables tables, Item item) {
     uint uses = 0;
     foreach (ref recipe; tables.crafting.recipes.slice()) {
-        uint need = 0;
-        while (need < recipe.needed && !item.isAmong(recipe.needs[need].accepted)) {
-            need += 1;
-        }
-        if (need < recipe.needed || (item.kind == ItemKind.block && recipe.within.has(item.block))) {
+        if (item.isConsumedBy(recipe) || (item.kind == ItemKind.block && recipe.within.has(item.block))) {
             uses += 1;
         }
     }
@@ -330,18 +325,9 @@ bool isDevice(ref const Tables tables, Item item) {
     return index < routes.length;
 }
 
-bool isDyestuff(ref const Tables tables, Item item) {
-    const(Dyestuff)[] stuffs = tables.game.dyestuffs.slice();
-    size_t index = 0;
-    while (index < stuffs.length && stuffs[index].item != item) {
-        index += 1;
-    }
-    return index < stuffs.length;
-}
-
 bool isHeldTool(ref const Tables tables, Item item) {
     const(Roles)* roles = &tables.game.roles;
-    return isDyestuff(tables, item) || tables.game.worn().wearsOf(item) != Wears.nothing || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.shearsItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
+    return item == tables.crafting.dye || tables.game.worn().at(item) != Wears.nothing || item == roles.votiveItem || item == roles.clockworkItem || item == roles.chiselItem || item == roles.shearsItem || item == roles.gliderItem || item == tables.tilt.plumbItem || tables.game.mining.tierOf(item) > 0 || tables.game.rangefinders.slice().baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {
@@ -390,7 +376,7 @@ uint checkReach(ref const Tables tables, ref Reach reach, FILE* report) {
 uint checkUses(ref const Tables tables, FILE* report) {
     uint problems = 0;
     foreach (id; 1 .. tables.materials()) {
-        Item item = itemOf(Material(cast(ubyte) id));
+        Item item = itemOf(materialAt(id));
         const(char)[] name = tables.crafting.items.titleOf(item);
         if (!tables.isMachine(item) && !tables.isWorkingBlock(item) && !tables.isUnbreakable(item) && tables.usesOf(item) < LEAST_BLOCK_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) name.length, name.ptr, tables.usesOf(item));

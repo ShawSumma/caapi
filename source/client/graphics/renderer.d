@@ -20,7 +20,9 @@ import client.graphics.landmap : LandMapBuffer;
 import client.graphics.overlay : HudPipeline, MarkerPipeline;
 import client.graphics.pipeline : GpuBuffer, VULKAN_TRUE, beginPass, expectSuccess, imageBarrier, singleRange;
 import client.graphics.post : PostChain;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
+static import client.graphics.shaderchecks;
+import client.graphics.materialtable : TableState;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings;
 import client.graphics.voxels.cull : CullPipeline;
 import client.graphics.voxels.drawlist : ClearPass;
 import client.graphics.voxels.meshes : ChunkMeshes, Replaced;
@@ -29,7 +31,7 @@ import client.images : PixelOrder;
 import client.meshpass : MeshStage;
 import client.text : GlyphAtlas;
 import client.world : Ahead, Arrival, LocalWorld, Rider;
-import common.material : MaterialSet, Materials, without;
+import common.material : Materials;
 import common.node : ChunkLayout;
 import base.flags : Flags;
 
@@ -194,7 +196,6 @@ struct Renderer {
     VkExtent2D copiedExtent;
     ChunkLayout layout;
     const(Materials)* materials;
-    MaterialSet unseen;
     PostChain post;
     Maybe!uint worldEpoch;
     MaybeIndex!uint acquiredImage;
@@ -350,8 +351,16 @@ struct Renderer {
         frameTimes.updateMs[UpdatePart.farView] = far.partMs[FarPart.view] + nowMilliseconds() - since;
         frameTimes.updateMs[UpdatePart.lands] = far.partMs[FarPart.lands];
         voxels.updateCommonUbo(uniforms);
-        voxels.stageSigns(*materials, world.graph.signs);
-        unseen = unseenMaterials(world, uniforms);
+        size_t litRows = cast(size_t) meshes.drawableCount * far.scene.litCount;
+        if (voxels.isSceneOutgrown(far.scene.texels.length, litRows)) {
+            voxels.growScene(core.physicalDevice, core.device, far.scene.texels.length, litRows);
+            cull.bindScene(core.device, voxels.sceneTable.buffer, voxels.litRows.buffer);
+        }
+        voxels.updateScene(far.scene.texels.slice());
+        if (far.tableState == TableState.changed) {
+            voxels.updateMaterials(core.physicalDevice, core.device, far.table.texels.slice());
+        }
+        voxels.stageSigns(*materials, world.graph.signs, core.physicalDevice, core.device, core.graphicsQueue, swapchain.commandPool);
         frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
         startAhead(world);
         settleFarLamps(world, unloadedCount);
@@ -552,7 +561,7 @@ struct Renderer {
             voxels.staticSet,
         ];
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, voxels.pipelineLayout, 0, sets.length, sets.ptr, 0, null);
-        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, materials.glowing.words, unseen.words, materials.seeThrough.without(materials.leafy).words, clearPass);
+        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, clearPass);
         vkCmdPushConstants(commands, voxels.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, LayoutPush.sizeof, &layoutPush);
         uint drawn = 0;
         while (drawn < meshes.drawableCount) {

@@ -20,11 +20,11 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : ROOT;
 import common.worldgen.site : Spin;
 import common.worldgen.structure : SiteFrame, rootSite;
+import plugins.clones.clones : toggleRecording, writtenSpool;
+import plugins.controls.keys : Key;
 import plugins.crafting.inventory : Inventory, Stack;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.clones : toggleRecording, writtenSpool;
-import plugins.game.hud : stackName;
-import plugins.game.keys : Key;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.screens.hud : stackName;
 
 enum float ZONE_STAND_CELLS = 2;
 enum double ZONE_SETTLE_SECONDS = 2;

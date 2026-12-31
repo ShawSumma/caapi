@@ -8,15 +8,16 @@ import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : LineSpec, Zone;
 import common.worldgen.climate : smoothRamp;
-import common.worldgen.gravity : Gravity, Hold;
+import common.worldgen.gravity : Bearing, Gravity, Hold, Standing;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.structure : ColumnChunk, isOnTouch, signedIndex;
-import common.worldgen.site : Down, Turning;
+import common.worldgen.site : Down, PullRule, Turning;
 import geometry.honeycomb : nodeToCorner;
 import geometry.lorentz : Mat4, Point, Vec4;
 
 enum float CREASE_CELLS = 4;
 enum float TURN_SLACK = 1e-4f;
+enum float SAME_WAY = 0.7071f;
 
 struct ZoneAt {
     MaybeIndex!uint zone;
@@ -94,7 +95,7 @@ ZoneAt zoneAtExcept(ref const Graph graph, uint slot, Point!float point, MaybeIn
     GridSpot spot = graph.gridSpotOf(point);
     void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
         foreach (index; graph.structures.blueprint.zonesOn[line].slice()) {
-            if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
+            if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].rule == PullRule.inside && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
                 found = ZoneAt(MaybeIndex!uint.of(index), column, spot.chunk, column.bottom + column.zSign * spot.grid[column.zAxis], layeredShare(spot.grid, column, graph.structures.blueprint.zones.ptr[index].down, graph.layout.dimension), line, placeIn(column, spot.grid));
             }
         }
@@ -155,6 +156,85 @@ Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point
 Gravity ownGravity(ref const Graph graph, ref const ZoneAt found, Position position, Point!float point) {
     const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
     return Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared, zone.spin);
+}
+
+bool isZonedAt(ref const Graph graph, uint slot, Point!float point) {
+    uint holding = 0;
+    void count(uint line, ColumnChunk column, Vec3!int inColumn) {
+        foreach (index; graph.structures.blueprint.zonesOn[line].slice()) {
+            if (graph.structures.blueprint.zones.ptr[index].box.contains(inColumn)) {
+                holding += 1;
+            }
+        }
+    }
+    eachColumnAt!count(graph, slot, graph.gridSpotOf(point));
+    return holding > 0;
+}
+
+struct KeptAt {
+    ZoneAt keeping;
+    ZoneAt stair;
+    Vec3!float stairUp;
+    Settled settled;
+}
+
+enum Settled : ubyte {
+    no,
+    yes,
+}
+
+Vec3!float nearestUp(ref const ZoneAt found, Position position, Point!float point, Vec3!float grid, ubyte dimension, Vec3!float held) {
+    Vec3!float nearest = held;
+    float most = -float.infinity;
+    foreach (way; Down.min .. Down.max + 1) {
+        Down down = cast(Down) way;
+        ZoneAt along = found;
+        along.layered = layeredShare(grid, found.column, down, dimension);
+        Vec3!float up = layerUpAt(along, down, position, point);
+        if (up.dot(held) > most) {
+            most = up.dot(held);
+            nearest = up;
+        }
+    }
+    return nearest;
+}
+
+Maybe!Gravity keptGravity(ref const Graph graph, Position position, Point!float point, Bearing bearing) {
+    if (!bearing.up.exists || graph.structures.blueprint.zones.length == 0) {
+        return Maybe!Gravity.init;
+    } else {
+        KeptAt kept;
+        GridSpot spot = graph.gridSpotOf(point);
+        void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
+            foreach (index; graph.structures.blueprint.zonesOn[line].slice()) {
+                const(Zone)* zone = &graph.structures.blueprint.zones.ptr[index];
+                if (zone.rule != PullRule.inside && zone.box.contains(inColumn)) {
+                    ZoneAt here = ZoneAt(MaybeIndex!uint.of(index), column, spot.chunk, column.bottom + column.zSign * spot.grid[column.zAxis], layeredShare(spot.grid, column, zone.down, graph.layout.dimension), line, placeIn(column, spot.grid));
+                    if (zone.rule == PullRule.keeping) {
+                        if (!kept.keeping.zone.exists || graph.isZoneAbove(index, kept.keeping.zone.value)) {
+                            kept.keeping = here;
+                        }
+                    } else if (bearing.standing == Standing.afoot) {
+                        Vec3!float up = layerUpAt(here, zone.down, position, point);
+                        if (up.dot(bearing.up.value) > SAME_WAY) {
+                            kept.settled = Settled.yes;
+                        } else if (!kept.stair.zone.exists || graph.isZoneAbove(index, kept.stair.zone.value)) {
+                            kept.stair = here;
+                            kept.stairUp = up;
+                        }
+                    }
+                }
+            }
+        }
+        eachColumnAt!choose(graph, graph.slotOf(position.node).value, spot);
+        if (!kept.keeping.zone.exists) {
+            return Maybe!Gravity.init;
+        } else if (kept.stair.zone.exists && kept.settled == Settled.no) {
+            return Maybe!Gravity.of(Gravity(kept.stairUp, 1, Hold.kept));
+        } else {
+            return Maybe!Gravity.of(Gravity(nearestUp(kept.keeping, position, point, spot.grid, graph.layout.dimension, bearing.up.value), 1, Hold.kept));
+        }
+    }
 }
 
 Maybe!Gravity zoneGravity(ref const Graph graph, Position position, Point!float point) {

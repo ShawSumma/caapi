@@ -20,7 +20,7 @@ import common.worldgen.horospheres : EdgeLine, Fill, GROUND_CLEARANCE, Grounds, 
 import common.worldgen.plane : Plane, cellFrame, neighborToward;
 import common.worldgen.store : NodeMark;
 import common.worldgen.structure : edgeLength;
-import common.worldgen.zones : zoneGravity, zonedOr;
+import common.worldgen.zones : keptGravity, zoneGravity, zonedOr;
 import common.worldgen.grounds : Below;
 import common.worldgen.site : Spin;
 import common.worldgen.tags : KindTag;
@@ -50,6 +50,7 @@ enum float HANGING_FADE = 0.1f;
 enum Hold : ubyte {
     pulled,
     declared,
+    kept,
     shifted,
 }
 
@@ -58,6 +59,16 @@ struct Gravity {
     float strength;
     Hold hold;
     Spin spin;
+}
+
+enum Standing : ubyte {
+    aloft,
+    afoot,
+}
+
+struct Bearing {
+    Maybe!(Vec3!float) up;
+    Standing standing;
 }
 
 bool isGravityKnown(ref const Graph graph, uint slot) {
@@ -83,13 +94,13 @@ void ensureGravityKnown(ref Graph graph, Position position) {
     }
 }
 
-Gravity ensureGravityAt(ref Graph graph, Position position) {
+Gravity ensureGravityAt(ref Graph graph, Position position, Bearing bearing = Bearing.init) {
     graph.ensureGravityKnown(position);
-    return graph.gravityAt(position);
+    return graph.gravityAt(position, bearing);
 }
 
 const(Look)* lookOfGround(ref const Graph graph, HorosphereId horosphere) {
-    MaybeIndex!ubyte kind = graph.horospheres.kindOf(horosphere);
+    MaybeIndex!uint kind = graph.horospheres.kindOf(horosphere);
     if (kind.exists && graph.horospheres.kinds.ptr[kind.value].look.isGiven) {
         return &graph.horospheres.kinds.ptr[kind.value].look;
     } else {
@@ -236,15 +247,20 @@ Vec3!float columnUp(ref const HorosphereRef near, Motion!float local) {
     }
 }
 
-Gravity gravityAt(ref const Graph graph, Position position) {
+Gravity gravityAt(ref const Graph graph, Position position, Bearing bearing = Bearing.init) {
     uint slot = graph.slotOf(position.node).value;
     assert(graph.isGravityKnown(slot));
     Point!float point = position.local * Point!float.origin();
-    Maybe!Gravity outward = graph.shellGravity(slot, position);
-    if (outward.exists) {
-        return graph.zonedOr(outward.value, position, point);
+    Maybe!Gravity kept = graph.keptGravity(position, point, bearing);
+    if (kept.exists) {
+        return kept.value;
     } else {
-        return graph.zonedOr(graph.groundGravity(slot, position, point), position, point);
+        Maybe!Gravity outward = graph.shellGravity(slot, position);
+        if (outward.exists) {
+            return graph.zonedOr(outward.value, position, point);
+        } else {
+            return graph.zonedOr(graph.groundGravity(slot, position, point), position, point);
+        }
     }
 }
 

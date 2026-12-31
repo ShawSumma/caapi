@@ -1,11 +1,10 @@
 module plugins.worlds.templedesign;
 
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import plugins.turtle.turtle : Found, floorDiv;
 import plugins.turtle.vectors : Vec;
 
-enum size_t MOST_TEMPLE_STONES = 8;
 enum int COLUMN = 1;
 enum int PITCH = 3 * COLUMN;
 enum int SHAFT = 5 * COLUMN;
@@ -39,7 +38,7 @@ struct TempleStone {
 }
 
 struct TempleMaterials {
-    List!(TempleStone, MOST_TEMPLE_STONES) stones;
+    Own!TempleStone stones;
     Material frieze;
     Material iron;
     Material altar;

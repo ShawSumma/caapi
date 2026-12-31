@@ -112,7 +112,7 @@ void planted(Ground ground, ref const Islet islet, uint count, double nearest, r
         }
         double turn = between(own, PLANT_SALT, 0, FULL_TURN);
         double away = between(own, FAR_SALT, nearest, islet.radius * PLANTED_WITHIN);
-        ground.over(turn, away).forward(0.5).limbFilled(materials.plants.items[chosen % materials.plants.count], 0, PLANT_GIRTH, PLANT_GIRTH);
+        ground.over(turn, away).forward(0.5).limbFilled(materials.plants.at(chosen % materials.plants.count), 0, PLANT_GIRTH, PLANT_GIRTH);
     }
 }
 
@@ -128,7 +128,7 @@ void trees(Ground ground, ref const Islet islet, uint count, ref const Materials
         if (roll(islet.hash, SPECIES_SALT + index) < ANOTHER_KIND) {
             chosen = species + 1;
         }
-        grownTree(Painter(ground.over(turn, away)), materials.trees.items[chosen % materials.trees.count]);
+        grownTree(Painter(ground.over(turn, away)), materials.trees.slice()[chosen % materials.trees.count]);
     }
 }
 

@@ -26,59 +26,48 @@ import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel,
 import common.worldgen.site : Spin, Turn;
 import common.worldgen.tags : RoomTag;
 import geometry.lorentz : Shift = Motion, Vec4;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.game : RouteWaypoint;
-import plugins.game.keys : Key;
-import plugins.game.weighing : weightAt;
+import plugins.controls.keys : Key;
+import plugins.mining.around : BlockSpot, spotAt;
+import plugins.session.game : RouteWaypoint;
 import plugins.ship.blocks : ShipBlocks;
 import plugins.ship.plan : CabinKind, Layout, deckCount, deckFloor, plannedEdge;
+import plugins.ship.rooms : CORRIDOR_HALF, doorOf;
 import plugins.ship.tags : MODULE_AREA, MONU, MONU_MODULE_AREA, OCHRE_MODULE_AREA, TOXIC_MODULE_AREA;
 import plugins.ship.trunk : LANDINGS, SEAM_FIRST_LANDING, StairStop, eachStairStop;
-import plugins.turtle.turtle : floorDiv, floorMod;
+import plugins.turtle.turtle : floorDiv, floorMod, middle;
+import plugins.weight.weighing : weightAt;
 
 enum double SECONDS_PER_MINUTE = 60;
 enum float TALL_RELIEF = 1.0f;
-enum uint GARDEN_KIND = 1;
-immutable int[2] GARDEN_EDGES = [17, 18];
-enum float GARDEN_LAMP_X = 4.5f;
-enum float GARDEN_LAMP_Y = 3.5f;
-enum float GARDEN_LAMP_Z = 12.5f;
-enum float GARDEN_SOIL_X = 5.5f;
-enum float GARDEN_SOIL_Y = -3.5f;
-enum float GARDEN_OPEN_Y = 0.5f;
-enum float GARDEN_TREE_Z = 3.5f;
+enum float QUARTERS_DOOR_X = 3.5f;
+enum float QUARTERS_DOOR_ALONG = 3.5f;
+enum float QUARTERS_EVERY = 8;
+enum int QUARTERS_ALONG = 3;
+immutable int[2] QUARTERS_DECKS = [2, 3];
+enum uint LEAST_QUARTERS = 27;
 
-Maybe!Material generatedHere(ref Script world, SiteFrame along, float x, float y, float z) {
-    Position at = walk.columnPosition(world, along, x, y, z);
-    world.game.generateWithin(at, Length(world.game.blockLength().value));
-    return walk.generatedAt(world, at);
-}
-
-void shipGardens(ref Script world) {
+void shipQuarters(ref Script world) {
     enterShip(world);
-    SiteFrame arm = shipArm(world, ShipFoot.scene, GARDEN_KIND);
-    uint lit = 0;
-    uint beds = 0;
-    uint open = 0;
-    uint trees = 0;
-    if (!world.isFailed) {
-        foreach (edge; GARDEN_EDGES) {
-            SiteFrame along = shipPath(world, arm, edge);
-            if (walk.isOf(generatedHere(world, along, GARDEN_LAMP_X, GARDEN_LAMP_Y, GARDEN_LAMP_Z), world.base.sunlight)) {
-                lit += 1;
-            }
-            if (walk.isOf(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y, GARDEN_LAMP_Z), world.base.dirt)) {
-                beds += 1;
-            }
-            if (walk.isOf(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), Material.none)) {
-                open += 1;
-            }
-            if (walk.isOf(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), world.base.birchLog)) {
-                trees += 1;
+    uint least = uint.max;
+    foreach (kind; [CabinKind.light, CabinKind.middle]) {
+        SiteFrame arm = shipArm(world, ShipFoot.scene, kind);
+        uint doors = 0;
+        foreach (deck; QUARTERS_DECKS) {
+            foreach (within; 0 .. SHIP_CABIN_EDGES) {
+                SiteFrame near = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
+                foreach (cabin; 0 .. QUARTERS_ALONG) {
+                    foreach (x; [QUARTERS_DOOR_X, -QUARTERS_DOOR_X]) {
+                        Position at = walk.columnPosition(world, near, x, deckFloor(kind, deck) + 1.5f, QUARTERS_DOOR_ALONG + cabin * QUARTERS_EVERY);
+                        if (isMadeOf(world, at, world.blocks.door)) {
+                            doors += 1;
+                        }
+                    }
+                }
             }
         }
+        least = lowerOf(least, doors);
     }
-    world.claim(Topic.structures, "The middle module over the trunk has a promenade two decks tall: along both of its edges the deck over it is open, skylights of sunlight hang under the ceiling and beds of soil lie in its floor, with trees standing in them.", lit == GARDEN_EDGES.length && beds == GARDEN_EDGES.length && open == GARDEN_EDGES.length && trees == GARDEN_EDGES.length, Measure.of("edges looked at", GARDEN_EDGES.length), Measure.of("with a tree", trees), Measure.of("lit", lit), Measure.of("with a bed", beds), Measure.of("open above", open));
+    world.claim(Topic.structures, "The two housing decks of a light and a middle module are lined with small crew quarters, each behind a door of its own.", least >= LEAST_QUARTERS, Measure.of("doors in the module with the fewest", least));
 }
 
 enum float SHIP_POWER_X = 10.5f;
@@ -154,7 +143,7 @@ void shipNamed(ref Script world) {
             named += 1;
         }
     }
-    world.claim(Topic.navigation, "Each module of the Ship is a place with a name that tells where its trunk goes: the three round the first hinge are named for the ground, for Ochre and for Monu.", named == SHIP_CABIN_KINDS, Measure.of("modules with their own name", named));
+    world.claim(Topic.navigation, "The modules of the Ship round its first hinge are three places on the map, and those over a moon are named for it.", named == SHIP_CABIN_KINDS, Measure.of("modules with their own name", named));
 }
 
 enum int SHIP_FALL_LANDING = LANDINGS - 2;
@@ -285,22 +274,31 @@ float shipDeckStand(int deck) {
     return SHIP_HUB_FLOOR - (deck - 1) * SHIP_DECK_PITCH + 1;
 }
 
-enum float SHIP_COURT_WALK_X = 7.5f;
-enum float SHIP_COURT_ENTER = 0.8f;
-enum float SHIP_COURT_LEAVE = 23.2f;
-enum int SHIP_COURT_MIDDLE = 12;
-enum int SHIP_COURT_OPEN = 18;
-enum uint MOST_AISLE_STOPS = 5;
+enum float SHIP_DOOR_BEFORE = 2.5f;
 
-bool isAisleBroken(ref Script world, SiteFrame near, int floor) {
-    world.game.generateWithin(walk.cellPosition(world, near, 0, floor, SHIP_COURT_MIDDLE), Length(SHIP_COURT_MIDDLE * world.game.blockLength().value));
-    return walk.isOf(walk.generatedAt(world, walk.cellPosition(world, near, 0, floor, SHIP_COURT_OPEN)), Material.none) || !walk.isOf(walk.generatedAt(world, walk.cellPosition(world, near, 0, floor + 1, SHIP_COURT_MIDDLE)), Material.none);
+uint straightLanes(ref Script world, SiteFrame arm, int floor, int from, int to) {
+    int last = edgeCells(world.game.world.graph.layout.dimension) - 1;
+    bool[2 * CORRIDOR_HALF] open = true;
+    foreach (within; from .. to) {
+        SiteFrame near = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
+        world.game.generateWithin(walk.cellPosition(world, near, 0, floor, last / 2), Length(last * world.game.blockLength().value));
+        foreach (z; [0, last]) {
+            foreach (lane; 0 .. open.length) {
+                open[lane] = open[lane] && walk.isOf(walk.generatedAt(world, walk.cellPosition(world, near, cast(int) lane - CORRIDOR_HALF, floor + 1, z)), Material.none);
+            }
+        }
+    }
+    uint straight = 0;
+    foreach (lane; open) {
+        straight += lane;
+    }
+    return straight;
 }
 
 bool walksAisle(ref Script world, SiteFrame arm, int floor, int from, int to) {
     float y = floor + 1;
-    Position[MOST_AISLE_STOPS * SHIP_CABIN_EDGES] stops;
-    size_t count = 0;
+    float last = edgeCells(world.game.world.graph.layout.dimension);
+    Array!Position stops;
     foreach (within; from .. to) {
         SiteFrame near = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
         float first = SHIP_AISLE_NEAR;
@@ -309,22 +307,19 @@ bool walksAisle(ref Script world, SiteFrame arm, int floor, int from, int to) {
         }
         if (within == from) {
             world.game.placeAt(walk.columnPosition(world, near, 0, y, first), Length(DOOR_STAND_LIFT));
-        }
-        if (isAisleBroken(world, near, floor)) {
-            Position[MOST_AISLE_STOPS] round = [walk.columnPosition(world, near, 0, y, SHIP_COURT_ENTER), walk.columnPosition(world, near, SHIP_COURT_WALK_X, y, SHIP_COURT_ENTER), walk.columnPosition(world, near, SHIP_COURT_WALK_X, y, SHIP_COURT_MIDDLE), walk.columnPosition(world, near, SHIP_COURT_WALK_X, y, SHIP_COURT_LEAVE), walk.columnPosition(world, near, 0, y, SHIP_COURT_LEAVE)];
-            foreach (stop; round) {
-                stops[count] = stop;
-                count += 1;
-            }
         } else {
-            stops[count] = walk.columnPosition(world, near, 0, y, first);
-            count += 1;
-            stops[count] = walk.columnPosition(world, near, 0, y, SHIP_AISLE_FAR);
-            count += 1;
+            stops.append(walk.columnPosition(world, near, middle(doorOf(within)), y, SHIP_DOOR_BEFORE));
+        }
+        stops.append(walk.columnPosition(world, near, 0, y, first));
+        stops.append(walk.columnPosition(world, near, 0, y, SHIP_AISLE_FAR));
+        if (within + 1 < to) {
+            stops.append(walk.columnPosition(world, near, middle(doorOf(within + 1)), y, last - SHIP_DOOR_BEFORE));
         }
     }
     world.wait(walk.SETTLE_SECONDS);
-    size_t reached = climb.followStops(world, stops[0 .. count]);
+    size_t count = stops.length;
+    size_t reached = climb.followStops(world, stops.slice());
+    stops.release();
     return reached == count && world.isOnGround();
 }
 
@@ -332,11 +327,13 @@ void shipAisles(ref Script world) {
     enterShip(world);
     uint walked = 0;
     uint wanted = 0;
+    uint straight = 0;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
         SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
         int decks = deckCount(cast(CabinKind) kind);
         foreach (deck; 1 .. decks + 1) {
             int floor = deckFloor(cast(CabinKind) kind, deck);
+            straight += straightLanes(world, arm, floor, 0, SHIP_CABIN_EDGES);
             if (deck == decks) {
                 wanted += 2;
                 walked += walksAisle(world, arm, floor, 0, SHIP_HATCH_FIRST);
@@ -347,7 +344,8 @@ void shipAisles(ref Script world) {
             }
         }
     }
-    world.claim(Topic.structures, "Down every deck of a light, a middle and a heavy module a body can walk from one end to the other, through whatever rooms are on it and round any court it opens on. A keel deck is walked on each side of the hatch into its trunk.", walked == wanted, Measure.of("stretches walked", walked), Measure.of("stretches", wanted));
+    world.claim(Topic.structures, "No aisle runs straight through a module of the Ship: on every deck the doors between its rooms open now on one side of the middle and now on the other, so that no line along the corridor is open from end to end.", straight == 0, Measure.of("lines open from end to end", straight));
+    world.claim(Topic.structures, "Down every deck of a light, a middle and a heavy module a body can walk from one end to the other, through whatever rooms are on it. A keel deck is walked on each side of the hatch into its trunk.", walked == wanted, Measure.of("stretches walked", walked), Measure.of("stretches", wanted));
 }
 
 enum int SHIP_SIDE_EDGE = 5;
@@ -1301,7 +1299,7 @@ enum int SKY_BESIDE = 4;
 
 MaterialSet skyStuff(ref const Script world) {
     const(ShipBlocks)* ship = &world.content.laid.ship;
-    return ship.auroraSet().including(ship.cloud).including(ship.haze).including(ship.ringIce);
+    return MaterialSet.of(ship.auroras()[]).including(ship.cloud).including(ship.haze).including(ship.ringIce);
 }
 
 struct SkyFound {

@@ -140,7 +140,7 @@ void furnish(ref const Facing facing, HouseKind kind, ulong hash, ref const Mate
             facing.frame.paint(materials.seat, boxOf(at(right), at(front + 1), at(0)));
             break;
         case HouseKind.workshop:
-            facing.frame.paint(materials.middleShop.items[hash % materials.middleShop.count], boxOf(at(right), at(front), at(0)));
+            facing.frame.paint(materials.middleShop.slice()[hash % materials.middleShop.count], boxOf(at(right), at(front), at(0)));
             facing.frame.paint(materials.townChest, boxOf(at(right), at(front + 1), at(0)));
             break;
         case HouseKind.glasshouse:
@@ -148,7 +148,7 @@ void furnish(ref const Facing facing, HouseKind kind, ulong hash, ref const Mate
             Span bedY = Span(front + 2, facing.ys.high - 1);
             if (bedY.low <= bedY.high) {
                 facing.frame.paint(materials.soil, boxOf(bedX, bedY, at(-1)));
-                facing.frame.paint(materials.crops.items[hash % materials.crops.count], boxOf(bedX, bedY, at(0)));
+                facing.frame.paint(materials.crops.slice()[hash % materials.crops.count], boxOf(bedX, bedY, at(0)));
             }
             break;
     }

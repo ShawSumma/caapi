@@ -2,9 +2,10 @@ module plugins.worlds.tuning;
 
 import common.material : Material;
 import common.worldgen.grounds : VoidWorld;
-import plugins.canopy.plan : Canopy;
+import plugins.arbor.arbor : Arbor;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Caves;
+import plugins.circuits.standing : StandingCircuit;
 import plugins.escher.escher : Escher;
 import plugins.grounds.grounds : GroundTables;
 import plugins.lattice.weave : Lattice;
@@ -18,11 +19,10 @@ import plugins.worlds.towers : TowerMaterials;
 
 struct Tuning {
     double riseOdds = 0.015;
-    double treeOdds = 0.002;
-    double canopyOdds = 0.002;
+    double treeOdds = 0.0055;
     double towerOdds = 0.5;
     double crownOdds = 0.03;
-    double palaceOdds = 0.02;
+    double palaceOdds = 0.15;
     double mazeOdds = 0.004;
     int mazeEdges = 7;
     double rootCrust = 5.6;
@@ -36,6 +36,7 @@ struct Tuning {
     double shipLowest = -0.2;
     double shipHighest = 0.2;
     double staircaseOdds = 0.25;
+    double counterOdds = 0.5;
 }
 
 struct Fixtures {
@@ -45,6 +46,8 @@ struct Fixtures {
     Material ladder;
     Material mazeChest;
     Material collatingDesk;
+    const(StandingCircuit)* counter;
+    Material counterNotice;
 }
 
 struct Voids {
@@ -57,7 +60,7 @@ struct Built {
     const(Lattice)* lattice;
     const(PalaceMaterials)* palace;
     const(Ship)* ship;
-    const(Canopy)* canopy;
+    const(Arbor)* arbor;
     const(Escher)* escher;
     const(StairMaterials)* staircases;
 }

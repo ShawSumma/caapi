@@ -1,10 +1,9 @@
 module plugins.caves.tables;
 
-import base.list : List;
+import base.own : Own;
 import common.look : Look, Sky;
 import common.material : Material;
 import common.worldgen.grounds : Rising;
-import common.worldgen.site : Span;
 import common.worldgen.tags : KindTag, kindTag;
 import plugins.carve.carve : Choice, MOST_ROW;
 import plugins.turtle.turtle : Found, MOST_WELL_EDGES, WELL_HIGHEST, Way, between, mixed, roll;
@@ -38,12 +37,7 @@ enum uint BAND_COUNT = 5;
 enum uint MOST_KNOWN = 256;
 enum uint MOST_ENTRY_TRIES = 12;
 enum uint MOST_ADIT_SITES = 2400;
-enum uint MOST_FORMATIONS = 16;
 enum uint MOST_STOPS = 96;
-enum size_t MOST_WELLS = 8;
-enum size_t MOST_LAYERS = 8;
-enum size_t MOST_STACKS = 16;
-enum size_t MOST_GROWTHS = 4;
 enum uint CHANDELIER_ATTEMPTS = 4;
 enum ulong CHANDELIER_SALT_STEP = 256;
 enum ulong GROWTH_STRIDE = CHANDELIER_ATTEMPTS * CHANDELIER_SALT_STEP;
@@ -54,7 +48,7 @@ struct Tuning {
     double[BAND_COUNT] tubeRadii = [4.5, 5, 5.5, 6.5, 7.5];
     double[BAND_COUNT] domeSizes = [7, 7.5, 8.5, 9.5, 10.5];
     double loadRadius = 3.313;
-    double rootOdds = 0.09;
+    double rootOdds = 0.045;
     double drainOdds = 0.5;
     double breachOdds = 0.5;
     double drainStairOdds = 0.5;
@@ -70,7 +64,7 @@ struct Tuning {
     double ledgeOdds = 0.15;
     double burrowOdds = 0.4;
     double cavernOdds = 0.06;
-    double aditOdds = 0.9;
+    double aditOdds = 0.5;
 }
 
 enum Growing : ubyte {
@@ -100,7 +94,7 @@ struct Rules {
     double veinOdds = 0;
     Material lit;
     Material veined;
-    List!(Growth, MOST_GROWTHS) formations;
+    Own!Growth formations;
     double dome = 0;
     double from = 0;
 }
@@ -113,7 +107,7 @@ enum Over : ubyte {
 struct Stack {
     KindTag ground;
     Over over;
-    List!(Rules, MOST_LAYERS) layers;
+    Own!Rules layers;
 
     bool isUnder(KindTag tag, Rising rising) const {
         return ground == tag &&(over == Over.anywhere || rising == Rising.risen);
@@ -132,11 +126,11 @@ struct Materials {
     Material lining;
     Material drain;
     Material rubble;
-    List!(Well, MOST_WELLS) wells;
+    Own!Well wells;
     Rules opening;
     Stack open;
     Stack sealed;
-    List!(Stack, MOST_STACKS) stacks;
+    Own!Stack stacks;
 }
 
 struct Caves {
@@ -150,11 +144,11 @@ Look caveLook() {
 
 const(Stack)* stackUnder(ref const Materials materials, KindTag ground, Rising rising, Mouth mouth) {
     uint index = 0;
-    while (index < materials.stacks.count && !materials.stacks.items[index].isUnder(ground, rising)) {
+    while (index < materials.stacks.count && !materials.stacks.slice()[index].isUnder(ground, rising)) {
         index += 1;
     }
     if (index < materials.stacks.count) {
-        return &materials.stacks.items[index];
+        return &materials.stacks.slice()[index];
     } else if (mouth == Mouth.sealed) {
         return &materials.sealed;
     } else {
@@ -163,24 +157,25 @@ const(Stack)* stackUnder(ref const Materials materials, KindTag ground, Rising r
 }
 
 const(Rules)* themeIn(ref const Stack stack, double depth, ulong hash) {
+    const(Rules)[] layers = stack.layers.slice();
     uint last = 0;
-    while (last + 1 < stack.layers.count && depth >= stack.layers.items[last + 1].from) {
+    while (last + 1 < layers.length && depth >= layers[last + 1].from) {
         last += 1;
     }
     uint first = last;
-    while (first > 0 && stack.layers.items[first - 1].from == stack.layers.items[last].from) {
+    while (first > 0 && layers[first - 1].from == layers[last].from) {
         first -= 1;
     }
-    return &stack.layers.items[first + cast(uint)(mixed(hash, THEME_SALT) % (last - first + 1))];
+    return &layers[first + cast(uint)(mixed(hash, THEME_SALT) % (last - first + 1))];
 }
 
 Well wellUnder(ref const Materials materials, KindTag ground) {
     uint index = 0;
-    while (index < materials.wells.count && materials.wells.items[index].ground != ground) {
+    while (index < materials.wells.count && materials.wells.at(index).ground != ground) {
         index += 1;
     }
     if (index < materials.wells.count) {
-        return materials.wells.items[index];
+        return materials.wells.at(index);
     } else {
         return Well(KindTag.init, materials.stair, materials.lining, 0);
     }
@@ -222,6 +217,11 @@ enum ulong GALLERY_SALT = 0x47_414C_4C59;
 enum double BURROW_RADIUS = 3.8;
 enum double LEAST_SWAY = 3;
 enum double MOST_SWAY = 5;
+enum double MOST_BOW = 5.5;
+enum double LEAST_BOW = 0.5;
+enum double BOW_ROOM = 11;
+enum ulong BOW_SALT = 0x424F_5757;
+enum ulong BOW_SIDE_SALT = 0x424F_5349;
 enum double RIFT_HALF = 3;
 enum double RIFT_TALL = 10.8;
 enum double LEDGE_RADIUS = 9;
@@ -259,11 +259,13 @@ enum double CUT_WAVE = 14;
 enum ulong CUT_SALT = 0x43_5554;
 enum double GULLY_MIDDLE = GULLY_WIDE / 2;
 enum double GULLY_HEADROOM = ADIT_TALL;
-enum double OPEN_DEEPEST = (MOST_ROW / 2 - GULLY_WIDE) / CUT_SPREAD + CUT_WALL;
+enum double LEAST_SPREAD = 0.6;
+enum double MOST_SPREAD = 2.2;
+enum ulong SPREAD_SALT = 0x5350_5244;
 enum double RIM_MEAN = 10.3;
 enum uint RIM_WAVES = 3;
 immutable double[RIM_WAVES] RIM_LOBES = [2, 3, 5];
-immutable double[RIM_WAVES] RIM_SWAYS = [0.6, 0.4, 0.25];
+immutable double[RIM_WAVES] RIM_SWAYS = [2.2, 1.4, 0.7];
 enum ulong RIM_SALT = 0x52_494D;
 enum double LOWERED = 0.5;
 enum double SOIL_DEPTH = 4;
@@ -275,8 +277,8 @@ enum int RELIEF_ROW = 2 * RELIEF_REACH + 1;
 immutable Way[3] PLUS_WAYS = [Way.xPlus, Way.yPlus, Way.zPlus];
 enum ulong MOUTH_SALT = 0x4D_4F55_5448;
 enum double GALLERY_GRADE = 0.5;
-enum Span GALLERY_WIDE = Span(-3, 2);
-enum Span GALLERY_NARROW = Span(-2, 1);
+enum double GALLERY_HALF = 3.5;
+enum double GALLERY_TALL = 6;
 enum double BREACH_BAND = 0.25;
 enum double DRAIN_CLEAR = 0;
 enum int DRAIN_SHORT = 3;

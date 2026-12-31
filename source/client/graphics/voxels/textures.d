@@ -1,14 +1,15 @@
 module client.graphics.voxels.textures;
 
-import core.stdc.stdlib : free, malloc;
+import core.stdc.stdlib : calloc, free, malloc;
+import base.array : Array, grownCapacity;
 import base.maybe : MaybeIndex;
 import base.numbers : higherOf;
-import client.lettering : LetterRoom, Lettering;
+import client.lettering : Lettering;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
-import common.material : Material, Materials, has, materialCount;
-import common.signs : SIGN_SLOTS, SignStore, SignText;
+import common.material : Material, Materials, has, materialAt, materialCount;
+import common.signs : SignSlot, SignStore, SignText;
 
 static assert(MARK_JOINS == WINDOWS_PER_SIDE);
 enum uint TEXTURE_MIPS = 9;
@@ -18,10 +19,6 @@ enum size_t SIGN_BYTES = layeredBytes(ONE_LAYER);
 
 uint materialLayers(ref const Materials materials) {
     return materials.materialCount() - 1;
-}
-
-uint textureLayers(ref const Materials materials) {
-    return materials.materialLayers() + SIGN_SLOTS;
 }
 
 ubyte[] makeGrainPixels() {
@@ -52,11 +49,11 @@ void fillFirstMip(ref const Materials materials, ubyte[] pixels) {
     size_t layerBytes = mipBytes(ONE_LAYER, 0);
     Lettering lettering;
     foreach (layer; 0 .. materials.materialLayers()) {
-        Material material = Material(cast(ubyte)(layer + 1));
+        Material material = materialAt(layer + 1);
         ubyte[] texels = pixels[layer * layerBytes .. (layer + 1) * layerBytes];
         materials.fillLayer(material, texels);
         if (materials.lettered.has(material)) {
-            lettering.write(materials.letterings.ptr[material.id], materials.inks.ptr[material.id], LetterRoom.on(materials, material), texels);
+            lettering.write(materials.letterings.ptr[material.id], materials.inks.ptr[material.id], texels);
         }
     }
     lettering.release();
@@ -104,31 +101,55 @@ ubyte[] makeTexturePixels(ref const Materials materials) {
 }
 
 struct SignPainter {
-    uint[SIGN_SLOTS] painted;
+    Array!uint painted;
     Lettering lettering;
+
+    uint layers() const {
+        return cast(uint) painted.length;
+    }
+
+    bool isOutgrown(ref const SignStore signs) const {
+        return signs.slots.length > painted.length;
+    }
+
+    ubyte[] makeLayers(ref const Materials materials, const(SignSlot)[] slots) {
+        painted.resize(grownCapacity(painted.length, slots.length));
+        size_t bytes = layeredBytes(layers());
+        ubyte[] pixels = (cast(ubyte*) calloc(bytes, 1))[0 .. bytes];
+        size_t layerBytes = mipBytes(ONE_LAYER, 0);
+        foreach (index, ref slot; slots) {
+            write(materials, slot.shown, pixels[index * layerBytes .. (index + 1) * layerBytes]);
+            painted.ptr[index] = slot.revision;
+        }
+        fillMips(layers(), pixels);
+        return pixels;
+    }
 
     MaybeIndex!uint next(ref const SignStore signs) {
         uint slot = 0;
-        while (slot < SIGN_SLOTS && (signs.slots[slot].uses == 0 || signs.slots[slot].revision == painted[slot])) {
+        while (slot < signs.slots.length && (signs.slots.ptr[slot].uses == 0 || signs.slots.ptr[slot].revision == painted.ptr[slot])) {
             slot += 1;
         }
-        return MaybeIndex!uint.within(slot, SIGN_SLOTS);
+        return MaybeIndex!uint.within(slot, signs.slots.length);
     }
 
     void paint(ref const Materials materials, ref const SignStore signs, uint slot, ubyte[] pixels) {
-        const(SignText)* shown = &signs.slots[slot].shown;
-        ubyte[] texels = pixels[0 .. mipBytes(ONE_LAYER, 0)];
-        materials.fillLayer(shown.material, texels);
-        lettering.write((*shown).slice(), materials.inks.ptr[shown.material.id], LetterRoom.on(materials, shown.material), texels);
+        write(materials, signs.slots.ptr[slot].shown, pixels[0 .. mipBytes(ONE_LAYER, 0)]);
         fillMips(ONE_LAYER, pixels);
-        painted[slot] = signs.slots[slot].revision;
+        painted.ptr[slot] = signs.slots.ptr[slot].revision;
+    }
+
+    void write(ref const Materials materials, ref const SignText shown, ubyte[] texels) {
+        materials.fillLayer(shown.material, texels);
+        lettering.write(shown.slice(), materials.inks.ptr[shown.material.id], texels);
     }
 
     void forget() {
-        painted = 0;
+        painted.slice()[] = 0;
     }
 
     void release() {
+        painted.release();
         lettering.release();
     }
 }

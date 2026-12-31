@@ -1,13 +1,14 @@
 module plugins.ship.goods;
 
-import common.material : Material, MaterialSet;
-import plugins.base.blocks : BaseBlocks;
+import common.material : Material;
 import plugins.crafting.crafting : CraftingTables, Group, HAND, Insight, InsightRule, Making, Station;
+import plugins.crafting.goods : counted, made, told, ware;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.goods : counted, made, told, ware;
-import plugins.game.guide : GuideTables, Quest, QuestId, QuestTopic;
-import plugins.game.plugin : GameContent;
+import plugins.earth.blocks : BaseBlocks;
+import plugins.journal.guide : GuideTables, Quest, QuestId, QuestTopic;
+import plugins.session.plugin : GameContent;
 import plugins.ship.blocks : ShipBlocks;
+import plugins.ship.materials : AURORA_COLORS;
 import plugins.ship.tags : MONU, OCHRE, TOXIC;
 
 enum int BARS_PER_WOLFRAM = 3;
@@ -72,11 +73,11 @@ void addTurfRecipes(ref CraftingTables craft, ref const GameContent game, ref co
 }
 
 void addLensRecipes(ref CraftingTables craft, ref const GameContent game, ref const ShipBlocks blocks) {
-    MaterialSet auroras = blocks.auroraSet();
+    Material[AURORA_COLORS] auroras = blocks.auroras();
     Station anvil = game.stations.anvil;
-    craft.addRecipe(Making(anvil, 3, made(blocks.risingLens), 1, auroras, AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.wares.ironBar));
-    craft.addRecipe(Making(anvil, 3, made(blocks.fallingLens), 1, auroras, AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.wares.ironBar));
-    craft.addRecipe(Making(anvil, 4, made(blocks.fourthLens), 1, auroras, AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.base.steel));
+    craft.addRecipe(Making(anvil, 3, made(blocks.risingLens), 1, auroras[], AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.wares.ironBar));
+    craft.addRecipe(Making(anvil, 3, made(blocks.fallingLens), 1, auroras[], AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.wares.ironBar));
+    craft.addRecipe(Making(anvil, 4, made(blocks.fourthLens), 1, auroras[], AURORA_LABEL), craft.need(game.base.glass, 3), craft.need(game.base.steel));
 }
 
 Insight addShipInsights(ref CraftingTables craft, ref const GameContent game, ref const ShipBlocks blocks) {

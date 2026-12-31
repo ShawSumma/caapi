@@ -20,18 +20,19 @@ import client.structures : StructureProblem;
 import client.tasks : usableWorkers;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
-import common.material : Material, MaterialSet, has;
+import base.own : Own;
+import common.material : Material, MaterialSet, has, materialAt;
 import common.position : Position;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel;
-import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Game;
-import plugins.game.names : materialName;
-import plugins.game.restart : placeStructure;
+import plugins.controls.config : ClientConfig;
 import plugins.lattice.regions : REGION_REACH;
 import plugins.lattice.tags : GARDENS_AREA, WORKS_AREA;
 import plugins.lattice.weave : MOST_STAIR_TILT, Materials;
+import plugins.screens.names : materialName;
+import plugins.session.game : ChunkSupply, Game;
+import plugins.session.restart : placeStructure;
 import plugins.turtle.turtle : TRUNK_EDGES;
 
 enum size_t DEFAULT_VOID_SAMPLES = 300;
@@ -50,15 +51,15 @@ enum int STRAY_MOST = 3;
 enum size_t SHOWN = 4;
 
 struct Kinds {
-    ubyte pole;
-    ubyte girder;
-    ubyte joint;
-    ubyte wood;
-    ubyte marble;
-    ubyte brick;
+    ushort pole;
+    ushort girder;
+    ushort joint;
+    ushort wood;
+    ushort marble;
+    ushort brick;
     const(Materials)* lattice;
     MaterialSet lamps;
-    ubyte[BUILT_KINDS] built;
+    ushort[BUILT_KINDS] built;
 
     static Kinds of(ref const Script world) {
         const(Materials)* lattice = &world.content.places.lattice.materials;
@@ -69,19 +70,19 @@ struct Kinds {
         return made;
     }
 
-    bool isBoulder(ubyte id) const {
+    bool isBoulder(ushort id) const {
         return isBoulderRock(*lattice, Material(id));
     }
 
-    bool isFloor(ubyte id) const {
+    bool isFloor(ushort id) const {
         return id == wood || id == marble || id == brick;
     }
 
-    bool isLamp(ubyte id) const {
+    bool isLamp(ushort id) const {
         return lamps.has(Material(id));
     }
 
-    bool isLattice(ubyte id) const {
+    bool isLattice(ushort id) const {
         return id == pole || id == girder || id == joint || isFloor(id);
     }
 }
@@ -101,9 +102,9 @@ ushort builtOf(ref const Window window, ref const Kinds kinds) {
 }
 
 struct Window {
-    ubyte[SIDE * SIDE * LAYERS] cells;
+    ushort[SIDE * SIDE * LAYERS] cells;
 
-    ubyte at(int x, int y, int z) const {
+    ushort at(int x, int y, int z) const {
         return cells[((z - LOWEST) * SIDE + (y + HALF)) * SIDE + (x + HALF)];
     }
 
@@ -118,7 +119,7 @@ void readWindow(ref Script world, SiteFrame up, ref Window window) {
         foreach (y; -HALF .. HALF) {
             foreach (x; -HALF .. HALF) {
                 Maybe!Material held = walk.generatedAt(world, walk.cellPosition(world, up, x, y, z));
-                ubyte id = 0;
+                ushort id = 0;
                 if (held.exists) {
                     id = held.value.id;
                 }
@@ -247,7 +248,7 @@ struct Tally {
     size_t[Kind.max + 1] vertices;
     size_t[Kind.max + 1] cells;
     Array!size_t[Kind.max + 1] shown;
-    size_t[256] blockers;
+    Own!size_t blockers;
     size_t sampled;
     size_t occupied;
     size_t stairsBelow;
@@ -289,7 +290,7 @@ struct Tally {
     }
 }
 
-bool isSolid(ubyte id) {
+bool isSolid(ushort id) {
     return id != 0;
 }
 
@@ -305,7 +306,7 @@ size_t blockedTreads(ref const Window window, ref const Kinds kinds, int low, in
                     }
                     if (above <= HEADROOM && z + above <= HIGHEST) {
                         blocked += 1;
-                        tally.blockers[window.at(x, y, z + above)] += 1;
+                        tally.blockers.reach(window.at(x, y, z + above)) += 1;
                     }
                 }
             }
@@ -425,7 +426,7 @@ size_t strayCells(ref const Window window, ref const Kinds kinds) {
     foreach (z; LOWEST .. HIGHEST + 1) {
         foreach (y; -HALF .. HALF) {
             foreach (x; -HALF .. HALF) {
-                ubyte id = window.at(x, y, z);
+                ushort id = window.at(x, y, z);
                 if (isSolid(id) && !kinds.isLamp(id) && !seen[cellIndexOf(x, y, z)]) {
                     size_t count = 1;
                     size_t head = 0;
@@ -512,8 +513,8 @@ void census(ref Script world, ref const Kinds kinds, ref Tally tally, Maybe!Site
             readWindow(world, sample.up, window);
             masks.append(builtOf(window, kinds));
             uint kind = regioned.ptr[index].kind;
-            tally.regions.vertices[kind] += 1;
-            tally.regions.pieces[kind] += piecesIn(window);
+            tally.regions.vertices.reach(kind) += 1;
+            tally.regions.pieces.reach(kind) += piecesIn(window);
             tally.sampled += 1;
             tally.farthest = higherOf(tally.farthest, sample.edges);
             tally.shallowest = lowerOf(tally.shallowest, sample.below);
@@ -527,7 +528,7 @@ void census(ref Script world, ref const Kinds kinds, ref Tally tally, Maybe!Site
             if (solid > 0) {
                 tally.occupied += 1;
             }
-            tally.regions.solid[kind] += solid;
+            tally.regions.solid.reach(kind) += solid;
             bool below = isStairBetween(window, kinds, -STAIR_ROWS - 1, -2);
             bool above = isStairBetween(window, kinds, 1, STAIR_ROWS);
             size_t outer = outerFloor(window, kinds);
@@ -696,10 +697,10 @@ void printTally(FILE* output, ref const Script world, ref const Tally tally) {
     }
     fprintf(output, "\n");
     fprintf(output, "  what blocks a tread's headroom:");
-    foreach (id, count; tally.blockers) {
-        if (count > 0) {
-            const(char)[] name = materialName(*game, Material(cast(ubyte) id));
-            fprintf(output, " %.*s x%zu", cast(int) name.length, name.ptr, count);
+    foreach (id; 0 .. tally.blockers.count) {
+        if (tally.blockers.at(id) > 0) {
+            const(char)[] name = materialName(*game, materialAt(id));
+            fprintf(output, " %.*s x%zu", cast(int) name.length, name.ptr, tally.blockers.at(id));
         }
     }
     fprintf(output, "\n");

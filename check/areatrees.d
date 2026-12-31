@@ -17,10 +17,11 @@ import common.worldgen.measure : ensureSegmentSite;
 import common.worldgen.structure : SiteFrame;
 import plugins.arbor.arbor : DECK_AREA, STAIR_AREA;
 import plugins.arbor.plugin : arborScene;
-import plugins.game.areas : AreaPath;
-import plugins.game.game : Game;
-import plugins.game.hud : LINE_CAPACITY;
+import plugins.canopy.canopy : CANOPY_AREA;
 import plugins.grounds.tags : GREAT_TREE_AREA, TREE;
+import plugins.map.areas : AreaPath;
+import plugins.screens.hud : LINE_CAPACITY;
+import plugins.session.game : Game;
 
 enum int LIMB_LOWEST = 11;
 enum int LIMB_HIGHEST = 72;
@@ -122,7 +123,7 @@ void arborTree(ref Script world) {
             AreaPath here = pathAt(world, world.game.characterState.position);
             if (here == pathOf(world.game, STAIR_AREA)) {
                 stair += 1;
-            } else if (here == pathOf(world.game, DECK_AREA)) {
+            } else if (here == pathOf(world.game, DECK_AREA) || here == pathOf(world.game, CANOPY_AREA)) {
                 deck += 1;
             } else {
                 other += 1;
@@ -132,6 +133,6 @@ void arborTree(ref Script world) {
             }
         }
         char[LINE_CAPACITY] footShown;
-        world.claim(Topic.navigation, "The arbor's climbed tree is a place: at every stop of its route up the stair round its trunk the area is great tree, tree stairs, or great tree, tree deck where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.", !isInGreatTree(world.game, foot) && stair > 0 && other == 0, Measure.of("at the foot", shown(world.game, foot, footShown[])), Measure.of("stops on the stair", stair), Measure.of("stops on a deck", deck), Measure.of("stops named otherwise", other), Measure.of("first named otherwise", otherShown[0 .. otherLength]));
+        world.claim(Topic.navigation, "A great tree is a place: at every stop of the route up the stair round its trunk the area is great tree, tree stairs, or great tree, tree deck or canopy where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.", !isInGreatTree(world.game, foot) && stair > 0 && other == 0, Measure.of("at the foot", shown(world.game, foot, footShown[])), Measure.of("stops on the stair", stair), Measure.of("stops on a deck", deck), Measure.of("stops named otherwise", other), Measure.of("first named otherwise", otherShown[0 .. otherLength]));
     }
 }

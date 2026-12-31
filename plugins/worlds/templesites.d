@@ -145,7 +145,7 @@ int handOf(Turtle anchor) {
 TempleStone stoneOf(ulong vertex, ref const TempleMaterials materials) {
     uint count = materials.stones.count;
     uint index = lowerOf(cast(uint)(roll(vertex, STONE_SALT) * count), count - 1);
-    return materials.stones.items[index];
+    return materials.stones.at(index);
 }
 
 struct Bedrock {

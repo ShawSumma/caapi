@@ -19,11 +19,10 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import core.stdc.math : fabs, fabsf;
 import common.material : Material;
+import plugins.air.air : Atmosphere, airAround, airOver, paceAt, paceOf, paceOver;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, itemOf;
-import plugins.game.air : Atmosphere, airAround, airOver, paceAt, paceOf, paceOver;
-import plugins.game.notes : Note, NoteKind;
-import plugins.game.screens : isAddedShown;
+import plugins.journal.notes : Note, NoteKind;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
 import plugins.pharmacology.breeding : expressionIn, mixtureOf;
 import plugins.pharmacology.kinetics : Body;
@@ -35,6 +34,7 @@ import plugins.pharmacology.panels : buildCollector;
 import plugins.pharmacology.harvest : livingReadingAt;
 import plugins.pharmacology.state : LivingReading, Ripeness, Told, organism, pharmacy;
 import plugins.pharmacology.wild : MOST_MIXED, Mixture;
+import plugins.screens.screens : isAddedShown;
 
 enum Time RIPENING_TIMESTEP = Time(0.1f);
 enum Heft MONU_BRED = Heft(20);
@@ -175,7 +175,7 @@ enum float PACE_HIGHEST = 3;
 enum float PACE_LEAST_STEP_SHARE = 0.05f;
 
 void plantPaceSmooth(ref Script world) {
-    ubyte monu = world.content.places.ship.dresses.monu.value;
+    uint monu = world.content.places.ship.dresses.monu.value;
     float largestStep = 0;
     float largestJump = 0;
     uint unreal = 0;

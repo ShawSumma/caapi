@@ -335,7 +335,7 @@ Material dustOf(ulong vertex, ref const Materials materials) {
     if (index > count - 1) {
         index = count - 1;
     }
-    return materials.dusts.items[index];
+    return materials.dusts.at(index);
 }
 
 double shapeOf(ref const Boulder boulder, Vec at) {

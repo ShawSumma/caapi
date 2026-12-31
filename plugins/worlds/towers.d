@@ -1,14 +1,13 @@
 module plugins.worlds.towers;
 
 import core.stdc.math : atan2, fabs, floor, sqrt;
-import base.list : List;
+import base.own : Own;
 import common.material : Material;
 import common.worldgen.site : Box, SitePart, Span;
 import box = plugins.box.box;
 import plugins.turtle.turtle : FACE_CORNERS, PI, Turtle, boxOf, clamped, cornersOf, eachPartRun, mixed, upright;
 import plugins.turtle.vectors : Vec;
 
-enum size_t MOST_TOWER_MAKES = 8;
 enum ulong SPIRE_SALT = 0x5350_4952;
 enum uint SECTORS = 6;
 enum double EYE = 0.9;
@@ -65,7 +64,7 @@ struct TowerMake {
 }
 
 struct TowerMaterials {
-    List!(TowerMake, MOST_TOWER_MAKES) makes;
+    Own!TowerMake makes;
     Material water;
     Material chest;
     Material lamp;
@@ -228,7 +227,7 @@ Quarter quarterOf(Turtle corner, ref const TowerMaterials materials) {
     Turtle[FACE_CORNERS] corners = cornersOf(corner);
     ulong face = corner.probeHash(SitePart.face);
     Quarter quarter;
-    quarter.make = materials.makes.items[face % materials.makes.count];
+    quarter.make = materials.makes.at(face % materials.makes.count);
     quarter.isKeep = isLeastCorner(corners);
     quarter.nextGround = gateGround(corners[0]);
     quarter.lastGround = gateGround(corners[FACE_CORNERS - 1]);
@@ -395,7 +394,7 @@ int watchFooting(Turtle post, ref const box.Land land) {
 void layWatchtower(Turtle post, int lowest, ref const TowerMaterials materials) {
     box.Land land = box.landAround(post);
     int footing = watchFooting(post, land);
-    TowerMake make = materials.makes.items[post.probeHash(SitePart.vertex) % materials.makes.count];
+    TowerMake make = materials.makes.at(post.probeHash(SitePart.vertex) % materials.makes.count);
     Part partOf(Vec at) {
         return watchtowerPart(at, footing);
     }

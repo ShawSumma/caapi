@@ -12,17 +12,17 @@ import check.meals : Breadth, MealTally;
 import check.script : Script, degrees;
 import check.walk : SETTLE_SECONDS, spawn;
 import common.graph : Graph;
-import common.material : Material, has, materialCount;
+import common.material : Material, has, materialAt, materialCount;
 import common.perception : CHANNEL_COUNT, Channel, DIALS, DialGroup, Perception, REVEAL_ON_LEVEL, Sense, SenseKind, levelOf;
 import common.position : Position;
 import common.worldgen.lineage : Lineage;
 import core.stdc.math : fabs;
 import geometry.lorentz : Shift = Motion;
+import plugins.air.air : airAround;
 import plugins.crafting.crafting : InsightRule, Trigger;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
-import plugins.game.air : airAround;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.mining.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.pharmacology.breeding : isLiving, productOf;
 import plugins.pharmacology.drives : feltThrough, felt, shownResponse;
 import plugins.pharmacology.kinetics : Body, Route, Species;
@@ -322,7 +322,7 @@ enum uint MEALS_PER_SPECIES = 10;
 void biologyWildMeals(ref Script world) {
     MealTally tally;
     foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
-        Material material = Material(cast(ubyte) id);
+        Material material = materialAt(id);
         if (isLiving(world.game.pharmacy.habits, material)) {
             tally.addSpecies(world.game.pharmacy, material, MEALS_PER_SPECIES);
         }

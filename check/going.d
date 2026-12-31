@@ -1,11 +1,12 @@
 module check.going;
 
 import core.stdc.math : fabs;
-import base.maybe : MaybeIndex;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : isNan;
 import base.units : Length;
 import base.vector3 : Vec3;
 import check.claims : Measure, Topic, claim, link;
+import climb = check.climb;
 import check.script : Script, degrees;
 import walk = check.walk : apartOn;
 import client.growing : growthProblem;
@@ -19,18 +20,21 @@ import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite;
 import common.worldgen.tags : KindTag;
 import common.worldgen.world : Choices, Parameter, World;
 import geometry.lorentz : Point;
-import plugins.game.beacons : BeaconSighting, sightingOfPosition;
-import plugins.game.bindings : Rules;
-import plugins.game.destinations : Destination, listDestinations, startAtDestination;
-import plugins.game.finding : goToSight;
-import plugins.game.keys : Key;
-import plugins.game.landing : PLACES, isReached, nearestGroundTag, placeCount;
-import plugins.game.marks : leadToNextMark, route, toggleMark;
-import plugins.game.restart : restartGame, worldgenOf;
-import plugins.game.save : Writer;
-import plugins.game.ui : Click, Screen, UiAction, UiKind;
-import plugins.game.worldmenu : DEFAULT_WORLD, PickKind, WorldPick;
+import plugins.arbor.plugin : arborScene;
+import plugins.cheats.destinations : Destination, listDestinations, startAtDestination;
+import plugins.controls.bindings : Rules;
+import plugins.controls.keys : Key;
 import plugins.grounds.tags : CITY;
+import plugins.journal.landing : PLACES, isReached, nearestGroundTag, placeCount;
+import plugins.map.areas : markLedTo;
+import plugins.map.beacons : BeaconSighting, sightingOfPosition;
+import plugins.map.finding : goToSight;
+import plugins.map.marks : leadToNextMark, toggleMark;
+import plugins.map.walked : route, wayAhead;
+import plugins.screens.ui : Click, Screen, UiAction, UiKind;
+import plugins.session.restart : restartGame, worldgenOf;
+import plugins.session.save : Writer;
+import plugins.session.worldmenu : DEFAULT_WORLD, PickKind, WorldPick;
 import plugins.ship.tags : OCHRE;
 import base.array : Array;
 
@@ -56,7 +60,10 @@ enum double ROUTE_LEG_SECONDS = 8;
 enum double ROUTE_MOST_SECONDS = 40;
 enum double ROUTE_TICK = 0.25;
 enum float ROUTE_ARRIVED = 0.15f;
-enum float ROUTE_AGREES = 0.01f;
+enum float WALKED_SLACK = 1.3f;
+enum uint LOOP_LEGS = 5;
+enum double LOOP_LEG_SECONDS = 4.7;
+enum double LOOP_TURN = 90;
 
 float followRoute(ref Script world) {
     double followed = 0;
@@ -75,14 +82,61 @@ void lostRoute(ref Script world) {
     world.press(ROUTE_LEG_SECONDS, Key.forward);
     world.turn(degrees(90), degrees(0), walk.TURN_SECONDS);
     world.press(ROUTE_LEG_SECONDS, Key.forward);
+    float walked = cast(float)(2 * ROUTE_LEG_SECONDS * walk.SPEED);
     float away = apartOn(world, world.game.characterState.position, start);
-    world.claim(Topic.navigation, "There is no route until the player asks for one.", !world.game.leading.exists && !world.game.route().exists);
+    world.claim(Topic.navigation, "There is no way shown until the player asks for one.", !world.game.areas.target.exists && !world.game.route().exists);
     world.game.leadToNextMark();
+    world.step();
     float said = world.game.route().value.distance.value;
-    world.claim(Topic.navigation, "Asked once, the map leads to where the player started, and the distance it shows is the true distance there.", world.game.leading == MaybeIndex!uint.of(0) && fabs(said - away) < ROUTE_AGREES, Measure.of("away", away), Measure.of("shown", said));
+    world.claim(Topic.navigation, "Asked once, the map leads back to where the player started, along what the player walked, and says how far that is.", markLedTo(world.game) == MaybeIndex!uint.of(0) && wayAhead(world.game).length > 1 && said > away * 0.9f && said < walked * WALKED_SLACK, Measure.of("walked", walked), Measure.of("away in a straight line", away), Measure.of("shown", said));
     float followed = followRoute(world);
     float home = apartOn(world, world.game.characterState.position, start);
-    world.claim(Topic.navigation, "The route is worked out from where things are, not from where the player walked: a body two legs out at a right angle that walks only where the route points goes straight back to where it started, in about the time a straight line takes.", home < ROUTE_ARRIVED * 2 && followed * walk.SPEED < away * 1.25f + ROUTE_ARRIVED, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("seconds a straight line takes", away / walk.SPEED), Measure.of("ended this far from the start", home));
+    world.claim(Topic.navigation, "A body that goes only where the way points comes back to where it started, in about the time it took to walk out.", home < ROUTE_ARRIVED * 2 && followed * walk.SPEED < walked * WALKED_SLACK, Measure.of("walked", walked), Measure.of("seconds following", followed), Measure.of("seconds out", 2 * ROUTE_LEG_SECONDS), Measure.of("ended this far from the start", home));
+}
+
+enum float AROUND_WALL = 0.5f;
+
+void lostAround(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Position start = world.game.characterState.position;
+    foreach (leg; 0 .. LOOP_LEGS) {
+        world.press(LOOP_LEG_SECONDS, Key.forward);
+        world.turn(degrees(LOOP_TURN), degrees(0), walk.TURN_SECONDS);
+    }
+    float walked = cast(float)(LOOP_LEGS * LOOP_LEG_SECONDS * walk.SPEED);
+    float away = apartOn(world, world.game.characterState.position, start);
+    world.game.leadToNextMark();
+    world.step();
+    float said = world.game.route().value.distance.value;
+    world.claim(Topic.navigation, "The way shown is the shortest one known: after a walk that comes back near where it began, it does not go round again.", away < AROUND_WALL && said < walked / 2, Measure.of("walked", walked), Measure.of("away from the start", away), Measure.of("shown", said));
+}
+
+enum double DESCENT_TICK = 0.05;
+enum double DESCENT_MOST_SECONDS = 300;
+enum float DESCENT_LEAST = 2.0f;
+
+void lostUpstairs(ref Script world) {
+    world.scene(arborScene(&world.content.places.arbor));
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    world.game.toggleMark();
+    Position foot = world.game.characterState.position;
+    float low = world.altitude().value;
+    climb.follow(world, Maybe!size_t.init);
+    float climbed = world.altitude().value - low;
+    world.game.leadToNextMark();
+    world.game.leadToNextMark();
+    world.step();
+    size_t steps = wayAhead(world.game).length;
+    double followed = 0;
+    while (!world.isFailed && wayAhead(world.game).length > 0 && followed < DESCENT_MOST_SECONDS) {
+        world.look(-world.game.yawToward(world.game.route().value.direction), degrees(0));
+        world.press(DESCENT_TICK, Key.forward);
+        followed += DESCENT_TICK;
+    }
+    float left = apartOn(world, world.game.characterState.position, foot);
+    world.claim(Topic.navigation, "The way shown goes back down a stair as it was climbed: a body that only turns to it and walks comes from the top of a tree to its foot.", steps > 1 && climbed > DESCENT_LEAST && left < ROUTE_ARRIVED * 2, Measure.of("climbed", climbed), Measure.of("steps of the way", steps), Measure.of("steps left", wayAhead(world.game).length), Measure.of("seconds following", followed), Measure.of("ended this far from the foot", left));
 }
 
 void lostMarks(ref Script world) {
@@ -96,12 +150,13 @@ void lostMarks(ref Script world) {
     world.press(ROUTE_LEG_SECONDS, Key.forward);
     world.game.leadToNextMark();
     world.game.leadToNextMark();
+    world.step();
     float away = apartOn(world, world.game.characterState.position, marked);
     float followed = followRoute(world);
     float there = apartOn(world, world.game.characterState.position, marked);
-    world.claim(Topic.navigation, "A place the player marks can be led to: with the mark chosen, a body that walks only where the route points arrives at it.", world.game.leading == MaybeIndex!uint.of(1) && there < ROUTE_ARRIVED * 2, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("ended this far from the mark", there));
+    world.claim(Topic.navigation, "A place the player marks can be led to: with the mark chosen, a body that walks only where the way points arrives at it.", markLedTo(world.game) == MaybeIndex!uint.of(1) && there < ROUTE_ARRIVED * 2, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("ended this far from the mark", there));
     world.game.leadToNextMark();
-    world.claim(Topic.navigation, "Stepping past the last place turns the route off.", !world.game.leading.exists && !world.game.route().exists);
+    world.claim(Topic.navigation, "Stepping past the last place shows no way any more.", !world.game.areas.target.exists && !world.game.route().exists);
     world.game.toggleMark();
     world.claim(Topic.navigation, "Marking again while standing on a mark takes it away, and the mark of the start stays.", world.game.marks.length == 1, Measure.of("marks left", world.game.marks.length));
 }

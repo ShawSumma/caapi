@@ -136,9 +136,16 @@ struct ZoneTurn {
     Span ramp;
 }
 
+enum PullRule : ubyte {
+    inside,
+    keeping,
+    standing,
+}
+
 struct Pull {
     Down down;
     Weight weight;
     Spin spin;
     ZoneTurn turn;
+    PullRule rule;
 }

@@ -13,7 +13,7 @@ import common.node : ChunkSlot;
 import common.position : Position;
 import common.worldgen.structure : SiteFrame, sitePlacement;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.game.around : BlockSpot, spotAt;
+import plugins.mining.around : BlockSpot, spotAt;
 
 enum uint HALL_QUARTERS = 5;
 enum double LOAD_SECONDS = 4;

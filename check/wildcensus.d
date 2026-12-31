@@ -8,7 +8,7 @@ import caapi.content : Content;
 import check.doses : StarterDose, starterDose;
 import check.meals : Breadth, FEW_EFFECTS, MealTally, starterBody;
 import common.graph : Graph, ROOT_NODE;
-import common.material : Material, materialCount;
+import common.material : Material, materialAt, materialCount;
 import common.perception : CHANNEL_COUNT, DIALS, DIAL_GROUP_TITLES;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.generation : Worldgen;
@@ -35,7 +35,7 @@ void printMealCensus(ref const Content content, FILE* output) {
     const(PharmacologyTables)* tables = &content.pharmacy;
     MealTally tally;
     foreach (id; 1 .. content.worlds.loaded.materials.materialCount()) {
-        Material species = Material(cast(ubyte) id);
+        Material species = materialAt(id);
         if (tables.habits.isLiving(species)) {
             tally.addSpecies(*tables, species, CENSUS_MEALS);
         }

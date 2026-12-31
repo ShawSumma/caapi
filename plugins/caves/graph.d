@@ -1,12 +1,13 @@
 module plugins.caves.graph;
 
 import core.stdc.math : fabs, floor;
+import base.maybe : Maybe;
 import common.worldgen.grounds : HorosphereForm, Risen, Rising;
 import common.worldgen.site : SitePart;
 import common.worldgen.tags : KindTag;
 import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
 import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
-import plugins.turtle.turtle : Depth, Drawing, Found, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, probeBuilt, roll, wholeDepthOf;
+import plugins.turtle.turtle : Depth, Drawing, Found, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, lowerOf, opposite, probeBuilt, roll, wholeDepthOf;
 import plugins.turtle.vectors : Vec, dot;
 
 struct Root {
@@ -24,7 +25,7 @@ struct Known {
     Openness openness;
 }
 
-struct Memo {
+struct Judged {
     Known[MOST_KNOWN] items;
     uint count;
 
@@ -34,6 +35,23 @@ struct Memo {
             count += 1;
         }
     }
+
+    Maybe!Openness find(ulong hash) const {
+        uint index = 0;
+        while (index < count && items[index].hash != hash) {
+            index += 1;
+        }
+        if (index < count) {
+            return Maybe!Openness.of(items[index].openness);
+        } else {
+            return Maybe!Openness.init;
+        }
+    }
+}
+
+struct Memo {
+    Judged vertices;
+    Judged roofs;
 }
 
 struct Bed {
@@ -283,15 +301,48 @@ Entrance entranceOf(ref const Vertex at, ref Bed bed) {
 
 bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
-    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && roll(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
+    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && roll(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, hash, bed);
 }
 
 bool isRoofed(double relief, double height) {
     return relief - RELIEF_SLACK - height >= SURFACE_KEPT + LEAST_HEADROOM;
 }
 
-bool hasHeadroom(ref const Vertex at, ref Bed bed) {
-    return bed.mouth != Mouth.open || isRoofed(at.frame.probeRelief(), at.height);
+double lowestReliefAround(ref const Vertex at) {
+    double lowest = at.frame.probeRelief();
+    Way down = downOf(at);
+    foreach (way; WAYS) {
+        if (isLevelWay(way, down)) {
+            Turtle beside = carried(at.frame, way);
+            lowest = lowerOf(lowest, beside.probeRelief());
+            foreach (onward; WAYS) {
+                if (isLevelWay(onward, down) && onward != opposite(way)) {
+                    lowest = lowerOf(lowest, carried(beside, onward).probeRelief());
+                }
+            }
+        }
+    }
+    return lowest;
+}
+
+bool hasHeadroom(ref const Vertex at, ulong hash, ref Bed bed) {
+    if (bed.mouth != Mouth.open) {
+        return true;
+    } else if (!isRoofed(at.frame.probeRelief(), at.height)) {
+        return false;
+    } else {
+        Maybe!Openness known = bed.memo.roofs.find(hash);
+        if (known.exists) {
+            return known.value == Openness.open;
+        } else {
+            Openness judged = Openness.closed;
+            if (isRoofed(lowestReliefAround(at), at.height)) {
+                judged = Openness.open;
+            }
+            bed.memo.roofs.note(hash, judged);
+            return judged == Openness.open;
+        }
+    }
 }
 
 bool keepsInRock(ref const Vertex at, ulong hash, ref Bed bed) {
@@ -408,18 +459,15 @@ bool isOpenVertex(ref const Vertex at, ref Bed bed) {
         return false;
     } else {
         ulong hash = at.frame.probeHash(SitePart.vertex);
-        uint index = 0;
-        while (index < bed.memo.count && bed.memo.items[index].hash != hash) {
-            index += 1;
-        }
-        if (index < bed.memo.count) {
-            return bed.memo.items[index].openness == Openness.open;
+        Maybe!Openness known = bed.memo.vertices.find(hash);
+        if (known.exists) {
+            return known.value == Openness.open;
         } else {
             Openness judged = Openness.closed;
             if (isJoined(at, hash, bed)) {
                 judged = Openness.open;
             }
-            bed.memo.note(hash, judged);
+            bed.memo.vertices.note(hash, judged);
             return judged == Openness.open;
         }
     }

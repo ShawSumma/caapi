@@ -4,7 +4,7 @@ import core.stdc.math : cos, floor, sin, sqrt;
 import common.material : Material;
 import common.worldgen.site : Span;
 import plugins.escher.escher : CEILING, FLOOR, Half, Materials, SIDE, Stonework, layer;
-import plugins.turtle.turtle : PI, at, between, middle, middleCell, mixed, roll;
+import plugins.turtle.turtle : PI, TREAD_DEPTH, at, between, middle, middleCell, mixed, roll;
 
 enum ulong FLOOR_SALT = 0x464C4F52;
 enum ulong CEILING_SALT = 0x4345494C;
@@ -24,7 +24,6 @@ enum Span BALCONY_SIDE = Span(SIDE - 4, SIDE - 1);
 enum int CLIMB_FROM = -SIDE;
 enum int CLIMB_END = CLIMB_FROM + RING * BALCONY_HIGH;
 enum int DESCENT_FROM = SIDE - RING * BALCONY_HIGH;
-enum int RAIL_EVERY = 3;
 enum double LEAST_BALL = 1.6;
 enum double MOST_BALL = 2.6;
 enum ulong TRUNK_SALT = 0x5452554E;
@@ -63,9 +62,12 @@ immutable Piece[4] ON_CEILINGS = [Piece.court, Piece.stage, Piece.pool, Piece.gr
 immutable Piece[3] ON_HUNG_FLOORS = [Piece.balcony, Piece.stage, Piece.grove];
 immutable Piece[2] ON_HUNG_CEILINGS = [Piece.stage, Piece.grove];
 
+immutable Piece[2] ON_LOWEST_FLOORS = [Piece.stage, Piece.grove];
+
 enum Setting : ubyte {
     inRock,
     hung,
+    lowest,
 }
 
 struct Lay {
@@ -234,16 +236,6 @@ void balcony(ref const Lay lay) {
     }
     lay.slab(lay.stone.trim, Span(CLIMB_END, BALCONY_SIDE.high), BALCONY_BACK, BALCONY_HIGH, BALCONY_HIGH);
     lay.slab(lay.stone.trim, BALCONY_SIDE, Span(BALCONY_BACK.low, DESCENT_FROM - 1), BALCONY_HIGH, BALCONY_HIGH);
-    int along = CLIMB_END;
-    while (along < BALCONY_SIDE.low) {
-        lay.slab(lay.stone.trim, at(along), at(BALCONY_BACK.high), BALCONY_HIGH + 1, BALCONY_HIGH + 1);
-        along += RAIL_EVERY;
-    }
-    along = BALCONY_BACK.high;
-    while (along < DESCENT_FROM) {
-        lay.slab(lay.stone.trim, at(BALCONY_SIDE.low), at(along), BALCONY_HIGH + 1, BALCONY_HIGH + 1);
-        along += RAIL_EVERY;
-    }
     if (roll(lay.hash, CHEST_SALT) < CHEST_ODDS) {
         lay.slab(lay.materials.chest, at(BALCONY_SIDE.high), at(BALCONY_BACK.low), BALCONY_HIGH + 1, BALCONY_HIGH + 1);
     }
@@ -283,7 +275,7 @@ Piece chosenFrom(const(Piece)[] pieces, ulong hash) {
 }
 
 ref const(Stonework) stoneworkOf(ulong vertex, ref const Materials materials) {
-    return materials.stoneworks.items[mixed(vertex, STONE_SALT) % materials.stoneworks.count];
+    return materials.stoneworks.slice()[mixed(vertex, STONE_SALT) % materials.stoneworks.count];
 }
 
 void ceilingPiece(ref const Half half, ulong vertex, Setting setting, ref const Materials materials) {
@@ -293,6 +285,7 @@ void ceilingPiece(ref const Half half, ulong vertex, Setting setting, ref const 
             piece(lay, chosenFrom(ON_CEILINGS[], lay.hash));
             break;
         case Setting.hung:
+        case Setting.lowest:
             piece(lay, chosenFrom(ON_HUNG_CEILINGS[], lay.hash));
             break;
     }
@@ -304,13 +297,29 @@ Piece floorPieceOf(ulong vertex, Setting setting) {
             return chosenFrom(ON_FLOORS[], mixed(vertex, FLOOR_SALT));
         case Setting.hung:
             return chosenFrom(ON_HUNG_FLOORS[], mixed(vertex, FLOOR_SALT));
+        case Setting.lowest:
+            return chosenFrom(ON_LOWEST_FLOORS[], mixed(vertex, FLOOR_SALT));
+    }
+}
+
+enum Span RAINBOW_LANE = Span(4, SIDE - 1);
+enum Span RAINBOW_OPENING = Span(2, SIDE - 1);
+
+void rainbowUp(ref const Half half, ref const Materials materials) {
+    layer(half, Material.none, RAINBOW_OPENING, RAINBOW_LANE, FLOOR, FLOOR);
+    foreach (step; 0 .. half.cells + FLOOR) {
+        int top = FLOOR - 1 - step;
+        int from = SIDE - TREAD_DEPTH * (step + 1);
+        foreach (int index, band; materials.bands) {
+            layer(half, band, Span(from, from + TREAD_DEPTH - 1), RAINBOW_LANE, top - index, top - index);
+        }
     }
 }
 
 void floorPiece(ref const Half half, ulong vertex, Setting setting, ref const Materials materials) {
     Lay lay = Lay(&half, &materials, &stoneworkOf(vertex, materials), Surface.floor, mixed(vertex, FLOOR_SALT));
     Piece chosen = floorPieceOf(vertex, setting);
-    if (chosen != Piece.balcony && roll(vertex, COLUMN_SALT) < COLUMN_ODDS) {
+    if (chosen != Piece.balcony && setting != Setting.lowest && roll(vertex, COLUMN_SALT) < COLUMN_ODDS) {
         columns(half, lay.stone.wall, lay.stone.trim);
     }
     piece(lay, chosen);

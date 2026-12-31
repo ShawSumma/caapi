@@ -22,9 +22,9 @@ import common.worldgen.site : Turn;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, moveToLevel, nodeToNode, rootSite, sitePlacement, turnSite;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Point, Shift = Motion;
-import plugins.game.keys : Key;
-import plugins.game.names : materialName;
-import plugins.game.thrown : SolidProbe;
+import plugins.controls.keys : Key;
+import plugins.crafting.thrown : SolidProbe;
+import plugins.screens.names : materialName;
 
 enum float SPEED = 0.225f;
 enum float SPEED_TOLERANCE = 0.0025f;

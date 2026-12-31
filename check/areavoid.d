@@ -13,11 +13,11 @@ import common.graph : Graph;
 import common.worldgen.site : SitePart;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash;
 import common.worldgen.tags : KindTag, RoomTag;
-import plugins.game.areas : AreaId, AreaPath;
-import plugins.game.game : Game;
-import plugins.game.hud : LINE_CAPACITY;
 import plugins.grounds.tags : WILD;
 import plugins.lattice.tags : GARDENS_AREA, GROVE_AREA, ISLANDS_AREA, OPEN_AREA, ROCKS_AREA, WORKS_AREA;
+import plugins.map.areas : AreaId, AreaPath;
+import plugins.screens.hud : LINE_CAPACITY;
+import plugins.session.game : Game;
 import plugins.worlds.tags : DEEP_VOID, MIDDLE_VOID, UPPER_VOID;
 
 immutable KindTag[3] VOID_LAYERS = [UPPER_VOID, MIDDLE_VOID, DEEP_VOID];
